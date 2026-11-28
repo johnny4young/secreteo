@@ -5,6 +5,7 @@ import Testing
 @testable import DictationSession
 
 @MainActor
+@Suite(.serialized, .exclusiveArgumentDomain)
 struct DictationProfileLanguageAndTransferTests {
     @Test
     func applicationProfilePersistsLanguageOverrideAndFeedsSessionSnapshot() async throws {
@@ -70,8 +71,8 @@ struct DictationProfileLanguageAndTransferTests {
         }
 
         harness.controller.toggle(using: deps)
-        // Mutating global defaults mid-session must not alter the snapshotted session language.
-        defaults.set("es", forKey: DictationController.languageKey)
+        // Changing the profile mid-session must not alter the snapshotted session language.
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", language: .spanish)
         for _ in 0..<200 where harness.controller.partialText != "hola" {
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -90,6 +91,40 @@ struct DictationProfileLanguageAndTransferTests {
         model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", language: nil)
         #expect(DictationTextPreferences.snapshot(
             in: defaults, bundleIdentifier: "com.tinyspeck.slackmacgap").languageOverride == nil)
+    }
+
+    @Test
+    func unknownLanguageValueFallsBackWithoutDroppingProfiles() throws {
+        let json = #"[{"bundleIdentifier":"com.apple.Terminal","mode":"clean","language":"pt"}]"#
+        let profiles = try DictationTextPreferences.decodeProfiles(json)
+        #expect(profiles.map(\.bundleIdentifier) == ["com.apple.Terminal"])
+        #expect(profiles[0].language == nil)
+    }
+
+    @Test
+    func exportReportsEntriesBeyondTheBackupLimits() async throws {
+        let suite = "DictationDictionaryTransferTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("FastAPI", forKey: DictationController.vocabularyKey)
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let url = tempDir.appendingPathComponent("export.json")
+
+        #expect(await feature.exportDictionary(to: url) == "Dictionary exported.")
+
+        let long = String(repeating: "x", count: DictationDictionaryBackup.maximumReplacementCharacters + 1)
+        defaults.set(DictationTextRules.encode([
+            DictationReplacement(trigger: "sig", replacement: long),
+            DictationReplacement(trigger: "sig2", replacement: long)
+        ]), forKey: DictationController.replacementsKey)
+        #expect(await feature.exportDictionary(to: url)
+            == "Dictionary exported. 2 entries exceeded the backup limits and were left out.")
+        let exported = try DictationDictionaryBackup.decode(Data(contentsOf: url))
+        #expect(exported.vocabulary == ["FastAPI"])
+        #expect(exported.replacements.isEmpty)
     }
 
     @Test
@@ -154,5 +189,24 @@ struct DictationProfileLanguageAndTransferTests {
         let badJSONURL = tempDir.appendingPathComponent("bad.json")
         try Data("not json".utf8).write(to: badJSONURL)
         #expect(await feature.importDictionary(from: badJSONURL) == "Choose a valid dictionary JSON file.")
+    }
+
+    @Test
+    func vocabularyOnlyImportLeavesStoredReplacementsUntouched() async throws {
+        let suite = "DictationDictionaryTransferTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let unreadable = #"[{"trigger":"sig""#
+        defaults.set(unreadable, forKey: DictationController.replacementsKey)
+
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let url = tempDir.appendingPathComponent("vocab.json")
+        try DictationDictionaryBackup(vocabulary: ["FastAPI"], replacements: []).encode().write(to: url)
+        #expect(await feature.importDictionary(from: url) == "Imported 1 dictionary entry.")
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == unreadable)
     }
 }

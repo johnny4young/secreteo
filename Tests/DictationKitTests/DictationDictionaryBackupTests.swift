@@ -91,4 +91,25 @@ struct DictationDictionaryBackupTests {
         #expect(merged.importedVocabularyCount == 0)
         #expect(merged.skippedAtLimitCount == 1)
     }
+
+    @Test
+    func omittedCountNamesDistinctEntriesBeyondTheBackupLimits() {
+        let vocabulary = (1...101).map { "T\($0)" } + ["🚀", "t1", String(repeating: "a", count: 65)]
+        let replacements = [
+            DictationReplacement(trigger: "sig", replacement: String(repeating: "x", count: 2_001)),
+            DictationReplacement(trigger: "ok", replacement: "fine")
+        ]
+        #expect(DictationDictionaryBackup.omittedCount(vocabulary: vocabulary, replacements: replacements) == 4)
+        #expect(DictationDictionaryBackup.omittedCount(vocabulary: ["FastAPI", "fastapi"], replacements: []) == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func decodeOfManyUniqueTriggersStaysLinear() throws {
+        let rules = (0..<20_000).map { ["trigger": "t\($0)", "replacement": "x"] }
+        let data = try JSONSerialization.data(withJSONObject: ["version": 1, "replacements": rules] as [String: Any])
+
+        let clock = ContinuousClock()
+        let elapsed = try clock.measure { _ = try DictationDictionaryBackup.decode(data) }
+        #expect(elapsed < .seconds(2))
+    }
 }

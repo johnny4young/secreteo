@@ -2198,6 +2198,38 @@
         }
       }
     },
+    "Dictionary exported. %d entries exceeded the backup limits and were left out." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary exported. %d entries exceeded the backup limits and were left out."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diccionario exportado. %d entradas superaron los límites de la copia y quedaron fuera."
+          }
+        }
+      }
+    },
+    "Dictionary exported. 1 entry exceeded the backup limits and was left out." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary exported. 1 entry exceeded the backup limits and was left out."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diccionario exportado. 1 entrada superó los límites de la copia y quedó fuera."
+          }
+        }
+      }
+    },
     "Discard" : {
       "localizations" : {
         "en" : {

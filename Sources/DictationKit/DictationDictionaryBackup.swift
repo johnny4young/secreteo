@@ -42,6 +42,16 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool { vocabulary.isEmpty && replacements.isEmpty }
 
+    /// Distinct entries from the source lists that the backup limits leave out.
+    public static func omittedCount(vocabulary: [String], replacements: [DictationReplacement]) -> Int {
+        let backup = Self(vocabulary: vocabulary, replacements: replacements)
+        let vocabularyKeys = Set(vocabulary.map {
+            $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }.filter { !$0.isEmpty })
+        return vocabularyKeys.count - backup.vocabulary.count
+            + DictationTextRules.canonical(replacements).count - backup.replacements.count
+    }
+
     public func encode() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

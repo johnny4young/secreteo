@@ -57,7 +57,8 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
         let translationTarget = try container.decodeIfPresent(
             DictationTranslationTarget.self, forKey: .translationTarget)
         let preservesCodeTokens = try container.decodeIfPresent(Bool.self, forKey: .preservesCodeTokens)
-        let language = try container.decodeIfPresent(DictationLanguageChoice.self, forKey: .language)
+        // An unknown value from a newer build falls back to the global language instead of dropping every profile.
+        let language = try? container.decodeIfPresent(DictationLanguageChoice.self, forKey: .language)
         self.init(
             bundleIdentifier: bundleIdentifier,
             mode: mode,
