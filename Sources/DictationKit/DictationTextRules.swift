@@ -100,7 +100,8 @@ public enum DictationTextRules {
             triggers.contains { trigger in
                 let trimmed = trigger.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.isEmpty else { return false }
-                let pattern = "(?<![\\p{L}\\p{N}])" + triggerPattern(for: trimmed) + "(?![\\p{L}\\p{N}])"
+                let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: trimmed)
+                    + "(?![\\p{L}\\p{N}])"
                 return phrase.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
             }
         }
@@ -136,7 +137,7 @@ public enum DictationTextRules {
         guard !ordered.isEmpty else { return text }
 
         let alternatives = ordered
-            .map { triggerPattern(for: $0.trigger) }
+            .map { NSRegularExpression.escapedPattern(for: $0.trigger) }
             .joined(separator: "|")
         let pattern =
             "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
@@ -150,7 +151,10 @@ public enum DictationTextRules {
             in: text, range: NSRange(location: 0, length: source.length))
         for match in matches.reversed() {
             let heard = source.substring(with: match.range)
-            guard let rule = matchingRule(for: heard, in: ordered) else { continue }
+            guard let rule = ordered.first(where: {
+                $0.trigger.compare(
+                    heard, options: [.caseInsensitive]) == .orderedSame
+            }) else { continue }
             // Replace exact ranges rather than regex templates: "$1" and "\"
             // in a user's preferred spelling must remain literal.
             result.replaceCharacters(in: match.range, with: rule.replacement)
@@ -166,43 +170,13 @@ public enum DictationTextRules {
         let ordered = canonical(replacements).sorted { $0.trigger.count > $1.trigger.count }
         guard !ordered.isEmpty, !text.isEmpty else { return [] }
         let alternatives = ordered
-            .map { triggerPattern(for: $0.trigger) }
+            .map { NSRegularExpression.escapedPattern(for: $0.trigger) }
             .joined(separator: "|")
         let pattern = "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
         guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         else { return [] }
         return expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text) }
-    }
-
-    /// Allows brief recognizer pause punctuation (`.` or `,`) between words of a
-    /// multi-word trigger ("no JS" matches "no. JS" and "no, JS"), never across line breaks.
-    private static func triggerPattern(for trigger: String) -> String {
-        let words = trigger.split(whereSeparator: { $0 == " " || $0 == "\t" })
-        guard words.count > 1 else { return NSRegularExpression.escapedPattern(for: trigger) }
-        var pattern = ""
-        for (index, word) in words.enumerated() {
-            pattern += NSRegularExpression.escapedPattern(for: String(word))
-            if index + 1 < words.count {
-                let endsAlphanumeric = word.last.map { $0.isLetter || $0.isNumber } ?? false
-                pattern += endsAlphanumeric ? "[.,]?[ \\t]+" : "[ \\t]+"
-            }
-        }
-        return pattern
-    }
-
-    private static func matchingRule(
-        for heard: String, in ordered: [DictationReplacement]
-    ) -> DictationReplacement? {
-        if let exact = ordered.first(where: {
-            $0.trigger.compare(heard, options: [.caseInsensitive]) == .orderedSame
-        }) {
-            return exact
-        }
-        return ordered.first { rule in
-            let fullPattern = "^(?:" + triggerPattern(for: rule.trigger) + ")$"
-            return heard.range(of: fullPattern, options: [.regularExpression, .caseInsensitive]) != nil
-        }
     }
 
     // MARK: - Storage codec (UserDefaults carries the rules as one JSON string)

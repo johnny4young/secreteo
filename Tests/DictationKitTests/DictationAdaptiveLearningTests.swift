@@ -113,9 +113,9 @@ struct DictationAdaptiveLearningTests {
     func bilingualSpokenUrlsSchemesDotArtifactsAndPathsAssembleSafely() {
         let lexicon = DictationLexicon { word, spanish in
             if spanish {
-                return ["empresas", "burbuja", "revisa", "en", "con", "hoy", "barra"].contains(word)
+                return ["empresas", "burbuja", "revisa", "en", "con", "hoy", "barra", "libre", "de"].contains(word)
             }
-            return ["apple", "many", "companies", "check", "slash", "fast", "past", "face"].contains(word)
+            return ["apple", "many", "companies", "check", "slash", "fast", "past", "face", "is"].contains(word)
         }
         let cases: [(String, String)] = [
             ("Check github dot.com slash secreteo.", "Check github.com/secreteo."),
@@ -155,13 +155,25 @@ struct DictationAdaptiveLearningTests {
             ("Email hi@github.com slash foo", "Email hi@github.com slash foo"),
             ("Many dot com companies failed", "Many dot com companies failed"),
             ("Las empresas punto com quebraron", "Las empresas punto com quebraron"),
-            ("HTTP is a protocol", "HTTP is a protocol")
+            ("HTTP is a protocol", "HTTP is a protocol"),
+            ("Fui a example.com barra libre", "Fui a example.com barra libre"),
+            ("Compré en amazon punto com barra de chocolate", "Compré en amazon.com barra de chocolate"),
+            ("Check github.com slash is a guitarist", "Check github.com slash is a guitarist"),
+            ("Visit example.com, slash is a guitarist", "Visit example.com, slash is a guitarist"),
+            ("See github.com slash secreteo slash is cool", "See github.com/secreteo slash is cool"),
+            ("Abre https://example.com barra libre", "Abre https://example.com/libre"),
+            ("My favorite is polka dot. AI, not so much.", "My favorite is polka dot. AI, not so much."),
+            ("I wore polka dot. Co-workers laughed.", "I wore polka dot. Co-workers laughed.")
         ]
         for (input, expected) in cases {
             let actual = DictationTextRules.apply(
                 input, replacements: [], removeFillers: false, spokenCommands: true, lexicon: lexicon)
             #expect(actual == expected, "input: \(input)")
         }
+
+        let decomposed = "Cafe\u{0301} con leche"
+        let untouched = DictationSpokenDomains.applying(to: decomposed, claimed: { _ in false }, lexicon: lexicon)
+        #expect(Array(untouched.unicodeScalars) == Array(decomposed.unicodeScalars))
 
         // Explicit user triggers spanning a spoken URL phrase keep it literal for the replacement pass.
         let rules = [
@@ -175,26 +187,23 @@ struct DictationAdaptiveLearningTests {
     }
 
     @Test
-    func multiWordReplacementTriggersTolerateRecognizerPausePunctuation() {
+    func multiWordReplacementTriggersNeverCrossSentenceOrClausePunctuation() {
         let rules = [
             DictationReplacement(trigger: "no JS", replacement: "Node.js"),
-            DictationReplacement(trigger: "fase API", replacement: "FastAPI"),
             DictationReplacement(trigger: "sign off", replacement: "Best regards"),
             DictationReplacement(trigger: "fases. PI", replacement: "FastAPI-Exact"),
             DictationReplacement(trigger: "fases PI", replacement: "FastAPI-Loose")
         ]
-        let actual = DictationTextRules.apply(
-            "Desplegar fase. API y no. JS; also fase, API and no, JS. Sign. off",
-            replacements: rules, removeFillers: false, spokenCommands: true,
-            vocabulary: ["FastAPI", "Node.js"], lexicon: Self.testLexicon)
-        #expect(actual == "Desplegar FastAPI y Node.js; also FastAPI and Node.js. Best regards")
-
-        // Exact punctuation-bearing trigger still wins over a shorter pause-tolerant trigger.
+        let prose = "The answer is no. JS developers disagree. If I say no, JS breaks. Please sign. Off we go."
         #expect(DictationTextRules.apply(
-            "deploy fases. PI and fases PI", replacements: rules, removeFillers: false)
-            == "deploy FastAPI-Exact and FastAPI-Loose")
+            prose, replacements: rules, removeFillers: false, spokenCommands: true,
+            vocabulary: ["Node.js"], lexicon: Self.testLexicon) == prose)
 
-        // Never match across line breaks or exclamation/question sentence boundaries.
+        // A learned trigger keeps the recognizer's punctuation literally.
+        #expect(DictationTextRules.apply(
+            "deploy fases. PI and fases PI and no JS", replacements: rules, removeFillers: false)
+            == "deploy FastAPI-Exact and FastAPI-Loose and Node.js")
+
         #expect(DictationTextRules.apply(
             "no\nJS and no! JS and no? JS", replacements: rules, removeFillers: false)
             == "no\nJS and no! JS and no? JS")
@@ -221,7 +230,8 @@ struct DictationAdaptiveLearningTests {
 
         // Anti-false-positive guards: real English phrases, distinct acronyms, sentence periods, and flat names.
         let safeProse = "the past API, face API, fast app, get hub, open API spec, open api, fast KPI dashboard, "
-            + "graph ML pipeline, node TS files, node ts. It is fast. API docs. María no vino just in time."
+            + "graph ML pipeline, node TS files, node ts. It is fast. API docs. María no vino just in time. "
+            + "use fast, API and guit, hub."
         #expect(DictationVocabularyNormalizer.applying(vocab, to: safeProse, lexicon: lexicon) == safeProse)
 
         // Missing dictionary fails closed on fuzzy split compounds, while spoken-dot exact terms still work.

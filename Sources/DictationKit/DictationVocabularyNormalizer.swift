@@ -468,7 +468,7 @@ extension DictationVocabularyNormalizer {
               !second.precededByApostrophe, !second.followedByApostrophe,
               !first.precededByHyphen, !second.followedByHyphen else { return nil }
         let sep = text[first.range.upperBound..<second.range.lowerBound]
-        guard sep == " " || sep == "-" || sep == ", " else { return nil }
+        guard sep == " " || sep == "-" else { return nil }
         let joined = first.folded + second.folded
         guard joined.count >= minimumFuzzyLength else { return nil }
         guard let winner = bestStructuredMatch(for: joined, in: pool) else { return nil }

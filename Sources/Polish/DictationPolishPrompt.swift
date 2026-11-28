@@ -162,7 +162,8 @@ public enum DictationPolishPrompt {
         var seen = Set<String>()
         var kept: [String] = []
         var usedCharacters = 0
-        for pair in raw {
+        // Learned pairs are appended, so the newest win the budget.
+        for pair in raw.reversed() {
             if kept.count >= maximumAccentCorrections { break }
             // Skip multiline snippets and long boilerplate templates; only short accent pairs guide Polish.
             guard !pair.trigger.contains(where: \.isNewline),
@@ -187,7 +188,7 @@ public enum DictationPolishPrompt {
         guard !kept.isEmpty else { return nil }
         return """
             <accent_corrections>
-            \(kept.joined(separator: "\n"))
+            \(kept.reversed().joined(separator: "\n"))
             </accent_corrections>
             """
     }

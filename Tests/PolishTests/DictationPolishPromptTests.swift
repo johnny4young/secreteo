@@ -171,7 +171,7 @@ final class DictationPolishPromptTests: XCTestCase {
 
         let many = (1...25).map { DictationReplacement(trigger: "sekretio\($0)", replacement: "Secreteo\($0)") }
         let capped = try DictationPolishPrompt.make("hola mundo", accentCorrections: many)
-        XCTAssertTrue(capped.user.contains("sekretio1 -> Secreteo1"))
-        XCTAssertFalse(capped.user.contains("sekretio20 -> Secreteo20"))
+        XCTAssertTrue(capped.user.contains("sekretio24 -> Secreteo24\nsekretio25 -> Secreteo25\n"))
+        XCTAssertFalse(capped.user.contains("sekretio1 -> Secreteo1\n"))
     }
 }
