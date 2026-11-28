@@ -17,7 +17,17 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
     }
 
     public func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
-        let prompt = try DictationPolishPrompt.make(text, recipe: recipe, vocabulary: vocabulary)
+        try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
+    }
+
+    public func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement]
+    ) async throws -> String {
+        let prompt = try DictationPolishPrompt.make(
+            text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
         let request = try OpenAICompatibleChatCodec.urlRequest(
             endpoint: endpoint,
             model: model,
@@ -55,10 +65,20 @@ public struct FoundationModelDictationPolisher: DictationTextPolishing {
     }
 
     public func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
+        try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
+    }
+
+    public func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement]
+    ) async throws -> String {
         if let reason = unavailabilityReason() {
             throw DictationPolishUnavailable(reason: reason)
         }
-        let prompt = try DictationPolishPrompt.make(text, recipe: recipe, vocabulary: vocabulary)
+        let prompt = try DictationPolishPrompt.make(
+            text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
         let session = LanguageModelSession(instructions: prompt.system)
         let content = try await session.respond(
             to: prompt.user,

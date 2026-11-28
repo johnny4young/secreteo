@@ -108,4 +108,125 @@ struct DictationAdaptiveLearningTests {
         #expect(DictationEditLearner.extract(
             pasted: "desplegar fase API hoy", edited: "desplegar FastAPI hoy", existing: existing) == nil)
     }
+
+    @Test
+    func bilingualSpokenUrlsSchemesDotArtifactsAndPathsAssembleSafely() {
+        let lexicon = DictationLexicon { word, spanish in
+            if spanish {
+                return ["empresas", "burbuja", "revisa", "en", "con", "hoy", "barra"].contains(word)
+            }
+            return ["apple", "many", "companies", "check", "slash", "fast", "past", "face"].contains(word)
+        }
+        let cases: [(String, String)] = [
+            ("Check github dot.com slash secreteo.", "Check github.com/secreteo."),
+            ("Visita github punto.com barra secreteo hoy", "Visita github.com/secreteo hoy"),
+            (
+                "Revisa en HTTPS. dos puntos slash slash github.com slash secreteo.",
+                "Revisa en https://github.com/secreteo."
+            ),
+            (
+                "Open https colon slash slash github dot com slash johnny4young slash secreteo",
+                "Open https://github.com/johnny4young/secreteo"
+            ),
+            (
+                "Check HTTPS slash github.com slash secreteo.",
+                "Check https://github.com/secreteo."
+            ),
+            (
+                "Abre http dos puntos barra barra api punto secreteo punto dev diagonal v1.0 diagonal health.",
+                "Abre http://api.secreteo.dev/v1.0/health."
+            ),
+            (
+                "Go to https:// github.com, slash docs, slash api",
+                "Go to https://github.com/docs/api"
+            ),
+            (
+                "Open apple dot com slash store",
+                "Open apple.com/store"
+            ),
+            (
+                "Visit https slash slash apple dot com",
+                "Visit https://apple.com"
+            ),
+            // Prose, sentence boundaries, emails, and plain words must stay untouched.
+            ("Check https://github.com. Slash is a guitarist.", "Check https://github.com. Slash is a guitarist."),
+            ("Visit example.com/foo. Slash is cool.", "Visit example.com/foo. Slash is cool."),
+            ("Visita cafe\u{0301} punto com hoy", "Visita café.com hoy"),
+            ("Email hi@github.com slash foo", "Email hi@github.com slash foo"),
+            ("Many dot com companies failed", "Many dot com companies failed"),
+            ("Las empresas punto com quebraron", "Las empresas punto com quebraron"),
+            ("HTTP is a protocol", "HTTP is a protocol")
+        ]
+        for (input, expected) in cases {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true, lexicon: lexicon)
+            #expect(actual == expected, "input: \(input)")
+        }
+
+        // Explicit user triggers spanning a spoken URL phrase keep it literal for the replacement pass.
+        let rules = [
+            DictationReplacement(trigger: "github.com slash secreteo", replacement: "REPO_URL"),
+            DictationReplacement(trigger: "https slash slash github dot com", replacement: "GH_HOME")
+        ]
+        #expect(DictationTextRules.apply(
+            "Check github.com slash secreteo and https slash slash github dot com",
+            replacements: rules, removeFillers: false, spokenCommands: true, lexicon: lexicon)
+            == "Check REPO_URL and GH_HOME")
+    }
+
+    @Test
+    func multiWordReplacementTriggersTolerateRecognizerPausePunctuation() {
+        let rules = [
+            DictationReplacement(trigger: "no JS", replacement: "Node.js"),
+            DictationReplacement(trigger: "fase API", replacement: "FastAPI"),
+            DictationReplacement(trigger: "sign off", replacement: "Best regards"),
+            DictationReplacement(trigger: "fases. PI", replacement: "FastAPI-Exact"),
+            DictationReplacement(trigger: "fases PI", replacement: "FastAPI-Loose")
+        ]
+        let actual = DictationTextRules.apply(
+            "Desplegar fase. API y no. JS; also fase, API and no, JS. Sign. off",
+            replacements: rules, removeFillers: false, spokenCommands: true,
+            vocabulary: ["FastAPI", "Node.js"], lexicon: Self.testLexicon)
+        #expect(actual == "Desplegar FastAPI y Node.js; also FastAPI and Node.js. Best regards")
+
+        // Exact punctuation-bearing trigger still wins over a shorter pause-tolerant trigger.
+        #expect(DictationTextRules.apply(
+            "deploy fases. PI and fases PI", replacements: rules, removeFillers: false)
+            == "deploy FastAPI-Exact and FastAPI-Loose")
+
+        // Never match across line breaks or exclamation/question sentence boundaries.
+        #expect(DictationTextRules.apply(
+            "no\nJS and no! JS and no? JS", replacements: rules, removeFillers: false)
+            == "no\nJS and no! JS and no? JS")
+    }
+
+    @Test
+    func spokenDotAndPhoneticSplitCompoundsNormalizeWithoutFalsePositives() {
+        let lexicon = DictationLexicon { word, spanish in
+            if spanish {
+                return ["fase", "fases", "no", "vino", "el", "la", "de"].contains(word)
+            }
+            return [
+                "fast", "past", "face", "app", "get", "hub", "node", "next", "just", "in", "it", "is", "docs",
+                "open", "graph", "run", "build", "migrate", "files", "spec", "dashboard", "pipeline"
+            ].contains(word)
+        }
+        let vocab = [
+            "FastAPI", "PostgreSQL", "GraphQL", "GitHub", "Node.js", "Next.js", "OpenAI", "Mariano", "Justin"
+        ]
+        let input = "deploy fase API, guit hub, graf QL, post gresql, node gs, node dot js, node punto js, next dot.js."
+        let actual = DictationVocabularyNormalizer.applying(vocab, to: input, lexicon: lexicon)
+        #expect(
+            actual == "deploy FastAPI, GitHub, GraphQL, PostgreSQL, Node.js, Node.js, Node.js, Next.js.")
+
+        // Anti-false-positive guards: real English phrases, distinct acronyms, sentence periods, and flat names.
+        let safeProse = "the past API, face API, fast app, get hub, open API spec, open api, fast KPI dashboard, "
+            + "graph ML pipeline, node TS files, node ts. It is fast. API docs. María no vino just in time."
+        #expect(DictationVocabularyNormalizer.applying(vocab, to: safeProse, lexicon: lexicon) == safeProse)
+
+        // Missing dictionary fails closed on fuzzy split compounds, while spoken-dot exact terms still work.
+        let missing = DictationLexicon { _, _ in nil }
+        #expect(DictationVocabularyNormalizer.applying(
+            vocab, to: "guit hub and node dot js", lexicon: missing) == "guit hub and Node.js")
+    }
 }

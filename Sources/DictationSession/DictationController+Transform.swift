@@ -166,11 +166,11 @@ extension DictationController {
     private func polish(
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
-        let terms = textPolicy.replacements.map(\.replacement)
+        let replacements = textPolicy.replacements
         let vocabulary = textPolicy.vocabulary
         let recipe = textPolicy.polishRecipe?.instruction
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
-            .polish(await dependencies.polishDictation(clean, terms, vocabulary, recipe))
+            .polish(await dependencies.polishDictation(clean, replacements, vocabulary, recipe))
         }
         switch end {
         case .ended:

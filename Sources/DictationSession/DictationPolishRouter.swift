@@ -46,12 +46,22 @@ struct DictationPolishRouter: DictationTextPolishing {
     let makeOllama: @Sendable (_ endpoint: URL, _ model: String) -> any DictationTextPolishing
 
     func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
+        try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
+    }
+
+    func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement]
+    ) async throws -> String {
         guard let current = await selection() else {
             throw DictationPolishUnavailable(reason: L10n.text("Polish is unavailable right now."))
         }
         let polisher = try await resolve(current)
         do {
-            return try await polisher.polish(text, recipe: recipe, vocabulary: vocabulary)
+            return try await polisher.polish(
+                text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
         } catch {
             throw Self.presented(error)
         }

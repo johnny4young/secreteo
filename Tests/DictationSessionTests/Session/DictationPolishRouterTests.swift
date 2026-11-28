@@ -24,6 +24,15 @@ final class DictationPolishRouterTests: XCTestCase {
         XCTAssertEqual(polished, "ollama|Make it formal.")
     }
 
+    func testAccentCorrectionsReachTheSelectedEngine() async throws {
+        let router = makeRouter(selected: EngineSelectionBox(.ollama))
+        let corrections = [DictationReplacement(trigger: "no JS", replacement: "Node.js")]
+
+        let polished = try await router.polish("hola", recipe: nil, vocabulary: [], accentCorrections: corrections)
+
+        XCTAssertEqual(polished, "ollama|accent=no JS->Node.js")
+    }
+
     func testUnconfiguredOllamaNeverFallsThroughToAnotherEngine() async {
         let router = makeRouter(selected: EngineSelectionBox(.ollama), ollamaModel: nil)
 
@@ -167,6 +176,18 @@ private struct FixedPolisher: DictationTextPolishing {
     let text: String
     func polish(_: String, recipe: String?, vocabulary _: [String]) async throws -> String {
         recipe.map { text + "|" + $0 } ?? text
+    }
+
+    func polish(
+        _: String, recipe: String?, vocabulary _: [String], accentCorrections: [DictationReplacement]
+    ) async throws -> String {
+        var parts = [text]
+        if let recipe { parts.append(recipe) }
+        if !accentCorrections.isEmpty {
+            let summary = accentCorrections.map { "\($0.trigger)->\($0.replacement)" }.joined(separator: ",")
+            parts.append("accent=" + summary)
+        }
+        return parts.joined(separator: "|")
     }
 }
 

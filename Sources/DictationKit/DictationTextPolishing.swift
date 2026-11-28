@@ -5,15 +5,30 @@ import Foundation
 /// A `recipe` is the user's own instruction about form; nil is the conservative copy edit.
 public protocol DictationTextPolishing: Sendable {
     func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String
+    func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement]
+    ) async throws -> String
 }
 
 extension DictationTextPolishing {
     public func polish(_ text: String) async throws -> String {
-        try await polish(text, recipe: nil, vocabulary: [])
+        try await polish(text, recipe: nil, vocabulary: [], accentCorrections: [])
     }
 
     public func polish(_ text: String, recipe: String?) async throws -> String {
-        try await polish(text, recipe: recipe, vocabulary: [])
+        try await polish(text, recipe: recipe, vocabulary: [], accentCorrections: [])
+    }
+
+    public func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement]
+    ) async throws -> String {
+        try await polish(text, recipe: recipe, vocabulary: vocabulary)
     }
 }
 

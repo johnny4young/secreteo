@@ -108,10 +108,10 @@ struct DictationSessionDependencies {
     var translateDictation: (String, String?, String) async -> DictationTranslationOutcome = { _, _, _ in
         .kept(.unsupported)
     }
-    /// Polish mode only: the clean text, replacement spellings to protect, personal vocabulary, and an optional recipe.
-    var polishDictation: (String, [String], [String], String?) async -> DictationPolishOutcome = { _, _, _, _ in
-        .kept(.failed)
-    }
+    /// Polish mode only: the clean text, replacement rules (for protection and accent hints),
+    /// personal vocabulary, and an optional recipe.
+    var polishDictation: (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome =
+        { _, _, _, _ in .kept(.failed) }
 
     func transcriptionHints() -> TranscriptionHints {
         let language = defaults.string(forKey: DictationController.languageKey)
@@ -169,9 +169,13 @@ struct DictationSessionDependencies {
             translateDictation: { text, source, target in
                 await TranslateDictation(translator: AppleDictationTranslator())(text, source: source, target: target)
             },
-            polishDictation: { [polisher = services.dictationPolisher] text, terms, vocabulary, recipe in
+            polishDictation: { [polisher = services.dictationPolisher] text, replacements, vocabulary, recipe in
                 await PolishDictation(polisher: polisher)(
-                    text, protectedTerms: terms, vocabulary: vocabulary, recipe: recipe)
+                    text,
+                    protectedTerms: replacements.map(\.replacement),
+                    vocabulary: vocabulary,
+                    recipe: recipe,
+                    accentCorrections: replacements)
             })
     }
 }

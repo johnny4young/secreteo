@@ -32,14 +32,19 @@ public struct PolishDictation: Sendable {
 
     /// A `recipe` reshapes the text as the user asked; facts and personal vocabulary stay fixed.
     public func callAsFunction(
-        _ clean: String, protectedTerms: [String] = [], vocabulary: [String] = [], recipe: String? = nil
+        _ clean: String,
+        protectedTerms: [String] = [],
+        vocabulary: [String] = [],
+        recipe: String? = nil,
+        accentCorrections: [DictationReplacement] = []
     ) async -> DictationPolishOutcome {
         guard DictationPolishFidelity.words(in: clean).count >= Self.minimumWords else { return .kept(.tooShort) }
         guard clean.count <= Self.maximumCharacters else { return .kept(.tooLong) }
         let candidate: String
         do {
             guard let result = try await withDeadline(timeout, {
-                try await polisher.polish(clean, recipe: recipe, vocabulary: vocabulary)
+                try await polisher.polish(
+                    clean, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
             })
             else {
                 return .kept(.timedOut)
@@ -50,8 +55,11 @@ public struct PolishDictation: Sendable {
         } catch {
             return .kept(.failed)
         }
+        var seen = Set<String>()
+        let allProtected = (protectedTerms + vocabulary + accentCorrections.map(\.replacement))
+            .filter { seen.insert($0).inserted }
         if let violation = DictationPolishFidelity.violation(
-            original: clean, candidate: candidate, protectedTerms: protectedTerms + vocabulary,
+            original: clean, candidate: candidate, protectedTerms: allProtected,
             allowsRestructuring: recipe != nil) {
             return .kept(.changedMeaning(violation))
         }

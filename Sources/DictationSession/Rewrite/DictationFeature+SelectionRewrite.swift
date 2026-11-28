@@ -126,7 +126,8 @@ struct SelectionRewriteUITestFixture {
                         name: "Rewrite test receiver", canRetry: false) { _ in .verified }))
             },
             polish: { text, terms, recipe in
-                await DictationUITestFixture.polishing(nil)(text, terms, [], recipe)
+                let replacements = terms.map { DictationReplacement(trigger: $0, replacement: $0) }
+                return await DictationUITestFixture.polishing(nil)(text, replacements, [], recipe)
             },
             recipes: recipes,
             protectedTerms: { [] },
