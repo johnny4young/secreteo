@@ -108,8 +108,12 @@ final class DictationSettingsUITests: SecreteoUITestCase {
             "settings-dictation-text-mode", "settings-dictation-filler", "settings-dictation-dict-trigger",
             "settings-dictation-dict-replacement", "settings-dictation-dict-add", "settings-dictation-profiles",
             "settings-dictation-vocabulary-field", "settings-dictation-vocabulary-add",
+            "settings-dictation-dictionary-export", "settings-dictation-dictionary-import",
             "settings-dictation-corrections", "settings-dictation-edit-learning", "settings-dictation-caret-case"
         ], in: app)
+        XCTAssertFalse(app.buttons["settings-dictation-dictionary-export"].isEnabled)
+        XCTAssertTrue(app.buttons["settings-dictation-dictionary-import"].isEnabled)
+        XCTAssertFalse(app.staticTexts["settings-dictation-dictionary-status"].exists)
         attachScreenshot(named: "pr-settings-tab-text")
 
         app.openSettingsTab(.polish)

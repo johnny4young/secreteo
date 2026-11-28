@@ -109,6 +109,8 @@ final class DictationController {
     var measurement: DictationSessionMeasurementRecorder?
     /// The lane that transcribed this session, which can differ from the preference.
     @ObservationIgnored private(set) var sessionEngine: LiveSpeechSelection?
+    /// Snapshotted at session start so ASR, History, and Translation agree even if settings change mid-session.
+    @ObservationIgnored private(set) var sessionLanguage: String?
     var textPolicy = DictationTextPreferenceSnapshot.inert
     /// Set once delivery has prepared its text; a later panel choice could not apply.
     /// Only `start` clears it: between sessions `canChangeTextMode` is already false.
@@ -258,6 +260,7 @@ final class DictationController {
         targetApp = destination.name
         panelAnchor = dependencies.locatePanelAnchor()
         textPolicy = Self.textPolicy(for: dependencies, bundleIdentifier: destination.bundleIdentifier)
+        sessionLanguage = dependencies.resolvedLanguage(languageOverride: textPolicy.languageOverride)
         textPolicySealed = false
         sessionEngine = nil
         phase = .preparing
@@ -297,7 +300,8 @@ final class DictationController {
         measurement: DictationSessionMeasurementRecorder?, capture: DictationCaptureOwnership
     ) async {
         var microphone: (any AudioCaptureSource)?
-        let acquisition = DictationRuntimeAcquisition(acquire: dependencies.acquireRuntime)
+        let acquisition = DictationRuntimeAcquisition(
+            acquire: dependencies.runtimeAcquirer(language: sessionLanguage))
         await runCapture(
             id: id, dependencies: dependencies, measurement: measurement,
             acquisition: acquisition, capture: capture, microphone: &microphone)
@@ -357,7 +361,8 @@ final class DictationController {
             let runtime = try await awaitRuntime(acquisition, id: id, measurement: measurement)
             analysis.pause?.arm()
             try await consumeCaptions(
-                from: runtime.engine.transcribe(audio, hints: dependencies.transcriptionHints()),
+                from: runtime.engine.transcribe(
+                    audio, hints: dependencies.transcriptionHints(language: sessionLanguage)),
                 sessionID: id, measurement: measurement)
             // Captions that end while audio still flows leave the rest untranscribed.
             if activeSessionID == id, relayEndedSessionID != id { throw rejectDelivery(id: id) }

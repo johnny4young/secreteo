@@ -16,10 +16,10 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 
 - **Triggers:** hold-to-talk with `Fn`, a right modifier key, a mouse button, or a held shortcut, or toggle with the global shortcut (`⌃⌥⌘D`).
 - **On-device speech engines:** Parakeet, Parakeet Ultra, or Apple Speech in Spanish and English (including code-switched Automatic), releasing idle weights automatically when memory is tight.
-- **Clean mode:** removes filler words, formats spoken punctuation and self-corrections (English and Spanish), expands multiline voice snippets, and normalizes Personal Vocabulary with bilingual phonetic matching.
-- **Application Profiles:** per-app Chat, Email, and Code / Terminal presets that protect `camelCase`, `snake_case`, and CLI flags.
-- **Local Polish & Selection Rewrite:** optional refinement via Apple Intelligence or a local Ollama server (`http://localhost:11434`).
-- **Adaptive learning:** voice corrections, 1-click **Teach Replacement** from History, and opt-in post-paste edit learning.
+- **Clean mode:** removes filler words, formats spoken punctuation, self-corrections, and bilingual spoken URLs/paths (`https://github.com/secreteo`), expands multiline voice snippets with pause-tolerant triggers, and normalizes Personal Vocabulary across bilingual phonetic and split-compound spellings.
+- **Application Profiles:** per-app language, translation, and Chat, Email, or Code / Terminal presets that protect `camelCase`, `snake_case`, and CLI flags.
+- **Local Polish & Selection Rewrite:** optional refinement via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
+- **Adaptive learning & portable dictionary:** non-native voice corrections, 1-click **Teach Replacement** from History, opt-in multi-checkpoint post-paste edit learning that also enriches Personal Vocabulary, batch heard variants, and JSON export/import of your dictionary.
 - **Private History & integrations:** optional local database with semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).
 
 ## Requirements

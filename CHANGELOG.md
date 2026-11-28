@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🌍 **Per-app dictation language and portable dictionary backup**: Application Profiles in Settings › Text now support an optional per-app language override (`Default`, `Automatic`, `English`, or `Spanish`) applied to recognition (including Apple Speech locale selection), translation, and History, and **Dictionary Backup (Export… / Import…)** lets you back up or merge Personal Vocabulary and Text Replacements via a versioned JSON file without overwriting existing entries.
 - 🎓 **Faster accent learning**: edits made up to about 13 seconds after a paste still offer **Always write**, spoken corrections match across pause punctuation and accents, confirmed accent corrections join Personal Vocabulary, Text Replacements accepts comma-separated heard variants, and History › Teach Replacement shows up to 24 quick-pick words.
 - 🌐 **Spoken URLs and accent-aware Polish**: Clean and Polish assemble spoken web addresses and paths in English and Spanish (`https dos puntos slash slash github dot com slash secreteo` → `https://github.com/secreteo`), Personal Vocabulary joins spoken-dot and accented split terms (`node dot js` → `Node.js`, `guit hub` → `GitHub`), and Polish and Rewrite share short learned replacement pairs with Apple Intelligence and Ollama as accent hints.
 - 📝 **Add several vocabulary terms at once**: pasting comma or line separated terms into Personal Vocabulary adds each one and updates the casing of a term you already have.

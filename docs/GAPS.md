@@ -90,3 +90,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - The panel and compact indicator anchored to a real caret in another app.
 
 Delivery into another app, which covers retry, recovery, the clipboard restore, capitals and spacing from the caret, readback and spoken corrections, is in [G9](#g9-delivery-limits-a-real-device-has-to-settle).
+
+## G20. A per-app language without its Apple Speech asset
+
+With Apple Speech, an app profile set to English or Spanish loads that language's asset. Settings checks only the global language's asset, so if the other one is not installed, dictation in that app stops with the message to prepare the asset, and nothing in Settings names the missing language.

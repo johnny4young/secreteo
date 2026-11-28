@@ -1142,6 +1142,22 @@
         }
       }
     },
+    "Choose a valid dictionary JSON file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a valid dictionary JSON file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un archivo JSON de diccionario válido."
+          }
+        }
+      }
+    },
     "Choose an Ollama model in Settings to polish dictations." : {
       "localizations" : {
         "en" : {
@@ -1494,6 +1510,22 @@
         }
       }
     },
+    "Could not export the dictionary." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not export the dictionary."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo exportar el diccionario."
+          }
+        }
+      }
+    },
     "Could not move Secreteo." : {
       "localizations" : {
         "en" : {
@@ -1506,6 +1538,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo mover Secreteo."
+          }
+        }
+      }
+    },
+    "Could not read that dictionary file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read that dictionary file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer ese archivo de diccionario."
           }
         }
       }
@@ -2118,6 +2166,70 @@
         }
       }
     },
+    "Dictionary Backup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary Backup"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respaldo del diccionario"
+          }
+        }
+      }
+    },
+    "Dictionary exported." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary exported."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diccionario exportado."
+          }
+        }
+      }
+    },
+    "Dictionary exported. %d entries exceeded the backup limits and were left out." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary exported. %d entries exceeded the backup limits and were left out."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diccionario exportado. %d entradas superaron los límites de la copia y quedaron fuera."
+          }
+        }
+      }
+    },
+    "Dictionary exported. 1 entry exceeded the backup limits and was left out." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictionary exported. 1 entry exceeded the backup limits and was left out."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diccionario exportado. 1 entrada superó los límites de la copia y quedó fuera."
+          }
+        }
+      }
+    },
     "Discard" : {
       "localizations" : {
         "en" : {
@@ -2370,6 +2482,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expandido"
+          }
+        }
+      }
+    },
+    "Export…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar…"
           }
         }
       }
@@ -2658,6 +2786,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importar de Portavoz"
+          }
+        }
+      }
+    },
+    "Imported %d dictionary entries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported %d dictionary entries."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importaron %d entradas al diccionario."
+          }
+        }
+      }
+    },
+    "Imported %d dictionary entries. Additional entries exceeded the limit." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported %d dictionary entries. Additional entries exceeded the limit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importaron %d entradas al diccionario. Las demás superaron el límite."
+          }
+        }
+      }
+    },
+    "Imported 1 dictionary entry." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported 1 dictionary entry."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importó 1 entrada al diccionario."
+          }
+        }
+      }
+    },
+    "Imported 1 dictionary entry. Additional entries exceeded the limit." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported 1 dictionary entry. Additional entries exceeded the limit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importó 1 entrada al diccionario. Las demás superaron el límite."
+          }
+        }
+      }
+    },
+    "Import…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar…"
           }
         }
       }
@@ -3652,6 +3860,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abrir ajustes de Teclado"
+          }
+        }
+      }
+    },
+    "Open Settings to export your dictionary." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings to export your dictionary."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Configuración para exportar tu diccionario."
+          }
+        }
+      }
+    },
+    "Open Settings to import a dictionary." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings to import a dictionary."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Configuración para importar un diccionario."
           }
         }
       }
@@ -5736,6 +5976,70 @@
         }
       }
     },
+    "That dictionary file has no usable entries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That dictionary file has no usable entries."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de diccionario no tiene entradas válidas."
+          }
+        }
+      }
+    },
+    "That dictionary file is empty." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That dictionary file is empty."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de diccionario está vacío."
+          }
+        }
+      }
+    },
+    "That dictionary file is too large." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That dictionary file is too large."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de diccionario es demasiado grande."
+          }
+        }
+      }
+    },
+    "That dictionary file was created by a newer version of Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That dictionary file was created by a newer version of Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de diccionario se creó con una versión más reciente de Secreteo."
+          }
+        }
+      }
+    },
     "The application chooser needs a Settings window. Open Settings and try again." : {
       "localizations" : {
         "en" : {
@@ -6676,6 +6980,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus dictados aparecerán aquí."
+          }
+        }
+      }
+    },
+    "Your dictionary already has all of these entries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your dictionary already has all of these entries."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu diccionario ya tiene todas estas entradas."
+          }
+        }
+      }
+    },
+    "Your dictionary is already full." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your dictionary is already full."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu diccionario ya alcanzó el límite."
           }
         }
       }

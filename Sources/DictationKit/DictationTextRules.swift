@@ -205,16 +205,15 @@ public enum DictationTextRules {
         _ replacements: [DictationReplacement]
     ) -> [DictationReplacement] {
         var newestFirst: [DictationReplacement] = []
+        var seenTriggers = Set<String>()
         for rule in replacements.reversed() {
             let trigger = rule.trigger.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trigger.isEmpty,
                 !rule.replacement.trimmingCharacters(
                     in: .whitespacesAndNewlines).isEmpty,
-                !newestFirst.contains(where: {
-                    $0.trigger.compare(
-                        trigger, options: [.caseInsensitive]) == .orderedSame
-                })
+                seenTriggers.insert(
+                    trigger.folding(options: [.caseInsensitive], locale: nil)).inserted
             else { continue }
             newestFirst.append(DictationReplacement(
                 trigger: trigger, replacement: rule.replacement))

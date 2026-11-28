@@ -28,6 +28,8 @@ struct DictationSessionDependencies {
     var authorizeMicrophone: () async -> Bool
     var makeMicrophone: () -> Microphone
     var acquireRuntime: () async throws -> LiveTranscriptionRuntime
+    /// When set, receives the session's resolved language so fixed-locale engines load the right asset.
+    var acquireRuntimeForLanguage: ((String?) async throws -> LiveTranscriptionRuntime)?
     var canInsert: () -> Bool
     var captureDestination: () -> CapturedDictationDestination
     var copyText: (String) -> Bool
@@ -113,10 +115,35 @@ struct DictationSessionDependencies {
     var polishDictation: (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome =
         { _, _, _, _ in .kept(.failed) }
 
-    func transcriptionHints() -> TranscriptionHints {
-        let language = defaults.string(forKey: DictationController.languageKey)
-        return TranscriptionHints(
-            language: language.flatMap { LiveSpeechSelection.dictationLanguages.contains($0) ? $0 : nil },
+    func runtimeAcquirer(language: String?) -> () async throws -> LiveTranscriptionRuntime {
+        if let acquireRuntimeForLanguage {
+            return { try await acquireRuntimeForLanguage(language) }
+        }
+        return acquireRuntime
+    }
+
+    func resolvedLanguage(languageOverride: DictationLanguageChoice? = nil) -> String? {
+        let global = defaults.string(forKey: DictationController.languageKey)
+        let validGlobal = global.flatMap { LiveSpeechSelection.dictationLanguages.contains($0) ? $0 : nil }
+        switch languageOverride {
+        case .english:
+            return "en"
+        case .spanish:
+            return "es"
+        case .automatic:
+            return LiveSpeechPurpose.dictation.selectedEngine(in: defaults) == .appleSpeech ? validGlobal : nil
+        case nil:
+            return validGlobal
+        }
+    }
+
+    func transcriptionHints(languageOverride: DictationLanguageChoice? = nil) -> TranscriptionHints {
+        transcriptionHints(language: resolvedLanguage(languageOverride: languageOverride))
+    }
+
+    func transcriptionHints(language: String?) -> TranscriptionHints {
+        TranscriptionHints(
+            language: language,
             vocabulary: DictationVocabularyNormalizer.parse(
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             meetingID: MeetingID(),
@@ -135,6 +162,11 @@ struct DictationSessionDependencies {
             acquireRuntime: { [weak services] in
                 guard let services else { throw CancellationError() }
                 return try await services.acquireLiveTranscriptionRuntime(for: .dictation)
+            },
+            acquireRuntimeForLanguage: { [weak services] language in
+                guard let services else { throw CancellationError() }
+                return try await services.acquireLiveTranscriptionRuntime(
+                    for: .dictation, languageOverride: language)
             },
             canInsert: { TextInserter.canInsert(promptIfNeeded: true) },
             captureDestination: { [defaults = services.defaults] in

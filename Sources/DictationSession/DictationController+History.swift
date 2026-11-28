@@ -116,7 +116,7 @@ extension DictationController {
             text: text,
             originalText: original,
             mode: textMode,
-            language: dependencies.transcriptionHints().language,
+            language: sessionLanguage,
             engine: (sessionEngine ?? LiveSpeechPurpose.dictation.selectedEngine(in: dependencies.defaults)).rawValue,
             applicationName: destination?.name,
             applicationBundleID: destination?.bundleIdentifier,

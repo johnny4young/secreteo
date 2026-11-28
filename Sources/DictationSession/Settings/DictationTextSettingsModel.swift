@@ -110,9 +110,10 @@ final class DictationTextSettingsModel {
         var updated = profiles.filter { $0.bundleIdentifier != bundleIdentifier }
         let translation = existing?.translationTarget
         let keepsCode = preservesCodeTokens ?? existing?.preservesCodeTokens
+        let language = existing?.language
         updated.append(.init(
             bundleIdentifier: bundleIdentifier, mode: choice.mode, polishRecipeID: choice.recipeID,
-            translationTarget: translation, preservesCodeTokens: keepsCode))
+            translationTarget: translation, preservesCodeTokens: keepsCode, language: language))
         save(updated)
     }
 
@@ -120,6 +121,14 @@ final class DictationTextSettingsModel {
         guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.bundleIdentifier == bundleIdentifier })
         else { return }
         profile.preservesCodeTokens = preservesCodeTokens ? true : nil
+        save(profiles.filter { $0.bundleIdentifier != bundleIdentifier } + [profile])
+    }
+
+    /// Nil makes the application follow the global dictation language.
+    func setProfile(bundleIdentifier: String, language: DictationLanguageChoice?) {
+        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.bundleIdentifier == bundleIdentifier })
+        else { return }
+        profile.language = language
         save(profiles.filter { $0.bundleIdentifier != bundleIdentifier } + [profile])
     }
 
