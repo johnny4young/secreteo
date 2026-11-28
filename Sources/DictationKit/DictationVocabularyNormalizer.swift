@@ -111,6 +111,11 @@ public enum DictationVocabularyNormalizer {
             singleWord.filter { $0.foldedJoined.count >= minimumCompoundLength }.map { ($0.foldedJoined, $0) },
             uniquingKeysWith: { first, _ in first })
         let fuzzyPool = singleWord.filter { $0.foldedJoined.count >= minimumFuzzyLength }
+        let dotEntries = entries.filter { $0.hasInternalDot && $0.isSpaceFree && $0.parts.count == 2 }
+        let structuredPool = entries.filter {
+            $0.isSpaceFree && $0.foldedJoined.count >= minimumFuzzyLength
+                && (!$0.camelSplitOffsets.isEmpty || $0.hasInternalDot)
+        }
 
         var edits: [(Range<String.Index>, String)] = []
         var index = 0
@@ -122,8 +127,22 @@ public enum DictationVocabularyNormalizer {
                 index = endIndex + 1
                 continue
             }
+            if let replacement = matchSpokenDotTerm(
+                at: index, tokens: tokens, in: text, entries: dotEntries, claimed: claimed) {
+                let span = tokens[index].range.lowerBound..<tokens[index + 2].range.upperBound
+                if text[span] != replacement { edits.append((span, replacement)) }
+                index += 3
+                continue
+            }
             if let replacement = matchSplitCompound(
                 at: index, tokens: tokens, in: text, compounds: compounds, claimed: claimed) {
+                let span = tokens[index].range.lowerBound..<tokens[index + 1].range.upperBound
+                if text[span] != replacement { edits.append((span, replacement)) }
+                index += 2
+                continue
+            }
+            if let replacement = matchFuzzySplitCompound(
+                at: index, tokens: tokens, in: text, pool: structuredPool, claimed: claimed, lexicon: lexicon) {
                 let span = tokens[index].range.lowerBound..<tokens[index + 1].range.upperBound
                 if text[span] != replacement { edits.append((span, replacement)) }
                 index += 2
@@ -185,12 +204,13 @@ public enum DictationVocabularyNormalizer {
                     || scalar == " " || scalar == "-" || scalar == "." || scalar == "'" || scalar == "\u{2019}"
             }) else { continue }
             guard seen.insert(fold(trimmed)).inserted else { continue }
+            let isSpaceFree = !trimmed.contains(" ")
             result.append(Entry(
                 spelling: trimmed, parts: parts, foldedJoined: joined,
-                phoneticKey: parts.count == 1 ? bilingualPhoneticKey(joined) : "",
+                phoneticKey: isSpaceFree ? bilingualPhoneticKey(joined) : "",
                 hasInternalDot: trimmed.contains("."),
                 hasInternalApostrophe: trimmed.contains("'") || trimmed.contains("\u{2019}"),
-                isSpaceFree: !trimmed.contains(" "),
+                isSpaceFree: isSpaceFree,
                 camelSplitOffsets: parts.count == 1 ? camelSplitOffsets(for: trimmed) : []))
             if result.count >= maximumTerms { break }
         }
@@ -413,6 +433,181 @@ public enum DictationVocabularyNormalizer {
 }
 
 extension DictationVocabularyNormalizer {
+    private static func matchSpokenDotTerm(
+        at start: Int, tokens: [Token], in text: String, entries: [Entry], claimed: (String) -> Bool
+    ) -> String? {
+        guard !entries.isEmpty, start + 2 < tokens.count else { return nil }
+        let first = tokens[start]
+        let middle = tokens[start + 1]
+        let third = tokens[start + 2]
+        guard middle.folded == "dot" || middle.folded == "punto",
+              !first.precededByApostrophe, !first.followedByApostrophe,
+              !middle.precededByApostrophe, !middle.followedByApostrophe,
+              !third.precededByApostrophe, !third.followedByApostrophe,
+              !first.precededByHyphen, !third.followedByHyphen else { return nil }
+        let sep1 = text[first.range.upperBound..<middle.range.lowerBound]
+        let sep2 = text[middle.range.upperBound..<third.range.lowerBound]
+        guard sep1 == " ", sep2 == " " || sep2 == "." else { return nil }
+        guard let entry = entries.first(where: { $0.parts[0] == first.folded && $0.parts[1] == third.folded })
+        else { return nil }
+        let span = first.range.lowerBound..<third.range.upperBound
+        return claimed(String(text[span])) ? nil : entry.spelling
+    }
+
+    private static let determiners = DictationSpokenDomains.englishDeterminers
+        .union(DictationSpokenDomains.spanishDeterminers)
+        .union(["this", "that", "our", "my", "your", "esta", "este", "esa", "ese", "mi", "tu", "su", "nuestra"])
+
+    /// Joins accented 2-token splits of structured terms (e.g. "fase API" -> FastAPI,
+    /// "guit hub" -> GitHub, "post gresql" -> PostgreSQL) without crossing sentence periods
+    /// or collapsing ordinary two-word phrases.
+    private static func matchFuzzySplitCompound(
+        at start: Int, tokens: [Token], in text: String,
+        pool: [Entry], claimed: (String) -> Bool, lexicon: DictationLexicon
+    ) -> String? {
+        guard !pool.isEmpty, start + 1 < tokens.count else { return nil }
+        let first = tokens[start]
+        let second = tokens[start + 1]
+        guard !first.precededByApostrophe, !first.followedByApostrophe,
+              !second.precededByApostrophe, !second.followedByApostrophe,
+              !first.precededByHyphen, !second.followedByHyphen else { return nil }
+        let sep = text[first.range.upperBound..<second.range.lowerBound]
+        guard sep == " " || sep == "-" else { return nil }
+        let joined = first.folded + second.folded
+        guard joined.count >= minimumFuzzyLength else { return nil }
+        guard let winner = bestStructuredMatch(for: joined, in: pool) else { return nil }
+        // "la fase API" is a phase of an API: a determined dictionary word keeps its spelling.
+        if start > 0, !winner.foldedJoined.hasPrefix(first.folded),
+           determiners.contains(tokens[start - 1].folded),
+           text[tokens[start - 1].range.upperBound..<first.range.lowerBound].allSatisfy({ $0 == " " }),
+           !isUnknownToBothDictionaries(first, lexicon: lexicon) {
+            return nil
+        }
+        guard passesSplitCompoundLexiconGuard(first: first, second: second, winner: winner, lexicon: lexicon)
+        else { return nil }
+        let span = first.range.lowerBound..<second.range.upperBound
+        return claimed(String(text[span])) ? nil : winner.spelling
+    }
+
+    /// Checks whichever half carries the spelling mismatch against EN/ES dictionaries
+    /// so an unknown acronym suffix like "API" never lets real English words ("past API") collapse.
+    private static func passesSplitCompoundLexiconGuard(
+        first: Token, second: Token, winner: Entry, lexicon: DictationLexicon
+    ) -> Bool {
+        if winner.foldedJoined == first.folded + second.folded {
+            return isUnknownToBothDictionaries(first, lexicon: lexicon)
+                || isUnknownToBothDictionaries(second, lexicon: lexicon)
+        }
+        let prefixExact = winner.foldedJoined.hasPrefix(first.folded)
+        let suffixExact = winner.foldedJoined.hasSuffix(second.folded)
+        if suffixExact, !prefixExact {
+            if isUnknownToBothDictionaries(first, lexicon: lexicon) { return true }
+            let lowered = first.text.lowercased()
+            let unknownInEnglish = lexicon.contains(lowered, false) == false
+                && (first.text == lowered || lexicon.contains(first.text, false) == false)
+            return first.folded.count >= 3
+                && first.folded.first == winner.foldedJoined.first
+                && unknownInEnglish
+                && matchesUppercaseSuffix(second.text, of: winner.spelling)
+        }
+        if prefixExact, !suffixExact {
+            // Never swallow a distinct technical acronym ("open API" -> OpenAI, "node TS" -> Node.js).
+            if second.text.count >= 2, second.text == second.text.uppercased(), second.text.allSatisfy(\.isLetter) {
+                return false
+            }
+            guard isUnknownToBothDictionaries(second, lexicon: lexicon) else { return false }
+            if second.folded.count <= 3 {
+                let joined = first.folded + second.folded
+                let phoneticMatch = !winner.phoneticKey.isEmpty
+                    && bilingualPhoneticKey(joined) == winner.phoneticKey
+                let suffix = String(winner.foldedJoined.dropFirst(first.folded.count))
+                return phoneticMatch || isShortPhoneticSwap(second.folded, suffix)
+            }
+            return true
+        }
+        return isUnknownToBothDictionaries(first, lexicon: lexicon)
+            && isUnknownToBothDictionaries(second, lexicon: lexicon)
+    }
+
+    private static func isShortPhoneticSwap(_ lhs: String, _ rhs: String) -> Bool {
+        guard lhs.count == rhs.count, lhs.count >= 2,
+              let a = lhs.first, let b = rhs.first,
+              lhs.dropFirst() == rhs.dropFirst() else { return false }
+        return (a == "g" && b == "j") || (a == "j" && b == "g")
+    }
+
+    /// True when a single-line replacement pair looks like a phonetic/accent correction
+    /// rather than a snippet, abbreviation, secret, or prompt-injection sentence.
+    public static func isLikelyAccentCorrection(trigger: String, replacement: String) -> Bool {
+        let triggerWords = trigger.split(whereSeparator: \.isWhitespace)
+        let replacementWords = replacement.split(whereSeparator: \.isWhitespace)
+        guard !triggerWords.isEmpty, triggerWords.count <= 3,
+              !replacementWords.isEmpty, replacementWords.count <= 3 else { return false }
+        if looksLikeSecretOrNumericPII(trigger) || looksLikeSecretOrNumericPII(replacement) {
+            return false
+        }
+        let foldedTrigger = splitAlphanumeric(trigger).map(fold).joined()
+        let foldedReplacement = splitAlphanumeric(replacement).map(fold).joined()
+        guard foldedTrigger.count >= 3, foldedReplacement.count >= 3,
+              foldedTrigger != foldedReplacement else { return false }
+        let minLen = min(foldedTrigger.count, foldedReplacement.count)
+        let maxLen = max(foldedTrigger.count, foldedReplacement.count)
+        guard minLen * 2 >= maxLen else { return false }
+        let triggerKey = bilingualPhoneticKey(foldedTrigger)
+        let replacementKey = bilingualPhoneticKey(foldedReplacement)
+        guard phoneticInitialsCompatible(
+            foldedTrigger, foldedReplacement, tokenKey: triggerKey, entryKey: replacementKey) else {
+            return false
+        }
+        if sharedPrefixLength(foldedTrigger, foldedReplacement) >= 4 { return true }
+        let charLimit = max(2, (maxLen + 1) / 2)
+        let keyLimit = max(2, max(triggerKey.count, replacementKey.count) / 2)
+        return damerauLevenshteinDistance(foldedTrigger, foldedReplacement, limit: charLimit) <= charLimit
+            && damerauLevenshteinDistance(triggerKey, replacementKey, limit: keyLimit) <= keyLimit
+    }
+
+    private static func looksLikeSecretOrNumericPII(_ value: String) -> Bool {
+        if value.filter(\.isNumber).count >= 3 { return true }
+        if value.hasPrefix("+"), value.contains(where: \.isNumber) { return true }
+        if value.contains("_"), value.contains(where: \.isNumber) || !value.contains(" ") && value.count >= 12 {
+            return true
+        }
+        return false
+    }
+
+    private static func sharedPrefixLength(_ lhs: String, _ rhs: String) -> Int {
+        zip(lhs, rhs).prefix(while: { $0 == $1 }).count
+    }
+
+    private static func bestStructuredMatch(for joined: String, in pool: [Entry]) -> Entry? {
+        let exact = pool.filter { $0.foldedJoined == joined }
+        if exact.count == 1 { return exact.first }
+        guard exact.isEmpty else { return nil }
+        let distanceOne = pool.filter { entry in
+            abs(entry.foldedJoined.count - joined.count) <= 1
+                && initialsCompatible(joined, entry.foldedJoined)
+                && damerauLevenshteinDistance(joined, entry.foldedJoined, limit: 1) == 1
+        }
+        if distanceOne.count == 1 { return distanceOne.first }
+        guard distanceOne.isEmpty else { return nil }
+        let joinedPhonetic = bilingualPhoneticKey(joined)
+        let phonetic = pool.filter { entry in
+            !entry.phoneticKey.isEmpty
+                && entry.phoneticKey == joinedPhonetic
+                && abs(entry.foldedJoined.count - joined.count) <= 2
+                && phoneticInitialsCompatible(
+                    joined, entry.foldedJoined, tokenKey: joinedPhonetic, entryKey: entry.phoneticKey)
+                && damerauLevenshteinDistance(joined, entry.foldedJoined, limit: 2) <= 2
+        }
+        return phonetic.count == 1 ? phonetic.first : nil
+    }
+
+    private static func matchesUppercaseSuffix(_ second: String, of spelling: String) -> Bool {
+        guard second.count >= 2, second == second.uppercased(), second.allSatisfy(\.isLetter) else { return false }
+        let suffix = String(spelling.reversed().prefix(while: \.isUppercase).reversed())
+        return suffix.count >= 2 && suffix == second
+    }
+
     /// Bilingual Spanish/English phonetic key for accented mishearings
     /// (e.g. "cubernetis" -> Kubernetes, "kognosus" -> Cognosos, "sekretio" -> Secreteo).
     static func bilingualPhoneticKey(_ folded: String) -> String {

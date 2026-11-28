@@ -24,6 +24,15 @@ final class DictationPolishRouterTests: XCTestCase {
         XCTAssertEqual(polished, "ollama|Make it formal.")
     }
 
+    func testAccentCorrectionsReachTheSelectedEngine() async throws {
+        let router = makeRouter(selected: EngineSelectionBox(.ollama))
+        let corrections = [DictationReplacement(trigger: "no JS", replacement: "Node.js")]
+
+        let polished = try await router.polish("hola", recipe: nil, vocabulary: [], accentCorrections: corrections)
+
+        XCTAssertEqual(polished, "ollama|accent=no JS->Node.js")
+    }
+
     func testUnconfiguredOllamaNeverFallsThroughToAnotherEngine() async {
         let router = makeRouter(selected: EngineSelectionBox(.ollama), ollamaModel: nil)
 
@@ -168,9 +177,50 @@ private struct FixedPolisher: DictationTextPolishing {
     func polish(_: String, recipe: String?, vocabulary _: [String]) async throws -> String {
         recipe.map { text + "|" + $0 } ?? text
     }
+
+    func polish(
+        _: String, recipe: String?, vocabulary _: [String], accentCorrections: [DictationReplacement]
+    ) async throws -> String {
+        var parts = [text]
+        if let recipe { parts.append(recipe) }
+        if !accentCorrections.isEmpty {
+            let summary = accentCorrections.map { "\($0.trigger)->\($0.replacement)" }.joined(separator: ",")
+            parts.append("accent=" + summary)
+        }
+        return parts.joined(separator: "|")
+    }
 }
 
 private struct ThrowingPolisher: DictationTextPolishing {
     let error: any Error
     func polish(_: String, recipe: String?, vocabulary _: [String]) async throws -> String { throw error }
+}
+
+@MainActor
+final class SelectionRewritePolishTests: XCTestCase {
+    func testSelectionRewriteSendsVocabularyAndAccentCorrections() async {
+        let polisher = RecordingPolisher()
+        let corrections = [DictationReplacement(trigger: "no JS", replacement: "Node.js")]
+        let polish = DictationFeature.selectionRewritePolish(
+            polisher: polisher, replacements: { corrections }, vocabulary: { ["Secreteo"] })
+
+        _ = await polish("we ship Secreteo with Node.js today", ["Node.js"], nil)
+
+        let seen = await polisher.seen
+        XCTAssertEqual(seen?.corrections, corrections)
+        XCTAssertEqual(seen?.vocabulary, ["Secreteo"])
+    }
+}
+
+private actor RecordingPolisher: DictationTextPolishing {
+    private(set) var seen: (corrections: [DictationReplacement], vocabulary: [String])?
+
+    func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String { text }
+
+    func polish(
+        _ text: String, recipe _: String?, vocabulary: [String], accentCorrections: [DictationReplacement]
+    ) async throws -> String {
+        seen = (accentCorrections, vocabulary)
+        return text
+    }
 }

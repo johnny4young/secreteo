@@ -39,6 +39,12 @@ public enum DictationPolishFidelity {
         "es", "is", "us", "as", "te", "me", "se", "le", "de", "la",
         "el", "lo", "va", "he", "we", "be", "to", "do", "in", "on"
     ]
+    /// "no. JS" is a pause artifact only where "no" cannot negate: after a preposition or article.
+    private static let pauseArtifactPredecessors: Set<String> = [
+        "with", "using", "use", "in", "on", "of", "for", "via", "from", "the", "a", "an",
+        "con", "en", "de", "del", "para", "por", "usando", "usa", "usar", "sobre", "desde",
+        "el", "la", "los", "las", "un", "una"
+    ]
 
     /// Returns the first rule the candidate breaks, or nil when it is safe to paste.
     /// `protectedTerms` are the user's own spellings (dictionary replacements and vocabulary).
@@ -156,12 +162,16 @@ public enum DictationPolishFidelity {
         }
         guard !termBudgets.isEmpty,
               let regex = try? NSRegularExpression(
-                pattern: #"(?<![\p{L}\p{N}])no[.,]?\s+([\p{L}\p{N}]+)(?![\p{L}\p{N}])"#,
+                pattern: #"(?<![\p{L}\p{N}])no([.,]?)\s+([\p{L}\p{N}]+)(?![\p{L}\p{N}])"#,
                 options: [.caseInsensitive]) else { return cleaned }
         let matches = regex.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned))
         for match in matches.reversed() {
             guard let full = Range(match.range, in: cleaned),
-                  let second = Range(match.range(at: 1), in: cleaned) else { continue }
+                  let second = Range(match.range(at: 2), in: cleaned) else { continue }
+            if match.range(at: 1).length > 0,
+               !pauseArtifactPredecessors.contains(word(before: full.lowerBound, in: cleaned)) {
+                continue
+            }
             let fragment = cleaned[second].lowercased()
             if let index = termBudgets.firstIndex(where: {
                 $0.remaining > 0 && matchesNoTermTail(fragment: fragment, term: $0.term)
@@ -171,6 +181,12 @@ public enum DictationPolishFidelity {
             }
         }
         return cleaned
+    }
+
+    private static func word(before index: String.Index, in text: String) -> String {
+        let prefix = text[..<index]
+        guard let range = prefix.range(of: #"\p{L}+[ \t]+$"#, options: .regularExpression) else { return "" }
+        return prefix[range].trimmingCharacters(in: .whitespaces).lowercased()
     }
 
     private static func matchesNoTermTail(fragment: String, term: String) -> Bool {

@@ -59,7 +59,11 @@ public enum DictationTextRules {
             let correctionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingSelfCorrections(
                 to: result, claimed: claimed, excludedRanges: correctionExcluded)
-            result = DictationSpokenDomains.applying(to: result, claimed: claimed, lexicon: lexicon)
+            result = DictationSpokenDomains.applying(
+                to: result,
+                claimed: claimed,
+                excludedRanges: { replacementRanges(for: ordered, in: $0) },
+                lexicon: lexicon)
         }
         if !vocabulary.isEmpty {
             let excluded = replacementRanges(for: ordered, in: result)
@@ -94,8 +98,9 @@ public enum DictationTextRules {
     static func claims(_ triggers: [String]) -> (String) -> Bool {
         { phrase in
             triggers.contains { trigger in
-                let pattern = "(?<![\\p{L}\\p{N}])"
-                    + NSRegularExpression.escapedPattern(for: trigger.trimmingCharacters(in: .whitespaces))
+                let trimmed = trigger.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty else { return false }
+                let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: trimmed)
                     + "(?![\\p{L}\\p{N}])"
                 return phrase.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
             }

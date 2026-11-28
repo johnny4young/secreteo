@@ -168,10 +168,14 @@ final class DictationUITestFixture {
 
     static func polishing(
         _ fixture: DictationUITestFixture?
-    ) -> (String, [String], [String], String?) async -> DictationPolishOutcome {
-        { text, terms, vocabulary, recipe in
+    ) -> (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome {
+        { text, replacements, vocabulary, recipe in
             await PolishDictation(polisher: FixturePolisher(behavior: fixture?.polish ?? .polishes))(
-                text, protectedTerms: terms, vocabulary: vocabulary, recipe: recipe)
+                text,
+                protectedTerms: replacements.map(\.replacement),
+                vocabulary: vocabulary,
+                recipe: recipe,
+                accentCorrections: replacements)
         }
     }
 

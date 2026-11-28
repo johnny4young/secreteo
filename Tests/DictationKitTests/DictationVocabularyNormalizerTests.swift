@@ -150,5 +150,21 @@ struct DictationVocabularyNormalizerTests {
         })
         let rewriteResult = await rewritePolisher("we use fastapi in production", vocabulary: ["FastAPI"])
         #expect(rewriteResult == .polished("We use fastapi in production."))
+
+        // Accent corrections forward through PolishDictation and allow safe "no. GS" -> "Node.js" resolution.
+        struct AccentPolisher: DictationTextPolishing {
+            func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String { text }
+            func polish(
+                _ text: String, recipe _: String?, vocabulary _: [String], accentCorrections: [DictationReplacement]
+            ) async throws -> String {
+                #expect(accentCorrections == [DictationReplacement(trigger: "no JS", replacement: "Node.js")])
+                return text.replacingOccurrences(of: "no. GS", with: "Node.js")
+            }
+        }
+        let accentPolish = PolishDictation(polisher: AccentPolisher())
+        let accentOutcome = await accentPolish(
+            "Vamos a usar no. GS hoy.",
+            accentCorrections: [DictationReplacement(trigger: "no JS", replacement: "Node.js")])
+        #expect(accentOutcome == .polished("Vamos a usar Node.js hoy."))
     }
 }
