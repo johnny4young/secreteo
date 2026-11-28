@@ -104,9 +104,13 @@ public enum DictationCorrectionCommand: Equatable, Sendable {
                 || scalar == " " || scalar == "\t" || scalar == "." || scalar == ","
         }) else { return nil }
         guard let tokenRegex = try? NSRegularExpression(pattern: #"[\p{L}\p{N}\p{M}]+"#) else { return nil }
-        let targetTokens = tokenRegex.matches(in: target, range: NSRange(target.startIndex..., in: target))
-            .compactMap { Range($0.range, in: target).map { fold(String(target[$0])) } }
-        guard !targetTokens.isEmpty else { return nil }
+        let targetRanges = tokenRegex.matches(in: target, range: NSRange(target.startIndex..., in: target))
+            .compactMap { Range($0.range, in: target) }
+        // "github.com" must not match plain "github com": only spoken pauses may separate target words.
+        guard !targetRanges.isEmpty, zip(targetRanges, targetRanges.dropFirst()).allSatisfy({
+            isPauseGap(target[$0.upperBound..<$1.lowerBound])
+        }) else { return nil }
+        let targetTokens = targetRanges.map { fold(String(target[$0])) }
         let textMatches = tokenRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { match -> (range: Range<String.Index>, folded: String)? in
                 guard let range = Range(match.range, in: text) else { return nil }
@@ -157,7 +161,7 @@ public enum DictationCorrectionCommand: Equatable, Sendable {
         guard let swiftRange = Range(range, in: text), let first = text[swiftRange].first, first.isUppercase,
               let head = replacement.first,
               !firstToken.dropFirst().contains(where: \.isUppercase),
-              !firstToken.contains(".") else { return replacement }
+              firstToken.range(of: #"\p{L}\.\p{L}"#, options: .regularExpression) == nil else { return replacement }
         return head.uppercased() + replacement.dropFirst()
     }
 

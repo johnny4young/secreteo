@@ -274,6 +274,24 @@ extension View {
     func dictationHistoryFocusRing() -> some View { modifier(DictationHistoryFocusRing()) }
 }
 
+enum DictationHistoryQuickPick {
+    private static let outerPunctuation = CharacterSet(charactersIn: ".,;:!?()[]{}\"'“”‘’«»¡¿…")
+
+    /// Distinct words of an entry for the Teach chips; bare dashes and bullets are skipped.
+    static func words(in text: String, limit: Int = 24) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for raw in text.split(whereSeparator: \.isWhitespace) {
+            let token = raw.trimmingCharacters(in: outerPunctuation)
+            guard token.contains(where: { $0.isLetter || $0.isNumber }),
+                  seen.insert(token.lowercased()).inserted else { continue }
+            result.append(token)
+            if result.count >= limit { break }
+        }
+        return result
+    }
+}
+
 private struct DictationHistoryTeachPopover: View {
     let sourceText: String
     let vocabulary: [String]
@@ -285,20 +303,7 @@ private struct DictationHistoryTeachPopover: View {
 
     private enum Field { case heard, replacement }
 
-    private static let outerChipPunctuation = CharacterSet(
-        charactersIn: ".,;:!?()[]{}\"'“”‘’«»¡¿…")
-
-    private var words: [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for raw in sourceText.split(whereSeparator: \.isWhitespace) {
-            let token = raw.trimmingCharacters(in: Self.outerChipPunctuation)
-            guard !token.isEmpty, seen.insert(token.lowercased()).inserted else { continue }
-            result.append(token)
-            if result.count >= 24 { break }
-        }
-        return result
-    }
+    private var words: [String] { DictationHistoryQuickPick.words(in: sourceText) }
 
     private var canSave: Bool {
         canSaveRule(heard, replacement)

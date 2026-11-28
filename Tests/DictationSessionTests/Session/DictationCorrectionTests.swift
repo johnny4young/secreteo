@@ -419,6 +419,11 @@ struct DictationCorrectionDeliveryTests {
         let anchors = DictationInsertion.SpanAnchors.capture(range: range, readback: readback, validate: { nil })
         #expect(anchors?.prefixLength == 0 && anchors?.suffixLength == 0)
 
+        buffer = "Kubernetes deploy done"
+        #expect(anchors?.readEditedSpan(
+            range: range, originalText: "Kubernetes deploy done", readback: readback,
+            validate: { nil }, holds: holds) == "Kubernetes deploy done", "Untouched is not unreadable")
+
         buffer = "ok thanks team"
         #expect(anchors?.readEditedSpan(
             range: range, originalText: "Kubernetes deploy done", readback: readback,
@@ -517,6 +522,28 @@ struct DictationCorrectionDeliveryTests {
         try await eventually { receiver.text == "Desplegar FastAPI hoy." }
         #expect(command.controller.learnableCorrection?.rule
             == DictationReplacement(trigger: "fases PI", replacement: "FastAPI"))
+    }
+
+    @Test
+    func spokenCorrectionThatUndoesAReplacementKeepsTheSpokenWord() async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "I met jason today.")
+        defer { first.controller.cancel() }
+        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        first.defaults.set(
+            DictationTextRules.encode([DictationReplacement(trigger: "jason", replacement: "JSON")]),
+            forKey: DictationController.replacementsKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        #expect(receiver.text == "I met JSON today.")
+
+        let command = DictationControllerHarness(text: "change JSON to Jason", controller: first.controller)
+        var cmdDeps = dependencies(command, receiver: receiver)
+        cmdDeps.defaults = first.defaults
+        command.controller.toggle(using: cmdDeps)
+        try await eventually { command.controller.partialText == command.text }
+        command.now = command.now.addingTimeInterval(1)
+        command.controller.toggle(using: cmdDeps)
+        try await eventually { receiver.text == "I met Jason today." }
     }
 
     @Test

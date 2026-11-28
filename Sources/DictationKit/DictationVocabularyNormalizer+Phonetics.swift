@@ -43,17 +43,15 @@ extension DictationVocabularyNormalizer {
         let trimmed = replacement.precomposedStringWithCanonicalMapping
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard isEligibleLearnedVocabularyTerm(trimmed, trigger: trimmedTrigger) else { return nil }
+        // Settings keeps "Peña" and "Pena" apart, so stored terms dedupe by case only.
         var result: [String] = []
-        var indexByFolded: [String: Int] = [:]
-        for term in parse(storedVocabulary) {
-            let key = fold(term)
-            if indexByFolded[key] == nil {
-                indexByFolded[key] = result.count
-                result.append(term)
-            }
+        var seen = Set<String>()
+        for term in parse(storedVocabulary) where seen.insert(term.lowercased()).inserted {
+            result.append(term)
         }
         let key = fold(trimmed)
-        if let existingIndex = indexByFolded[key] {
+        if let existingIndex = result.firstIndex(where: { $0.lowercased() == trimmed.lowercased() })
+            ?? result.firstIndex(where: { fold($0) == key }) {
             let existing = result[existingIndex]
             guard existing != trimmed else { return nil }
             // Never clobber an existing mixed-case brand spelling ("macOS", "iOS") with ALL-CAPS or TitleCase.

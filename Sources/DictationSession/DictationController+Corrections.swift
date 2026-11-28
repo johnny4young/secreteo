@@ -100,7 +100,11 @@ extension DictationController {
             spokenCommands: true,
             vocabulary: textPolicy.vocabulary,
             preservesCodeTokens: textPolicy.preservesCodeTokens)
-        return normalized.isEmpty ? command : .replace(target, with: normalized)
+        // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
+        guard !normalized.isEmpty,
+              normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
+        else { return command }
+        return .replace(target, with: normalized)
     }
 
     private static func correctionSummary(

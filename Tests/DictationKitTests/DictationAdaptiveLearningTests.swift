@@ -256,6 +256,8 @@ struct DictationAdaptiveLearningTests {
         // Pasting a single pause-comma phrase ("no, JS") never splits "no" into a standalone trigger.
         #expect(DictationTextRules.parseHeardTriggers("no, JS") == ["no, JS"])
         #expect(DictationTextRules.parseHeardTriggers("no, JS; no. JS") == ["no, JS", "no. JS"])
+        #expect(DictationTextRules.parseHeardTriggers("no, JS, node js") == ["no, JS, node js"])
+        #expect(DictationTextRules.parseHeardTriggers("fases, PI") == ["fases, PI"])
     }
 
     @Test
@@ -273,6 +275,9 @@ struct DictationAdaptiveLearningTests {
             trigger: "pokemon", replacement: "Pokémon", into: "Pokemon, Secreteo") == "Pokémon, Secreteo")
         #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
             trigger: "ios", replacement: "IOS", into: "iOS, Secreteo") == nil)
+        // Accent-distinct entries the Settings list shows separately both survive a merge.
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "fase API", replacement: "FastAPI", into: "Peña, Pena") == "Peña, Pena, FastAPI")
         #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
             trigger: "fase API", replacement: "FastAPI", into: "FastAPI, Secreteo") == nil)
 

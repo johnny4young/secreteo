@@ -55,6 +55,10 @@ struct DictationCorrectionCommandTests {
 
         let domainEdit = DictationCorrectionCommand.replace("Macos", with: "github.com").edit(in: paused)
         #expect(domainEdit?.replacement == "github.com")
+        let periodEdit = DictationCorrectionCommand.replace("Macos", with: "monday.").edit(in: paused)
+        #expect(periodEdit?.replacement == "Monday.")
+        // A dotted target never matches the same words separated only by a space.
+        #expect(DictationCorrectionCommand.replace("github.com", with: "gitlab.com").edit(in: "open github com now") == nil)
 
         // Diacritic-insensitive fallback preserves exact UTF-16 range after emoji surrogates.
         let accented = "📝 Habla con José mañana."
