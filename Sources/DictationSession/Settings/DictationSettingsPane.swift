@@ -104,6 +104,9 @@ public struct DictationPortavozImportRow: View {
 
 struct DictationTextTab: View {
     let dictation: DictationFeature
+    @State private var dictionaryStatus: String?
+    @State private var dictionaryStatusRevision: Int?
+    @State private var isTransferringDictionary = false
 
     var body: some View {
         let text = dictation.textSettings
@@ -129,6 +132,34 @@ struct DictationTextTab: View {
             DictationVocabularyEditor(stored: dictation.preference("customVocabulary", default: ""))
         }
         SettingsCard {
+            SettingsRow(Text("Dictionary Backup")) {
+                HStack(spacing: 8) {
+                    Button("Export…") {
+                        runDictionaryTransfer { await dictation.exportDictionary() }
+                    }
+                    .disabled(!dictation.hasExportableDictionary || isTransferringDictionary)
+                    .accessibilityIdentifier("settings-dictation-dictionary-export")
+                    Button("Import…") {
+                        runDictionaryTransfer { await dictation.importDictionary() }
+                    }
+                    .disabled(isTransferringDictionary)
+                    .accessibilityIdentifier("settings-dictation-dictionary-import")
+                }
+            }
+            if let dictionaryStatus {
+                Text(dictionaryStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings-dictation-dictionary-status")
+            }
+        }
+        .onChange(of: dictation.preferenceRevision) { _, newValue in
+            if dictionaryStatus != nil, newValue != dictionaryStatusRevision {
+                dictionaryStatus = nil
+                dictionaryStatusRevision = nil
+            }
+        }
+        SettingsCard {
             SettingsSwitch(
                 Text("Correct the Last Dictation by Voice"), identifier: "settings-dictation-corrections",
                 isOn: dictation.preference(DictationCorrections.defaultsKey, default: false))
@@ -141,6 +172,19 @@ struct DictationTextTab: View {
             SettingsSwitch(
                 Text("Match Capitalization to the Cursor"), identifier: "settings-dictation-caret-case",
                 isOn: dictation.preference(DictationCaretCase.defaultsKey, default: false))
+        }
+    }
+
+    private func runDictionaryTransfer(_ operation: @escaping @MainActor () async -> String?) {
+        guard !isTransferringDictionary else { return }
+        isTransferringDictionary = true
+        Task {
+            defer { isTransferringDictionary = false }
+            let status = await operation()
+            if let status {
+                dictionaryStatusRevision = dictation.preferenceRevision
+                dictionaryStatus = status
+            }
         }
     }
 }

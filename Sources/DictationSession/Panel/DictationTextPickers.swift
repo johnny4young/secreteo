@@ -111,3 +111,49 @@ struct DictationTranslationPicker: View {
         }
     }
 }
+
+/// Default, Automatic, English or Spanish for one application profile.
+struct DictationLanguagePicker: View {
+    let identifier: String
+    let label: Text
+    let selection: DictationLanguageChoice?
+    let onSelect: (DictationLanguageChoice?) -> Void
+
+    var body: some View {
+        LabeledContent {
+            Menu {
+                Button("Default") { onSelect(nil) }
+                    .accessibilityIdentifier(identifier + "-default")
+                Button("Automatic") { onSelect(.automatic) }
+                    .accessibilityIdentifier(identifier + "-auto")
+                Button("English") { onSelect(.english) }
+                    .accessibilityIdentifier(identifier + "-en")
+                Button("Spanish") { onSelect(.spanish) }
+                    .accessibilityIdentifier(identifier + "-es")
+            } label: {
+                title
+            }
+            .accessibilityIdentifier(identifier)
+            .accessibilityLabel(label)
+            .accessibilityValue(accessibilityValueText)
+        } label: { label }
+    }
+
+    private var title: Text {
+        switch selection {
+        case nil: Text("Default")
+        case .automatic: Text(verbatim: "Auto")
+        case .english: Text(verbatim: "EN")
+        case .spanish: Text(verbatim: "ES")
+        }
+    }
+
+    private var accessibilityValueText: Text {
+        switch selection {
+        case nil: Text("Default")
+        case .automatic: Text("Automatic")
+        case .english: Text("English")
+        case .spanish: Text("Spanish")
+        }
+    }
+}

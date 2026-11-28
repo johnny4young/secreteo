@@ -110,7 +110,7 @@ struct DictationProfileSettings: View {
 
     private func profileRow(_ profile: DictationApplicationTextProfile) -> some View {
         let display = model.applicationDisplay(for: profile.bundleIdentifier)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             if let icon = display.icon {
                 Image(nsImage: icon)
                     .resizable()
@@ -120,27 +120,18 @@ struct DictationProfileSettings: View {
             Text(verbatim: display.name)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(minWidth: 60, alignment: .leading)
+                .frame(minWidth: 56, alignment: .leading)
                 .layoutPriority(-1)
                 .help(profile.bundleIdentifier)
                 .accessibilityHidden(true)
-            Button {
-                model.setProfile(
-                    bundleIdentifier: profile.bundleIdentifier,
-                    preservesCodeTokens: !profile.keepsCodeTokens)
-            } label: {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(profile.keepsCodeTokens ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L10n.text("Code"))
-            .accessibilityLabel(L10n.text("Code") + ": " + display.name)
-            .accessibilityValue(profile.keepsCodeTokens ? Text("On") : Text("Off"))
-            .accessibilityIdentifier("settings-dictation-profile-code-" + profile.bundleIdentifier)
-            Spacer(minLength: 8)
+            codeToggleButton(profile: profile, displayName: display.name)
+            Spacer(minLength: 4)
+            DictationLanguagePicker(
+                identifier: "settings-dictation-profile-language-" + profile.bundleIdentifier,
+                label: Text(verbatim: L10n.text("Language") + ": " + display.name),
+                selection: profile.language,
+                onSelect: { model.setProfile(bundleIdentifier: profile.bundleIdentifier, language: $0) })
+                .labelsHidden()
             DictationTextModePicker(
                 identifier: "settings-dictation-profile-mode-" + profile.bundleIdentifier,
                 label: Text(verbatim: display.name), selection: Binding(
@@ -161,13 +152,31 @@ struct DictationProfileSettings: View {
                     model.setProfile(bundleIdentifier: profile.bundleIdentifier, translationTarget: nil)
                 })
                 .labelsHidden()
-                .frame(width: 90)
             Button("Remove") { model.removeProfile(bundleIdentifier: profile.bundleIdentifier) }
                 .buttonStyle(.borderless)
                 .fixedSize()
                 .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + display.name)
                 .accessibilityIdentifier("settings-dictation-profile-remove-" + profile.bundleIdentifier)
         }
+    }
+
+    private func codeToggleButton(profile: DictationApplicationTextProfile, displayName: String) -> some View {
+        Button {
+            model.setProfile(
+                bundleIdentifier: profile.bundleIdentifier,
+                preservesCodeTokens: !profile.keepsCodeTokens)
+        } label: {
+            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                .font(.caption2)
+                .foregroundStyle(profile.keepsCodeTokens ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L10n.text("Code"))
+        .accessibilityLabel(L10n.text("Code") + ": " + displayName)
+        .accessibilityValue(profile.keepsCodeTokens ? Text("On") : Text("Off"))
+        .accessibilityIdentifier("settings-dictation-profile-code-" + profile.bundleIdentifier)
     }
 
     private static func presetTitle(_ preset: DictationProfilePreset) -> String {

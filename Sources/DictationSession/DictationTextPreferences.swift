@@ -8,6 +8,7 @@ struct DictationTextPreferenceSnapshot: Sendable {
     let replacements: [DictationReplacement]
     var vocabulary: [String] = []
     var preservesCodeTokens: Bool = false
+    var languageOverride: DictationLanguageChoice?
     var recipeID: String?
     /// The built-in and custom recipes read with the snapshot, for a session choice.
     var recipes: [DictationRecipe] = []
@@ -89,6 +90,7 @@ enum DictationTextPreferences {
             vocabulary: DictationVocabularyNormalizer.parse(
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             preservesCodeTokens: profile?.keepsCodeTokens ?? false,
+            languageOverride: profile?.language,
             recipeID: profile.map(\.polishRecipeID) ?? globalRecipeID(in: defaults),
             recipes: recipes(in: defaults),
             translationTarget: profile?.translationTarget ?? globalTranslationTarget(in: defaults))

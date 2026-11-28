@@ -41,16 +41,30 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         let profile = app.control(withIdentifier: prefix)
         XCTAssertTrue(profile.waitForExistenceFast(timeout: 5))
         XCTAssertTrue(renderedText(of: profile).contains(cleanTitle), "A new profile starts with the chosen global mode")
-        for rowPrefix in ["settings-dictation-profile-mode-", "settings-dictation-profile-translate-"] {
+        for rowPrefix in [
+            "settings-dictation-profile-language-",
+            "settings-dictation-profile-mode-",
+            "settings-dictation-profile-translate-"
+        ] {
             let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", rowPrefix))
             XCTAssertEqual(rows.count, 1, "One profile, one row of each control")
         }
         attachScreenshot(named: "pr-settings-application-profile")
+        let language = app.control(
+            withIdentifier: "settings-dictation-profile-language-com.johnny4young.secreteo.profile.fixture")
+        XCTAssertTrue(renderedText(of: language).contains(defaultTitle), "A new profile follows the default language")
+        language.click()
+        let spanish = app.menuItems["settings-dictation-profile-language-com.johnny4young.secreteo.profile.fixture-es"]
+        XCTAssertTrue(spanish.waitForExistenceFast(timeout: 5))
+        spanish.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: language).contains(spanishTitle) })
         try select(.literal, prefix: prefix, in: app)
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: profile).contains("Literal") })
         let translation = app.control(
             withIdentifier: "settings-dictation-profile-translate-com.johnny4young.secreteo.profile.fixture")
-        XCTAssertTrue(renderedText(of: translation).contains("Default"), "A new profile follows the default translation")
+        XCTAssertTrue(
+            renderedText(of: translation).contains(defaultTitle),
+            "A new profile follows the default translation")
         let codeToggle = app.buttons["settings-dictation-profile-code-com.johnny4young.secreteo.profile.fixture"]
         XCTAssertTrue(codeToggle.exists)
         codeToggle.click()
@@ -155,6 +169,8 @@ final class DictationTextModeUITests: SecreteoUITestCase {
     }
 
     private var cleanTitle: String { UITestLocale.environmentLocale == "es" ? "Limpio" : "Clean" }
+    private var defaultTitle: String { UITestLocale.environmentLocale == "es" ? "Predeterminado" : "Default" }
+    private var spanishTitle: String { UITestLocale.environmentLocale == "es" ? "Español" : "Spanish" }
 
     @MainActor
     private func makeApplication(in app: XCUIApplication) throws -> URL {

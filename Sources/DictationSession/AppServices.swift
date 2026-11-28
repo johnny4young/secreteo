@@ -29,6 +29,14 @@ protocol AppServices: AnyObject, Sendable {
     var modelStore: LocalModelStore { get }
     var dictationPolisher: any DictationTextPolishing { get }
     func makeDictationSessionDependencies() -> DictationSessionDependencies
-    func acquireLiveTranscriptionRuntime(for purpose: LiveSpeechPurpose) async throws -> LiveTranscriptionRuntime
+    func acquireLiveTranscriptionRuntime(
+        for purpose: LiveSpeechPurpose, languageOverride: String?
+    ) async throws -> LiveTranscriptionRuntime
     func acquireSpeechDetector(channel: AudioChannel) async throws -> AcquiredSpeechDetector
+}
+
+extension AppServices {
+    func acquireLiveTranscriptionRuntime(for purpose: LiveSpeechPurpose) async throws -> LiveTranscriptionRuntime {
+        try await acquireLiveTranscriptionRuntime(for: purpose, languageOverride: nil)
+    }
 }

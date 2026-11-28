@@ -354,9 +354,12 @@ public final class DictationFeature: AppServices {
         return dependencies
     }
 
-    func acquireLiveTranscriptionRuntime(for purpose: LiveSpeechPurpose) async throws -> LiveTranscriptionRuntime {
+    func acquireLiveTranscriptionRuntime(
+        for purpose: LiveSpeechPurpose, languageOverride: String? = nil
+    ) async throws -> LiveTranscriptionRuntime {
         if purpose.selectedEngine(in: defaults) == .appleSpeech {
-            let engine = try await SpeechAnalyzerLiveEngine.acquireInstalled(language: purpose.language(in: defaults))
+            let language = languageOverride ?? purpose.language(in: defaults)
+            let engine = try await SpeechAnalyzerLiveEngine.acquireInstalled(language: language)
             return LiveTranscriptionRuntime(engine: engine, lane: .appleSpeech) {}
         }
         let engine = try await warmEngine.acquire()

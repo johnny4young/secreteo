@@ -192,8 +192,7 @@ extension DictationController {
         _ text: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> String? {
         guard let target = textPolicy.translationTarget.languageCode else { return text }
-        let configured = dependencies.defaults.string(forKey: Self.languageKey)
-        let source = ["es", "en"].contains(configured) ? configured : SpokenLanguageDetector.dictationLanguage(in: text)
+        let source = sessionLanguage ?? SpokenLanguageDetector.dictationLanguage(in: text)
         let end = await runTransform(.translate, sessionID: sessionID, dependencies: dependencies) {
             .translation(await dependencies.translateDictation(text, source, target))
         }

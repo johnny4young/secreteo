@@ -1,0 +1,163 @@
+import Foundation
+
+/// Portable, versioned JSON snapshot of the user's Personal Vocabulary and Text Replacements.
+/// Excludes dictation history, audio, and app credentials; imports merge without overwriting existing rules.
+public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
+    public static let currentVersion = 1
+    public static let maximumBytes = 5 * 1_024 * 1_024
+    public static let maximumVocabularyTerms = 100
+    public static let maximumVocabularyTermCharacters = 64
+    public static let maximumReplacements = 500
+    public static let maximumTriggerCharacters = 80
+    public static let maximumReplacementCharacters = 2_000
+
+    public enum Failure: Error, Equatable, Sendable {
+        case tooLarge
+        case unsupportedVersion(Int)
+        case invalidFormat
+        case empty
+    }
+
+    public struct MergeResult: Equatable, Sendable {
+        public let vocabulary: String
+        public let replacements: [DictationReplacement]
+        public let importedVocabularyCount: Int
+        public let importedReplacementCount: Int
+        public let skippedAtLimitCount: Int
+    }
+
+    public let version: Int
+    public let vocabulary: [String]
+    public let replacements: [DictationReplacement]
+
+    public init(
+        version: Int = Self.currentVersion,
+        vocabulary: [String],
+        replacements: [DictationReplacement]
+    ) {
+        self.version = version
+        self.vocabulary = Self.canonicalVocabulary(vocabulary)
+        self.replacements = Self.canonicalReplacements(replacements)
+    }
+
+    public var isEmpty: Bool { vocabulary.isEmpty && replacements.isEmpty }
+
+    public func encode() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(self)
+        guard data.count <= Self.maximumBytes else { throw Failure.tooLarge }
+        return data
+    }
+
+    public static func decode(_ data: Data) throws -> Self {
+        guard data.count <= maximumBytes else { throw Failure.tooLarge }
+        let raw: RawPayload
+        do {
+            raw = try JSONDecoder().decode(RawPayload.self, from: data)
+        } catch {
+            throw Failure.invalidFormat
+        }
+        if raw.version > currentVersion { throw Failure.unsupportedVersion(raw.version) }
+        if raw.version < currentVersion { throw Failure.invalidFormat }
+        guard raw.vocabulary != nil || raw.replacements != nil else { throw Failure.invalidFormat }
+        let backup = Self(
+            version: raw.version,
+            vocabulary: raw.vocabulary ?? [],
+            replacements: raw.replacements ?? [])
+        guard !backup.isEmpty else { throw Failure.empty }
+        return backup
+    }
+
+    /// Appends unseen terms and replacement triggers without overwriting existing user entries.
+    public func merging(
+        intoVocabulary storedVocabulary: String,
+        replacements storedReplacements: [DictationReplacement]
+    ) -> MergeResult {
+        var vocabList: [String] = []
+        var seenVocab = Set<String>()
+        for term in DictationVocabularyNormalizer.parse(storedVocabulary) {
+            let key = term.precomposedStringWithCanonicalMapping.lowercased()
+            if seenVocab.insert(key).inserted { vocabList.append(term) }
+        }
+        var importedVocab = 0
+        var skipped = 0
+        for term in vocabulary {
+            let key = term.lowercased()
+            guard !seenVocab.contains(key) else { continue }
+            if vocabList.count < Self.maximumVocabularyTerms {
+                seenVocab.insert(key)
+                vocabList.append(term)
+                importedVocab += 1
+            } else {
+                skipped += 1
+            }
+        }
+
+        var mergedRules = DictationTextRules.canonical(storedReplacements)
+        var importedRules = 0
+        for rule in replacements {
+            let exists = mergedRules.contains {
+                $0.trigger.compare(rule.trigger, options: [.caseInsensitive]) == .orderedSame
+            }
+            guard !exists else { continue }
+            if mergedRules.count < Self.maximumReplacements {
+                mergedRules.append(rule)
+                importedRules += 1
+            } else {
+                skipped += 1
+            }
+        }
+        return MergeResult(
+            vocabulary: vocabList.joined(separator: ", "),
+            replacements: DictationTextRules.canonical(mergedRules),
+            importedVocabularyCount: importedVocab,
+            importedReplacementCount: importedRules,
+            skippedAtLimitCount: skipped)
+    }
+
+    private struct RawPayload: Decodable {
+        let version: Int
+        let vocabulary: [String]?
+        let replacements: [DictationReplacement]?
+    }
+
+    private static func canonicalVocabulary(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for term in raw {
+            let cleaned = term.precomposedStringWithCanonicalMapping
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty,
+                  cleaned.count <= maximumVocabularyTermCharacters,
+                  !cleaned.contains(","),
+                  !cleaned.contains(where: \.isNewline),
+                  isAllowedVocabularyTerm(cleaned),
+                  seen.insert(cleaned.lowercased()).inserted else { continue }
+            result.append(cleaned)
+            if result.count >= maximumVocabularyTerms { break }
+        }
+        return result
+    }
+
+    private static func canonicalReplacements(_ raw: [DictationReplacement]) -> [DictationReplacement] {
+        let filtered = raw.compactMap { rule -> DictationReplacement? in
+            let trigger = rule.trigger.precomposedStringWithCanonicalMapping
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let replacement = rule.replacement.precomposedStringWithCanonicalMapping
+            guard !trigger.isEmpty,
+                  !replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !trigger.contains(where: \.isNewline),
+                  trigger.count <= maximumTriggerCharacters,
+                  replacement.count <= maximumReplacementCharacters else { return nil }
+            return DictationReplacement(trigger: trigger, replacement: replacement)
+        }
+        return Array(DictationTextRules.canonical(filtered).prefix(maximumReplacements))
+    }
+
+    private static func isAllowedVocabularyTerm(_ term: String) -> Bool {
+        let hasAlphanumeric = term.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
+        let hasControl = term.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        return hasAlphanumeric && !hasControl
+    }
+}
