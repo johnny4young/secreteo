@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎓 **Faster accent learning**: edits made up to about 13 seconds after a paste still offer **Always write**, spoken corrections match across pause punctuation and accents, confirmed accent corrections join Personal Vocabulary, Text Replacements accepts comma-separated heard variants, and History › Teach Replacement shows up to 24 quick-pick words.
 - 🌐 **Spoken URLs and accent-aware Polish**: Clean and Polish assemble spoken web addresses and paths in English and Spanish (`https dos puntos slash slash github dot com slash secreteo` → `https://github.com/secreteo`), Personal Vocabulary joins spoken-dot and accented split terms (`node dot js` → `Node.js`, `guit hub` → `GitHub`), and Polish and Rewrite share short learned replacement pairs with Apple Intelligence and Ollama as accent hints.
 - 📝 **Add several vocabulary terms at once**: pasting comma or line separated terms into Personal Vocabulary adds each one and updates the casing of a term you already have.
 - 🧠 **Automatic Lightweight memory on 8 GB Macs**: Macs with 8 GB of memory now default to the Lightweight model memory profile so speech weights release quickly when idle (explicit choices in Settings still win).

@@ -14,7 +14,8 @@ struct DictationInsertion {
     let isIntact: () -> Bool
     /// Replaces `range` (relative to the insertion) and confirms it; nil when the field refused.
     let edit: (_ range: NSRange, _ replacement: String) async -> DictationInsertion?
-    /// Reads back ONLY the pinned span if the user edited strictly inside it; nil otherwise.
+    /// Reads back ONLY the pinned span: the inserted text while untouched, the edit when the
+    /// user edited strictly inside it, nil when it cannot be read or verified.
     var readEditedSpan: () -> String? = { nil }
 
     func isFresh(at now: Date) -> Bool { now.timeIntervalSince(insertedAt) < Self.lifetime }
@@ -190,8 +191,9 @@ extension DictationInsertion {
                 guard validate() == nil, holds(span, suffix), validate() == nil else { return nil }
             }
             guard let observed = Self.validatedRead(
-                NSRange(location: range.location, length: editedLength), readback: readback, validate: validate),
-                  observed != originalText else { return nil }
+                NSRange(location: range.location, length: editedLength), readback: readback, validate: validate)
+            else { return nil }
+            if observed == originalText { return observed }
             // With nothing around the span, a fully retyped field is a new message, not a correction.
             if prefixLength == 0, suffixLength == 0, !Self.sharesEdgeWord(observed, originalText) { return nil }
             if prefixLength > 0, prefix.allSatisfy(\.isWhitespace),

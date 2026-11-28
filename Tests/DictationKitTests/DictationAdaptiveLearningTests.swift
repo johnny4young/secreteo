@@ -239,4 +239,75 @@ struct DictationAdaptiveLearningTests {
         #expect(DictationVocabularyNormalizer.applying(
             vocab, to: "guit hub and node dot js", lexicon: missing) == "guit hub and Node.js")
     }
+
+    @Test
+    func batchHeardTriggersAddAndDeduplicateCleanly() {
+        let initial = [DictationReplacement(trigger: "fase api", replacement: "OldAPI")]
+        let updated = DictationTextRules.adding(
+            heardInput: "fase API, fases. PI, fats spi, , FASES. PI",
+            as: "FastAPI",
+            into: initial)
+        #expect(updated == [
+            DictationReplacement(trigger: "fase API", replacement: "FastAPI"),
+            DictationReplacement(trigger: "fats spi", replacement: "FastAPI"),
+            DictationReplacement(trigger: "FASES. PI", replacement: "FastAPI")
+        ])
+        #expect(DictationTextRules.adding(heardInput: " , , ", as: "FastAPI", into: initial) == initial)
+        // Pasting a single pause-comma phrase ("no, JS") never splits "no" into a standalone trigger.
+        #expect(DictationTextRules.parseHeardTriggers("no, JS") == ["no, JS"])
+        #expect(DictationTextRules.parseHeardTriggers("no, JS; no. JS") == ["no, JS", "no. JS"])
+        #expect(DictationTextRules.parseHeardTriggers("no, JS, node js") == ["no, JS, node js"])
+        #expect(DictationTextRules.parseHeardTriggers("fases, PI") == ["fases, PI"])
+    }
+
+    @Test
+    func learnedAccentTermsMergeIntoVocabularyWhileExcludingSnippetsProseAndPII() {
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "fase API", replacement: "FastAPI", into: "Secreteo") == "Secreteo, FastAPI")
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "no JS", replacement: "Node.js", into: "Secreteo") == "Secreteo, Node.js")
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "macos", replacement: "macOS", into: "Secreteo") == "Secreteo, macOS")
+        // Updates existing casing and diacritics in place without duplicating or clobbering brand case.
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "fase API", replacement: "FastAPI", into: "fastapi, Secreteo") == "FastAPI, Secreteo")
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "pokemon", replacement: "Pokémon", into: "Pokemon, Secreteo") == "Pokémon, Secreteo")
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "ios", replacement: "IOS", into: "iOS, Secreteo") == nil)
+        // Accent-distinct entries the Settings list shows separately both survive a merge.
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "fase API", replacement: "FastAPI", into: "Peña, Pena") == "Peña, Pena, FastAPI")
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "fase API", replacement: "FastAPI", into: "FastAPI, Secreteo") == nil)
+
+        // Respects maximumTerms (100) for new additions.
+        let fullVocab = (1...100).map { "Term\($0)" }.joined(separator: ", ")
+        #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: "fase API", replacement: "FastAPI", into: fullVocab) == nil)
+
+        // Plain prose, accented lowercase words, contractions, sentence-initial typos, snippets, and PII stay out.
+        for (heard, replacement) in [
+            ("baca", "vaca"),
+            ("mas", "más"),
+            ("cancion", "canción"),
+            ("dont", "don't"),
+            ("hello", "hello."),
+            ("Recieve", "Receive"),
+            ("my signoff", "Best regards,\nJohnny"),
+            ("my sig", "Best regards"),
+            ("omw", "On my way"),
+            ("Friday", "Monday"),
+            ("123 45 6789", "123.45.6789"),
+            ("192 168 1 1", "192.168.1.1"),
+            ("ab12-cd34-ef56", "AB12-CD34-EF56"),
+            ("ghp9f8a7b6c5d4e", "Ghp9f8a7b6c5d4e"),
+            ("api key", "sk_live_9f8a7b6c5d4e3f2a1b"),
+            ("my ssn", "123-45-6789")
+        ] {
+            #expect(DictationVocabularyNormalizer.mergingLearnedTerm(
+                trigger: heard, replacement: replacement, into: "Secreteo") == nil,
+                "must not add \(replacement)")
+        }
+    }
 }

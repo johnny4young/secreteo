@@ -397,16 +397,18 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(app.revealInSettings(trigger, tab: .text))
 
         trigger.click()
-        trigger.typeText("portabos\r")
+        trigger.typeText("portabos, portavos, portavoz app\r")
         app.typeText("Portavoz\r")
 
-        let remove = app.control(withIdentifier: "settings-dictation-dict-remove")
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        let removeButtons = app.descendants(matching: .any).matching(identifier: "settings-dictation-dict-remove")
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { removeButtons.count == 3 })
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-dict-add-heard").exists)
+        attachScreenshot(named: "pr-settings-text-replacements")
 
-        remove.click()
-
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !remove.exists })
+        for remaining in [2, 1, 0] {
+            removeButtons.element(boundBy: 0).click()
+            XCTAssertTrue(waitForUITestCondition(timeout: 5) { removeButtons.count == remaining })
+        }
     }
 
     func testAVocabularyTermCanBeRemoved() throws {

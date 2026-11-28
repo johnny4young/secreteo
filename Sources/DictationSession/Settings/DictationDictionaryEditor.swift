@@ -40,7 +40,7 @@ struct DictationDictionaryEditor: View {
                         .frame(minWidth: 112, maxWidth: 138)
                         .focused($focusedField, equals: .replacement)
                         .onSubmit {
-                            guard !trimmedTrigger.isEmpty, !trimmedReplacement.isEmpty else { return }
+                            guard !parsedTriggers.isEmpty, !trimmedReplacement.isEmpty else { return }
                             add()
                             focusedField = .trigger
                         }
@@ -53,7 +53,7 @@ struct DictationDictionaryEditor: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 3)
-                    .disabled(trimmedTrigger.isEmpty || trimmedReplacement.isEmpty)
+                    .disabled(parsedTriggers.isEmpty || trimmedReplacement.isEmpty)
                     .accessibilityLabel(L10n.text("Add Replacement"))
                     .accessibilityIdentifier("settings-dictation-dict-add")
                 }
@@ -66,47 +66,69 @@ struct DictationDictionaryEditor: View {
         }
     }
 
+    @ViewBuilder
     private func termRow(_ term: DictationTerm) -> some View {
         let label = replacementSummary(term.replacement)
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            ForEach(term.heard, id: \.self) { heard in
-                HStack(spacing: 2) {
-                    Text(heard)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                    Button {
-                        remove(heard)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+        if term.heard.count <= 1 {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let heard = term.heard.first { heardChip(heard) }
+                replacementTail(term, label: label)
+            }
+            .font(.callout)
+        } else {
+            VStack(alignment: .trailing, spacing: 3) {
+                TrailingFlowLayout(spacing: 6) {
+                    ForEach(term.heard, id: \.self) { heard in
+                        heardChip(heard)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.format("Remove “%@”", heard))
-                    .accessibilityIdentifier("settings-dictation-dict-remove")
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    replacementTail(term, label: label)
                 }
             }
-            Image(systemName: "arrow.right")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            Text(term.replacement)
-                .fontWeight(.medium)
-                .lineLimit(4)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            .font(.callout)
+        }
+    }
+
+    private func heardChip(_ heard: String) -> some View {
+        HStack(spacing: 2) {
+            Text(heard)
+                .lineLimit(1)
+                .truncationMode(.tail)
             Button {
-                newReplacement = term.replacement
-                newTrigger = ""
-                focusedField = .trigger
+                remove(heard)
             } label: {
-                Image(systemName: "plus.circle")
+                Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help(L10n.format("Add another way “%@” is heard", label))
-            .accessibilityLabel(L10n.format("Add another way “%@” is heard", label))
-            .accessibilityIdentifier("settings-dictation-dict-add-heard")
+            .accessibilityLabel(L10n.format("Remove “%@”", heard))
+            .accessibilityIdentifier("settings-dictation-dict-remove")
         }
-        .font(.callout)
+    }
+
+    @ViewBuilder
+    private func replacementTail(_ term: DictationTerm, label: String) -> some View {
+        Image(systemName: "arrow.right")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+        Text(term.replacement)
+            .fontWeight(.medium)
+            .lineLimit(4)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        Button {
+            newReplacement = term.replacement
+            newTrigger = ""
+            focusedField = .trigger
+        } label: {
+            Image(systemName: "plus.circle")
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .help(L10n.format("Add another way “%@” is heard", label))
+        .accessibilityLabel(L10n.format("Add another way “%@” is heard", label))
+        .accessibilityIdentifier("settings-dictation-dict-add-heard")
     }
 
     private func replacementSummary(_ replacement: String) -> String {
@@ -118,8 +140,8 @@ struct DictationDictionaryEditor: View {
         return lines.count > 1 ? first + "…" : first
     }
 
-    private var trimmedTrigger: String {
-        newTrigger.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var parsedTriggers: [String] {
+        DictationTextRules.parseHeardTriggers(newTrigger)
     }
 
     private var trimmedReplacement: String {
@@ -127,14 +149,8 @@ struct DictationDictionaryEditor: View {
     }
 
     private func add() {
-        let rule = DictationReplacement(
-            trigger: trimmedTrigger, replacement: trimmedReplacement)
-        guard !rule.trigger.isEmpty, !rule.replacement.isEmpty else { return }
-        // Re-adding an existing trigger updates it instead of stacking a
-        // dead duplicate the matcher would never reach.
-        persist(rules.filter {
-            $0.trigger.compare(rule.trigger, options: [.caseInsensitive]) != .orderedSame
-        } + [rule])
+        guard !parsedTriggers.isEmpty, !trimmedReplacement.isEmpty else { return }
+        persist(DictationTextRules.adding(heardInput: newTrigger, as: trimmedReplacement, into: rules))
         newTrigger = ""
         newReplacement = ""
     }
@@ -145,5 +161,63 @@ struct DictationDictionaryEditor: View {
 
     private func persist(_ rules: [DictationReplacement]) {
         stored = DictationTextRules.encode(rules)
+    }
+}
+
+/// Wraps grouped heard-form chips right-aligned so adding several variants never overflows Settings.
+private struct TrailingFlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        let rows = layoutRows(maxWidth: maxWidth, subviews: subviews)
+        let width = min(rows.map(\.width).max() ?? 0, maxWidth)
+        let height = rows.enumerated().reduce(CGFloat(0)) { total, entry in
+            total + entry.element.height + (entry.offset > 0 ? spacing : 0)
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let rows = layoutRows(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in rows {
+            var x = max(bounds.minX, bounds.maxX - min(row.width, bounds.width))
+            for item in row.items {
+                let clampedWidth = min(item.size.width, bounds.width)
+                let size = CGSize(width: clampedWidth, height: item.size.height)
+                item.subview.place(
+                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var items: [(subview: LayoutSubview, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func layoutRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        let itemProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        var rows: [Row] = []
+        var current = Row()
+        for subview in subviews {
+            let measured = subview.sizeThatFits(itemProposal)
+            let size = CGSize(width: min(measured.width, maxWidth), height: measured.height)
+            let needed = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.items.isEmpty, needed > maxWidth {
+                rows.append(current)
+                current = Row()
+            }
+            current.width = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.items.append((subview, size))
+        }
+        if !current.items.isEmpty { rows.append(current) }
+        return rows
     }
 }

@@ -47,4 +47,39 @@ public extension DictationTextRules {
         guard !current.contains(where: { isSameTrigger($0) && $0.replacement == spelling }) else { return nil }
         return current.filter { !isSameTrigger($0) } + [DictationReplacement(trigger: trigger, replacement: spelling)]
     }
+
+    /// Splits a batch "Heard" input (semicolon, newline, or comma-separated) into clean
+    /// non-empty triggers while keeping a pasted pause-comma phrase like "no, JS" or "fases, PI"
+    /// intact: a fragment of two characters or fewer would become a trigger that fires everywhere.
+    static func parseHeardTriggers(_ raw: String) -> [String] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        if trimmed.contains(";") || trimmed.contains(where: \.isNewline) {
+            return trimmed.split(whereSeparator: { $0 == ";" || $0.isNewline })
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        let commaParts = trimmed.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard commaParts.count > 1 else { return commaParts }
+        return commaParts.contains(where: { $0.count <= 2 }) ? [trimmed] : commaParts
+    }
+
+    /// Adds one or more comma-separated heard triggers pointing to `replacement`, updating any
+    /// matching trigger in place so batch variants never stack dead duplicates.
+    static func adding(
+        heardInput: String, as replacement: String, into rules: [DictationReplacement]
+    ) -> [DictationReplacement] {
+        let triggers = parseHeardTriggers(heardInput)
+        let trimmedReplacement = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !triggers.isEmpty, !trimmedReplacement.isEmpty else { return canonical(rules) }
+        var updated = canonical(rules)
+        for trigger in triggers {
+            updated = updated.filter {
+                $0.trigger.compare(trigger, options: [.caseInsensitive]) != .orderedSame
+            } + [DictationReplacement(trigger: trigger, replacement: trimmedReplacement)]
+        }
+        return canonical(updated)
+    }
 }
