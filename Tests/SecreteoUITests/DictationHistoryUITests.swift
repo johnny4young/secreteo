@@ -60,6 +60,7 @@ final class DictationHistoryUITests: SecreteoUITestCase {
         XCTAssertTrue(teachReplacement.waitForStableFrame(timeout: 5))
         let teachSave = app.buttons["dictation-history-teach-save"]
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { teachSave.isEnabled })
+        attachScreenshot(named: "pr-history-teach-popover")
         teachSave.click()
         XCTAssertTrue(teachHeard.waitForDisappearance(timeout: 5))
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { (teachButton.value as? String) == "Saved" })

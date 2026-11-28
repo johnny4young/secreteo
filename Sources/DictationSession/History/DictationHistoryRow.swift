@@ -285,14 +285,17 @@ private struct DictationHistoryTeachPopover: View {
 
     private enum Field { case heard, replacement }
 
+    private static let outerChipPunctuation = CharacterSet(
+        charactersIn: ".,;:!?()[]{}\"'“”‘’«»¡¿…")
+
     private var words: [String] {
         var seen = Set<String>()
         var result: [String] = []
         for raw in sourceText.split(whereSeparator: \.isWhitespace) {
-            let token = raw.trimmingCharacters(in: .punctuationCharacters)
+            let token = raw.trimmingCharacters(in: Self.outerChipPunctuation)
             guard !token.isEmpty, seen.insert(token.lowercased()).inserted else { continue }
             result.append(token)
-            if result.count >= 12 { break }
+            if result.count >= 24 { break }
         }
         return result
     }
@@ -306,7 +309,7 @@ private struct DictationHistoryTeachPopover: View {
             Text("Teach Replacement")
                 .font(.headline)
             if !words.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal, showsIndicators: true) {
                     HStack(spacing: 6) {
                         ForEach(Array(words.enumerated()), id: \.offset) { chipIndex, word in
                             Button(word) { appendHeard(word) }
@@ -330,9 +333,9 @@ private struct DictationHistoryTeachPopover: View {
                 .accessibilityLabel(L10n.text("Type Instead"))
                 .accessibilityIdentifier("dictation-history-teach-replacement")
             if !vocabulary.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal, showsIndicators: true) {
                     HStack(spacing: 6) {
-                        ForEach(Array(vocabulary.prefix(12).enumerated()), id: \.offset) { chipIndex, term in
+                        ForEach(Array(vocabulary.prefix(24).enumerated()), id: \.offset) { chipIndex, term in
                             Button(term) { replacement = term }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)

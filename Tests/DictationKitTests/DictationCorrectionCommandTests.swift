@@ -36,4 +36,51 @@ struct DictationCorrectionCommandTests {
         #expect(DictationCorrectionCommand.deleteLast.edit(in: inserted)?.range
             == NSRange(location: 0, length: inserted.utf16.count))
     }
+
+    @Test
+    func spokenCorrectionsMatchAcrossPausePunctuationAccentsAndPreserveBrandCasing() {
+        let paused = "🚀 Desplegar fases. PI y no, JS en Macos."
+        let fastEdit = DictationCorrectionCommand.replace("fases PI", with: "FastAPI").edit(in: paused)
+        #expect(fastEdit?.range == (paused as NSString).range(of: "fases. PI"))
+        #expect(fastEdit?.replacement == "FastAPI")
+
+        let nodeEdit = DictationCorrectionCommand.replace("no JS", with: "Node.js").edit(in: paused)
+        #expect(nodeEdit?.range == (paused as NSString).range(of: "no, JS"))
+        #expect(nodeEdit?.replacement == "Node.js")
+
+        // Brand camelCase and dotted domains keep their explicit casing even when replacing a capitalized word.
+        let macEdit = DictationCorrectionCommand.replace("macos", with: "macOS").edit(in: paused)
+        #expect(macEdit?.range == (paused as NSString).range(of: "Macos"))
+        #expect(macEdit?.replacement == "macOS")
+
+        let domainEdit = DictationCorrectionCommand.replace("Macos", with: "github.com").edit(in: paused)
+        #expect(domainEdit?.replacement == "github.com")
+
+        // Diacritic-insensitive fallback preserves exact UTF-16 range after emoji surrogates.
+        let accented = "📝 Habla con José mañana."
+        let accentEdit = DictationCorrectionCommand.replace("Jose", with: "Johnny").edit(in: accented)
+        #expect(accentEdit?.range == (accented as NSString).range(of: "José"))
+        #expect(accentEdit?.replacement == "Johnny")
+
+        // Decomposed NFD combining marks match whole graphemes without leaving orphaned marks.
+        let decomposed = "Habla con Jose\u{0301} y Pen\u{0303}a hoy."
+        let nfdJose = DictationCorrectionCommand.replace("Jose", with: "Johnny").edit(in: decomposed)
+        #expect(nfdJose?.range == (decomposed as NSString).range(of: "Jose\u{0301}"))
+        let nfdPena = DictationCorrectionCommand.replace("Pena", with: "Juan").edit(in: decomposed)
+        #expect(nfdPena?.range == (decomposed as NSString).range(of: "Pen\u{0303}a"))
+        let nfcTargetOnNfd = DictationCorrectionCommand.replace("José", with: "Johnny").edit(in: decomposed)
+        #expect(nfcTargetOnNfd?.range == (decomposed as NSString).range(of: "Jose\u{0301}"))
+
+        // Symbol-bearing targets must never fall back to stripping symbols.
+        let prose = "We use C with 100 items and foo, bar works."
+        #expect(DictationCorrectionCommand.replace("C++", with: "Rust").edit(in: prose) == nil)
+        #expect(DictationCorrectionCommand.replace("C#", with: "Rust").edit(in: prose) == nil)
+        #expect(DictationCorrectionCommand.replace("$100", with: "$200").edit(in: prose) == nil)
+        #expect(DictationCorrectionCommand.replace("foo-bar", with: "baz").edit(in: prose) == nil)
+
+        // Multi-word sentence-initial replacement with later uppercase still capitalizes its first word.
+        let sentence = "Friday looks good."
+        let multi = DictationCorrectionCommand.replace("Friday", with: "next Monday").edit(in: sentence)
+        #expect(multi?.replacement == "Next Monday")
+    }
 }

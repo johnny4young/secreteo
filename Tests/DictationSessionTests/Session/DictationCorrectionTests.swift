@@ -245,6 +245,8 @@ struct DictationCorrectionDeliveryTests {
         let saved = DictationTextRules.decode(
             replacements: first.defaults.string(forKey: DictationController.replacementsKey) ?? "")
         #expect(saved == [DictationReplacement(trigger: "fase api", replacement: "FastAPI")])
+        #expect(DictationVocabularyNormalizer.parse(
+            first.defaults.string(forKey: DictationController.vocabularyKey) ?? "") == ["FastAPI"])
 
         editedSpan = nil
         let next = DictationControllerHarness(text: "ship fase api now", controller: first.controller)
@@ -445,5 +447,150 @@ struct DictationCorrectionDeliveryTests {
         let saved = DictationTextRules.decode(
             replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
         #expect(saved == [DictationReplacement(trigger: "fase API", replacement: "FastAPI")])
+
+        // Learning a new accent term from History also adds it to Personal Vocabulary; snippets stay out.
+        #expect(feature.learnReplacement(heard: "no JS", as: "Node.js"))
+        #expect(feature.learnReplacement(heard: "my sig", as: "Best regards"))
+        #expect(feature.customVocabularyTerms == ["FastAPI", "Secreteo", "Node.js"])
+    }
+
+    @Test
+    func postPasteEditLearningCatchesLaterAndSettlingEditsAcrossCheckpoints() async throws {
+        let receiver = DictationFixtureReceiver()
+        let harness = DictationControllerHarness(text: "deploy fase api today")
+        defer { harness.controller.cancel() }
+        harness.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
+        // Checkpoint 1: unchanged -> Checkpoint 2: mid-typing -> Checkpoint 3: settled fix.
+        var reads = [
+            "deploy fase api today",
+            "deploy Fas today",
+            "deploy Fast today",
+            "deploy FastAPI today",
+            "deploy FastAPI today"
+        ]
+        var observedDelays: [Duration] = []
+        var deps = dependencies(harness, receiver: receiver)
+        deps.waitForEditLearning = { delay in observedDelays.append(delay) }
+        deps.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
+            destination.lastInsertion = {
+                DictationInsertion(
+                    text: "deploy fase api today", insertedAt: harness.now, isIntact: { false },
+                    edit: { _, _ in nil }, readEditedSpan: { reads.isEmpty ? nil : reads.removeFirst() })
+            }
+            return destination
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { harness.controller.learnableCorrection != nil }
+
+        #expect(observedDelays == [
+            DictationEditLearning.observationDelays[0],
+            DictationEditLearning.observationDelays[1],
+            DictationEditLearning.settleDelay,
+            DictationEditLearning.observationDelays[2],
+            DictationEditLearning.settleDelay
+        ])
+        #expect(harness.controller.learnableCorrection?.rule
+            == DictationReplacement(trigger: "fase api", replacement: "FastAPI"))
+    }
+
+    @Test
+    func spokenCorrectionMatchesPausedTargetAndNormalizesReplacementWithVocabulary() async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "Desplegar fases. PI hoy.")
+        defer { first.controller.cancel() }
+        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        first.defaults.set("FastAPI, Node.js", forKey: DictationController.vocabularyKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        #expect(receiver.text == "Desplegar fases. PI hoy.")
+
+        let command = DictationControllerHarness(
+            text: "cambia fases PI por fast api", controller: first.controller)
+        var cmdDeps = dependencies(command, receiver: receiver)
+        cmdDeps.defaults = first.defaults
+        command.controller.toggle(using: cmdDeps)
+        try await eventually { command.controller.partialText == command.text }
+        command.now = command.now.addingTimeInterval(1)
+        command.controller.toggle(using: cmdDeps)
+        try await eventually { receiver.text == "Desplegar FastAPI hoy." }
+        #expect(command.controller.learnableCorrection?.rule
+            == DictationReplacement(trigger: "fases PI", replacement: "FastAPI"))
+    }
+
+    @Test
+    func postPasteEditLearningSurvivesDeletePauseAbortsOnEmptyAndRespectsCancel() async throws {
+        let receiver = DictationFixtureReceiver()
+        let harness = DictationControllerHarness(text: "deploy fase api today")
+        defer { harness.controller.cancel() }
+        harness.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
+        // Checkpoint 1: user deleted "fase api" and paused -> Checkpoint 2: typed "FastAPI" and settled.
+        var reads = [
+            "deploy today",
+            "deploy today",
+            "deploy FastAPI today",
+            "deploy FastAPI today"
+        ]
+        var deps = dependencies(harness, receiver: receiver)
+        deps.waitForEditLearning = { _ in }
+        deps.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
+            destination.lastInsertion = {
+                DictationInsertion(
+                    text: "deploy fase api today", insertedAt: harness.now, isIntact: { false },
+                    edit: { _, _ in nil }, readEditedSpan: { reads.isEmpty ? nil : reads.removeFirst() })
+            }
+            return destination
+        }
+        try await dictate(harness, deps)
+        try await eventually { harness.controller.learnableCorrection != nil }
+        #expect(harness.controller.learnableCorrection?.rule
+            == DictationReplacement(trigger: "fase api", replacement: "FastAPI"))
+
+        // Empty composer at checkpoint 1 (user submitted the message) stops observing immediately.
+        var emptyReads = ["", "Winter2026", "Winter2026"]
+        let second = DictationControllerHarness(text: "deploy")
+        defer { second.controller.cancel() }
+        second.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        second.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
+        var emptyDeps = dependencies(second, receiver: receiver)
+        emptyDeps.waitForEditLearning = { _ in }
+        emptyDeps.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
+            destination.lastInsertion = {
+                DictationInsertion(
+                    text: "deploy", insertedAt: second.now, isIntact: { false },
+                    edit: { _, _ in nil }, readEditedSpan: { emptyReads.isEmpty ? nil : emptyReads.removeFirst() })
+            }
+            return destination
+        }
+        try await dictate(second, emptyDeps)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(second.controller.learnableCorrection == nil)
+        #expect(emptyReads == ["Winter2026", "Winter2026"], "Cleared field must stop before reading later text")
+
+        // Cancelling mid-checkpoint with a non-throwing wait never offers a stale correction.
+        let third = DictationControllerHarness(text: "deploy fase api today")
+        defer { third.controller.cancel() }
+        third.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        third.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
+        var thirdDeps = dependencies(third, receiver: receiver)
+        thirdDeps.waitForEditLearning = { _ in
+            third.controller.cancelEditLearning()
+        }
+        thirdDeps.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
+            destination.lastInsertion = {
+                DictationInsertion(
+                    text: "deploy fase api today", insertedAt: third.now, isIntact: { false },
+                    edit: { _, _ in nil }, readEditedSpan: { "deploy FastAPI today" })
+            }
+            return destination
+        }
+        try await dictate(third, thirdDeps)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(third.controller.learnableCorrection == nil)
     }
 }

@@ -5,7 +5,7 @@ import Foundation
 /// (which does not accept a vocabulary prompt), while protecting URLs, emails,
 /// paths, explicit replacement triggers, and real English/Spanish dictionary words.
 public enum DictationVocabularyNormalizer {
-    private static let maximumTerms = 100
+    static let maximumTerms = 100
     private static let minimumCompoundLength = 5
     private static let minimumFuzzyLength = 6
     private static let minimumJoinedPunctuatedLength = 4
@@ -421,13 +421,13 @@ public enum DictationVocabularyNormalizer {
             followedByHyphen: followedByHyphen)
     }
 
-    private static func splitAlphanumeric(_ text: String) -> [String] {
+    static func splitAlphanumeric(_ text: String) -> [String] {
         guard let tokenExpression else { return [] }
         return tokenExpression.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
     }
 
-    private static func fold(_ text: String) -> String {
+    static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 }
@@ -536,49 +536,6 @@ extension DictationVocabularyNormalizer {
         return (a == "g" && b == "j") || (a == "j" && b == "g")
     }
 
-    /// True when a single-line replacement pair looks like a phonetic/accent correction
-    /// rather than a snippet, abbreviation, secret, or prompt-injection sentence.
-    public static func isLikelyAccentCorrection(trigger: String, replacement: String) -> Bool {
-        let triggerWords = trigger.split(whereSeparator: \.isWhitespace)
-        let replacementWords = replacement.split(whereSeparator: \.isWhitespace)
-        guard !triggerWords.isEmpty, triggerWords.count <= 3,
-              !replacementWords.isEmpty, replacementWords.count <= 3 else { return false }
-        if looksLikeSecretOrNumericPII(trigger) || looksLikeSecretOrNumericPII(replacement) {
-            return false
-        }
-        let foldedTrigger = splitAlphanumeric(trigger).map(fold).joined()
-        let foldedReplacement = splitAlphanumeric(replacement).map(fold).joined()
-        guard foldedTrigger.count >= 3, foldedReplacement.count >= 3,
-              foldedTrigger != foldedReplacement else { return false }
-        let minLen = min(foldedTrigger.count, foldedReplacement.count)
-        let maxLen = max(foldedTrigger.count, foldedReplacement.count)
-        guard minLen * 2 >= maxLen else { return false }
-        let triggerKey = bilingualPhoneticKey(foldedTrigger)
-        let replacementKey = bilingualPhoneticKey(foldedReplacement)
-        guard phoneticInitialsCompatible(
-            foldedTrigger, foldedReplacement, tokenKey: triggerKey, entryKey: replacementKey) else {
-            return false
-        }
-        if sharedPrefixLength(foldedTrigger, foldedReplacement) >= 4 { return true }
-        let charLimit = max(2, (maxLen + 1) / 2)
-        let keyLimit = max(2, max(triggerKey.count, replacementKey.count) / 2)
-        return damerauLevenshteinDistance(foldedTrigger, foldedReplacement, limit: charLimit) <= charLimit
-            && damerauLevenshteinDistance(triggerKey, replacementKey, limit: keyLimit) <= keyLimit
-    }
-
-    private static func looksLikeSecretOrNumericPII(_ value: String) -> Bool {
-        if value.filter(\.isNumber).count >= 3 { return true }
-        if value.hasPrefix("+"), value.contains(where: \.isNumber) { return true }
-        if value.contains("_"), value.contains(where: \.isNumber) || !value.contains(" ") && value.count >= 12 {
-            return true
-        }
-        return false
-    }
-
-    private static func sharedPrefixLength(_ lhs: String, _ rhs: String) -> Int {
-        zip(lhs, rhs).prefix(while: { $0 == $1 }).count
-    }
-
     private static func bestStructuredMatch(for joined: String, in pool: [Entry]) -> Entry? {
         let exact = pool.filter { $0.foldedJoined == joined }
         if exact.count == 1 { return exact.first }
@@ -606,103 +563,5 @@ extension DictationVocabularyNormalizer {
         guard second.count >= 2, second == second.uppercased(), second.allSatisfy(\.isLetter) else { return false }
         let suffix = String(spelling.reversed().prefix(while: \.isUppercase).reversed())
         return suffix.count >= 2 && suffix == second
-    }
-
-    /// Bilingual Spanish/English phonetic key for accented mishearings
-    /// (e.g. "cubernetis" -> Kubernetes, "kognosus" -> Cognosos, "sekretio" -> Secreteo).
-    static func bilingualPhoneticKey(_ folded: String) -> String {
-        let chars = Array(folded)
-        var result: [Character] = []
-        var index = 0
-        while index < chars.count {
-            let ch = chars[index]
-            let next: Character? = index + 1 < chars.count ? chars[index + 1] : nil
-            let third: Character? = index + 2 < chars.count ? chars[index + 2] : nil
-            if ch == "s", next == "c", third == "h" {
-                if result.last != "s" { result.append("s") }
-                result.append("k")
-                index += 3
-                continue
-            }
-            let mapped: Character?
-            if ch == "p", next == "h" {
-                mapped = "f"; index += 2
-            } else if ch == "q", next == "u" {
-                mapped = "k"; index += 2
-            } else if ch == "c", next == "k" {
-                mapped = "k"; index += 2
-            } else if ch == "g", next == "u", third == "e" || third == "i" || third == "y" {
-                mapped = "j"; index += 2
-            } else if ch == "l", next == "l" {
-                mapped = "i"; index += 2
-            } else if next == "h", ch == "c" || ch == "s" {
-                mapped = "x"; index += 2
-            } else {
-                mapped = mapPhoneticChar(ch, next: next)
-                index += 1
-            }
-            if let mapped, result.last != mapped { result.append(mapped) }
-        }
-        return String(result)
-    }
-
-    private static func mapPhoneticChar(_ ch: Character, next: Character?) -> Character? {
-        switch ch {
-        case "h": return nil
-        case "c": return (next == "e" || next == "i" || next == "y") ? "s" : "k"
-        case "q": return "k"
-        case "g": return (next == "e" || next == "i" || next == "y") ? "j" : "g"
-        case "v": return "b"
-        case "z": return "s"
-        case "w": return "u"
-        case "e", "i", "y": return "i"
-        case "o", "u": return "u"
-        default: return ch
-        }
-    }
-
-    static func phoneticInitialsCompatible(
-        _ lhs: String, _ rhs: String, tokenKey: String, entryKey: String
-    ) -> Bool {
-        if initialsCompatible(lhs, rhs) { return true }
-        guard let a = lhs.first, let b = rhs.first,
-              let keyA = tokenKey.first, keyA == entryKey.first else { return false }
-        if a == "h" || b == "h" { return true }
-        let vowelGroups: [Set<Character>] = [["w", "u", "o"], ["e", "i", "y"]]
-        return vowelGroups.contains { $0.contains(a) && $0.contains(b) }
-    }
-
-    static func initialsCompatible(_ lhs: String, _ rhs: String) -> Bool {
-        guard let a = lhs.first, let b = rhs.first else { return false }
-        if a == b { return true }
-        let groups: [Set<Character>] = [["c", "k", "q"], ["f", "p"], ["g", "j"], ["s", "z", "c"], ["b", "v"]]
-        return groups.contains { $0.contains(a) && $0.contains(b) }
-    }
-
-    /// Optimal string alignment distance capped at `limit` (handles substitutions,
-    /// insertions, deletions, and adjacent transpositions).
-    static func damerauLevenshteinDistance(_ lhs: String, _ rhs: String, limit: Int) -> Int {
-        let a = Array(lhs)
-        let b = Array(rhs)
-        if abs(a.count - b.count) > limit { return limit + 1 }
-        if a.isEmpty { return b.count }
-        if b.isEmpty { return a.count }
-        var matrix = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
-        for i in 0...a.count { matrix[i][0] = i }
-        for j in 0...b.count { matrix[0][j] = j }
-        for i in 1...a.count {
-            var rowMin = limit + 1
-            for j in 1...b.count {
-                let cost = a[i - 1] == b[j - 1] ? 0 : 1
-                var best = min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j - 1] + cost)
-                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] {
-                    best = min(best, matrix[i - 2][j - 2] + 1)
-                }
-                matrix[i][j] = best
-                if best < rowMin { rowMin = best }
-            }
-            if rowMin > limit { return limit + 1 }
-        }
-        return matrix[a.count][b.count]
     }
 }

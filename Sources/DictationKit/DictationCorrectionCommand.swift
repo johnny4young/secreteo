@@ -73,15 +73,91 @@ public enum DictationCorrectionCommand: Equatable, Sendable {
     }
 
     private static func lastWholeWord(_ target: String, in text: String) -> NSRange? {
-        let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: target) + "(?![\\p{L}\\p{N}])"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
-        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last?.range
+        let pattern = "(?<![\\p{L}\\p{N}\\p{M}])(?:" + pauseTolerantPattern(for: target) + ")(?![\\p{L}\\p{N}\\p{M}])"
+        if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+           let match = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last {
+            return match.range
+        }
+        return lastFoldedWholeWord(target, in: text)
     }
 
-    /// "Friday" corrected to "monday" keeps the capital the text already had.
+    private static func pauseTolerantPattern(for target: String) -> String {
+        let words = target.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        guard words.count > 1 else { return NSRegularExpression.escapedPattern(for: target) }
+        var pattern = ""
+        for (index, word) in words.enumerated() {
+            pattern += NSRegularExpression.escapedPattern(for: String(word))
+            if index + 1 < words.count {
+                let endsAlphanumeric = word.last.map { $0.isLetter || $0.isNumber } ?? false
+                pattern += endsAlphanumeric ? "[.,]?[ \\t]+" : "[ \\t]+"
+            }
+        }
+        return pattern
+    }
+
+    /// Diacritic-insensitive whole-word fallback returning an exact UTF-16 NSRange in `text`.
+    /// Skips symbol-bearing targets ("C++", "$100", "foo-bar") so symbols are never silently dropped.
+    private static func lastFoldedWholeWord(_ target: String, in text: String) -> NSRange? {
+        guard target.unicodeScalars.allSatisfy({ scalar in
+            CharacterSet.alphanumerics.contains(scalar)
+                || CharacterSet.nonBaseCharacters.contains(scalar)
+                || scalar == " " || scalar == "\t" || scalar == "." || scalar == ","
+        }) else { return nil }
+        guard let tokenRegex = try? NSRegularExpression(pattern: #"[\p{L}\p{N}\p{M}]+"#) else { return nil }
+        let targetTokens = tokenRegex.matches(in: target, range: NSRange(target.startIndex..., in: target))
+            .compactMap { Range($0.range, in: target).map { fold(String(target[$0])) } }
+        guard !targetTokens.isEmpty else { return nil }
+        let textMatches = tokenRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { match -> (range: Range<String.Index>, folded: String)? in
+                guard let range = Range(match.range, in: text) else { return nil }
+                return (range, fold(String(text[range])))
+            }
+        guard textMatches.count >= targetTokens.count else { return nil }
+        let spanCount = targetTokens.count
+        for start in stride(from: textMatches.count - spanCount, through: 0, by: -1) {
+            var matched = true
+            for offset in 0..<spanCount {
+                if textMatches[start + offset].folded != targetTokens[offset] {
+                    matched = false
+                    break
+                }
+                if offset > 0 {
+                    let prevEnd = textMatches[start + offset - 1].range.upperBound
+                    let gap = text[prevEnd..<textMatches[start + offset].range.lowerBound]
+                    if !isPauseGap(gap) {
+                        matched = false
+                        break
+                    }
+                }
+            }
+            if matched {
+                let lower = textMatches[start].range.lowerBound
+                let upper = textMatches[start + spanCount - 1].range.upperBound
+                return NSRange(lower..<upper, in: text)
+            }
+        }
+        return nil
+    }
+
+    private static func isPauseGap(_ gap: Substring) -> Bool {
+        var rest = gap
+        if rest.first == "." || rest.first == "," { rest = rest.dropFirst() }
+        return !rest.isEmpty && rest.allSatisfy { $0 == " " || $0 == "\t" }
+    }
+
+    private static func fold(_ value: String) -> String {
+        value.precomposedStringWithCanonicalMapping
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// "Friday" corrected to "next Monday" capitalizes "Next Monday", while preserving
+    /// explicit brand/dotted casing on the first token ("macOS", "iOS", "github.com").
     private static func matchingCase(of text: String, at range: NSRange, for replacement: String) -> String {
+        let firstToken = replacement.prefix(while: { !$0.isWhitespace })
         guard let swiftRange = Range(range, in: text), let first = text[swiftRange].first, first.isUppercase,
-              let head = replacement.first else { return replacement }
+              let head = replacement.first,
+              !firstToken.dropFirst().contains(where: \.isUppercase),
+              !firstToken.contains(".") else { return replacement }
         return head.uppercased() + replacement.dropFirst()
     }
 

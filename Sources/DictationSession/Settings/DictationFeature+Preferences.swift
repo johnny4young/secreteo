@@ -70,7 +70,13 @@ extension DictationFeature {
         let existing = DictationTextRules.decode(
             replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
         guard let updated = DictationTextRules.learning(heard, as: replacement, into: existing) else { return false }
-        store([DictationController.replacementsKey: DictationTextRules.encode(updated)])
+        var values: [String: Any] = [DictationController.replacementsKey: DictationTextRules.encode(updated)]
+        let currentVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
+        if let updatedVocabulary = DictationVocabularyNormalizer.mergingLearnedTerm(
+            trigger: heard, replacement: replacement, into: currentVocabulary) {
+            values[DictationController.vocabularyKey] = updatedVocabulary
+        }
+        store(values)
         return true
     }
 
