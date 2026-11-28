@@ -56,10 +56,8 @@ extension DictationFeature {
     func makeSelectionRewriteDependencies() -> SelectionRewriteController.Dependencies {
         let defaults = defaults
         let recipes = { DictationTextPreferences.recipes(in: defaults) }
-        let terms = {
-            DictationTextRules.decode(
-                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""
-            ).map(\.replacement)
+        let replacements = {
+            DictationTextRules.decode(replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
         }
         let vocabulary = {
             DictationVocabularyNormalizer.parse(defaults.string(forKey: DictationController.vocabularyKey) ?? "")
@@ -67,7 +65,7 @@ extension DictationFeature {
         var dependencies = usesTemporaryMeetingStore
             ? SelectionRewriteUITestFixture(arguments: launchArguments)
                 .dependencies(admission: dictationAdmission, recipes: recipes)
-            : liveSelectionRewriteDependencies(recipes: recipes, terms: terms, vocabulary: vocabulary)
+            : liveSelectionRewriteDependencies(recipes: recipes, replacements: replacements, vocabulary: vocabulary)
         dependencies.startDictation = { [weak self] in self?.toggleDictation() }
         dependencies.finishDictation = { [weak self] in self?.controller.finishAndInsert() }
         dependencies.isDictating = { [weak self] in self?.controller.isActive ?? false }
@@ -80,21 +78,33 @@ extension DictationFeature {
 
     private func liveSelectionRewriteDependencies(
         recipes: @escaping () -> [DictationRecipe],
-        terms: @escaping () -> [String],
+        replacements: @escaping () -> [DictationReplacement],
         vocabulary: @escaping () -> [String]
     ) -> SelectionRewriteController.Dependencies {
         SelectionRewriteController.Dependencies(
             admission: dictationAdmission,
             capture: { await TextInserter.captureSelection() },
-            polish: { [polisher = dictationPolisher] text, protectedTerms, recipe in
-                let vocab = vocabulary()
-                return await PolishDictation(polisher: polisher, timeout: SelectionRewriteController.timeout)(
-                    text, protectedTerms: protectedTerms, vocabulary: vocab, recipe: recipe)
-            },
+            polish: Self.selectionRewritePolish(
+                polisher: dictationPolisher, replacements: replacements, vocabulary: vocabulary),
             recipes: recipes,
-            protectedTerms: terms,
+            protectedTerms: { replacements().map(\.replacement) },
             copyText: { TextInserter.copy($0) },
             registerKey: { keyCode, onPress in GlobalHotkey(keyCode: keyCode, modifiers: 0, onPress: onPress) })
+    }
+}
+
+extension DictationFeature {
+    /// Rewrite gets the same vocabulary and accent hints as dictation Polish.
+    static func selectionRewritePolish(
+        polisher: any DictationTextPolishing,
+        replacements: @escaping () -> [DictationReplacement],
+        vocabulary: @escaping () -> [String]
+    ) -> (String, [String], String?) async -> DictationPolishOutcome {
+        { text, protectedTerms, recipe in
+            await PolishDictation(polisher: polisher, timeout: SelectionRewriteController.timeout)(
+                text, protectedTerms: protectedTerms, vocabulary: vocabulary(), recipe: recipe,
+                accentCorrections: replacements())
+        }
     }
 }
 

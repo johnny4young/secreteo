@@ -231,7 +231,7 @@ struct DictationAdaptiveLearningTests {
         // Anti-false-positive guards: real English phrases, distinct acronyms, sentence periods, and flat names.
         let safeProse = "the past API, face API, fast app, get hub, open API spec, open api, fast KPI dashboard, "
             + "graph ML pipeline, node TS files, node ts. It is fast. API docs. María no vino just in time. "
-            + "use fast, API and guit, hub."
+            + "use fast, API and guit, hub. La fase API está lista y esta fase API también."
         #expect(DictationVocabularyNormalizer.applying(vocab, to: safeProse, lexicon: lexicon) == safeProse)
 
         // Missing dictionary fails closed on fuzzy split compounds, while spoken-dot exact terms still work.

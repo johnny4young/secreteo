@@ -154,6 +154,16 @@ struct DictationCleanV2Tests {
             candidate: "Vamos a desplegar con Node.js en Kubernetes hoy.",
             protectedTerms: ["Node.js", "Kubernetes"]) == nil)
 
+        // A pause mark after a negating "no" is a real clause end.
+        #expect(DictationPolishFidelity.violation(
+            original: "The answer was no. JS developers disagree with it.",
+            candidate: "The answer was Node.js developers disagree with it.",
+            protectedTerms: ["Node.js"]) == .negation)
+        #expect(DictationPolishFidelity.violation(
+            original: "If I say no, JS breaks the build today.",
+            candidate: "If I say Node.js breaks the build today.",
+            protectedTerms: ["Node.js"]) == .negation)
+
         // Common Spanish/English stopwords after "no" ("no es", "no te") MUST still fail .negation.
         #expect(DictationPolishFidelity.violation(
             original: "Esto no es compatible con node js hoy",

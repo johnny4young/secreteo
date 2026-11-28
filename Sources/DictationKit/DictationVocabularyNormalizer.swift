@@ -454,6 +454,10 @@ extension DictationVocabularyNormalizer {
         return claimed(String(text[span])) ? nil : entry.spelling
     }
 
+    private static let determiners = DictationSpokenDomains.englishDeterminers
+        .union(DictationSpokenDomains.spanishDeterminers)
+        .union(["this", "that", "our", "my", "your", "esta", "este", "esa", "ese", "mi", "tu", "su", "nuestra"])
+
     /// Joins accented 2-token splits of structured terms (e.g. "fase API" -> FastAPI,
     /// "guit hub" -> GitHub, "post gresql" -> PostgreSQL) without crossing sentence periods
     /// or collapsing ordinary two-word phrases.
@@ -472,6 +476,13 @@ extension DictationVocabularyNormalizer {
         let joined = first.folded + second.folded
         guard joined.count >= minimumFuzzyLength else { return nil }
         guard let winner = bestStructuredMatch(for: joined, in: pool) else { return nil }
+        // "la fase API" is a phase of an API: a determined dictionary word keeps its spelling.
+        if start > 0, !winner.foldedJoined.hasPrefix(first.folded),
+           determiners.contains(tokens[start - 1].folded),
+           text[tokens[start - 1].range.upperBound..<first.range.lowerBound].allSatisfy({ $0 == " " }),
+           !isUnknownToBothDictionaries(first, lexicon: lexicon) {
+            return nil
+        }
         guard passesSplitCompoundLexiconGuard(first: first, second: second, winner: winner, lexicon: lexicon)
         else { return nil }
         let span = first.range.lowerBound..<second.range.upperBound

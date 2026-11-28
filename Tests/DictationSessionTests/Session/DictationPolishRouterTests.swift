@@ -195,3 +195,32 @@ private struct ThrowingPolisher: DictationTextPolishing {
     let error: any Error
     func polish(_: String, recipe: String?, vocabulary _: [String]) async throws -> String { throw error }
 }
+
+@MainActor
+final class SelectionRewritePolishTests: XCTestCase {
+    func testSelectionRewriteSendsVocabularyAndAccentCorrections() async {
+        let polisher = RecordingPolisher()
+        let corrections = [DictationReplacement(trigger: "no JS", replacement: "Node.js")]
+        let polish = DictationFeature.selectionRewritePolish(
+            polisher: polisher, replacements: { corrections }, vocabulary: { ["Secreteo"] })
+
+        _ = await polish("we ship Secreteo with Node.js today", ["Node.js"], nil)
+
+        let seen = await polisher.seen
+        XCTAssertEqual(seen?.corrections, corrections)
+        XCTAssertEqual(seen?.vocabulary, ["Secreteo"])
+    }
+}
+
+private actor RecordingPolisher: DictationTextPolishing {
+    private(set) var seen: (corrections: [DictationReplacement], vocabulary: [String])?
+
+    func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String { text }
+
+    func polish(
+        _ text: String, recipe _: String?, vocabulary: [String], accentCorrections: [DictationReplacement]
+    ) async throws -> String {
+        seen = (accentCorrections, vocabulary)
+        return text
+    }
+}
