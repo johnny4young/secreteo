@@ -111,6 +111,7 @@ enum TextInserter {
     static func insert(
         _ text: String, into target: Target, pasteboard: NSPasteboard = .general,
         effects: Effects = .live, clipboard: DictationClipboard = .shared,
+        restoresClipboard: Bool = true,
         onVerified: ((_ span: NSRange, _ output: String) -> Void)? = nil
     ) async -> DictationDeliveryOutcome {
         guard !text.isEmpty else { return .refused(.emptyText) }
@@ -126,6 +127,12 @@ enum TextInserter {
         let output = prepared.text
         let baseline = prepared.baseline
         guard !Task.isCancelled else { return .refused(.cancelled) }
+        let context = DirectInsertContext(
+            output: output, baseline: baseline, pasteboard: pasteboard,
+            effects: effects, clipboard: clipboard, onVerified: onVerified)
+        if !restoresClipboard {
+            return await insertDirectWithoutRestoring(context, into: target)
+        }
         // AX can service a new clipboard owner. Borrow after that inspection,
         // so refusing this attempt restores the latest owner. A clipboard that
         // cannot be captured completely is never replaced: the refusal keeps
@@ -133,35 +140,86 @@ enum TextInserter {
         guard let loan = clipboard.borrow(output, on: pasteboard) else {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
-
-        if let failure = failureBeforePosting(to: target, baseline: baseline) {
+        if let failure = failureBeforeBorrowedPost(loan: loan, to: target, context: context) {
             clipboard.restore(loan, on: pasteboard)
             return .refused(failure)
         }
+        return await post(on: loan, to: target, context: context)
+    }
+
+    /// Posts the paste while the loan owns the board, then schedules its restoration.
+    @MainActor
+    private static func post(
+        on loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
+    ) async -> DictationDeliveryOutcome {
+        guard postPasteEvent(to: target, effects: context.effects) else {
+            context.clipboard.restore(loan, on: context.pasteboard)
+            return .refused(.eventUnavailable)
+        }
+        context.clipboard.restoreLater(loan, on: context.pasteboard, after: restoreDelay)
+        let outcome = await verifyPosted(context, into: target)
+        if outcome == .verified {
+            context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
+        }
+        return outcome
+    }
+
+    @MainActor
+    private struct DirectInsertContext {
+        let output: String
+        let baseline: DictationTextReadback.Position?
+        let pasteboard: NSPasteboard
+        let effects: Effects
+        let clipboard: DictationClipboard
+        let onVerified: ((_ span: NSRange, _ output: String) -> Void)?
+    }
+
+    @MainActor
+    private static func failureBeforeBorrowedPost(
+        loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
+    ) -> DictationDeliveryOutcome.Refusal? {
+        if let failure = failureBeforePosting(to: target, baseline: context.baseline) { return failure }
         // AX IPC can let another clipboard owner publish during validation.
         // Never send that owner's text as if it were this dictation; retiring
         // the loan never writes over that newer owner.
-        guard clipboard.isCurrent(loan, on: pasteboard) else {
-            clipboard.restore(loan, on: pasteboard)
-            return .refused(.clipboardUnavailable)
-        }
-        guard effects.isProcessLive(target.processID) else {
-            clipboard.restore(loan, on: pasteboard)
-            return .refused(.eventUnavailable)
-        }
-        let posted = target.route == .session ? effects.postToSession() : effects.post(target.processID)
-        guard posted else {
-            clipboard.restore(loan, on: pasteboard)
-            return .refused(.eventUnavailable)
-        }
+        guard context.clipboard.isCurrent(loan, on: context.pasteboard) else { return .clipboardUnavailable }
+        guard context.effects.isProcessLive(target.processID) else { return .eventUnavailable }
+        return nil
+    }
 
-        clipboard.restoreLater(loan, on: pasteboard, after: restoreDelay)
+    @MainActor
+    private static func postPasteEvent(to target: Target, effects: Effects) -> Bool {
+        target.route == .session ? effects.postToSession() : effects.post(target.processID)
+    }
+
+    @MainActor
+    private static func verifyPosted(
+        _ context: DirectInsertContext, into target: Target
+    ) async -> DictationDeliveryOutcome {
         // Beyond post, no observation failure can make retry safe.
-        guard let baseline, let readback = target.readback else { return .dispatched }
-        guard await readback.verify(output, from: baseline, target: target) else { return .dispatched }
-        clipboard.accelerateRestoration(loan, on: pasteboard, after: verifiedRestoreDelay)
-        onVerified?(NSRange(location: baseline.selection.location, length: output.utf16.count), output)
+        guard let baseline = context.baseline, let readback = target.readback else { return .dispatched }
+        guard await readback.verify(context.output, from: baseline, target: target) else { return .dispatched }
+        context.onVerified?(
+            NSRange(location: baseline.selection.location, length: context.output.utf16.count), context.output)
         return .verified
+    }
+
+    /// Explicit recovery paste when the user accepts losing an uncapturable clipboard.
+    /// Keeps every target, focus, secure-field, and process check, and clears the board afterwards.
+    @MainActor
+    private static func insertDirectWithoutRestoring(
+        _ context: DirectInsertContext, into target: Target
+    ) async -> DictationDeliveryOutcome {
+        if let failure = failureBeforePosting(to: target, baseline: context.baseline) {
+            return .refused(failure)
+        }
+        guard context.effects.isProcessLive(target.processID) else {
+            return .refused(.eventUnavailable)
+        }
+        guard let loan = context.clipboard.borrowClearing(context.output, on: context.pasteboard) else {
+            return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
+        }
+        return await post(on: loan, to: target, context: context)
     }
 
     @MainActor

@@ -68,6 +68,10 @@ struct DictationSettingsControls: View {
                 .fixedSize()
                 .accessibilityIdentifier("settings-dictation-language")
             }
+            .task(id: dictation.preferenceRevision) { await dictation.refreshAppleSpeechAssets() }
+            if dictation.speechEngine == .appleSpeech {
+                appleSpeechAssetRows
+            }
             SettingsRow(Text("Microphone")) {
                 DictationMicrophoneMeter(controller: dictation.controller)
                 microphonePicker
@@ -133,6 +137,56 @@ struct DictationSettingsControls: View {
                     .accessibilityIdentifier("settings-dictation-ultra-failed")
             }
         }
+    }
+
+    @ViewBuilder private var appleSpeechAssetRows: some View {
+        if let preparing = dictation.appleSpeechAssets.preparingLanguage {
+            HStack(spacing: 8) {
+                Text(appleSpeechPreparingTitle(for: preparing))
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(appleSpeechPreparingTitle(for: preparing))
+                    .accessibilityIdentifier("settings-dictation-apple-speech-progress")
+            }
+        }
+        ForEach(dictation.appleSpeechAssets.missingLanguages, id: \.self) { language in
+            if language != dictation.appleSpeechAssets.preparingLanguage {
+                Button(appleSpeechPrepareTitle(for: language)) {
+                    dictation.prepareAppleSpeechAsset(language)
+                }
+                .disabled(dictation.appleSpeechAssets.preparingLanguage != nil)
+                .accessibilityIdentifier(
+                    language == "es"
+                        ? "settings-dictation-apple-speech-prepare-es"
+                        : "settings-dictation-apple-speech-prepare-en")
+            }
+        }
+        if let failed = dictation.appleSpeechAssets.failedLanguage {
+            Text(appleSpeechFailedTitle(for: failed))
+                .foregroundStyle(SecreteoDesign.notSent)
+                .accessibilityIdentifier("settings-dictation-apple-speech-failed")
+        }
+    }
+
+    private func appleSpeechPrepareTitle(for language: String) -> String {
+        language == "es"
+            ? L10n.text("Prepare Spanish for Apple Speech")
+            : L10n.text("Prepare English for Apple Speech")
+    }
+
+    private func appleSpeechPreparingTitle(for language: String) -> String {
+        language == "es"
+            ? L10n.text("Preparing Spanish for Apple Speech…")
+            : L10n.text("Preparing English for Apple Speech…")
+    }
+
+    private func appleSpeechFailedTitle(for language: String) -> String {
+        language == "es"
+            ? L10n.text("Could not prepare Spanish for Apple Speech.")
+            : L10n.text("Could not prepare English for Apple Speech.")
     }
 
     @ViewBuilder private var modifierKeyControls: some View {

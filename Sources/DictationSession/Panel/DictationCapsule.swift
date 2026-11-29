@@ -125,7 +125,7 @@ enum DictationCapsuleBudget {
     static var chips: CGFloat { content - face - cancel - 3 * spacing - words }
 
     /// What the chips give up, in order, before the words lose a point.
-    enum Density { case full, compact, tight }
+    enum Density { case full, compact, tight, minimal }
 }
 
 /// The dictation as one dark-glass parenthesis: its face on the left, the words in the middle,
@@ -145,6 +145,7 @@ struct DictationCapsuleView: View {
                         chips(.full)
                         chips(.compact)
                         chips(.tight)
+                        chips(.minimal)
                     }
                 }
                 cancel
@@ -243,15 +244,25 @@ struct DictationCapsuleView: View {
     }
 
     private func chips(_ density: DictationCapsuleBudget.Density) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: density == .tight || density == .minimal ? 4 : 6) {
             if hasWords, controller.phase == .delivering || showsModelLoading {
                 stateTitle(size: 12, ink: SecreteoPalette.capsuleSecondaryText.color)
             }
             if let target = controller.targetApp, controller.isActive {
                 targetChip(target, named: density == .full)
             }
+            if controller.isActive, controller.phase != .delivering,
+               density != .minimal, let badge = languageOverrideBadge {
+                Text(verbatim: badge.code)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .modifier(DictationCapsuleChip())
+                    .accessibilityLabel(L10n.text("Language"))
+                    .accessibilityValue(badge.accessibilityValue)
+                    .accessibilityIdentifier("dictation-panel-language")
+            }
             if controller.isActive, controller.phase != .delivering {
-                pickers(modeLimit: density == .tight ? 48 : 116)
+                pickers(modeLimit: density == .tight || density == .minimal ? 44 : 116)
             } else if controller.isPolishing {
                 skip(
                     word: L10n.text("unpolished"), action: L10n.text("Paste without polish"),
@@ -260,7 +271,7 @@ struct DictationCapsuleView: View {
                 skip(
                     word: L10n.text("untranslated"), action: L10n.text("Paste untranslated"),
                     identifiers: ("dictation-panel-skip-translation", "dictation-panel-translate-hint"))
-                if density != .tight {
+                if density != .tight, density != .minimal {
                     Text(verbatim: "→ " + (density == .full ? translationName : translationCode))
                         .lineLimit(1)
                         .fixedSize()
@@ -270,6 +281,15 @@ struct DictationCapsuleView: View {
             if controller.phase == .listening {
                 DictationCapsuleElapsed(start: controller.captureStartedAt, isRunning: microphoneIsOpen)
             }
+        }
+    }
+
+    private var languageOverrideBadge: (code: String, accessibilityValue: String)? {
+        switch controller.textPolicy.languageOverride {
+        case nil: return nil
+        case .english: return ("EN", L10n.text("English"))
+        case .spanish: return ("ES", L10n.text("Spanish"))
+        case .automatic: return ("Auto", L10n.text("Automatic"))
         }
     }
 

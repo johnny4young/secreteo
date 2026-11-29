@@ -36,6 +36,9 @@ extension DictationController {
     }
 
     var canRetryDelivery: Bool { destination?.canRetry == true }
+    var canPasteWithoutRestoringClipboard: Bool {
+        canRetryDelivery && destination?.insertWithoutRestoringClipboard != nil
+    }
 
     func retryUndeliveredText() {
         guard case .recovery = phase, !isRetryingDelivery,
@@ -44,6 +47,15 @@ extension DictationController {
         // The lease holds the relaunch from here; another refusal holds it again.
         endRecoveryHold()
         replay(recoveryText, into: destination, id: id, lease: lease)
+    }
+
+    func pasteWithoutRestoringClipboard() {
+        guard case .recovery(.clipboardUnavailable) = phase, !isRetryingDelivery,
+              let id = deliveryID, let destination, destination.canRetry,
+              let directInsert = destination.insertWithoutRestoringClipboard,
+              case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
+        endRecoveryHold()
+        replay(recoveryText, into: destination, id: id, lease: lease, perform: directInsert)
     }
 
     /// Pastes the remembered text into whatever is focused now, through the
@@ -70,12 +82,14 @@ extension DictationController {
     }
 
     private func replay(
-        _ text: String, into destination: CapturedDictationDestination, id: UUID, lease: DictationLease
+        _ text: String, into destination: CapturedDictationDestination, id: UUID, lease: DictationLease,
+        perform: ((String) async -> DictationDeliveryOutcome)? = nil
     ) {
         self.destination = destination
         isRetryingDelivery = true
+        let insert = perform ?? destination.insert
         retryDeliveryTask = Task { [weak self] in
-            let result = lease.revalidate() ? await destination.insert(text) : .refused(.ownershipChanged)
+            let result = lease.revalidate() ? await insert(text) : .refused(.ownershipChanged)
             // A closed notice clears the ID, and the replay must still let go of its slot.
             if let self, !Task.isCancelled {
                 self.isRetryingDelivery = false

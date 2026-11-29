@@ -10,6 +10,8 @@ struct CapturedDictationDestination {
     var bundleIdentifier: String?
     let canRetry: Bool
     let insert: (String) async -> DictationDeliveryOutcome
+    /// Explicit recovery paste for a clipboard that cannot be backed up; the board is cleared afterwards.
+    var insertWithoutRestoringClipboard: ((String) async -> DictationDeliveryOutcome)?
     /// The latest verified insertion through this destination, for a spoken correction.
     var lastInsertion: () -> DictationInsertion? = { nil }
     /// Arms boundary capture for the next insertion; off unless that insertion can be learned from.
@@ -91,15 +93,20 @@ extension TextInserter {
             }
         }
         let recorded = DictationInsertionRecord()
+        let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
+            guard let readback = target.readback else { return }
+            recorded.value = DictationInsertion.accessibility(
+                element: element, readback: readback, validate: target.validate,
+                range: span, text: output,
+                capturesEditAnchors: capturesEditAnchors && recorded.capturesEditAnchors)
+        }
         var destination = CapturedDictationDestination(
             name: application.localizedName, bundleIdentifier: application.bundleIdentifier, canRetry: true) { text in
-            await insert(text, into: target, pasteboard: pasteboard) { span, output in
-                guard let readback = target.readback else { return }
-                recorded.value = DictationInsertion.accessibility(
-                    element: element, readback: readback, validate: target.validate,
-                    range: span, text: output,
-                    capturesEditAnchors: capturesEditAnchors && recorded.capturesEditAnchors)
-            }
+            await insert(text, into: target, pasteboard: pasteboard, onVerified: recordInsertion)
+        }
+        destination.insertWithoutRestoringClipboard = { text in
+            await insert(
+                text, into: target, pasteboard: pasteboard, restoresClipboard: false, onVerified: recordInsertion)
         }
         destination.lastInsertion = { recorded.value }
         destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }

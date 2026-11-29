@@ -74,6 +74,23 @@ final class DictationClipboard {
         return loan
     }
 
+    /// For a clipboard that cannot be backed up: a loan whose restoration clears the board,
+    /// so the dictated text never outlives the paste. Nil when another loan is open or the write fails.
+    func borrowClearing(_ text: String, on pasteboard: NSPasteboard) -> Loan? {
+        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, !copying.contains(pasteboard.name),
+              let item = Self.item(text) else { return nil }
+        isMutating = true
+        defer { isMutating = false }
+        let generation = pasteboard.prepareForNewContents(with: .currentHostOnly)
+        let loan = Loan(name: pasteboard.name, id: UUID(), changeCount: generation)
+        states[pasteboard.name] = State(loan: loan, original: PasteboardSnapshot(emptyAt: generation))
+        guard pasteboard.writeObjects([item]), isCurrent(loan, on: pasteboard) else {
+            restoreOwned(loan, on: pasteboard)
+            return nil
+        }
+        return loan
+    }
+
     /// Reads a selection through the editor's own copy: the board is snapshotted first and
     /// restored only while the copied contents are the latest. Nil when another loan is open,
     /// the post fails or nothing arrives. Another app's write during the wait looks the same

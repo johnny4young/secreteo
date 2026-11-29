@@ -74,6 +74,7 @@ public final class DictationFeature: AppServices {
     /// Nil until the store reports bytes, so the bar starts indeterminate.
     private(set) var modelDownloadFraction: Double?
     let ultra = SpeechUltraDownload()
+    let appleSpeechAssets = AppleSpeechAssetPreparation()
     let modelList = DictationModelList()
     private(set) var speechModelIsInstalled = false
     private(set) var detectorIsInstalled = false
@@ -352,19 +353,6 @@ public final class DictationFeature: AppServices {
             dependencies.captureDestination = { DictationUITestFixture.correctionDestination(fixture) }
         }
         return dependencies
-    }
-
-    func acquireLiveTranscriptionRuntime(
-        for purpose: LiveSpeechPurpose, languageOverride: String? = nil
-    ) async throws -> LiveTranscriptionRuntime {
-        if purpose.selectedEngine(in: defaults) == .appleSpeech {
-            let language = languageOverride ?? purpose.language(in: defaults)
-            let engine = try await SpeechAnalyzerLiveEngine.acquireInstalled(language: language)
-            return LiveTranscriptionRuntime(engine: engine, lane: .appleSpeech) {}
-        }
-        let engine = try await warmEngine.acquire()
-        let lane = LiveSpeechSelection(checkpoint: engine.checkpoint)
-        return LiveTranscriptionRuntime(engine: engine, lane: lane) { [warmEngine] in warmEngine.releaseWhenIdle() }
     }
 
     // MARK: Private

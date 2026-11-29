@@ -13,30 +13,59 @@ struct DictationRecoveryView: View {
             titleIdentifier: "dictation-recovery-title", reasonIdentifier: "dictation-recovery-reason",
             textIdentifier: "dictation-recovery-text"
         ) {
-            if controller.canRetryDelivery {
-                Button("Reinsert", action: controller.retryUndeliveredText)
-                    .buttonStyle(DictationCardButtonStyle(kind: .primary))
-                    .modifier(DictationCardFocusRing())
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("dictation-recovery-reinsert")
-                    .disabled(controller.isRetryingDelivery)
+            if offersDirectPaste {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        actionButtons
+                    }
+                    copyStatusLabel
+                }
+            } else {
+                actionButtons
+                copyStatusLabel
             }
-            Button("Copy", action: controller.copyPendingText)
-                .buttonStyle(DictationCardButtonStyle(kind: controller.canRetryDelivery ? .quiet : .primary))
-                .modifier(DictationCardFocusRing())
-                .accessibilityIdentifier("dictation-recovery-copy")
-                .disabled(controller.isRetryingDelivery)
-            // This abandons the pending operation; it does not delete an already saved history entry.
-            Button("Discard", role: .cancel, action: controller.cancel)
-                .buttonStyle(DictationCardButtonStyle(kind: .bare))
-                .modifier(DictationCardFocusRing())
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("dictation-recovery-discard")
-            DictationCopyStatusLabel(
-                status: controller.copyStatus, privacy: controller.deliveryPrivacyLine,
-                inHistory: controller.historyKeptDelivery)
-                .accessibilityIdentifier("dictation-recovery-copy-status")
         }
+    }
+
+    private var offersDirectPaste: Bool {
+        failure == .clipboardUnavailable && controller.canPasteWithoutRestoringClipboard
+    }
+
+    @ViewBuilder private var actionButtons: some View {
+        if controller.canRetryDelivery {
+            Button("Reinsert", action: controller.retryUndeliveredText)
+                .buttonStyle(DictationCardButtonStyle(kind: .primary))
+                .modifier(DictationCardFocusRing())
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("dictation-recovery-reinsert")
+                .disabled(controller.isRetryingDelivery)
+        }
+        if offersDirectPaste {
+            Button("Paste Without Restoring", action: controller.pasteWithoutRestoringClipboard)
+                .buttonStyle(DictationCardButtonStyle(kind: .quiet))
+                .modifier(DictationCardFocusRing())
+                .accessibilityLabel(L10n.text("Paste Without Restoring Clipboard"))
+                .accessibilityIdentifier("dictation-recovery-paste-direct")
+                .disabled(controller.isRetryingDelivery)
+        }
+        Button("Copy", action: controller.copyPendingText)
+            .buttonStyle(DictationCardButtonStyle(kind: controller.canRetryDelivery ? .quiet : .primary))
+            .modifier(DictationCardFocusRing())
+            .accessibilityIdentifier("dictation-recovery-copy")
+            .disabled(controller.isRetryingDelivery)
+        // This abandons the pending operation; it does not delete an already saved history entry.
+        Button("Discard", role: .cancel, action: controller.cancel)
+            .buttonStyle(DictationCardButtonStyle(kind: .bare))
+            .modifier(DictationCardFocusRing())
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("dictation-recovery-discard")
+    }
+
+    private var copyStatusLabel: some View {
+        DictationCopyStatusLabel(
+            status: controller.copyStatus, privacy: controller.deliveryPrivacyLine,
+            inHistory: controller.historyKeptDelivery)
+            .accessibilityIdentifier("dictation-recovery-copy-status")
     }
 
     private var message: String {
@@ -56,6 +85,12 @@ struct DictationRecoveryView: View {
         case .ownershipChanged:
             return L10n.text("Another app took over dictation, so nothing was inserted. Copy your text to keep it.")
         case .clipboardUnavailable:
+            if offersDirectPaste {
+                return L10n.text(
+                    // One-line UI copy.
+                    // swiftlint:disable:next line_length
+                    "Your clipboard couldn't be backed up, so nothing was inserted. Clear it to reinsert, paste without restoring it, or copy your text.")
+            }
             return L10n.text(
                 // One-line UI copy.
                 // swiftlint:disable:next line_length
