@@ -70,8 +70,9 @@ final class DictationPolishUITests: SecreteoUITestCase {
         picker.click()
         let bullets = app.menuItems["settings-dictation-text-mode-recipe-builtin.bullets"]
         XCTAssertTrue(bullets.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(app.menuItems["settings-dictation-text-mode-recipe-builtin.code"].exists)
         XCTAssertEqual(app.menuItems.matching(NSPredicate(
-            format: "identifier BEGINSWITH 'settings-dictation-text-mode-recipe-'")).count, 5)
+            format: "identifier BEGINSWITH 'settings-dictation-text-mode-recipe-'")).count, 6)
         bullets.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: picker).contains("Bullet list") })
     }
