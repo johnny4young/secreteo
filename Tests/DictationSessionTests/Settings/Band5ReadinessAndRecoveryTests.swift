@@ -2,6 +2,7 @@ import AppKit
 import DictationKit
 import Foundation
 import LiveSpeech
+import Synchronization
 import Testing
 @testable import DictationSession
 
@@ -88,16 +89,77 @@ struct Band5ReadinessAndRecoveryTests {
         defaults.set(LiveSpeechSelection.appleSpeech.rawValue, forKey: LiveSpeechSelection.dictationKey)
         defaults.set("en", forKey: DictationController.languageKey)
 
+        let released = Mutex(false)
+        let held = AppleSpeechAssets(
+            readiness: { .needsDownload($0) },
+            install: { _ in
+                while !released.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+            })
         let feature = try DictationFeature(
             usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults,
-            environment: .disposable(permissionsAreMissing: false, appleSpeechAssets: .missing(["en"])))
+            environment: .disposable(permissionsAreMissing: false, appleSpeechAssets: held))
         await feature.refreshAppleSpeechAssets()
         #expect(feature.appleSpeechAssets.missingLanguages == ["en"])
+        feature.prepareAppleSpeechAsset("en")
+        #expect(feature.appleSpeechAssets.preparingLanguage == "en")
 
         feature.speechEngineBinding.wrappedValue = .parakeet
+        released.withLock { $0 = true }
+        try await Task.sleep(for: .milliseconds(50))
         #expect(feature.appleSpeechAssets.missingLanguages.isEmpty)
         #expect(feature.appleSpeechAssets.preparingLanguage == nil)
         #expect(feature.appleSpeechAssets.failedLanguage == nil)
+    }
+
+    @Test
+    func postInstallRefreshKeepsPrepareLockedAndIgnoresSupersededResult() async throws {
+        let suite = "Band5AssetRefreshRace.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("es", forKey: DictationController.languageKey)
+        let prep = AppleSpeechAssetPreparation()
+        await prep.refresh(defaults: defaults, assets: .missing(["es"]))
+        #expect(prep.missingLanguages == ["es"])
+
+        let superseding = Mutex(false)
+        let released = Mutex(false)
+        let observed = Mutex("unset")
+        let superseded = Mutex(false)
+        let slow = AppleSpeechAssets(
+            readiness: { language in
+                superseding.withLock { $0 = true }
+                while !released.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+                return .ready(language)
+            },
+            install: { _ in })
+        let supersede: @MainActor @Sendable () -> Void = {
+            Task { await prep.refresh(defaults: defaults, assets: slow) }
+        }
+        let installed = AppleSpeechAssets(
+            readiness: { language in
+                let preparing = await prep.preparingLanguage
+                observed.withLock { $0 = preparing ?? "nil" }
+                await supersede()
+                while !superseding.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+                superseded.withLock { $0 = true }
+                return .ready(language)
+            },
+            install: { _ in })
+
+        prep.prepare("es", defaults: defaults, assets: installed)
+        for _ in 0..<200 where !superseded.withLock({ $0 }) || prep.preparingLanguage != nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(observed.withLock { $0 } == "es")
+        #expect(prep.failedLanguage == nil)
+
+        released.withLock { $0 = true }
+        for _ in 0..<200 where !prep.missingLanguages.isEmpty {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(prep.missingLanguages.isEmpty)
+        #expect(prep.failedLanguage == nil)
     }
 
     @Test
@@ -120,6 +182,19 @@ struct Band5ReadinessAndRecoveryTests {
         #expect(posts == 0)
         #expect(board.string(forType: .string) == "Private original")
 
+        // The target quits during the final AX validation: the clipboard is never written.
+        var liveChecks = 0
+        let gone = await TextInserter.insert(
+            "Hello direct", into: TextInserter.Target(processID: ProcessInfo.processInfo.processIdentifier) { nil },
+            pasteboard: board,
+            effects: .init(
+                waitForModifiers: { true }, post: { _ in posts += 1; return true },
+                isProcessLive: { _ in liveChecks += 1; return liveChecks < 3 }),
+            restoresClipboard: false)
+        #expect(gone == .refused(.eventUnavailable))
+        #expect(posts == 0)
+        #expect(board.string(forType: .string) == "Private original")
+
         // With a valid target, direct paste overwrites with concealed/transient markers and dispatches.
         let validTarget = TextInserter.Target(processID: ProcessInfo.processInfo.processIdentifier) { nil }
         let delivered = await TextInserter.insert(
@@ -136,16 +211,41 @@ struct Band5ReadinessAndRecoveryTests {
 
     @Test
     func controllerDirectPasteRecoversFromClipboardUnavailableOnly() async throws {
-        let harness = DictationControllerHarness(text: "Keep these words.")
-        defer { harness.controller.cancel() }
         var directCalls = 0
+        let harness = try await recoveryHarness(refusal: .clipboardUnavailable) { directCalls += 1 }
+        defer { harness.controller.cancel() }
+        #expect(harness.controller.canPasteWithoutRestoringClipboard)
+
+        harness.controller.pasteWithoutRestoringClipboard()
+        for _ in 0..<200 where directCalls == 0 || harness.controller.isRetryingDelivery {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(directCalls == 1)
+        #expect(harness.controller.phase == .dispatched(3))
+    }
+
+    @Test
+    func controllerDirectPasteIgnoresOtherRecoveryReasons() async throws {
+        var directCalls = 0
+        let harness = try await recoveryHarness(refusal: .targetChanged) { directCalls += 1 }
+        defer { harness.controller.cancel() }
+
+        harness.controller.pasteWithoutRestoringClipboard()
+        #expect(!harness.controller.isRetryingDelivery)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(directCalls == 0)
+        #expect(harness.controller.phase == .recovery(.targetChanged))
+    }
+
+    private func recoveryHarness(
+        refusal: DictationDeliveryOutcome.Refusal, onDirect: @escaping () -> Void
+    ) async throws -> DictationControllerHarness {
+        let harness = DictationControllerHarness(text: "Keep these words.")
         var deps = harness.dependencies
         deps.captureDestination = {
-            var dest = CapturedDictationDestination(name: "Editor", canRetry: true) { _ in
-                .refused(.clipboardUnavailable)
-            }
+            var dest = CapturedDictationDestination(name: "Editor", canRetry: true) { _ in .refused(refusal) }
             dest.insertWithoutRestoringClipboard = { _ in
-                directCalls += 1
+                onDirect()
                 return .dispatched
             }
             return dest
@@ -157,18 +257,11 @@ struct Band5ReadinessAndRecoveryTests {
         }
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
-        for _ in 0..<200 where harness.controller.phase != .recovery(.clipboardUnavailable) {
+        for _ in 0..<200 where harness.controller.phase != .recovery(refusal) {
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(harness.controller.phase == .recovery(.clipboardUnavailable))
-        #expect(harness.controller.canPasteWithoutRestoringClipboard)
-
-        harness.controller.pasteWithoutRestoringClipboard()
-        for _ in 0..<200 where directCalls == 0 || harness.controller.isRetryingDelivery {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(directCalls == 1)
-        #expect(harness.controller.phase == .dispatched(3))
+        #expect(harness.controller.phase == .recovery(refusal))
+        return harness
     }
 }
 

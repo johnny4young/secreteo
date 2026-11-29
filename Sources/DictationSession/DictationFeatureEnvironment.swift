@@ -55,7 +55,8 @@ struct DictationFeatureEnvironment {
             fnKeyIsFree: arguments.contains("-seed-fn-key-free"),
             models: arguments.contains("-seed-model-download-held") ? .heldDownload
                 : arguments.contains("-seed-model-shelf") ? shelf() : nil,
-            appleSpeechAssets: arguments.contains("-seed-apple-speech-missing") ? .missing(["en", "es"]) : .ready)
+            appleSpeechAssets: arguments.contains("-seed-apple-speech-install-fails") ? .failingInstall
+                : arguments.contains("-seed-apple-speech-missing") ? .missing(["en", "es"]) : .ready)
     }
 
     /// A disposable launch never reads a real Portavoz install, only the fixture.

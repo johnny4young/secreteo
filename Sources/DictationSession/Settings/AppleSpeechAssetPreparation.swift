@@ -17,6 +17,14 @@ struct AppleSpeechAssets: Sendable {
         readiness: { .ready($0) },
         install: { _ in })
 
+    /// Fixture stub whose install stays visible long enough to observe, then fails.
+    static let failingInstall = Self(
+        readiness: { .needsDownload($0) },
+        install: { _ in
+            try await Task.sleep(for: .seconds(2))
+            throw URLError(.notConnectedToInternet)
+        })
+
     /// Fixture stub whose missing set clears each language once installed.
     static func missing(_ initial: Set<String>) -> Self {
         let missing = Mutex(initial)
@@ -72,22 +80,25 @@ final class AppleSpeechAssetPreparation {
         failedLanguage = nil
     }
 
-    func refresh(defaults: UserDefaults, assets: AppleSpeechAssets) async {
+    /// False when a newer refresh, `clear`, or cancellation superseded this one.
+    @discardableResult
+    func refresh(defaults: UserDefaults, assets: AppleSpeechAssets) async -> Bool {
         refreshToken += 1
         let token = refreshToken
         let required = Self.requiredLanguages(in: defaults)
         var missing: [String] = []
         for language in required {
-            guard !Task.isCancelled, token == refreshToken else { return }
+            guard !Task.isCancelled, token == refreshToken else { return false }
             if case .needsDownload = try? await assets.readiness(language) {
                 missing.append(language)
             }
         }
-        guard !Task.isCancelled, token == refreshToken else { return }
+        guard !Task.isCancelled, token == refreshToken else { return false }
         missingLanguages = missing
         if let failedLanguage, !missing.contains(failedLanguage) {
             self.failedLanguage = nil
         }
+        return true
     }
 
     func prepare(_ language: String, defaults: UserDefaults, assets: AppleSpeechAssets) {
@@ -101,10 +112,12 @@ final class AppleSpeechAssetPreparation {
             do {
                 try await assets.install(language)
                 guard let self, self.generation == current, !Task.isCancelled else { return }
+                // Stay locked until readiness is re-read, so the stale row cannot start a second install.
+                let applied = await self.refresh(defaults: defaults, assets: assets)
+                guard self.generation == current else { return }
                 self.preparingLanguage = nil
                 self.installTask = nil
-                await self.refresh(defaults: defaults, assets: assets)
-                if self.generation == current, self.missingLanguages.contains(language) {
+                if applied, self.missingLanguages.contains(language) {
                     self.failedLanguage = language
                 }
             } catch {

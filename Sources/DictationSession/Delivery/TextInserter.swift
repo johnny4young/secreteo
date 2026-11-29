@@ -198,7 +198,7 @@ enum TextInserter {
     }
 
     /// Explicit recovery paste when the user accepts overwriting an uncapturable clipboard.
-    /// Keeps every target, focus, secure-field, and foreign-clipboard check intact.
+    /// Keeps every target, focus, secure-field, and process check; the board is only written once they pass.
     @MainActor
     private static func insertDirectWithoutRestoring(
         _ context: DirectInsertContext, into target: Target
@@ -206,11 +206,11 @@ enum TextInserter {
         if let failure = failureBeforePosting(to: target, baseline: context.baseline) {
             return .refused(failure)
         }
-        guard context.clipboard.writeWithoutRestoring(context.output, on: context.pasteboard) != nil else {
-            return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
-        }
         guard context.effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
+        }
+        guard context.clipboard.writeWithoutRestoring(context.output, on: context.pasteboard) != nil else {
+            return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
         guard postPasteEvent(to: target, effects: context.effects) else { return .refused(.eventUnavailable) }
         return await verifyPosted(context, into: target)
