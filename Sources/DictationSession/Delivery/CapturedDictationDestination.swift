@@ -10,7 +10,7 @@ struct CapturedDictationDestination {
     var bundleIdentifier: String?
     let canRetry: Bool
     let insert: (String) async -> DictationDeliveryOutcome
-    /// Explicit recovery paste that writes to the pasteboard without snapshotting or restoring it.
+    /// Explicit recovery paste for a clipboard that cannot be backed up; the board is cleared afterwards.
     var insertWithoutRestoringClipboard: ((String) async -> DictationDeliveryOutcome)?
     /// The latest verified insertion through this destination, for a spoken correction.
     var lastInsertion: () -> DictationInsertion? = { nil }

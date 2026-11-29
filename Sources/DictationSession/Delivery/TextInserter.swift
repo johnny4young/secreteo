@@ -144,15 +144,22 @@ enum TextInserter {
             clipboard.restore(loan, on: pasteboard)
             return .refused(failure)
         }
-        guard postPasteEvent(to: target, effects: effects) else {
-            clipboard.restore(loan, on: pasteboard)
+        return await post(on: loan, to: target, context: context)
+    }
+
+    /// Posts the paste while the loan owns the board, then schedules its restoration.
+    @MainActor
+    private static func post(
+        on loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
+    ) async -> DictationDeliveryOutcome {
+        guard postPasteEvent(to: target, effects: context.effects) else {
+            context.clipboard.restore(loan, on: context.pasteboard)
             return .refused(.eventUnavailable)
         }
-
-        clipboard.restoreLater(loan, on: pasteboard, after: restoreDelay)
+        context.clipboard.restoreLater(loan, on: context.pasteboard, after: restoreDelay)
         let outcome = await verifyPosted(context, into: target)
         if outcome == .verified {
-            clipboard.accelerateRestoration(loan, on: pasteboard, after: verifiedRestoreDelay)
+            context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
         }
         return outcome
     }
@@ -197,8 +204,8 @@ enum TextInserter {
         return .verified
     }
 
-    /// Explicit recovery paste when the user accepts overwriting an uncapturable clipboard.
-    /// Keeps every target, focus, secure-field, and process check; the board is only written once they pass.
+    /// Explicit recovery paste when the user accepts losing an uncapturable clipboard.
+    /// Keeps every target, focus, secure-field, and process check, and clears the board afterwards.
     @MainActor
     private static func insertDirectWithoutRestoring(
         _ context: DirectInsertContext, into target: Target
@@ -209,11 +216,10 @@ enum TextInserter {
         guard context.effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
-        guard context.clipboard.writeWithoutRestoring(context.output, on: context.pasteboard) != nil else {
+        guard let loan = context.clipboard.borrowClearing(context.output, on: context.pasteboard) else {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
-        guard postPasteEvent(to: target, effects: context.effects) else { return .refused(.eventUnavailable) }
-        return await verifyPosted(context, into: target)
+        return await post(on: loan, to: target, context: context)
     }
 
     @MainActor

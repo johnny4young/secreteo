@@ -207,6 +207,19 @@ struct Band5ReadinessAndRecoveryTests {
         #expect(board.types?.contains(DictationClipboard.concealed) == true)
         #expect(board.types?.contains(DictationClipboard.transient) == true)
         #expect(board.types?.contains(DictationClipboard.generated) == true)
+
+        // The dictated text does not outlive the paste.
+        #expect(await DictationClipboard.shared.waitForRestoration(on: board))
+        #expect(board.string(forType: .string) == nil)
+        #expect(board.pasteboardItems?.isEmpty != false)
+
+        // A failed post clears the board instead of leaving the dictation on it.
+        let unposted = await TextInserter.insert(
+            "Hello direct", into: validTarget, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in false }),
+            restoresClipboard: false)
+        #expect(unposted == .refused(.eventUnavailable))
+        #expect(board.string(forType: .string) == nil)
     }
 
     @Test

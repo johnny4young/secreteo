@@ -285,11 +285,11 @@ struct DictationCapsuleView: View {
     }
 
     private var languageOverrideBadge: (code: String, accessibilityValue: String)? {
-        guard controller.textPolicy.languageOverride != nil else { return nil }
-        switch controller.sessionLanguage {
-        case "en": return ("EN", L10n.text("English"))
-        case "es": return ("ES", L10n.text("Spanish"))
-        default: return ("Auto", L10n.text("Automatic"))
+        switch controller.textPolicy.languageOverride {
+        case nil: return nil
+        case .english: return ("EN", L10n.text("English"))
+        case .spanish: return ("ES", L10n.text("Spanish"))
+        case .automatic: return ("Auto", L10n.text("Automatic"))
         }
     }
 

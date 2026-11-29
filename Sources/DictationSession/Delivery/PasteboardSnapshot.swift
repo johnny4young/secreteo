@@ -58,6 +58,12 @@ struct PasteboardSnapshot {
         self.changeCount = generation
     }
 
+    /// A board with nothing on it; restoring it clears whatever a loan wrote.
+    init(emptyAt changeCount: Int) {
+        self.items = []
+        self.changeCount = changeCount
+    }
+
     @discardableResult
     func restore(to pasteboard: NSPasteboard, expectedChangeCount: Int? = nil) -> Bool {
         var restored: [NSPasteboardItem] = []

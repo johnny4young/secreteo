@@ -161,6 +161,28 @@ final class DictationTextModeUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testAutomaticProfileLanguageOverrideShowsAutoBadgeUnderAppleSpeech() throws {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments.append("-seed-dictation")
+        let profiles =
+            #"[{\"bundleIdentifier\":\"com.johnny4young.secreteo.fixture.receiver\",\"mode\":\"clean\",\"language\":\"auto\"}]"#
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =
+            #"{"globalDictationEnabled":true,"dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en","dictationApplicationTextProfiles":"\#(profiles)"}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+        let dictate = app.buttons["menu-bar-dictate"]
+        XCTAssertTrue(dictate.waitForHittable(timeout: 5))
+        dictate.click()
+        let badge = app.staticTexts["dictation-panel-language"]
+        XCTAssertTrue(badge.waitForExistenceFast(timeout: 5))
+        let automatic = UITestLocale.environmentLocale == "es" ? "Automático" : "Automatic"
+        XCTAssertTrue(renderedText(of: badge).contains(automatic))
+        XCTAssertFalse(renderedText(of: badge).contains("EN"))
+        app.buttons["dictation-panel-cancel"].click()
+        XCTAssertTrue(badge.waitForDisappearance(timeout: 5))
+    }
+
+    @MainActor
     private func openSettings(_ app: XCUIApplication) throws {
         XCTAssertTrue(app.buttons["menu-settings"].waitForStableFrame(timeout: 30))
         app.buttons["menu-settings"].click()

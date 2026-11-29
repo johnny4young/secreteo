@@ -110,7 +110,7 @@ final class DictationController {
     /// The lane that transcribed this session, which can differ from the preference.
     @ObservationIgnored private(set) var sessionEngine: LiveSpeechSelection?
     /// Snapshotted at session start so ASR, History, and Translation agree even if settings change mid-session.
-    private(set) var sessionLanguage: String?
+    @ObservationIgnored private(set) var sessionLanguage: String?
     var textPolicy = DictationTextPreferenceSnapshot.inert
     /// Set once delivery has prepared its text; a later panel choice could not apply.
     /// Only `start` clears it: between sessions `canChangeTextMode` is already false.
