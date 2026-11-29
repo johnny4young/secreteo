@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+## 1.4.0
+
 - 🎙️ **Apple Speech profile assets, capsule language badge, and direct recovery paste**: Apple Speech readiness in Settings › Dictation now checks and prepares missing English and Spanish assets for both the global language and Application Profiles (and missing-asset failures name the required language), the dictation capsule shows an inline language badge when an Application Profile overrides the language, and clipboard-blocked recovery cards offer **Paste Without Restoring** alongside Copy, which clears the pasted text from the clipboard afterwards.
 - 🌍 **Per-app dictation language and portable dictionary backup**: Application Profiles in Settings › Text now support an optional per-app language override (`Default`, `Automatic`, `English`, or `Spanish`) applied to recognition (including Apple Speech locale selection), translation, and History, and **Dictionary Backup (Export… / Import…)** lets you back up or merge Personal Vocabulary and Text Replacements via a versioned JSON file without overwriting existing entries.
 - 🎓 **Faster accent learning**: edits made up to about 13 seconds after a paste still offer **Always write**, spoken corrections match across pause punctuation and accents, confirmed accent corrections join Personal Vocabulary, Text Replacements accepts comma-separated heard variants, and History › Teach Replacement shows up to 24 quick-pick words.
