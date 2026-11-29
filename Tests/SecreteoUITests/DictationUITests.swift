@@ -528,6 +528,30 @@ final class DictationUITests: SecreteoUITestCase {
         }
     }
 
+    @MainActor
+    func testClipboardUnavailableRecoveryOffersDirectPasteWithoutRestoring() throws {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments += ["-seed-dictation", "-seed-dictation-clipboard-unavailable"]
+        if UITestLocale.environmentLocale == "en" { app.launchArguments.append("-seed-dictation-english") }
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+        enterDestinationRecovery(app)
+        let panel = app.dialogs["dictation-panel"]
+        for identifier in [
+            "dictation-recovery-reinsert", "dictation-recovery-paste-direct",
+            "dictation-recovery-copy", "dictation-recovery-discard"
+        ] {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(button.waitForStableFrame(timeout: 5), identifier)
+            XCTAssertTrue(panel.frame.contains(button.frame), "\(identifier) must stay inside the recovery card")
+        }
+        attachScreenshot(named: "pr-recovery-clipboard-direct")
+        app.buttons["dictation-recovery-paste-direct"].click()
+        XCTAssertTrue(waitForQuietDelivery(app))
+        XCTAssertFalse(app.buttons["dictation-recovery-paste-direct"].exists)
+    }
+
 }
 
 private extension DictationUITests {

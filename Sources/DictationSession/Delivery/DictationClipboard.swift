@@ -74,6 +74,18 @@ final class DictationClipboard {
         return loan
     }
 
+    /// Explicit recovery path when the previous clipboard cannot be backed up.
+    /// Marks the text transient/concealed and returns the written changeCount without snapshotting.
+    func writeWithoutRestoring(_ text: String, on pasteboard: NSPasteboard) -> Int? {
+        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, !copying.contains(pasteboard.name),
+              let item = Self.item(text) else { return nil }
+        isMutating = true
+        defer { isMutating = false }
+        let generation = pasteboard.prepareForNewContents(with: .currentHostOnly)
+        guard pasteboard.writeObjects([item]), pasteboard.changeCount == generation else { return nil }
+        return generation
+    }
+
     /// Reads a selection through the editor's own copy: the board is snapshotted first and
     /// restored only while the copied contents are the latest. Nil when another loan is open,
     /// the post fails or nothing arrives. Another app's write during the wait looks the same

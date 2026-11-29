@@ -48,8 +48,15 @@ enum LiveSpeechFailureMessage {
             return L10n.text("Apple Speech is unavailable. Choose Parakeet in Dictation settings.")
         case .unsupported:
             return L10n.text("Apple Speech does not support this language. Choose Parakeet in Dictation settings.")
-        case .needsDownload:
-            return L10n.text("Prepare the Apple Speech language asset in Dictation settings first.")
+        case .needsDownload(let localeID):
+            switch Locale(identifier: localeID).language.languageCode?.identifier ?? localeID {
+            case "en":
+                return L10n.text("Prepare the English Apple Speech asset in Dictation settings first.")
+            case "es":
+                return L10n.text("Prepare the Spanish Apple Speech asset in Dictation settings first.")
+            default:
+                return L10n.text("Prepare the Apple Speech language asset in Dictation settings first.")
+            }
         case .ready:
             return L10n.text("Apple Speech could not start. Try Parakeet in Dictation settings.")
         }

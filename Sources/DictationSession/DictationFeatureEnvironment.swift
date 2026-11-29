@@ -17,6 +17,7 @@ struct DictationFeatureEnvironment {
     var openKeyboardSettings: @MainActor () -> Void = {}
     /// Nil when no real model is involved.
     var models: DictationModels?
+    var appleSpeechAssets: AppleSpeechAssets = .ready
     /// Portavoz's saved settings, read only when Settings asks.
     var portavozPreferences: @MainActor () -> [String: Any] = { [:] }
 
@@ -40,6 +41,7 @@ struct DictationFeatureEnvironment {
                 }
             },
             models: models,
+            appleSpeechAssets: .live,
             portavozPreferences: {
                 UserDefaults.standard.persistentDomain(forName: PortavozPreferenceImport.domain) ?? [:]
             })
@@ -52,13 +54,14 @@ struct DictationFeatureEnvironment {
             seedsPortavozPreferences: arguments.contains("-seed-portavoz-preferences"),
             fnKeyIsFree: arguments.contains("-seed-fn-key-free"),
             models: arguments.contains("-seed-model-download-held") ? .heldDownload
-                : arguments.contains("-seed-model-shelf") ? shelf() : nil)
+                : arguments.contains("-seed-model-shelf") ? shelf() : nil,
+            appleSpeechAssets: arguments.contains("-seed-apple-speech-missing") ? .missing(["en", "es"]) : .ready)
     }
 
     /// A disposable launch never reads a real Portavoz install, only the fixture.
     static func disposable(
         permissionsAreMissing: Bool, seedsPortavozPreferences: Bool = false, fnKeyIsFree: Bool = false,
-        models: DictationModels? = nil
+        models: DictationModels? = nil, appleSpeechAssets: AppleSpeechAssets = .ready
     ) -> Self {
         Self(
             microphoneState: { permissionsAreMissing ? .notDetermined : .authorized },
@@ -72,6 +75,7 @@ struct DictationFeatureEnvironment {
             openMicrophoneSettings: {},
             fnKeyUsage: { fnKeyIsFree ? 0 : nil },
             models: models,
+            appleSpeechAssets: appleSpeechAssets,
             portavozPreferences: { seedsPortavozPreferences ? PortavozPreferenceImport.fixture : [:] })
     }
 }

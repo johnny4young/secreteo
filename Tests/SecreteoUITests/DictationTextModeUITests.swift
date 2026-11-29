@@ -124,6 +124,7 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         dictate.click()
         let mode = app.control(withIdentifier: "dictation-panel-text-mode")
         XCTAssertTrue(mode.waitForExistenceFast(timeout: 5))
+        XCTAssertFalse(app.staticTexts["dictation-panel-language"].exists)
         XCTAssertTrue(renderedText(of: mode).contains("Literal"))
         try select(.clean, prefix: "dictation-panel-text-mode", in: app)
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: mode).contains(cleanTitle) })
@@ -135,6 +136,28 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         XCTAssertTrue(renderedText(of: mode).contains("Literal"), "A cancelled session must not retain its override")
         app.buttons["dictation-panel-cancel"].click()
         XCTAssertTrue(mode.waitForDisappearance(timeout: 5))
+    }
+
+    @MainActor
+    func testApplicationProfileLanguageOverrideShowsBadgeInCapsule() throws {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments.append("-seed-dictation")
+        let profiles =
+            #"[{\"bundleIdentifier\":\"com.johnny4young.secreteo.fixture.receiver\",\"mode\":\"clean\",\"language\":\"es\"}]"#
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =
+            #"{"globalDictationEnabled":true,"dictationLanguage":"en","dictationApplicationTextProfiles":"\#(profiles)"}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+        let dictate = app.buttons["menu-bar-dictate"]
+        XCTAssertTrue(dictate.waitForHittable(timeout: 5))
+        dictate.click()
+        let badge = app.staticTexts["dictation-panel-language"]
+        XCTAssertTrue(badge.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: badge).contains(spanishTitle))
+        XCTAssertTrue(app.dialogs["dictation-panel"].frame.contains(badge.frame))
+        attachScreenshot(named: "pr-capsule-language-override")
+        app.buttons["dictation-panel-cancel"].click()
+        XCTAssertTrue(badge.waitForDisappearance(timeout: 5))
     }
 
     @MainActor

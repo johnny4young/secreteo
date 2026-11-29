@@ -554,4 +554,29 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-microphone").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-accessibility").exists)
     }
+
+    func testAppleSpeechPreparesGlobalAndProfileAssets() throws {
+        let profiles = #"[{\"bundleIdentifier\":\"net.whatsapp.WhatsApp\",\"mode\":\"clean\",\"language\":\"es\"}]"#
+        let app = try launchEnabled(
+            defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en","dictationApplicationTextProfiles":"\#(profiles)""#,
+            arguments: ["-seed-apple-speech-missing"])
+        defer { finishUITestApplication(app) }
+
+        let prepareEN = app.buttons["settings-dictation-apple-speech-prepare-en"]
+        let prepareES = app.buttons["settings-dictation-apple-speech-prepare-es"]
+        XCTAssertTrue(prepareEN.waitForExistence(timeout: 5))
+        XCTAssertTrue(prepareES.waitForExistence(timeout: 5))
+        app.activate()
+        XCTAssertTrue(app.revealInSettings(prepareEN))
+        XCTAssertTrue(app.revealInSettings(prepareES))
+        XCTAssertTrue(prepareES.waitForStableFrame(timeout: 5))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-apple-speech-progress").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-apple-speech-failed").exists)
+        attachScreenshot(named: "pr-settings-apple-speech-assets")
+
+        prepareES.click()
+        XCTAssertTrue(prepareES.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(prepareEN.exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-apple-speech-failed").exists)
+    }
 }

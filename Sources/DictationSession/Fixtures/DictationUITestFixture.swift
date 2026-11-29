@@ -13,11 +13,14 @@ final class DictationUITestFixture {
     let receiver = DictationFixtureReceiver()
     private var sessions = 0
     let recoversDestination: Bool
+    let refusesClipboard: Bool
     let deliveryOutcome: DictationDeliveryOutcome?
     /// Real clipboard borrowing on a named board, with inert native effects.
     let exerciseClipboard: Bool
     let sourceEOF: Bool
-    var presentsRecoveryControls: Bool { recoversDestination || deliveryOutcome == .dispatched || sourceEOF }
+    var presentsRecoveryControls: Bool {
+        recoversDestination || refusesClipboard || deliveryOutcome == .dispatched || sourceEOF
+    }
     let streamsDeltas: Bool
     let deniesMicrophoneOnce: Bool
     let missesAudioOnce: Bool
@@ -41,6 +44,7 @@ final class DictationUITestFixture {
     init?(arguments: [String], usesTemporaryStore: Bool) {
         guard usesTemporaryStore, arguments.contains("-seed-dictation") else { return nil }
         recoversDestination = arguments.contains("-seed-dictation-recovery")
+        refusesClipboard = arguments.contains("-seed-dictation-clipboard-unavailable")
         deliveryOutcome = arguments.contains("-seed-dictation-delivery")
             ? (arguments.contains("-seed-dictation-verified") ? .verified : .dispatched) : nil
         finishesNextCapture = arguments.contains("-seed-dictation-source-eof")
@@ -139,21 +143,10 @@ final class DictationUITestFixture {
             },
             canInsert: { fixture != nil },
             captureDestination: {
-                if fixture?.exerciseClipboard == true {
-                    return CapturedDictationDestination(name: "Dictation test receiver", canRetry: true) { text in
-                        await clipboardInsertion(text, boardName: boardName)
-                    }
-                }
-                // No native events. The separate receiver journey owns those.
-                let name = fixture?.recoversDestination == true
-                    ? String(repeating: "Dictation receiver — / ", count: 12)
-                    : "Dictation test receiver"
-                return CapturedDictationDestination(name: name, canRetry: true) { _ in
+                makeDestination(fixture: fixture, boardName: boardName, nextAttempt: {
                     deliveryAttempts += 1
-                    if let outcome = fixture?.deliveryOutcome { return outcome }
-                    guard fixture?.recoversDestination == true else { return .refused(.focusUnavailable) }
-                    return deliveryAttempts == 1 ? .refused(.targetChanged) : .dispatched
-                }
+                    return deliveryAttempts
+                })
             },
             copyText: { text in
                 copyAttempts += 1
@@ -164,6 +157,34 @@ final class DictationUITestFixture {
             defaults: .standard,
             now: fixtureClock(fixture), waitForStopTail: immediateStopTail,
             admission: admission, beginCapture: beginCapture, makeSpeechGate: { noSpeechGate(fixture) })
+    }
+
+    @MainActor
+    private static func makeDestination(
+        fixture: DictationUITestFixture?, boardName: String?, nextAttempt: @escaping () -> Int
+    ) -> CapturedDictationDestination {
+        if fixture?.exerciseClipboard == true {
+            return CapturedDictationDestination(name: "Dictation test receiver", canRetry: true) { text in
+                await clipboardInsertion(text, boardName: boardName)
+            }
+        }
+        // No native events. The separate receiver journey owns those.
+        let name = fixture?.recoversDestination == true
+            ? String(repeating: "Dictation receiver — / ", count: 12)
+            : "Dictation test receiver"
+        var destination = CapturedDictationDestination(
+            name: name, bundleIdentifier: "com.johnny4young.secreteo.fixture.receiver", canRetry: true
+        ) { _ in
+            let attempt = nextAttempt()
+            if let outcome = fixture?.deliveryOutcome { return outcome }
+            if fixture?.refusesClipboard == true { return .refused(.clipboardUnavailable) }
+            guard fixture?.recoversDestination == true else { return .refused(.focusUnavailable) }
+            return attempt == 1 ? .refused(.targetChanged) : .dispatched
+        }
+        if fixture?.refusesClipboard == true {
+            destination.insertWithoutRestoringClipboard = { _ in .dispatched }
+        }
+        return destination
     }
 
     static func polishing(

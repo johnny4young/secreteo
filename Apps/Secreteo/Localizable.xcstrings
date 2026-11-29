@@ -1542,6 +1542,38 @@
         }
       }
     },
+    "Could not prepare English for Apple Speech." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not prepare English for Apple Speech."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo preparar inglés para Apple Speech."
+          }
+        }
+      }
+    },
+    "Could not prepare Spanish for Apple Speech." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not prepare Spanish for Apple Speech."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo preparar español para Apple Speech."
+          }
+        }
+      }
+    },
     "Could not read that dictionary file." : {
       "localizations" : {
         "en" : {
@@ -4104,6 +4136,38 @@
         }
       }
     },
+    "Paste Without Restoring" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste Without Restoring"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pegar sin restaurar"
+          }
+        }
+      }
+    },
+    "Paste Without Restoring Clipboard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste Without Restoring Clipboard"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pegar sin restaurar el portapapeles"
+          }
+        }
+      }
+    },
     "Paste the Last Dictation" : {
       "localizations" : {
         "en" : {
@@ -4568,6 +4632,38 @@
         }
       }
     },
+    "Prepare English for Apple Speech" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare English for Apple Speech"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparar inglés para Apple Speech"
+          }
+        }
+      }
+    },
+    "Prepare Spanish for Apple Speech" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare Spanish for Apple Speech"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparar español para Apple Speech"
+          }
+        }
+      }
+    },
     "Prepare the Apple Speech language asset in Dictation settings first." : {
       "localizations" : {
         "en" : {
@@ -4580,6 +4676,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Primero prepara el recurso de idioma de Apple Speech en los ajustes de Dictado."
+          }
+        }
+      }
+    },
+    "Prepare the English Apple Speech asset in Dictation settings first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare the English Apple Speech asset in Dictation settings first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepara primero el recurso de inglés de Apple Speech en los ajustes de Dictado."
+          }
+        }
+      }
+    },
+    "Prepare the Spanish Apple Speech asset in Dictation settings first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare the Spanish Apple Speech asset in Dictation settings first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepara primero el recurso de español de Apple Speech en los ajustes de Dictado."
+          }
+        }
+      }
+    },
+    "Preparing English for Apple Speech…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing English for Apple Speech…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparando inglés para Apple Speech…"
+          }
+        }
+      }
+    },
+    "Preparing Spanish for Apple Speech…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing Spanish for Apple Speech…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparando español para Apple Speech…"
           }
         }
       }
@@ -6932,6 +7092,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ayer"
+          }
+        }
+      }
+    },
+    "Your clipboard couldn't be backed up, so nothing was inserted. Clear it to reinsert, paste without restoring it, or copy your text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your clipboard couldn't be backed up, so nothing was inserted. Clear it to reinsert, paste without restoring it, or copy your text."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo respaldar el portapapeles, así que no se insertó nada. Límpialo para reinsertar, pega sin restaurarlo o copia tu texto."
           }
         }
       }

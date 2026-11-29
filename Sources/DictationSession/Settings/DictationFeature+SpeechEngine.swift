@@ -76,6 +76,7 @@ extension DictationFeature {
         warmEngine.release()
         adoptedParts.removeAll()
         coerceAppleSpeechLanguageIfNeeded()
+        if speechEngine != .appleSpeech { appleSpeechAssets.clear() }
         if modelState == .failed { modelState = .missing }
         applyModelReadiness()
         if speechModelIsRequired { Task { await refreshReadiness() } }
@@ -91,6 +92,32 @@ extension DictationFeature {
     func downloadUltra() {
         guard let models = environment.models else { return }
         ultra.download(models) { [weak self] in self?.speechEngineChanged() }
+    }
+
+    func refreshAppleSpeechAssets() async {
+        guard speechEngine == .appleSpeech else {
+            appleSpeechAssets.clear()
+            return
+        }
+        await appleSpeechAssets.refresh(defaults: defaults, assets: environment.appleSpeechAssets)
+    }
+
+    func prepareAppleSpeechAsset(_ language: String) {
+        guard speechEngine == .appleSpeech else { return }
+        appleSpeechAssets.prepare(language, defaults: defaults, assets: environment.appleSpeechAssets)
+    }
+
+    func acquireLiveTranscriptionRuntime(
+        for purpose: LiveSpeechPurpose, languageOverride: String? = nil
+    ) async throws -> LiveTranscriptionRuntime {
+        if purpose.selectedEngine(in: defaults) == .appleSpeech {
+            let language = languageOverride ?? purpose.language(in: defaults)
+            let engine = try await SpeechAnalyzerLiveEngine.acquireInstalled(language: language)
+            return LiveTranscriptionRuntime(engine: engine, lane: .appleSpeech) {}
+        }
+        let engine = try await warmEngine.acquire()
+        let lane = LiveSpeechSelection(checkpoint: engine.checkpoint)
+        return LiveTranscriptionRuntime(engine: engine, lane: lane) { [warmEngine] in warmEngine.releaseWhenIdle() }
     }
 
     /// Ultra loads only once chosen and installed; until then dictation keeps v3.
