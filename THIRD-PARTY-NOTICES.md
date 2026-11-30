@@ -11,7 +11,8 @@ Secreteo is MIT licensed. It builds on the components below, whose licenses appl
 | [Sparkle](https://github.com/sparkle-project/Sparkle) | Updates | MIT, with the external licenses listed below |
 | [Parakeet TDT 0.6B v3 and Parakeet Ultra](https://huggingface.co/FluidInference) | Speech models, downloaded on request | CC-BY-4.0 |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Voice activity model, downloaded on request | MIT |
-| [Instrument Serif](https://github.com/Instrument/instrument-serif) | Display typeface, bundled unmodified in `Contents/Resources/Fonts` | OFL-1.1 |
+| [Instrument Serif](https://github.com/Instrument/instrument-serif) | Display typeface, bundled unmodified in `Contents/Resources/Fonts` and served by the website from `site/fonts` | OFL-1.1 |
+| [gilbarbara/logos](https://github.com/gilbarbara/logos) | Drawings of third-party product marks on the website, listed in `site/icons/icons-credits.json`; not in the app | CC0-1.0; each mark is its owner's trademark |
 
 Resolving FluidAudio also downloads its `NemoTextProcessing` binary, which is not linked with `traits: []` and does not ship in the app.
 
