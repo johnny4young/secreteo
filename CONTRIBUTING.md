@@ -28,3 +28,7 @@ By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report
 4. Fill in the PR template, including how to test the change.
 
 The full definition of a finished PR is in [docs/QUALITY.md](docs/QUALITY.md).
+
+## Website
+
+The site in `site/` is static and has no build step or dependency: two pages, `site.css` and `site.js`. Keep `site/es/index.html` in step with `site/index.html`. The site makes no third-party request: its font and icons are served from `site/`.

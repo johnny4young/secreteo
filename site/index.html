@@ -1,68 +1,376 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Secreteo</title>
-  <meta name="description" content="Global, local, private dictation from your Mac's menu bar.">
-  <link rel="icon" href="favicon.png" type="image/png">
-  <link rel="alternate" hreflang="es" href="es/">
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Secreteo: private dictation for every Mac app</title>
+<meta name="description" content="Hold a key, speak, and the text lands in the app you are using. Speech recognition runs on your Mac in English and Spanish. Free and MIT.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Secreteo: private dictation for every Mac app">
+<meta property="og:description" content="Hold a key, speak, and the text lands in the app you are using. Recognition runs on your Mac.">
+<meta property="og:url" content="https://secreteo.pages.dev/">
+<meta property="og:image" content="https://secreteo.pages.dev/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0e0c0b">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="canonical" href="https://secreteo.pages.dev/">
+<link rel="alternate" hreflang="en" href="https://secreteo.pages.dev/">
+<link rel="alternate" hreflang="es" href="https://secreteo.pages.dev/es/">
+<link rel="preload" href="fonts/InstrumentSerif-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
 </head>
 <body>
-  <header>
-    <a class="brand" href="./"><img src="icon.png" alt="">Secreteo</a>
-    <nav><a href="es/" hreflang="es" lang="es">Español</a></nav>
-  </header>
-  <main>
-    <section class="hero">
-      <img src="icon.png" alt="Secreteo icon">
-      <h1>Global, local, private dictation</h1>
-      <p>Hold a key, speak, and the text lands in whatever app you are using. Speech recognition runs on your Mac.</p>
-    </section>
+<svg width="0" height="0" hidden>
+  <symbol id="g-ready" viewBox="0 0 24 22"><path d="M7.2 3.2C3.9 6.6 3.9 15.4 7.2 18.8M16.8 3.2c3.3 3.4 3.3 12.2 0 15.6"/><circle cx="12" cy="11" r="1.7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="g-listen" viewBox="0 0 24 22"><path d="M7.2 3.2C3.9 6.6 3.9 15.4 7.2 18.8M16.8 3.2c3.3 3.4 3.3 12.2 0 15.6"/><path stroke="#f4b63c" d="M9.4 9.2v3.6M12 6.4v9.2M14.6 8.4v5.2"/></symbol>
+  <symbol id="g-ok" viewBox="0 0 24 22"><path d="M7.2 3.2C3.9 6.6 3.9 15.4 7.2 18.8M16.8 3.2c3.3 3.4 3.3 12.2 0 15.6"/><path d="M8.9 11.3l2.2 2.3 4.1-4.9"/></symbol>
+  <symbol id="g-bad" viewBox="0 0 24 22"><path d="M7.2 3.2C3.9 6.6 3.9 15.4 7.2 18.8M16.8 3.2c1.5 1.6 2.3 4.2 2.45 6.8M19.1 13.4c-.3 2.1-1.1 4.1-2.3 5.4"/><path d="M12 6.8v5.4"/><circle cx="12" cy="15.2" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="g-spark" viewBox="0 0 24 22"><path d="M7.2 3.2C3.9 6.6 3.9 15.4 7.2 18.8M16.8 3.2c3.3 3.4 3.3 12.2 0 15.6"/><path fill="currentColor" stroke="none" d="M12 6.6c.5 2.6 1.4 3.6 3.9 4.4-2.5.8-3.4 1.8-3.9 4.4-.5-2.6-1.4-3.6-3.9-4.4 2.5-.8 3.4-1.8 3.9-4.4z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 12 12"><path d="M1 6h9M6.5 2.5 10 6l-3.5 3.5"/></symbol>
+  <symbol id="light" viewBox="0 0 520 26" preserveAspectRatio="none"><path fill="#f0703a" opacity=".3" d="M0 16C60 6 110 20 170 12s120-12 180-2 110 10 170-4v20H0z"/><path fill="#f4b63c" opacity=".55" d="M0 20c50-8 100 4 160-4s110-10 170 0 120 8 190-6v16H0z"/></symbol>
+</svg>
 
-    <h2>Install</h2>
-    <pre><code>brew install --cask johnny4young/tap/secreteo</code></pre>
-    <a class="download" href="https://github.com/johnny4young/secreteo/releases/latest">Download the latest release</a>
+<header class="top">
+  <div class="wrap">
+    <a class="skip" href="#main">Skip to content</a>
+    <a class="brand" href="#main"><img src="icon.png" alt="" width="28" height="28">Secreteo</a>
+    <nav aria-label="Main">
+      <a href="#capsule">Capsule</a>
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="lang" href="es/" hreflang="es" lang="es">Español</a>
+    <a class="btn" href="https://github.com/johnny4young/secreteo/releases/latest">Download Secreteo<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14"/></svg></button>
+  </div>
+</header>
 
-    <h2>What it does</h2>
-    <ul>
-      <li>Hold to dictate with <code>Fn</code>, a right modifier key, a mouse button, or a held shortcut, or toggle with the global shortcut (<code>⌃⌥⌘D</code>)</li>
-      <li>Runs Parakeet, Parakeet Ultra, or Apple Speech on your Mac in Spanish and English (including code-switched Automatic), releasing idle weights automatically when memory is tight</li>
-      <li>Clean mode removes filler words, formats spoken punctuation, self-corrections, and bilingual spoken URLs and paths, expands multiline snippets across pause punctuation, and matches your Personal Vocabulary across bilingual English/Spanish pronunciation</li>
-      <li>Application Profiles set per-app language, translation, and Chat, Email, or Code / Terminal presets, keeping <code>camelCase</code>, <code>snake_case</code>, and CLI flags intact</li>
-      <li>Optional local Polish and Selection Rewrite through Apple Intelligence or a local Ollama server, guided by your Personal Vocabulary and learned accent corrections</li>
-      <li>Learn recurring corrections by voice, in one click from History (Teach Replacement), or automatically after you edit a pasted word (opt-in), with JSON export and import for your dictionary</li>
-      <li>Optional local History with semantic search, Apple Shortcuts, and a read-only MCP server</li>
-    </ul>
+<main id="main">
+  <section class="hero" aria-labelledby="hero-h">
+    <div class="wrap split">
+      <div>
+        <h1 id="hero-h">Private dictation for <em>every Mac app</em></h1>
+        <p class="lead">Hold Fn, speak, and your words land where the caret is. Speech recognition runs on your Mac in English and Spanish, so nothing leaves it by default.</p>
+        <div class="actions">
+          <a class="btn" href="https://github.com/johnny4young/secreteo/releases/latest">Download Secreteo<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <a class="link" href="https://github.com/johnny4young/secreteo">Read the source<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <p class="proof">Free under the MIT license. For macOS 26 or later on Apple silicon.</p>
+      </div>
+      <div class="stage hero-stage" data-dictation>
+        <div role="img" aria-label="A note on a Mac taking a dictated sentence, while Secreteo's capsule shows each word in italics and then settles it">
+          <div class="win" aria-hidden="true">
+            <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Notes</span></div>
+            <div class="doc">
+              <h4>Release notes</h4>
+              <p>Application Profiles can set a language for each app, so Slack stays in Spanish while the terminal stays in English.</p>
+              <p><span data-step="6">The capsule shows a language badge.</span><span class="caret"></span></p>
+            </div>
+          </div>
+          <div class="cap" aria-hidden="true">
+            <svg class="light"><use href="#light"/></svg>
+            <svg class="glyph"><use href="#g-listen"/></svg>
+            <span class="words"><span data-step="0">The</span> <span data-step="1">capsule</span> <span data-step="2">shows</span> <span data-step="3">a</span> <span data-step="4">language</span> <span data-step="5">badge</span></span>
+            <span class="chip chip--app">Notes</span><span class="chip chip--ok" data-step="7">✓ 6 words</span>
+          </div>
+        </div>
+        <button class="pause" type="button" aria-pressed="false" aria-label="Pause the demo" hidden></button>
+      </div>
+    </div>
+  </section>
 
-    <h2>Requirements</h2>
-    <ul>
-      <li>macOS 26 or later</li>
-      <li>Apple silicon. Measured only on an M4 Max with 36 GB; smaller Macs are unmeasured</li>
-    </ul>
+  <section id="capsule" aria-labelledby="capsule-h">
+    <div class="wrap">
+      <div class="head-split">
+        <h2 id="capsule-h">Secreteo’s capsule shows the words it hears</h2>
+        <div class="stack">
+          <p>One dark line sits under your caret, and its light rises with your voice. Words you are still saying appear in italics, then stand upright once the recognizer settles them.</p>
+          <p><a class="link" href="#steps">See the three steps<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
+        </div>
+      </div>
+      <div class="appframe" role="img" aria-label="Secreteo's menu showing Ready, the last dictation and today's word count, beside a note with the dictation capsule under the caret">
+        <div class="pane-menu" aria-hidden="true">
+          <div class="menu">
+            <div class="menu__head">
+              <span class="well"><svg class="glyph"><use href="#g-ready"/></svg></span>
+              <span><b>Ready</b><small>Parakeet · On this Mac</small></span>
+            </div>
+            <div class="go"><svg class="glyph glyph--sm"><use href="#g-listen"/></svg>Dictate<span>hold <kbd class="key key--fn">fn</kbd> or <kbd class="key">⌃⌥⌘D</kbd></span></div>
+            <div class="last">
+              <div class="eyebrow"><span>Last dictation · Notes</span><span>Just now</span></div>
+              <p>The capsule shows a language badge when a profile overrides it.</p>
+              <div class="last__act"><span>Paste Last Dictation</span><kbd>⌃⌥⌘V</kbd></div>
+            </div>
+            <div class="today">
+              <span><b>1,284</b> <em>words</em><small>23 dictations · ~31 min saved</small></span>
+              <span class="bars"><i style="height:38%"></i><i style="height:62%"></i><i style="height:24%"></i><i style="height:80%"></i><i style="height:55%"></i><i style="height:12%"></i><i style="height:100%"></i></span>
+            </div>
+            <div class="menu__rows">
+              <span>Rewrite Selection… <kbd>⌃⌥⌘R</kbd></span>
+              <span>Dictation History…</span>
+              <span>Settings… <kbd>⌘,</kbd></span>
+              <span>Quit Secreteo <kbd>⌘Q</kbd></span>
+            </div>
+          </div>
+        </div>
+        <div class="pane-doc" aria-hidden="true">
+          <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Standup notes</span></div>
+          <div class="doc">
+            <h4>Thursday standup</h4>
+            <p class="old">Yesterday I closed the import bug and reviewed two pull requests.</p>
+            <p>Today I am pairing on the billing export, and I will post the numbers<span class="caret"></span></p>
+          </div>
+          <div class="capslot">
+            <div class="cap">
+              <svg class="light"><use href="#light"/></svg>
+              <svg class="glyph"><use href="#g-listen"/></svg>
+              <span class="words">the numbers <i>before lunch</i></span>
+              <span class="chip chip--app">Notes</span><span class="chip chip--mode">Clean</span>
+              <span class="time">0:07</span>
+            </div>
+          </div>
+          <div class="doc">
+            <p class="old">Blocked on nothing. The design review moved to next week.</p>
+            <p class="old">Follow up with the data team about the March figures.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 
-    <h2>Permissions</h2>
-    <table>
-      <tr><th scope="col">Permission</th><th scope="col">Why</th></tr>
-      <tr><td>Microphone</td><td>To hear you while you dictate</td></tr>
-      <tr><td>Accessibility</td><td>To detect the trigger key and place text in the active app</td></tr>
-    </table>
+  <section id="steps" aria-labelledby="steps-h">
+    <div class="wrap">
+      <h2 class="head" id="steps-h">A dictation takes 3 steps</h2>
+      <ol class="steps">
+        <li>
+          <div class="stage" role="img" aria-label="The Fn key beside the other triggers, and the menu's Dictate button">
+            <div class="keys" aria-hidden="true"><span class="keycap keycap--fn">fn</span></div>
+            <div class="keys" aria-hidden="true"><span class="keycap">right ⌘</span><span class="keycap">mouse button</span><span class="keycap">⌃⌥⌘D</span></div>
+          </div>
+          <h3>Hold Fn to start a dictation</h3>
+          <p>A right modifier key, a mouse button or ⌃⌥⌘D work too. A hold of 0.25 seconds is enough for a short reply.</p>
+        </li>
+        <li>
+          <div class="stage" role="img" aria-label="A text field with a caret and the capsule under it, listening, with the last words still in italics">
+            <div class="field" aria-hidden="true">Can you send the draft<span class="caret"></span></div>
+            <div class="cap" aria-hidden="true">
+              <svg class="light"><use href="#light"/></svg>
+              <svg class="glyph"><use href="#g-listen"/></svg>
+              <span class="words">the draft <i>before Friday</i></span>
+              <span class="time">0:04</span>
+            </div>
+          </div>
+          <h3>Speak, and the capsule listens</h3>
+          <p>Parakeet or Apple Speech transcribes on your Mac. The capsule shows each word as the recognizer hears it.</p>
+        </li>
+        <li>
+          <div class="stage" role="img" aria-label="The result pill saying 7 words in Slack, and the card that keeps the words when a field refuses them, with Reinsert, Copy and Discard">
+            <div class="cap cap--pill" aria-hidden="true"><svg class="glyph"><use href="#g-ok"/></svg>7 words in Slack</div>
+            <div class="ccard" aria-hidden="true">
+              <div class="ccard__head"><svg class="glyph glyph--sm" style="color:#ff8d73"><use href="#g-bad"/></svg>Text wasn't sent</div>
+              <p class="ccard__quote">Can you send the draft before Friday?</p>
+              <div class="ccard__row"><span class="b b--primary">Reinsert</span><span class="b">Copy</span><span class="b b--bare">Discard</span></div>
+            </div>
+          </div>
+          <h3>Release Fn and the app gets the text</h3>
+          <p>The text is pasted at the caret and your clipboard returns. If a field refuses it, a card keeps the words, with Reinsert first.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
 
-    <h2>What leaves your Mac</h2>
-    <p>Nothing by default. Audio and text stay on the device.</p>
-    <table>
-      <tr><th scope="col">Network use</th><th scope="col">When</th></tr>
-      <tr><td>Speech model download from Hugging Face</td><td>Once per model, after you agree</td></tr>
-      <tr><td>Apple Speech language download from Apple</td><td>Once per language, when you pick Apple Speech and macOS lacks it</td></tr>
-      <tr><td>Update check</td><td>On schedule or when you ask</td></tr>
-      <tr><td>Polish through Ollama</td><td>Only if you turn it on, to the local Ollama server on this Mac (<code>http://localhost:11434</code>)</td></tr>
-    </table>
-  </main>
-  <footer>
-    <a href="https://github.com/johnny4young/secreteo">Source code</a>
-    <a href="https://github.com/johnny4young/secreteo/blob/main/LICENSE">MIT license</a>
-    <a href="https://github.com/johnny4young/secreteo/blob/main/THIRD-PARTY-NOTICES.md">Third-party notices</a>
-  </footer>
+  <section id="clean" aria-labelledby="clean-h">
+    <div class="wrap split">
+      <div class="stack">
+        <h2 id="clean-h">Clean mode types the dictation you meant</h2>
+        <p class="lead">Clean removes filler words and turns spoken punctuation, corrections and web addresses into text. It needs no language model, and it knows both languages.</p>
+        <dl class="facts">
+          <dt>“question mark”</dt><dd>?</dd>
+          <dt>“scratch that”</dt><dd>drops the clause</dd>
+          <dt>“github punto com”</dt><dd>github.com</dd>
+        </dl>
+        <p><a class="link" href="https://github.com/johnny4young/secreteo/blob/main/CHANGELOG.md">Read the changelog<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
+      </div>
+      <div class="stage" style="padding: clamp(16px, 4vw, 44px)">
+        <div class="hist" role="img" aria-label="Dictation History: three dictations, each with the words as spoken shown in italics under the typed text">
+          <h4>Dictations</h4>
+          <div class="day">Today</div>
+          <div class="hrow"><time>10:07</time><svg class="glyph" aria-hidden="true"><use href="#g-ok"/></svg><div><p>Can you send the draft before Friday?</p><p class="orig">um can you send the draft before Friday question mark</p><small><b>Slack</b> · Clean · 7 words · 4 s · Original</small></div></div>
+          <div class="hrow"><time>09:51</time><svg class="glyph" aria-hidden="true"><use href="#g-ok"/></svg><div><p>Deploy it on Tuesday.</p><p class="orig">deploy it on Monday scratch that deploy it on Tuesday</p><small><b>Notes</b> · Clean · 4 words · 5 s · Original</small></div></div>
+          <div class="hrow"><time>09:42</time><svg class="glyph" aria-hidden="true"><use href="#g-ok"/></svg><div><p>El repo está en <code>https://github.com/secreteo</code></p><p class="orig">el repo está en https dos puntos slash slash github dot com slash secreteo</p><small><b>VS Code</b> · Clean · 5 words · 6 s · Original</small></div></div>
+          <div class="hrow"><time>09:30</time><svg class="glyph" aria-hidden="true"><use href="#g-ok"/></svg><div><p>We run it on Node.js and FastAPI.</p><p class="orig">we run it on node dot js and fast api</p><small><b>Notes</b> · Clean · 7 words · 3 s · Original</small></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <h2 class="head" id="features-h">Secreteo adapts to each app. <span class="muted">And to your accent.</span></h2>
+      <div class="cards">
+        <article class="card">
+          <h3>Sets a language for each app</h3>
+          <p>Application Profiles set language, text mode and translation per app<span>, with Chat, Email and Code / Terminal presets</span>.</p>
+          <div class="stage stage--cut">
+            <div class="sheet" role="img" aria-label="Application Profiles: Slack on Auto with the Chat preset, VS Code in English with Code, Notion in Spanish with Polish, then Cursor and Xcode">
+              <div class="sheet__t">Application Profiles <span>Add Preset</span></div>
+              <div class="prof"><img src="icons/slack.svg" alt="" width="20" height="20" loading="lazy"><span>Slack</span><span class="pick">Auto</span><span class="pick">Clean</span></div>
+              <div class="prof"><img src="icons/visual-studio-code.svg" alt="" width="20" height="20" loading="lazy"><span>VS Code</span><span class="pick">EN</span><span class="pick">Clean · Code</span></div>
+              <div class="prof"><img src="icons/notion.svg" alt="" width="20" height="20" loading="lazy"><span>Notion</span><span class="pick">ES</span><span class="pick">Polish: Formal</span></div>
+              <div class="prof"><img src="icons/cursor.svg" alt="" width="20" height="20" loading="lazy"><span>Cursor</span><span class="pick">EN</span><span class="pick">Clean · Code</span></div>
+              <div class="prof"><img src="icons/xcode.svg" alt="" width="20" height="20" loading="lazy"><span>Xcode</span><span class="pick">EN</span><span class="pick">Clean · Code</span></div>
+              <div class="prof"><img src="icons/discord.svg" alt="" width="20" height="20" loading="lazy"><span>Discord</span><span class="pick">Auto</span><span class="pick">Clean</span></div>
+              <div class="prof"><img src="icons/linear.svg" alt="" width="20" height="20" loading="lazy"><span>Linear</span><span class="pick">EN</span><span class="pick">Polish</span></div>
+              <div class="prof"><img src="icons/obsidian.svg" alt="" width="20" height="20" loading="lazy"><span>Obsidian</span><span class="pick">ES</span><span class="pick">Clean</span></div>
+              <div class="prof"><img src="icons/figma.svg" alt="" width="20" height="20" loading="lazy"><span>Figma</span><span class="pick">EN</span><span class="pick">Literal</span></div>
+            </div>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Keeps code intact in terminal apps</h3>
+          <p>The Code / Terminal preset keeps camelCase, snake_case and CLI flags<span>, and leaves shell commands in lowercase</span>.</p>
+          <div class="stage stage--cut">
+            <div class="term" role="img" aria-label="A terminal with dictated commands: flags, camelCase and snake_case names typed as they are, in lowercase and without a full stop">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="p">$</span> git commit <span class="a">--amend --no-edit</span><br>
+              <span class="p">$</span> npm run build <span class="a">--</span> <span class="a">--watch</span><br>
+              <span class="p">$</span> git push <span class="a">--force-with-lease</span><br>
+              <span class="p">$</span> grep -rn <span class="a">getUserProfile</span> Sources/<br>
+              <span class="p">$</span> export <span class="a">log_level</span>=debug<br>
+              <span class="p">$</span> swift test <span class="a">--parallel</span><br>
+              <span class="p">$</span> brew upgrade <span class="a">--cask --greedy</span><br>
+              <span class="p">$</span> gh pr create <span class="a">--fill --draft</span><br>
+              <span class="p">$</span> docker compose up <span class="a">-d</span><br>
+              <span class="p">$</span> make <span class="a">release-dryrun</span><br>
+              <span class="p">$</span> git log <span class="a">--oneline -n 20</span>
+            </div>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Learns from each dictation you correct</h3>
+          <p>Fix a misheard word once and Secreteo offers Always write.<span> Vocabulary matches phonetic spellings too.</span></p>
+          <div class="stage stage--cut">
+            <div class="sheet" role="img" aria-label="Teach Replacement: heard cubernetis, type instead Kubernetes, and the pill Always write Kubernetes">
+              <div class="sheet__t">Teach Replacement</div>
+              <div class="pair">Heard <span>cubernetis</span></div>
+              <div class="pair">Type Instead <span>Kubernetes</span></div>
+              <div class="words-row"><span class="pick">Kubernetes</span><span class="pick">FastAPI</span><span class="pick">Node.js</span><span class="pick">GitHub</span></div>
+              <span class="always">Always write “Kubernetes”</span>
+              <div class="pair">Heard <span>guit hub</span></div>
+              <div class="pair">Type Instead <span>GitHub</span></div>
+              <div class="pair">Heard <span>sekretio</span></div>
+              <div class="pair">Type Instead <span>Secreteo</span></div>
+            </div>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Rewrites a selection in any app</h3>
+          <p>Select text, press ⌃⌥⌘R and say how to rewrite it.<span> It runs through Apple Intelligence or a local Ollama server.</span></p>
+          <div class="stage stage--cut">
+            <div class="ccard" role="img" aria-label="The Rewrite Selection card: the selected sentence quoted, the chips Polish, Formal, Friendly, Bullet list, Concise and Code, the Replace button and the rewritten preview">
+              <div class="ccard__head"><svg class="glyph glyph--sm" style="color:#f4b63c" aria-hidden="true"><use href="#g-spark"/></svg>Rewrite Selection <small>in Mail</small></div>
+              <p class="ccard__quote"><mark>we need the numbers by friday or the report slips again</mark></p>
+              <div class="ccard__row"><span class="b">Polish</span><span class="b b--on">Formal</span><span class="b">Friendly</span><span class="b">Bullet list</span><span class="b">Concise</span><span class="b">Code</span></div>
+              <div class="ccard__row"><span class="b">Choose another</span><span class="b">Copy</span><span class="b b--primary b--end">Replace ↩</span></div>
+              <p class="ccard__note">Preview</p>
+              <p class="ccard__quote">We need the figures by Friday to keep the report on schedule. Could you confirm that date works for your team, or tell me which day does?</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="name" aria-labelledby="name-h">
+    <div class="wrap split">
+      <div class="stack">
+        <h2 id="name-h">Secretear means speaking in confidence</h2>
+        <p class="lead">The name is Spanish. Secreteo has no accounts, no telemetry and no cloud speech recognition: audio and text stay on your Mac until you opt in.</p>
+      </div>
+      <svg class="mark" viewBox="0 0 24 22" role="img" aria-label="Secreteo's mark: two parentheses around three bars of sound"><path d="M7.2 3.2C3.9 6.6 3.9 15.4 7.2 18.8M16.8 3.2c3.3 3.4 3.3 12.2 0 15.6"/><path stroke="#f4b63c" d="M9.4 9.2v3.6"/><path stroke="#f29a3b" d="M12 6.4v9.2"/><path stroke="#f0703a" d="M14.6 8.4v5.2"/></svg>
+    </div>
+  </section>
+
+  <section id="privacy" aria-labelledby="privacy-h">
+    <div class="wrap">
+      <div class="head stack">
+        <h2 id="privacy-h">What leaves your Mac</h2>
+        <p class="lead">Nothing by default.<span> Secreteo makes four kinds of network request, and this is the whole list.</span></p>
+      </div>
+      <div class="split">
+        <ul class="rows">
+          <li><b>Speech model download</b>From Hugging Face, once per model, after you agree.</li>
+          <li><b>Apple Speech language</b>From Apple, once per language, when macOS lacks it.</li>
+          <li><b>Update check</b>On schedule, or when you ask.</li>
+          <li><b>Polish through Ollama</b>Only if you turn it on, to <code>localhost:11434</code> on this Mac.</li>
+        </ul>
+        <div class="stage hub" role="img" aria-label="Secreteo on your Mac reaches Hugging Face and Apple for one-time downloads, its update feed, and a local Ollama server only when Polish is on.">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M50 50 25 22M50 50 75 22M50 50 25 78M50 50 75 78"/></svg>
+          <span class="node node--core" style="left:50%;top:50%" aria-hidden="true">Secreteo</span>
+          <span class="node" style="left:25%;top:22%" aria-hidden="true"><img src="icons/hugging-face.svg" alt="" width="18" height="18" loading="lazy">Hugging Face</span>
+          <span class="node" style="left:75%;top:22%" aria-hidden="true"><img src="icons/apple.svg" alt="" width="18" height="18" loading="lazy">Apple Speech</span>
+          <span class="node" style="left:25%;top:78%" aria-hidden="true">Update feed</span>
+          <span class="node" style="left:75%;top:78%" aria-hidden="true"><img src="icons/ollama.svg" alt="" width="18" height="18" loading="lazy">Ollama</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="questions" aria-labelledby="questions-h">
+    <div class="wrap split">
+      <div class="stack">
+        <h2 id="questions-h">Questions</h2>
+        <p class="lead">The limits Secreteo still has are written down in the repository.</p>
+        <p><a class="link" href="https://github.com/johnny4young/secreteo/blob/main/docs/GAPS.md">Read the known limits<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
+        <div class="stage ready">
+          <div class="sheet" role="img" aria-label="Secreteo's readiness list: Microphone allowed, Accessibility allowed, speech model Parakeet on this Mac">
+            <div class="sheet__t">Ready <span>Parakeet · On this Mac</span></div>
+            <div class="prof prof--3"><svg class="glyph glyph--sm" aria-hidden="true"><use href="#g-ok"/></svg><span>Microphone</span><span class="pick">Allowed</span></div>
+            <div class="prof prof--3"><svg class="glyph glyph--sm" aria-hidden="true"><use href="#g-ok"/></svg><span>Accessibility</span><span class="pick">Allowed</span></div>
+            <div class="prof prof--3"><svg class="glyph glyph--sm" aria-hidden="true"><use href="#g-ok"/></svg><span>Speech model</span><span class="pick">Downloaded</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="faq">
+        <div><h3>Which Macs run Secreteo?</h3><p>Apple silicon Macs with macOS 26 or later. Every measurement so far comes from one M4 Max with 36 GB, so smaller Macs are unmeasured.</p></div>
+        <div><h3>What does Secreteo cost?</h3><p>Nothing. Secreteo is free and open source under the MIT license.</p></div>
+        <div><h3>Which languages does Secreteo understand?</h3><p>English and Spanish, and Automatic for sentences that mix the two.</p></div>
+        <div><h3>Which permissions does Secreteo need?</h3><p>Two. Microphone to hear you, and Accessibility to detect the trigger key and place text in the active app.</p></div>
+        <div><h3>Does Secreteo record meetings?</h3><p>No. Meetings belong to Portavoz, the app this dictation came from. Update Portavoz to 1.4 or later so the two never answer the same key.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="close stack">
+      <h2 id="close-h">Install Secreteo with Homebrew</h2>
+      <p><code class="codeline">brew install --cask johnny4young/tap/secreteo</code></p>
+      <p class="lead">Or download the disk image. Updates arrive through the app.</p>
+      <a class="btn btn--wide" href="https://github.com/johnny4young/secreteo/releases/latest">Download Secreteo<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </div>
+    <div class="foot">
+      <div>
+        <a class="brand" href="#main"><img src="icon.png" alt="" width="28" height="28" loading="lazy">Secreteo</a>
+        <p>Dictation that stays on your Mac.</p>
+      </div>
+      <ul>
+        <li><a href="#capsule">Capsule</a></li>
+        <li><a href="#steps">Three steps</a></li>
+        <li><a href="#clean">Clean mode</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#privacy">Privacy</a></li>
+        <li><a href="#questions">Questions</a></li>
+        <li><a href="https://github.com/johnny4young/secreteo/blob/main/docs/GAPS.md">Read the known limits</a></li>
+        <li><a href="https://github.com/johnny4young/secreteo/blob/main/CHANGELOG.md">Read the changelog</a></li>
+        <li><a href="https://github.com/johnny4young/secreteo">Read the source</a></li>
+      </ul>
+    </div>
+    <p class="legal"><span>&copy; 2026 Secreteo</span><a href="https://github.com/johnny4young/secreteo/blob/main/LICENSE">MIT license</a><span>Product names and logos are trademarks of their owners.</span></p>
+  </div>
+</footer>
 </body>
 </html>
