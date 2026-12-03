@@ -2,41 +2,91 @@
 
 A `v*` tag runs `release.yml`. The owner approves the `release` Environment, and that is the only step that waits for a person ([D30](DECISIONS.md#d30-one-owner-decision-per-release)). Nothing reaches users before it. The release then publishes itself, and `update-cask.yml` checks what users get.
 
+## Routine release, step by step
+
+Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to bottom; the sections below hold the detail. Nothing is built, signed or notarized on a local Mac: a tag does all of it on a hosted runner.
+
+1. **Pick the version.** Compare the `## Unreleased` entries in `CHANGELOG.md` with the last tag, `git tag --list 'v*' | sort -V | tail -1`. Use a minor version when they add features and a patch version when they only fix. Say why in the preparation PR. If `## Unreleased` is empty, there is nothing to release.
+2. **Open the preparation PR** from a worktree on `origin/main`, on branch `chore/prepare-<version>`, titled `chore: prepare <version>`. It changes two files:
+   - `project.yml`: `MARKETING_VERSION: "<version>"`. `CURRENT_PROJECT_VERSION` follows it.
+   - `CHANGELOG.md`: a `## <version>` line under `## Unreleased`, so the entries move under it and `## Unreleased` stays, empty, on top. The heading carries no date. That section becomes the release notes and the appcast's embedded notes.
+
+   No README or site string names the version. Check it before pushing:
+
+   ```sh
+   python3 scripts/check_release.py notes <version>   # prints the section; fails if it is empty
+   scripts/check-repository-hygiene.sh
+   swiftlint lint --strict --no-cache
+   make release-dryrun                                 # optional; local and read-only, throwaway key
+   ```
+
+   Merge it by squash once `gate` is green. **Its merge commit is the release commit.**
+3. **Prove the release commit.**
+   - The `CI` push run on it is green: `gh run list --workflow ci.yml --commit <release-sha>`.
+   - The full UI plan passed on it. Pull requests run only the smoke plan, and the tag's `verify` job runs the full plan; 1.4.0's first tag failed there. Use a nightly run on that commit, or start one: `gh workflow run nightly.yml --ref main -f ui_only=true` (its only input), then `gh run list --workflow nightly.yml --commit <release-sha>`.
+4. **Check the prerequisites.** They live in GitHub, not on a Mac, and only the owner can change them:
+   - `gh api repos/johnny4young/secreteo/environments/release/secrets --jq '.secrets[].name'` lists the seven `release` secrets in [Secrets](#secrets); `homebrew` holds `TAP_DEPLOY_KEY`. Names only: values are never readable.
+   - The `release` Environment requires the owner as reviewer and accepts only `v*` tags.
+   - The `Release tags` ruleset lets only the owner create, move or delete `v*` tags, so the tag is pushed with the owner's `gh` account.
+   - `SPARKLE_PUBLIC_ED_KEY` in `project.yml` is not empty. Where the backup of the private half is kept: ask the author.
+5. **Tag the release commit** from a clean worktree, so the author's checkout is never touched. `check_release.py` needs `origin/main` and the tags fetched. Tags are lightweight.
+
+   ```sh
+   git fetch origin --tags
+   git worktree add --detach .claude/worktrees/release-<version> <release-sha>
+   cd .claude/worktrees/release-<version>
+   python3 scripts/check_release.py check v<version>   # "v<version> may be released"
+   git tag v<version> <release-sha>
+   git push origin v<version>
+   ```
+
+   Tag the SHA explicitly: `main` may have moved. No environment block is needed; `release.yml` pins `macos-26`, Xcode 26.6 and the secrets.
+6. **Watch `verify`.** `gh run list --workflow release.yml --limit 1`, then `gh run watch <run-id>`. It repeats the release checks, hygiene, the tooling tests, build, unit tests and the full UI plan, in about 25 minutes. If it fails, see [When a run fails](#when-a-run-fails).
+7. **Stop and ask.** Once `verify` passes, `package` waits on the `release` Environment. Tell the author the run URL, the version, the title `Secreteo <version>` and the notes from `python3 scripts/check_release.py notes <version>`. The owner approves it in the Actions UI. Never approve it yourself, even though the owner's `gh` token could call the `pending_deployments` API: that approval is the owner's one decision ([D30](DECISIONS.md#d30-one-owner-decision-per-release)).
+8. **Publishing runs itself** after approval. `package` signs, notarizes and staples the app and the DMG, runs `scripts/verify_release.py` and a launch, and signs the feed. `publish` then creates the release with `--latest`:
+   - Title `Secreteo <version>`, as in `Secreteo 1.4.0`, `Secreteo 1.3.0` and `Secreteo 1.2.1`.
+   - Notes are the CHANGELOG section verbatim: the emoji bullets, with no heading or closing line.
+   - Assets `Secreteo-<version>.dmg`, `Secreteo-<version>.dmg.sha256` and `appcast.xml`.
+   - It then starts `update-cask.yml` with `-f tag=v<version>`.
+9. **Verify it is live.**
+   - `gh run list --workflow update-cask.yml --limit 1` is green in both jobs: `update-cask` moved the tap, and `verify` passed `scripts/verify-published-release.sh` (live feed, tap version and sha256, Homebrew install under Gatekeeper, Sparkle update from the previous release).
+   - `gh release view v<version> --json name,isLatest,assets` shows the title, `isLatest: true` and the three assets.
+   - `curl -fsSL https://github.com/johnny4young/secreteo/releases/latest/download/appcast.xml | grep '<version>'` finds the new item.
+
+   Report the release URL.
+10. **Symbols.** The release keeps no dSYM ([G20](GAPS.md#g20-shipped-builds-keep-no-symbols)). Nothing to copy until that changes.
+11. **Clean up.** `git worktree remove .claude/worktrees/release-<version>` and delete the preparation worktree. Whether to add the release to [release-announcements.md](release-announcements.md): ask the author.
+
+### When a run fails
+
+Rerunning a failed job finishes the same release, and `publish` never touches a release that is already out.
+
+- Before `publish`, nothing reached users. If the commit needs a fix, merge it on `main`, then move the tag to the fix's merge commit with the owner's account. 1.4.0 did this after its full UI plan failed in `verify`:
+
+  ```sh
+  git push --delete origin v<version>
+  git tag -f v<version> <fix-sha>
+  git push origin v<version>
+  ```
+
+- After `publish`, a fix needs the next patch version. Sparkle and the cask only move forward. If the release itself is wrong, see [Rollback](#rollback).
+
 ## Flow
 
 1. `scripts/check_release.py` refuses a tag that differs from `MARKETING_VERSION`, has no `## <version>` section in `CHANGELOG.md`, is not on `main`, is not newer than every earlier `v*` tag, or has no Sparkle key.
-2. Hygiene and tests.
+2. Hygiene, the tooling tests, build, unit tests and the full UI plan. Pull requests run only the smoke plan.
 3. Release build with the pinned toolchain: `macos-26`, Xcode 26.6.
 4. Sign nested helpers and the app with no ignored failures.
 5. Notarize and staple the app.
 6. Build the DMG, then notarize and staple it.
 7. Verify distribution and the app payload.
 8. Launch the packaged app, since only a launch proves hardened runtime can load Sparkle.
-9. `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes`.
+9. Download the previous release's `appcast.xml`, so older items stay, then `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes` adds this one. A missing previous feed is fine only on a 404.
 10. Verify the appcast, including its signature against the shipped key.
-11. After the owner approves the `release` Environment for steps 3 to 10, publish the release and start `update-cask.yml`. A release published with the job's token raises no event of its own.
+11. After the owner approves the `release` Environment for steps 3 to 10, publish the release as `Secreteo <version>` with the CHANGELOG section as notes, and start `update-cask.yml`. A release published with the job's token raises no event of its own.
 12. `update-cask.yml` updates the tap. Then `scripts/verify-published-release.sh` runs on a hosted Mac and checks four things: the live feed against the shipped key, the tap's version and sha256, a Homebrew install that Gatekeeper accepts, and a Sparkle update from the previous release through the live feed.
 
 The feed stays at `releases/latest/download/appcast.xml`. Enclosures are versioned.
-
-## Cutting a release
-
-An agent does every step except the approval:
-
-1. Open `chore: prepare <version>`. It sets `MARKETING_VERSION` in `project.yml` and moves the `## Unreleased` entries under `## <version>` in `CHANGELOG.md`. Use a patch version for fixes and a minor version for features.
-2. Merge it when every check is green.
-3. Check the merge commit, then tag it with the owner's account. A personal repository cannot let Actions bypass the tag ruleset.
-
-   ```sh
-   git fetch origin --tags && git checkout --detach <merge-sha>
-   python3 scripts/check_release.py check v<version>
-   git tag v<version> <merge-sha> && git push origin v<version>
-   ```
-
-4. Tell the owner the run is waiting for the `release` approval.
-5. Watch `release.yml` publish, and `update-cask.yml` update the tap and pass `verify`. Report the release URL.
-
-Rerunning a failed job finishes the same release. A fix to the code needs the next patch version. If something is wrong after publishing, see [Rollback](#rollback).
 
 ## Dry run
 
@@ -149,7 +199,7 @@ Before switching an engine, a library or a text rule, run the [controller matrix
 
 ## Rollback
 
-The owner decides on a rollback. Delete the release and its tag, then revert the tap commit. With a `latest` feed, deleting the release restores the previous feed.
+The owner decides on a rollback. Delete the release and its tag, then revert the tap commit `chore(secreteo): publish cask v<version>` in `johnny4young/homebrew-tap`. With a `latest` feed, deleting the release restores the previous feed.
 
 ```sh
 gh release delete v<version> --yes --cleanup-tag
