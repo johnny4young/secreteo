@@ -232,26 +232,78 @@ final class ModifierKeyTapRouter: Sendable {
 
 /// Core Foundation handles handed once to the dedicated tap thread and stopped via
 /// thread-safe `CGEvent.tapEnable` and `CFRunLoopStop`; released after `CFRunLoopRun` exits.
-private final class ModifierTapHandles: @unchecked Sendable {
+final class ModifierTapHandles: @unchecked Sendable {
     let router: ModifierKeyTapRouter
     private let lock = NSLock()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var runLoop: CFRunLoop?
+    private var started = false
     private var stopped = false
 
     init(router: ModifierKeyTapRouter) {
         self.router = router
     }
 
-    func install(tap: CFMachPort, source: CFRunLoopSource) {
+    /// C event-tap callback kept outside `@MainActor` so Swift 6 does not assert
+    /// main-queue isolation when SkyLight invokes it on the background tap thread.
+    static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
+        guard let userInfo else { return Unmanaged.passUnretained(event) }
+        let handles = Unmanaged<ModifierTapHandles>.fromOpaque(userInfo).takeUnretainedValue()
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let flags = event.flags.rawValue
+        if handles.router.handleEvent(type: type, keyCode: keyCode, flags: flags) {
+            handles.reenableTap()
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
+    func installAndStart() -> Bool {
+        lock.lock()
+        guard !started, !stopped else {
+            lock.unlock()
+            return false
+        }
+        started = true
+        lock.unlock()
+
+        let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
+        let handlesPointer = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: CGEventMask(mask),
+            callback: Self.eventTapCallback,
+            userInfo: handlesPointer)
+        else { return false }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            return false
+        }
+
+        install(tap: tap, source: source)
+        let ready = DispatchSemaphore(value: 0)
+        // The thread closure retains self until CFMachPortInvalidate finishes.
+        let thread = Thread {
+            self.runOnCurrentThread(ready: ready)
+        }
+        thread.name = "com.johnny4young.secreteo.modifier-ptt"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return true
+    }
+
+    private func install(tap: CFMachPort, source: CFRunLoopSource) {
         lock.lock()
         self.tap = tap
         self.source = source
         lock.unlock()
     }
 
-    func reenableTap() {
+    private func reenableTap() {
         lock.lock()
         if !stopped, let activeTap = tap {
             CGEvent.tapEnable(tap: activeTap, enable: true)
@@ -259,7 +311,7 @@ private final class ModifierTapHandles: @unchecked Sendable {
         lock.unlock()
     }
 
-    func runOnCurrentThread(ready: DispatchSemaphore) {
+    private func runOnCurrentThread(ready: DispatchSemaphore) {
         guard let runLoop = CFRunLoopGetCurrent() else {
             ready.signal()
             return
@@ -335,41 +387,10 @@ final class ModifierKeyPTT {
             onPress: { MainActor.assumeIsolated { onPress() } },
             onRelease: { MainActor.assumeIsolated { onRelease() } },
             onChord: { MainActor.assumeIsolated { onChord() } })
-        self.router = router
         let handles = ModifierTapHandles(router: router)
-
-        let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
-        let handlesPointer = Unmanaged.passUnretained(handles).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: CGEventMask(mask),
-            callback: { _, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let handles = Unmanaged<ModifierTapHandles>.fromOpaque(userInfo).takeUnretainedValue()
-                let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-                let flags = event.flags.rawValue
-                if handles.router.handleEvent(type: type, keyCode: keyCode, flags: flags) {
-                    handles.reenableTap()
-                }
-                return Unmanaged.passUnretained(event)
-            },
-            userInfo: handlesPointer),
-              let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        else { return nil }
-
-        handles.install(tap: tap, source: source)
+        guard handles.installAndStart() else { return nil }
+        self.router = router
         self.handles = handles
-        let ready = DispatchSemaphore(value: 0)
-        // The thread closure retains handles until CFMachPortInvalidate finishes.
-        let thread = Thread {
-            handles.runOnCurrentThread(ready: ready)
-        }
-        thread.name = "com.johnny4young.secreteo.modifier-ptt"
-        thread.qualityOfService = .userInteractive
-        thread.start()
-        ready.wait()
     }
 
     func invalidate() {

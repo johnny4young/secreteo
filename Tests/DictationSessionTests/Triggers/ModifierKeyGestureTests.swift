@@ -143,4 +143,79 @@ final class ModifierKeyGestureTests: XCTestCase {
         delivery.sync {}
         XCTAssertEqual(events.withLock { $0 }, ["press", "release", "press", "chord", "press", "release"])
     }
+
+    func testEventTapCallbackRunsOffMainThread() async throws {
+        let events = Mutex<[String]>([])
+        let delivery = DispatchQueue(label: "test.modifier-ptt-callback-delivery")
+        let router = ModifierKeyTapRouter(
+            setting: .function,
+            startDelay: .milliseconds(25),
+            deliveryQueue: delivery,
+            onPress: { events.withLock { $0.append("press") } },
+            onRelease: { events.withLock { $0.append("release") } },
+            onChord: { events.withLock { $0.append("chord") } })
+        let handles = ModifierTapHandles(router: router)
+
+        func dispatchOnBackgroundThread(
+            type: CGEventType,
+            keyCode: Int,
+            flags: CGEventFlags,
+            passUserInfo: Bool = true
+        ) -> Bool {
+            let done = DispatchSemaphore(value: 0)
+            let passedThrough = Mutex(false)
+            let thread = Thread {
+                guard !Thread.isMainThread,
+                      let proxy = OpaquePointer(bitPattern: 1),
+                      let event = CGEvent(
+                          keyboardEventSource: nil,
+                          virtualKey: CGKeyCode(keyCode),
+                          keyDown: true)
+                else {
+                    done.signal()
+                    return
+                }
+                event.type = type
+                event.flags = flags
+                let userInfo = passUserInfo ? Unmanaged.passUnretained(handles).toOpaque() : nil
+                let returned = ModifierTapHandles.eventTapCallback(proxy, type, event, userInfo)
+                passedThrough.withLock { $0 = (returned?.takeUnretainedValue() === event) }
+                done.signal()
+            }
+            thread.start()
+            done.wait()
+            return passedThrough.withLock { $0 }
+        }
+
+        // Nil userInfo passes the event through without touching the router.
+        XCTAssertTrue(dispatchOnBackgroundThread(
+            type: .flagsChanged, keyCode: kVK_Function, flags: .maskSecondaryFn, passUserInfo: false))
+        delivery.sync {}
+        XCTAssertEqual(events.withLock { $0 }, [])
+
+        // Real hold and release through the C event-tap callback off the main thread.
+        XCTAssertTrue(dispatchOnBackgroundThread(
+            type: .flagsChanged, keyCode: kVK_Function, flags: .maskSecondaryFn))
+        let pressed = await TestPolling.until { events.withLock { $0 } == ["press"] }
+        XCTAssertTrue(pressed)
+        XCTAssertTrue(dispatchOnBackgroundThread(
+            type: .flagsChanged, keyCode: kVK_Function, flags: []))
+        delivery.sync {}
+        XCTAssertEqual(events.withLock { $0 }, ["press", "release"])
+
+        // Tap-disabled notification ends an active hold safely even without a live port.
+        XCTAssertTrue(dispatchOnBackgroundThread(
+            type: .flagsChanged, keyCode: kVK_Function, flags: .maskSecondaryFn))
+        let pressedAgain = await TestPolling.until { events.withLock { $0.count == 3 } }
+        XCTAssertTrue(pressedAgain)
+        XCTAssertTrue(dispatchOnBackgroundThread(
+            type: .tapDisabledByTimeout, keyCode: 0, flags: []))
+        delivery.sync {}
+        XCTAssertEqual(events.withLock { $0 }, ["press", "release", "press", "release"])
+
+        // Stopped handles cannot be started later.
+        handles.stop()
+        XCTAssertFalse(handles.installAndStart())
+        router.invalidate()
+    }
 }
