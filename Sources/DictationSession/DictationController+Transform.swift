@@ -37,6 +37,9 @@ extension DictationController {
     func selectTextMode(_ mode: DictationTextMode) {
         guard canChangeTextMode else { return }
         textPolicy.mode = mode
+        if mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
+            beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+        }
     }
 
     var textChoice: DictationTextChoice { textPolicy.choice }
@@ -54,6 +57,9 @@ extension DictationController {
         guard canChangeTextMode else { return }
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
+        if choice.mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
+            beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+        }
     }
 
     static func textPolicy(
@@ -167,7 +173,7 @@ extension DictationController {
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
         let replacements = textPolicy.replacements
-        let vocabulary = textPolicy.vocabulary
+        let vocabulary = textPolicy.effectiveVocabulary
         let recipe = textPolicy.polishRecipe?.instruction
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
             .polish(await dependencies.polishDictation(clean, replacements, vocabulary, recipe))
@@ -246,6 +252,58 @@ extension DictationController {
         let wait = polishRun.wait
         polishRun = DictationPolishRun()
         wait?.resume(returning: result)
+    }
+
+    func beginScreenVocabularyRead(dependencies: DictationSessionDependencies, processID: pid_t?) {
+        cancelScreenVocabularyRead()
+        guard DictationScreenVocabularyReader.shouldRead(
+                  in: dependencies.defaults, initialMode: textPolicy.mode),
+              !dependencies.deliversInternally,
+              let processID, processID > 0 else { return }
+        let read = dependencies.readScreenVocabulary
+        screenVocabularyTask = Task { await read(processID) }
+    }
+
+    func cancelScreenVocabularyRead() {
+        screenVocabularyTask?.cancel()
+        screenVocabularyTask = nil
+    }
+
+    func settleScreenVocabulary(sessionID: UUID) async {
+        guard let readerTask = screenVocabularyTask else { return }
+        screenVocabularyTask = nil
+        guard textPolicy.mode.appliesCleanRules else {
+            readerTask.cancel()
+            return
+        }
+        let terms = await Self.awaitBoundedScreenVocabulary(readerTask)
+        guard !Task.isCancelled, activeSessionID == sessionID else { return }
+        textPolicy.ephemeralVocabulary = terms
+    }
+
+    private static func awaitBoundedScreenVocabulary(_ readerTask: Task<[String], Never>) async -> [String] {
+        final class RaceGate {
+            var continuation: CheckedContinuation<[String]?, Never>?
+            func finish(_ value: [String]?) {
+                guard let continuation else { return }
+                self.continuation = nil
+                continuation.resume(returning: value)
+            }
+        }
+        let gate = RaceGate()
+        let result = await withCheckedContinuation { continuation in
+            gate.continuation = continuation
+            Task { @MainActor in
+                let terms = await readerTask.value
+                gate.finish(terms)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: DictationScreenVocabularyReader.deliveryAwaitBudget)
+                gate.finish(nil)
+            }
+        }
+        if result == nil { readerTask.cancel() }
+        return result ?? []
     }
 
     func abandonPolish() {
