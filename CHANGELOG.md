@@ -4,6 +4,9 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎙️ **Cleaner seams on longer dictations**: longer dictations with Parakeet and Parakeet Ultra no longer drop stray mid-sentence periods or repeat words across window boundaries, and currency symbols stay intact when the language is Automatic.
+- 🛠️ **No crash on launch with the held modifier key**: fixed a crash when Secreteo's background Fn/modifier key listener received its first keyboard event after opening the app.
+
 ## 1.4.0
 
 - 🎙️ **Apple Speech profile assets, capsule language badge, and direct recovery paste**: Apple Speech readiness in Settings › Dictation now checks and prepares missing English and Spanish assets for both the global language and Application Profiles (and missing-asset failures name the required language), the dictation capsule shows an inline language badge when an Application Profile overrides the language, and clipboard-blocked recovery cards offer **Paste Without Restoring** alongside Copy, which clears the pasted text from the clipboard afterwards.

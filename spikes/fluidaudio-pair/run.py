@@ -66,28 +66,28 @@ def main(rounds: int) -> None:
         shutil.rmtree(HERE / "Sources" / target, ignore_errors=True)
         shutil.copytree(ROOT / "Sources" / target, HERE / "Sources" / target)
     clips()
-    for name in ("fork", "upstream"):
+    for name in ("baseline", "candidate"):
         build(name)
-    store = str(HERE / "store")
-    subprocess.run([binary("upstream"), "install", store], check=True)
+    store = os.environ.get("BENCH_STORE") or str(HERE / "store")
+    subprocess.run([binary("candidate"), "install", store], check=True)
     results = HERE / "results"
     results.mkdir(exist_ok=True)
     for round_ in range(1, rounds + 1):
-        order = ["fork", "upstream"] if round_ % 2 else ["upstream", "fork"]
+        order = ["baseline", "candidate"] if round_ % 2 else ["candidate", "baseline"]
         for checkpoint in ("v3", "ultra"):
             for name in order:
                 subprocess.run([binary(name), "run", store, checkpoint, str(HERE / "clips"),
                                 str(results / f"{name}-{checkpoint}-unpaced-{round_:02d}.json"), "unpaced"],
                                check=True, timeout=900)
     for round_ in range(1, 4):
-        order = ["fork", "upstream"] if round_ % 2 else ["upstream", "fork"]
+        order = ["baseline", "candidate"] if round_ % 2 else ["candidate", "baseline"]
         for checkpoint in ("v3", "ultra"):
             for name in order:
                 for prefix in ("en-a", "es-a"):
                     subprocess.run([binary(name), "run", store, checkpoint, str(HERE / "clips"),
                                     str(results / f"{name}-{checkpoint}-paced-{prefix}-{round_}.json"), "paced", prefix],
                                    check=True, timeout=900)
-    for name in ("fork", "upstream"):
+    for name in ("baseline", "candidate"):
         output = subprocess.run([binary(name), "silero", store, str(HERE / "clips")],
                                 check=True, capture_output=True, text=True).stdout
         (results / f"{name}-silero.txt").write_text(output)
