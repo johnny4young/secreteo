@@ -46,3 +46,59 @@ The first pass exceeded the speed limit for v3, with one upstream round far from
 Pass. The outputs are identical, so the move changes no recognized text on this corpus. Synthetic voices are not real speech: a real voice has not run through either build here.
 
 Diarization is out of scope, because Secreteo does not link it.
+
+## Move from 0.18.2 to 0.18.5
+
+### Question
+
+Does FluidAudio 0.18.5 with no traits pass the same thresholds against 0.18.2 for dictation?
+
+### Method
+
+Same `spikes/fluidaudio-pair/run.py` harness and 26 English and Spanish synthetic clips in Release on an M4 Max, alternating `0.18.2` (`baseline`) and `0.18.5` (`candidate`) against one verified scratch store: 1 warm-up + 4 scored unpaced rounds per model, 3 alternating paced rounds on `en-a` and `es-a` per model, and Silero over all 26 clips plus silence.
+
+### Result
+
+| Check | v3 | Ultra |
+|---|---|---|
+| Failures, in 11 runs (166 clip evaluations) per model and build | 0 and 0 | 0 and 0 |
+| Rejected buffers | 0 and 0 | 0 and 0 |
+| Word error rate, 0.18.2 and 0.18.5 | 12.73% and 12.73% (+0.00 pp) | 14.55% and 14.09% (-0.45 pp) |
+| Clips with different final text (of 26) | 17 | 12 |
+| Speed ratio (`0.18.5 / 0.18.2`, median of 4 scored rounds) | 0.939 (`9.42 s` vs. `10.03 s`) | 0.961 (`9.07 s` vs. `9.43 s`) |
+| First text median, 0.18.2 and 0.18.5 (all 36 paced clips) | 1.434 s and 1.424 s (-10 ms) | 1.418 s and 1.413 s (-5 ms) |
+| First text median, 0.18.2 and 0.18.5 (paced rounds 2–3) | 1.434 s and 1.424 s (-10 ms) | 1.418 s and 1.419 s (+1 ms) |
+| Median peak `ru_maxrss`, 0.18.2 and 0.18.5 | 102.0 MiB and 99.7 MiB (`0.978x`) | 103.1 MiB and 100.5 MiB (`0.975x`) |
+| Silero | Identical on all 26 clips, silence stays silent (`0/4`) | |
+
+### Differing clips (`0.18.2` → `0.18.5`)
+
+Upstream sliding-window seam and interior-pause fixes (`#1111`, `#1128`, `#1164`) changed punctuation or seam words on multi-window clips; every lexical change on Ultra removed a duplicated seam token:
+
+- **Parakeet v3 (punctuation-only seam repairs; normalized word error rate unchanged):**
+  - `en-a-0.wav`, `en-b-0.wav`: removed spurious period in `quarterly. report` → `quarterly report`.
+  - `en-a-2.wav`: removed spurious period in `pull request. until` → `pull request until`.
+  - `en-a-3.wav`, `en-b-3.wav`: removed spurious period in `tickets. to Chicago` → `tickets to Chicago`.
+  - `en-a-5.wav`, `en-b-5.wav`: removed spurious mid-clause periods (`next. Tuesday`, `review. the budget`, `Please. bring`).
+  - `en-pause.wav`: removed spurious periods (`quarterly. report`, `tomorrow. morning`, `tickets. to Chicago`).
+  - `es-a-0.wav`, `es-pause.wav`: removed spurious period in `informe. trimestral` → `informe trimestral`.
+  - `es-a-1.wav`, `es-b-1.wav`: removed spurious mid-clause periods (`aplicación. y`, `errores. bajaron`).
+  - `es-a-2.wav`, `es-b-2.wav`: removed spurious period in `pruebas. pasen` → `pruebas pasen`.
+  - `es-a-3.wav`: removed spurious period in `comprar. dos` → `comprar dos`.
+  - `es-a-5.wav`, `es-b-5.wav`: removed spurious periods (`revisaremos. el`, `números. actualizados`).
+- **Parakeet Ultra (seam punctuation repairs plus lexical deduplication):**
+  - `en-a-3.wav`, `en-b-3.wav`: `tickets. to Chicago` → `tickets to Chicago`.
+  - `en-a-5.wav`, `en-b-5.wav`: `review. the budget` → `review the budget`.
+  - `en-pause.wav`: `tomorrow. morning` and `tickets. to Chicago` → `tomorrow morning` and `tickets to Chicago`.
+  - `es-a-0.wav`, `es-pause.wav`: removed spurious periods (`informe. trimestral`, `las 3. y`, `boletos. para`).
+  - `es-a-1.wav`: `aplicación. y` → `aplicación y`.
+  - `es-a-2.wav`: removed seam duplication and ellipsis (`le vamos a debamos hacer emerge ... todas las... máquinas` → `le vamos a hacer emerge ... todas las máquinas`).
+  - `es-a-5.wav`: removed spurious periods (`próximo. martes`, `revisaremos. el`).
+  - `es-b-0.wav`: `a la. alguien` → `a la alguien`.
+  - `es-b-2.wav`: `todas las... máquinas` → `todas las máquinas`.
+  - `es-b-3.wav`: removed seam artifact (`llamar al aron desde` → `llamar al desde`).
+  - `es-b-5.wav`: removed seam duplication (`pasó al el próximo` → `pasó al próximo`).
+
+### Verdict (0.18.5)
+
+Pass. Every threshold holds, speed and Ultra's word error rate improve, and the differing clips remove sliding-window seam punctuation and duplicated boundary words. Synthetic voices are not real speech.

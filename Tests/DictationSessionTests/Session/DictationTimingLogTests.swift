@@ -164,11 +164,14 @@ final class DictationTimingLogTests: XCTestCase {
     }
 
     func testUnobservedSessionBuildsNoRecorder() {
-        var dependencies = DictationControllerHarness(text: "Unobserved").dependencies
-        dependencies.measurementSink = nil
-        XCTAssertNil(DictationSessionMeasurementRecorder.make(for: dependencies))
-        dependencies.timingLog = { _ in }
-        XCTAssertNotNil(DictationSessionMeasurementRecorder.make(for: dependencies))
+        let harness = DictationControllerHarness(text: "Unobserved")
+        withExtendedLifetime(harness) {
+            var dependencies = harness.dependencies
+            dependencies.measurementSink = nil
+            XCTAssertNil(DictationSessionMeasurementRecorder.make(for: dependencies))
+            dependencies.timingLog = { _ in }
+            XCTAssertNotNil(DictationSessionMeasurementRecorder.make(for: dependencies))
+        }
     }
 
     private func eventually(
