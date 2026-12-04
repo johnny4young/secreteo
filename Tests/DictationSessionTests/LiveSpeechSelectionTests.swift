@@ -21,6 +21,24 @@ final class LiveSpeechSelectionTests: XCTestCase {
                        "an explicit Parakeet choice survives the new default")
     }
 
+    func testDefaultEngineScalesWithPhysicalMemoryWhileKeepingSavedChoice() throws {
+        let suite = "live-speech-memory-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gib: UInt64 = 1_024 * 1_024 * 1_024
+
+        XCTAssertEqual(LiveSpeechSelection.defaultEngine(physicalMemory: 8 * gib), .parakeet)
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: 8 * gib), .parakeet)
+        XCTAssertEqual(LiveSpeechSelection.defaultEngine(physicalMemory: 16 * gib), .parakeetUltra)
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: 16 * gib), .parakeetUltra)
+
+        defaults.set(LiveSpeechSelection.parakeetUltra.rawValue, forKey: LiveSpeechSelection.dictationKey)
+        XCTAssertEqual(
+            LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: 8 * gib),
+            .parakeetUltra,
+            "an explicit Ultra choice is honored on 8 GB Macs")
+    }
+
     /// Until Ultra is downloaded, its default reads v3 for readiness and for the load.
     func testTheDefaultUltraNeitherDownloadsNorBlocksDictation() async throws {
         let suite = "live-speech-ultra-default-\(UUID().uuidString)"

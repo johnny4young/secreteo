@@ -11,10 +11,18 @@ enum LiveSpeechSelection: String, CaseIterable {
     static let dictationKey = "dictationLiveSpeechEngine"
     /// Every engine must keep dictation within these, Auto included.
     static let dictationLanguages: Set<String> = ["es", "en"]
-    static let dictationDefault = Self.parakeetUltra
 
-    static func dictation(defaults: UserDefaults = .standard) -> Self {
-        Self(rawValue: defaults.string(forKey: dictationKey) ?? "") ?? dictationDefault
+    static func defaultEngine(
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> Self {
+        physicalMemory <= DictationModelMemory.lightweightMemoryFloorBytes ? .parakeet : .parakeetUltra
+    }
+
+    static func dictation(
+        defaults: UserDefaults = .standard,
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> Self {
+        Self(rawValue: defaults.string(forKey: dictationKey) ?? "") ?? defaultEngine(physicalMemory: physicalMemory)
     }
 
     init(checkpoint: ParakeetCheckpoint) {
