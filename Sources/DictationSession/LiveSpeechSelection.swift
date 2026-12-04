@@ -34,8 +34,11 @@ enum LiveSpeechSelection: String, CaseIterable {
 enum LiveSpeechPurpose {
     case dictation
 
-    func selectedEngine(in defaults: UserDefaults) -> LiveSpeechSelection {
-        LiveSpeechSelection.dictation(defaults: defaults)
+    func selectedEngine(
+        in defaults: UserDefaults,
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> LiveSpeechSelection {
+        LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: physicalMemory)
     }
 
     func language(in defaults: UserDefaults) -> String? {
