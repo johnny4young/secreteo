@@ -17,13 +17,13 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    python3 scripts/check_release.py notes <version>   # prints the section; fails if it is empty
    scripts/check-repository-hygiene.sh
    swiftlint lint --strict --no-cache
-   make release-dryrun                                 # optional; local and read-only, throwaway key
+   make release-dryrun                                 # optional; packages into build/dryrun with a throwaway key
    ```
 
    Merge it by squash once `gate` is green. **Its merge commit is the release commit.**
 3. **Prove the release commit.**
    - The `CI` push run on it is green: `gh run list --workflow ci.yml --commit <release-sha>`.
-   - The full UI plan passed on it. Pull requests run only the smoke plan, and the tag's `verify` job runs the full plan; 1.4.0's first tag failed there. Use a nightly run on that commit, or start one: `gh workflow run nightly.yml --ref main -f ui_only=true` (its only input), then `gh run list --workflow nightly.yml --commit <release-sha>`.
+   - The full UI plan passed on it. Pull requests run only the smoke plan, and the tag's `verify` job runs the full plan; 1.4.0's first tag failed there. Use a nightly run on that commit, or start one: `gh workflow run nightly.yml --ref main -f ui_only=true` (its only input), then `gh run list --workflow nightly.yml --commit <release-sha>`. The dispatch runs the head of `main`: if `main` moved past `<release-sha>`, that run proves a different commit, so merge nothing until the tag is pushed.
 4. **Check the prerequisites.** They live in GitHub, not on a Mac, and only the owner can change them:
    - `gh api repos/johnny4young/secreteo/environments/release/secrets --jq '.secrets[].name'` lists the seven `release` secrets in [Secrets](#secrets); `homebrew` holds `TAP_DEPLOY_KEY`. Names only: values are never readable.
    - The `release` Environment requires the owner as reviewer and accepts only `v*` tags.
