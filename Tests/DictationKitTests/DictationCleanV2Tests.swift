@@ -209,4 +209,123 @@ struct DictationCleanV2Tests {
             "open my_secreteo_file", replacements: [], removeFillers: false, spokenCommands: true,
             vocabulary: ["Secreteo"], preservesCodeTokens: true, lexicon: lexicon) == "open my_secreteo_file")
     }
+
+    @Test
+    func anchoredParallelSelfCorrectionsRepairSpanAndProtectProse() {
+        let cases: [(String, String)] = [
+            ("Vamos el martes, no mejor el miércoles a las tres.", "Vamos el miércoles a las tres."),
+            ("Vamos el martes no mejor el miércoles a las tres.", "Vamos el miércoles a las tres."),
+            ("Dile a Juan, no perdón a Carlos que revise el contrato.", "Dile a Carlos que revise el contrato."),
+            ("El pipeline de CI falló en unit tests, no espera, en smoke tests.",
+             "El pipeline de CI falló en smoke tests."),
+            ("Hazle rebase al branch de develop, no perdón al de main antes de abrir el PR.",
+             "Hazle rebase al de main antes de abrir el PR."),
+            ("El martes, no mejor el miércoles.", "El miércoles."),
+            ("¿Vamos el martes, no mejor el miércoles?", "¿Vamos el miércoles?"),
+            ("Let's meet on Tuesday, no wait, on Wednesday.", "Let's meet on Wednesday."),
+            ("Deploy to staging, wait no, to production.", "Deploy to production."),
+            ("Let's ship on Tuesday, actually wait, make it Wednesday.", "Let's ship on Wednesday."),
+            ("Meet at three thirty, no sorry, make it four.", "Meet at four."),
+            ("Meet at $40, no sorry, make it $50.", "Meet at $50."),
+            // Non-parallel prose, colons, negations, and long unrelated prefixes stay untouched.
+            ("Dijo exactamente: no mejor lo hacemos después.", "Dijo exactamente: no mejor lo hacemos después."),
+            ("Actually, no, we need more time.", "Actually, no, we need more time."),
+            ("El cliente espera no pagar cargos adicionales.", "El cliente espera no pagar cargos adicionales."),
+            ("I actually like the current layout better.", "I actually like the current layout better."),
+            ("The release shipped last Friday and passed every gate, no wait, the metrics lagged.",
+             "The release shipped last Friday and passed every gate, no wait, the metrics lagged."),
+            ("We arrived at noon and there was no wait at the counter.",
+             "We arrived at noon and there was no wait at the counter."),
+            ("Trabaja en casa y no espera en la oficina.",
+             "Trabaja en casa y no espera en la oficina."),
+            ("Llegó el lunes y el jefe no espera el reporte.",
+             "Llegó el lunes y el jefe no espera el reporte."),
+            ("I want to go, no wait, make it a party.",
+             "I want to go, no wait, make it a party."),
+            ("El pipeline de CI falló en unit tests no espera en smoke tests.",
+             "El pipeline de CI falló en smoke tests."),
+            ("El jefe en Madrid no espera. En la oficina todos trabajan.",
+             "El jefe en Madrid no espera. En la oficina todos trabajan."),
+            ("We arrived at noon, no wait. At 1pm we ate.",
+             "We arrived at noon, no wait. At 1pm we ate.")
+        ]
+        for (input, expected) in cases {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true)
+            #expect(actual == expected, "input: \(input)")
+        }
+        // User replacement output after a first repair keeps its shifted exclusion range intact.
+        let shifted = DictationTextRules.apply(
+            "Vamos el martes no mejor el miércoles y pide k8s",
+            replacements: [.init(trigger: "k8s", replacement: "en alpha no mejor en beta")],
+            removeFillers: false, spokenCommands: true)
+        #expect(shifted == "Vamos el miércoles y pide en alpha no mejor en beta")
+        // NFD text with no match returns byte-for-byte without NFC normalization drift.
+        let nfd = "caf\u{65}\u{301} normal"
+        #expect(DictationCleanCommands.applyingParallelRepairs(to: nfd).utf8.elementsEqual(nfd.utf8))
+        // User trigger claiming a repair cue wins over Clean self-correction.
+        let claimed = DictationTextRules.apply(
+            "Vamos el martes no mejor el miércoles",
+            replacements: [.init(trigger: "no mejor", replacement: "O MEJOR")],
+            removeFillers: false, spokenCommands: true)
+        #expect(claimed == "Vamos el martes O MEJOR el miércoles")
+    }
+
+    @Test
+    func implicitDirectQuestionsFormatBilingualInterrogativesWithoutTouchingProseOrCode() {
+        let positive: [(String, String)] = [
+            ("A qué hora empieza la demo de mañana.", "¿A qué hora empieza la demo de mañana?"),
+            ("a qué hora empieza la demo de mañana", "¿a qué hora empieza la demo de mañana?"),
+            ("Cuándo sale el próximo release.", "¿Cuándo sale el próximo release?"),
+            ("Dónde quedó guardado el reporte.", "¿Dónde quedó guardado el reporte?"),
+            ("Quién revisó el pull request ayer.", "¿Quién revisó el pull request ayer?"),
+            ("Cuál es el plan para hoy", "¿Cuál es el plan para hoy?"),
+            ("Cómo vamos a probar la migración.", "¿Cómo vamos a probar la migración?"),
+            ("Cuándo sale el próximo release?", "¿Cuándo sale el próximo release?"),
+            ("Cuándo sale el próximo release,", "¿Cuándo sale el próximo release?"),
+            ("Which one is ready for review.", "Which one is ready for review?"),
+            ("What did he say the issue was.", "What did he say the issue was?"),
+            ("What time does the demo start tomorrow.", "What time does the demo start tomorrow?"),
+            ("where did you put the release notes", "where did you put the release notes?"),
+            ("How do we run the smoke suite.", "How do we run the smoke suite?"),
+            ("Why did the build fail yesterday", "Why did the build fail yesterday?"),
+            ("Who is on call this week.", "Who is on call this week?")
+        ]
+        for (input, expected) in positive {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true)
+            #expect(actual == expected, "input: \(input)")
+        }
+
+        // Statements, noun clauses, headings, exclamations, Code mode, and Literal mode stay untouched.
+        let untouched = [
+            "What I meant was simple.",
+            "How it works is documented in the guide.",
+            "When the build finishes, merge it.",
+            "Where you put the file matters.",
+            "What a win!",
+            "Cómo configurar el servidor local",
+            "Qué hacer antes de publicar",
+            "Qué buena idea tuvimos hoy.",
+            "Cuando termine el test avísame.",
+            "Which is why we moved.",
+            "What is clear is that we need time.",
+            "Who was there doesn't matter.",
+            "¡Cuánto tiempo sin verte",
+            "Cuánto te quiero.",
+            "“Cómo estás”, me dijo.",
+            "Dónde ir de vacaciones"
+        ]
+        for input in untouched {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true)
+            #expect(actual == input, "must stay untouched: \(input)")
+        }
+        #expect(DictationTextRules.apply(
+            "what is the status", replacements: [], removeFillers: false, spokenCommands: true,
+            preservesCodeTokens: true) == "what is the status")
+        #expect(DictationTextRules.apply(
+            "A qué hora empieza la demo.", replacements: [], removeFillers: false, spokenCommands: false)
+            == "A qué hora empieza la demo.")
+    }
 }

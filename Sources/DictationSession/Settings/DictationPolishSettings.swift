@@ -42,7 +42,9 @@ struct DictationPolishSettings: View {
     @ViewBuilder private var ollamaRows: some View {
         let model = dictation.polishOllamaModelBinding
         if ollamaModels?.isEmpty == true, model.wrappedValue.isEmpty {
-            Text("Ollama has no models yet. Pull one with “ollama pull”.")
+            Text(L10n.format(
+                "Ollama has no models yet. Pull one with “ollama pull %@”.",
+                Self.recommendedOllamaModel()))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
@@ -87,5 +89,11 @@ struct DictationPolishSettings: View {
     private func refresh() async {
         ollamaModels = await dictation.ollamaModels()
         checkedOllama = true
+    }
+
+    nonisolated static func recommendedOllamaModel(
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> String {
+        physicalMemory <= DictationModelMemory.lightweightMemoryFloorBytes ? "qwen3:1.7b" : "qwen3:4b"
     }
 }
