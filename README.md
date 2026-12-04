@@ -14,13 +14,14 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 
 ## What it does
 
-- **Triggers:** hold-to-talk with `Fn`, a right modifier key, a mouse button, or a held shortcut, or toggle with the global shortcut (`⌃⌥⌘D`).
-- **On-device speech engines:** Parakeet, Parakeet Ultra, or Apple Speech in Spanish and English (including code-switched Automatic), releasing idle weights automatically when memory is tight.
-- **Clean mode:** removes filler words, formats spoken punctuation, self-corrections, and bilingual spoken URLs/paths (`https://github.com/secreteo`), expands multiline voice snippets with pause-tolerant triggers, and normalizes Personal Vocabulary across bilingual phonetic and split-compound spellings.
-- **Application Profiles:** per-app language, translation, and Chat, Email, or Code / Terminal presets that protect `camelCase`, `snake_case`, and CLI flags.
-- **Local Polish & Selection Rewrite:** optional refinement via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
-- **Adaptive learning & portable dictionary:** non-native voice corrections, 1-click **Teach Replacement** from History, opt-in multi-checkpoint post-paste edit learning that also enriches Personal Vocabulary, batch heard variants, and JSON export/import of your dictionary.
-- **Private History & integrations:** optional local database with semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).
+- **Triggers:** hold-to-talk with `Fn`, a right modifier key, a mouse button, or a held shortcut (from 0.25 s for quick replies), or toggle with `⌃⌥⌘D`.
+- **Live bilingual streaming under your caret:** streams words in real time on your Mac — via Parakeet and Parakeet Ultra on the Apple Neural Engine, or Apple Speech — in Spanish, English, and code-switched Spanglish (`Automatic` filters to Latin-script English and Spanish so short replies do not drift into Cyrillic), anchored under your cursor across Spaces and full-screen apps, and releases idle weights automatically when memory is tight.
+- **Per-app language & instant translation:** Application Profiles set language (`English`, `Spanish`, or `Automatic`), on-paste translation (`ES → EN` or `EN → ES` without an external LLM step), and Chat, Email, or Code / Terminal presets that keep `camelCase`, `snake_case`, and CLI flags intact.
+- **Learns from your fixes in 1 click:** with opt-in post-paste learning, fix a misheard word after pasting and an **Always write** pill offers to remember it (or use **Teach Replacement** from History), enriching Personal Vocabulary alongside bilingual phonetic matching (`cubernetis` → `Kubernetes`) and JSON dictionary backup.
+- **Clean mode without an LLM:** removes filler words, formats spoken punctuation, self-corrections (`scratch that`, `borra eso`), and bilingual spoken URLs/paths (`https://github.com/secreteo`), and expands multiline voice snippets.
+- **Verified delivery & recovery:** verifies via Accessibility readback that text entered readable fields (and blocks stray pastes when focus shifts or a field is secure, restoring your clipboard ~50 ms after paste), opening a keyboard-driven recovery card with **Reinsert** and **Paste Without Restoring** whenever delivery is refused.
+- **Local Polish & Selection Rewrite:** optional refinement (`⌃⌥⌘R` on any selection) via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
+- **Private History & integrations:** optional local database with lexical + on-device semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).
 
 ## Requirements
 
@@ -34,16 +35,18 @@ Nothing by default. Audio and text stay on the device.
 | Network use | When |
 |---|---|
 | Speech model download from Hugging Face | Once per model, after you agree |
-| Apple Speech language download from Apple | Once per language, when you pick Apple Speech and macOS lacks it |
+| Apple Speech or Translation language pack from Apple | Once per language, when you prepare it in Settings and macOS lacks it |
 | Update check through Sparkle | On schedule or when you ask |
 | Polish through Ollama | Only if you turn it on, to the local Ollama server on this Mac (`http://localhost:11434`) |
 
 ## Permissions
 
+Two permissions only — Secreteo never asks for Screen & System Audio Recording or installs virtual audio drivers.
+
 | Permission | Why |
 |---|---|
 | Microphone | To hear you while you dictate |
-| Accessibility | To detect the trigger key and place text in the active app |
+| Accessibility | To detect the trigger key, place and verify text in the focused field, and learn opt-in corrections |
 
 ## Coming from Portavoz
 
