@@ -55,6 +55,10 @@ Update Portavoz to 1.4 or later, or turn its dictation off: an older Portavoz wi
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Support
+
+Secreteo is free and MIT-licensed. If it saves you time, you can support notarized macOS builds and ongoing maintenance via [GitHub Sponsors](https://github.com/sponsors/johnny4young).
+
 ## License
 
 [MIT](LICENSE). Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
