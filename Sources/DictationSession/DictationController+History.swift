@@ -102,13 +102,15 @@ extension DictationController {
     var historyFailureShown: Bool { historyFailure.isShown }
 
     /// Also prepares the statistics, which count a session without its text.
-    func prepareHistory(original: String, text: String, dependencies: DictationSessionDependencies) {
+    func prepareHistory(
+        original: String, text: String, dependencies: DictationSessionDependencies, spoken: DateInterval? = nil
+    ) {
         if let sessionID = activeSessionID {
-            prepareStats(text: text, sessionID: sessionID, dependencies: dependencies)
+            prepareStats(text: text, sessionID: sessionID, dependencies: dependencies, spoken: spoken)
         }
         guard let history else { return }
-        let now = dependencies.now()
-        let startedAt = captureStartedAt ?? now
+        let now = spoken?.end ?? dependencies.now()
+        let startedAt = spoken?.start ?? captureStartedAt ?? now
         history.prepare(DictationRecord(
             id: DictationRecordID(rawValue: history.sessionID),
             createdAt: startedAt,

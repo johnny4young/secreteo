@@ -321,6 +321,8 @@ final class DictationController {
     ) async {
         var localFeed: AsyncStream<AudioChunk>.Continuation?
         var pump: Task<Void, Never>?
+        // Its own buffer: a cancelled session can overlap its replacement's analysis.
+        var finalAudio: DictationFinalAudioBuffer?
         do {
             let input = try await dependencies.authorizedMicrophone()
             guard activeSessionID == id else { return }
@@ -353,6 +355,7 @@ final class DictationController {
             self.feed = feed
             let analysis = makeSessionAnalysis(id: id, dependencies: dependencies)
             self.analysis = analysis
+            finalAudio = analysis.finalAudio
             pump = startPump(
                 readiness: readiness, stream: micStream, feed: feed, sessionID: id, measurement: measurement,
                 mirror: analysis.offer)
@@ -368,12 +371,12 @@ final class DictationController {
             try await awaitCaptureCompletion(id: id, pump: pump, source: input.source)
             await deliver(
                 sessionID: id, dependencies: dependencies, capture: capture,
-                engine: runtime.engine, hints: hints)
+                engine: runtime.engine, hints: hints, finalAudio: finalAudio)
         } catch {
             let cancelled = Task.isCancelled || activeSessionID != id
             let permissionDenied = (error as? DictationMicrophoneReadiness.Failure) == .permissionRequired
             measurement?.finish(cancelled ? .cancelled : (permissionDenied ? .permissionDenied : .pipelineFailed))
-            analysis.finalAudio?.clear()
+            finalAudio?.clear()
             await stopCapture(feed: localFeed, pump: pump, microphone: microphone)
             guard !Task.isCancelled, activeSessionID == id else { return }
             if let message = DictationMicrophoneReadiness.preparationMessage(for: error) {

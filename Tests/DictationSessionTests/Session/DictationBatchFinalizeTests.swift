@@ -116,6 +116,75 @@ final class DictationBatchFinalizeTests: XCTestCase {
         XCTAssertTrue(leaseLost.harness.insertions.isEmpty)
     }
 
+    func testUndeterminedSpeechVerdictNeverSettlesSilenceIntoWords() async throws {
+        let calls = Mutex(0)
+        let silent = BatchFinalizeFixture(batchResult: .success("Thank you.")) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { silent.cancel() }
+        silent.start(gateUnavailable: true)
+        try await silent.waitForEngine()
+        try await silent.finish()
+        XCTAssertEqual(calls.withLock { $0 }, 0, "no evidence of speech must skip the final batch pass")
+        XCTAssertEqual(silent.harness.controller.phase, .idle)
+        XCTAssertTrue(silent.harness.insertions.isEmpty)
+    }
+
+    func testBatchPassTimeNeverCountsAsSpokenTime() async throws {
+        let batchStarted = Mutex(false)
+        let releaseBatch = PreparationGate()
+        let samples = Mutex<[DictationStatsSample]>([])
+        let fixture = BatchFinalizeFixture(
+            batchResult: .success("Settled words"),
+            onBatch: { _ in batchStarted.withLock { $0 = true } },
+            waitBeforeBatch: { await releaseBatch.wait() })
+        defer { fixture.cancel() }
+        fixture.start(speechDetected: true, recordStats: { sample in samples.withLock { $0.append(sample) } })
+        try await fixture.waitForEngine()
+        await fixture.harness.microphone.holdStop { [weak fixture] in
+            try? await fixture?.waitUntil { fixture?.inputEnded == true }
+            fixture?.continuation.finish()
+        }
+        fixture.harness.now = fixture.harness.now.addingTimeInterval(1)
+        fixture.harness.controller.toggle(using: fixture.harness.dependencies)
+        try await fixture.waitUntil { batchStarted.withLock { $0 } }
+        fixture.harness.now = fixture.harness.now.addingTimeInterval(30)
+        releaseBatch.release()
+        try await fixture.waitUntil { samples.withLock { !$0.isEmpty } }
+        let spoken = try XCTUnwrap(samples.withLock { $0.first }).spokenDuration
+        XCTAssertEqual(spoken, 1, accuracy: 0.001)
+    }
+
+    func testCancelledSessionCleanupKeepsReplacementFinalAudio() async throws {
+        let controller = DictationController(presentsPanel: false)
+        let releaseLoad = PreparationGate()
+        let first = DictationControllerHarness(text: "unused", controller: controller)
+        var slowLoad = first.dependencies
+        slowLoad.acquireRuntime = {
+            await releaseLoad.wait()
+            throw CancellationError()
+        }
+        controller.toggle(using: slowLoad)
+        let loading = await TestPolling.untilAsync { releaseLoad.started }
+        XCTAssertTrue(loading)
+        controller.cancel()
+
+        let batches = Mutex(0)
+        let second = BatchFinalizeFixture(batchResult: .success("Settled words"), controller: controller) { _ in
+            batches.withLock { $0 += 1 }
+        }
+        defer { second.cancel() }
+        second.start(speechDetected: true)
+        try await second.waitForEngine()
+        releaseLoad.release()
+        // Cancel, the first session's failure path and its teardown each stop its microphone.
+        let retired = await TestPolling.untilAsync { await first.microphone.stops >= 3 }
+        XCTAssertTrue(retired)
+        try await second.finish()
+        XCTAssertEqual(batches.withLock { $0 }, 1)
+        XCTAssertEqual(second.harness.insertions, ["Settled words"])
+    }
+
     func testCancellingDuringBatchFinalizationNeverClobbersReplacementSession() async throws {
         let batchStarted = Mutex(false)
         let releaseBatch = PreparationGate()
@@ -148,7 +217,7 @@ final class DictationBatchFinalizeTests: XCTestCase {
 
 @MainActor
 private final class BatchFinalizeFixture {
-    let harness = DictationControllerHarness(text: "unused")
+    let harness: DictationControllerHarness
     private let stream: AsyncThrowingStream<TranscriptSegment, Error>
     fileprivate let continuation: AsyncThrowingStream<TranscriptSegment, Error>.Continuation
     private let batchResult: Result<String?, Error>
@@ -159,17 +228,26 @@ private final class BatchFinalizeFixture {
 
     init(
         batchResult: Result<String?, Error>,
+        controller: DictationController = .init(presentsPanel: false),
         onBatch: @escaping @Sendable ([Float]) -> Void,
         waitBeforeBatch: (@Sendable () async -> Void)? = nil
     ) {
+        harness = DictationControllerHarness(text: "unused", controller: controller)
         self.batchResult = batchResult
         self.onBatch = onBatch
         self.waitBeforeBatch = waitBeforeBatch
         (stream, continuation) = AsyncThrowingStream.makeStream(of: TranscriptSegment.self)
     }
 
-    func start(speechDetected: Bool? = nil, revalidateLease: Bool = true) {
+    func start(
+        speechDetected: Bool? = nil, gateUnavailable: Bool = false, revalidateLease: Bool = true,
+        recordStats: ((DictationStatsSample) -> Void)? = nil
+    ) {
         var dependencies = harness.dependencies
+        if let recordStats { dependencies.recordStats = recordStats }
+        if gateUnavailable {
+            dependencies.makeSpeechGate = { DictationSpeechGate { throw CancellationError() } }
+        }
         if let speechDetected {
             dependencies.makeSpeechGate = {
                 DictationSpeechGate { { _ in speechDetected } }

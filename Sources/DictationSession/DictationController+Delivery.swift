@@ -256,22 +256,25 @@ extension DictationController {
 
     func deliver(
         sessionID: UUID, dependencies: DictationSessionDependencies, capture: DictationCaptureOwnership,
-        engine: any TranscriptionEngine, hints: TranscriptionHints
+        engine: any TranscriptionEngine, hints: TranscriptionHints, finalAudio: DictationFinalAudioBuffer?
     ) async {
         guard activeSessionID == sessionID, let destination else {
-            analysis.finalAudio?.clear()
+            finalAudio?.clear()
             return
         }
         let measurement = self.measurement
         var original = DictationAssembler.text(confirmed: confirmedText, partial: partialText)
         var text = textPolicy.applying(to: original)
         let hasLiveWords = DictationAssembler.hasLexicalContent(text)
-        prepareHistory(original: original, text: text, dependencies: dependencies)
+        // The batch pass settles after the capture clock retires; the spoken time is fixed here.
+        let stoppedAt = dependencies.now()
+        let spoken = DateInterval(start: min(captureStartedAt ?? stoppedAt, stoppedAt), end: stoppedAt)
+        prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
         textPolicySealed = true
         measurement?.record(.textPrepared)
         retireStopBookkeeping()
         if !hasLiveWords, !(engine.supportsBatchFinalization && analysis.gate != nil) {
-            analysis.finalAudio?.clear()
+            finalAudio?.clear()
             finishEmptyDelivery(sessionID: sessionID, measurement: measurement)
             return
         }
@@ -279,13 +282,14 @@ extension DictationController {
         phase = .delivering
         if hasLiveWords { showPanel() }
         guard await admitDeliveryAfterGate(
-            text: text, hasLiveWords: hasLiveWords, sessionID: sessionID, measurement: measurement) else { return }
+            text: text, hasLiveWords: hasLiveWords, sessionID: sessionID, measurement: measurement,
+            finalAudio: finalAudio) else { return }
         if !hasLiveWords { showPanel() }
         if let finalized = await finalizeBatchTranscriptIfAvailable(
-            using: engine, hints: hints, sessionID: sessionID) {
+            using: engine, hints: hints, sessionID: sessionID, finalAudio: finalAudio) {
             original = finalized
             text = textPolicy.applying(to: original)
-            prepareHistory(original: original, text: text, dependencies: dependencies)
+            prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
         }
         guard activeSessionID == sessionID, !Task.isCancelled else { return }
         guard DictationAssembler.hasLexicalContent(text) else {
@@ -301,10 +305,11 @@ extension DictationController {
     }
 
     private func admitDeliveryAfterGate(
-        text: String, hasLiveWords: Bool, sessionID: UUID, measurement: DictationSessionMeasurementRecorder?
+        text: String, hasLiveWords: Bool, sessionID: UUID, measurement: DictationSessionMeasurementRecorder?,
+        finalAudio: DictationFinalAudioBuffer?
     ) async -> Bool {
         guard !yieldsToHandoff, sessionLease?.revalidate() != false else {
-            analysis.finalAudio?.clear()
+            finalAudio?.clear()
             if hasLiveWords {
                 refuseDelivery(text, sessionID: sessionID)
             } else {
@@ -312,15 +317,19 @@ extension DictationController {
             }
             return false
         }
-        if let gate = analysis.gate, await gate.verdict() == .noSpeech {
-            analysis.finalAudio?.clear()
-            guard activeSessionID == sessionID else { return false }
-            if hasLiveWords {
-                presentNoSpeech(text, id: sessionID)
-            } else {
-                finishEmptyDelivery(sessionID: sessionID, measurement: measurement)
+        if let gate = analysis.gate {
+            let verdict = await gate.verdict()
+            // Words only the batch pass would write need positive evidence of speech.
+            if verdict == .noSpeech || (!hasLiveWords && verdict != .speech) {
+                finalAudio?.clear()
+                guard activeSessionID == sessionID else { return false }
+                if hasLiveWords {
+                    presentNoSpeech(text, id: sessionID)
+                } else {
+                    finishEmptyDelivery(sessionID: sessionID, measurement: measurement)
+                }
+                return false
             }
-            return false
         }
         return activeSessionID == sessionID && !Task.isCancelled
     }
@@ -359,13 +368,14 @@ extension DictationController {
     private func finalizeBatchTranscriptIfAvailable(
         using engine: any TranscriptionEngine,
         hints: TranscriptionHints,
-        sessionID: UUID
+        sessionID: UUID,
+        finalAudio: DictationFinalAudioBuffer?
     ) async -> String? {
         guard engine.supportsBatchFinalization,
               activeSessionID == sessionID,
-              let samples = analysis.finalAudio?.takeSamples()
+              let samples = finalAudio?.takeSamples()
         else {
-            analysis.finalAudio?.clear()
+            finalAudio?.clear()
             return nil
         }
         let timeout = Self.batchFinalizeTimeout
