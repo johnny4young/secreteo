@@ -59,8 +59,7 @@ struct DictationCaretCase {
                 if !cleaned.isEmpty { words.insert(cleaned) }
             }
         }
-        let profiles = (try? DictationTextPreferences.decodeProfiles(
-            defaults.string(forKey: DictationTextPreferences.profilesKey) ?? "[]")) ?? []
+        let profiles = DictationTextPreferences.profiles(in: defaults)
         let codeBundles = Set(profiles.filter { $0.domain == nil && $0.keepsCodeTokens }.map(\.bundleIdentifier))
         return Self(
             protectedWords: words,

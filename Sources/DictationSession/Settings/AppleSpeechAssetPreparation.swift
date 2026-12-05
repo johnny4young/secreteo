@@ -58,14 +58,11 @@ final class AppleSpeechAssetPreparation {
         if LiveSpeechSelection.dictationLanguages.contains(global) {
             result.append(global)
         }
-        if let stored = defaults.string(forKey: DictationTextPreferences.profilesKey),
-           let profiles = try? DictationTextPreferences.decodeProfiles(stored) {
-            for profile in profiles {
-                guard let code = profile.language?.rawValue,
-                      LiveSpeechSelection.dictationLanguages.contains(code),
-                      !result.contains(code) else { continue }
-                result.append(code)
-            }
+        for profile in DictationTextPreferences.profiles(in: defaults) {
+            guard let code = profile.language?.rawValue,
+                  LiveSpeechSelection.dictationLanguages.contains(code),
+                  !result.contains(code) else { continue }
+            result.append(code)
         }
         return result
     }
