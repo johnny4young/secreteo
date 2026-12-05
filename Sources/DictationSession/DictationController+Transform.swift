@@ -63,9 +63,11 @@ extension DictationController {
     }
 
     static func textPolicy(
-        for dependencies: DictationSessionDependencies, bundleIdentifier: String?
+        for dependencies: DictationSessionDependencies, destination: CapturedDictationDestination
     ) -> DictationTextPreferenceSnapshot {
-        var policy = DictationTextPreferences.snapshot(in: dependencies.defaults, bundleIdentifier: bundleIdentifier)
+        var policy = DictationTextPreferences.snapshot(
+            in: dependencies.defaults, bundleIdentifier: destination.bundleIdentifier,
+            activeDomain: destination.activeDomain)
         if let mode = dependencies.textModeOverride {
             policy.mode = mode
             policy.recipeID = nil

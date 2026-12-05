@@ -464,3 +464,7 @@ extension TextInserter.BorrowedCFPropertyType where Value == AXValue {
 extension TextInserter.BorrowedCFPropertyType where Value == AXUIElement {
     static var accessibilityElement: Self { Self(typeID: AXUIElementGetTypeID()) }
 }
+
+extension TextInserter.BorrowedCFPropertyType where Value == CFURL {
+    static var url: Self { Self(typeID: CFURLGetTypeID()) }
+}

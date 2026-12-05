@@ -19,9 +19,11 @@ public enum DictationLanguageChoice: String, Codable, CaseIterable, Sendable {
     public var languageCode: String? { self == .automatic ? nil : rawValue }
 }
 
-/// Only application identity is durable; window titles, URLs and editor contents are not profiles.
+/// Application identity and an optional browser domain; window titles, full URLs and editor contents are not stored.
 public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable, Sendable {
     public let bundleIdentifier: String
+    /// Optional normalized hostname (such as `github.com`) for browser-scoped rules.
+    public var domain: String?
     public var mode: DictationTextMode
     /// The Polish recipe for this application; nil is the conservative copy edit.
     public var polishRecipeID: String?
@@ -32,16 +34,22 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
     public var preservesCodeTokens: Bool?
     /// Nil follows the global dictation language.
     public var language: DictationLanguageChoice?
-    public var id: String { bundleIdentifier }
+    public var id: String { domain.map { "\(bundleIdentifier)#\($0)" } ?? bundleIdentifier }
     public var keepsCodeTokens: Bool { preservesCodeTokens == true }
 
     public init(
-        bundleIdentifier: String, mode: DictationTextMode, polishRecipeID: String? = nil,
+        bundleIdentifier: String, domain: String? = nil, mode: DictationTextMode, polishRecipeID: String? = nil,
         translationTarget: DictationTranslationTarget? = nil,
         preservesCodeTokens: Bool? = nil,
         language: DictationLanguageChoice? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
+        if var cleaned = domain?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            while cleaned.hasSuffix(".") { cleaned.removeLast() }
+            self.domain = cleaned.isEmpty ? nil : cleaned
+        } else {
+            self.domain = nil
+        }
         self.mode = mode
         self.polishRecipeID = mode == .polish ? polishRecipeID : nil
         self.translationTarget = translationTarget
@@ -52,6 +60,7 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let bundleIdentifier = try container.decode(String.self, forKey: .bundleIdentifier)
+        let domain = try container.decodeIfPresent(String.self, forKey: .domain)
         let mode = try container.decode(DictationTextMode.self, forKey: .mode)
         let polishRecipeID = try container.decodeIfPresent(String.self, forKey: .polishRecipeID)
         let translationTarget = try container.decodeIfPresent(
@@ -61,6 +70,7 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
         let language = try? container.decodeIfPresent(DictationLanguageChoice.self, forKey: .language)
         self.init(
             bundleIdentifier: bundleIdentifier,
+            domain: domain,
             mode: mode,
             polishRecipeID: polishRecipeID,
             translationTarget: translationTarget,
@@ -137,9 +147,26 @@ public enum DictationProfilePreset: String, CaseIterable, Identifiable, Sendable
         allCases.first { $0.bundleIdentifiers.contains(bundleIdentifier) }
     }
 
-    public func makeProfile(bundleIdentifier: String) -> DictationApplicationTextProfile {
+    public static func suggested(forDomain domain: String) -> Self? {
+        let codeDomains = ["github.com", "gitlab.com", "bitbucket.org", "linear.app"]
+        let emailDomains = ["mail.google.com", "outlook.live.com", "outlook.office.com", "fastmail.com"]
+        let chatDomains = ["app.slack.com", "discord.com", "web.whatsapp.com", "teams.microsoft.com"]
+        if codeDomains.contains(where: { DictationBrowserDomain.hostMatches(domain, ruleDomain: $0) }) {
+            return .code
+        }
+        if emailDomains.contains(where: { DictationBrowserDomain.hostMatches(domain, ruleDomain: $0) }) {
+            return .email
+        }
+        if chatDomains.contains(where: { DictationBrowserDomain.hostMatches(domain, ruleDomain: $0) }) {
+            return .chat
+        }
+        return nil
+    }
+
+    public func makeProfile(bundleIdentifier: String, domain: String? = nil) -> DictationApplicationTextProfile {
         DictationApplicationTextProfile(
             bundleIdentifier: bundleIdentifier,
+            domain: domain,
             mode: mode,
             polishRecipeID: polishRecipeID,
             preservesCodeTokens: preservesCodeTokens ? true : nil)
