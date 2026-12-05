@@ -94,3 +94,7 @@ Delivery into another app, which covers retry, recovery, the clipboard restore, 
 ## G20. Shipped builds keep no symbols
 
 The release build writes `Secreteo.app.dSYM` and `secreteo-mcp.dSYM` next to the app in the runner's derived data. `scripts/verify_release.py` keeps them out of the DMG, and `release.yml` uploads only the DMG, its checksum, the feed and the notes, so the runner discards them. A rebuild of the same commit gets new UUIDs, so crash reports from 0.1.0 to 1.4.0 cannot be symbolicated.
+
+## G21. Website rules have edges
+
+A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addresses, other single-label hosts and underscores are refused, non-ASCII domains need their punycode form, and a shared suffix such as `github.io` counts as one site. Website rules share the saved list of application profiles, which an older Secreteo cannot tell apart: it applies a website rule to the whole browser, and refuses the whole list when a browser has more than one entry, so going back to an older version after adding rules needs the list reset.
