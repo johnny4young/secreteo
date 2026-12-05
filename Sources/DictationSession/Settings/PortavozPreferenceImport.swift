@@ -40,8 +40,7 @@ struct PortavozPreferenceImport {
             defaults.string(forKey: DictationTextPreferences.recipesKey) ?? "[]")) ?? []).isEmpty {
             ownLists.insert(DictationTextPreferences.recipesKey)
         }
-        if !((try? DictationTextPreferences.decodeProfiles(
-            defaults.string(forKey: DictationTextPreferences.profilesKey) ?? "[]")) ?? []).isEmpty {
+        if !DictationTextPreferences.profiles(in: defaults).isEmpty {
             ownLists.insert(DictationTextPreferences.profilesKey)
         }
         let entries = Self.entries(current: defaults, physicalMemory: physicalMemory)
@@ -141,7 +140,9 @@ struct PortavozPreferenceImport {
                 ($0 as? String).map { (try? DictationTextPreferences.decodeRecipes($0)) != nil } ?? false
             },
             Entry(key: DictationTextPreferences.profilesKey, name: L10n.text("Application Profiles"), fallback: "[]") {
-                ($0 as? String).map { (try? DictationTextPreferences.decodeProfiles($0)) != nil } ?? false
+                // Portavoz has no website rules, and this key holds applications only.
+                ($0 as? String).flatMap { try? DictationTextPreferences.decodeProfiles($0) }?
+                    .allSatisfy { $0.domain == nil } ?? false
             },
             choice(DictationTextPreferences.translationKey, L10n.text("Translate Dictation Into"),
                    DictationTranslationTarget.allCases.map(\.rawValue), DictationTranslationTarget.off.rawValue)

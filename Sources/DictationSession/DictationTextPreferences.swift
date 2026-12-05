@@ -49,6 +49,7 @@ enum DictationTextPreferences {
     static let recipesKey = "dictationRecipes"
     static let maximumRecipeBytes = 32_768
     static let profilesKey = "dictationApplicationTextProfiles"
+    static let websiteProfilesKey = "dictationWebsiteTextProfiles"
     static let maximumProfiles = 64
     static let maximumProfileBytes = 32_768
 
@@ -86,9 +87,8 @@ enum DictationTextPreferences {
     static func snapshot(
         in defaults: UserDefaults, bundleIdentifier: String?, activeDomain: String? = nil
     ) -> DictationTextPreferenceSnapshot {
-        let profiles = (try? decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")) ?? []
         let profile = DictationBrowserDomain.matchingProfile(
-            in: profiles, bundleIdentifier: bundleIdentifier, activeHost: activeDomain)
+            in: profiles(in: defaults), bundleIdentifier: bundleIdentifier, activeHost: activeDomain)
         return DictationTextPreferenceSnapshot(
             mode: profile?.mode ?? globalMode(in: defaults),
             removeFillers: DictationController.fillerFilterEnabled(in: defaults),
@@ -148,8 +148,38 @@ enum DictationTextPreferences {
 
     static func hasDomainProfiles(in defaults: UserDefaults, for bundleIdentifier: String?) -> Bool {
         guard let bundleIdentifier else { return false }
-        let profiles = (try? decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")) ?? []
-        return profiles.contains { $0.bundleIdentifier == bundleIdentifier && $0.domain != nil }
+        return profiles(in: defaults).contains { $0.bundleIdentifier == bundleIdentifier && $0.domain != nil }
+    }
+
+    /// The one read every picker and validator shares. Website rules have their own key, so
+    /// the application list keeps the shape a build without them reads.
+    static func loadProfiles(in defaults: UserDefaults) throws -> [DictationApplicationTextProfile] {
+        let stored = try decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")
+        let websites = try decodeProfiles(defaults.string(forKey: websiteProfilesKey) ?? "[]")
+        guard websites.allSatisfy({ $0.domain != nil }) else { throw ProfileFailure.invalid }
+        // An unreleased build kept website rules in the application list; the next save moves them.
+        let moved = Set(websites.map(\.id))
+        let merged = stored.filter { !moved.contains($0.id) } + websites
+        try validate(merged)
+        return sortedProfiles(merged)
+    }
+
+    /// Unreadable profiles contribute none until they are reset.
+    static func profiles(in defaults: UserDefaults) -> [DictationApplicationTextProfile] {
+        (try? loadProfiles(in: defaults)) ?? []
+    }
+
+    static func storeProfiles(
+        _ profiles: [DictationApplicationTextProfile], in defaults: UserDefaults, temporary: Bool
+    ) throws {
+        try validate(profiles)
+        let websites = profiles.filter { $0.domain != nil }
+        let applicationJSON = try encodeProfiles(profiles.filter { $0.domain == nil })
+        let websiteJSON = try encodeProfiles(websites)
+        store(applicationJSON, forKey: profilesKey, in: defaults, temporary: temporary)
+        // Someone who never adds a website rule never gets the key.
+        guard !websites.isEmpty || defaults.object(forKey: websiteProfilesKey) != nil else { return }
+        store(websiteJSON, forKey: websiteProfilesKey, in: defaults, temporary: temporary)
     }
 
     static func sortedProfiles(_ profiles: [DictationApplicationTextProfile]) -> [DictationApplicationTextProfile] {
