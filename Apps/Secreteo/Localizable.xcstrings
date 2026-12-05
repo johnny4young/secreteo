@@ -6952,6 +6952,22 @@
         }
       }
     },
+    "Use Words From Active Window" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Words From Active Window"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar palabras de la ventana activa"
+          }
+        }
+      }
+    },
     "Version" : {
       "localizations" : {
         "en" : {

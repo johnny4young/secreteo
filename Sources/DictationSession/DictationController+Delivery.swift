@@ -262,6 +262,11 @@ extension DictationController {
             finalAudio?.clear()
             return
         }
+        await settleScreenVocabulary(sessionID: sessionID)
+        guard activeSessionID == sessionID else {
+            finalAudio?.clear()
+            return
+        }
         let measurement = self.measurement
         var original = DictationAssembler.text(confirmed: confirmedText, partial: partialText)
         var text = textPolicy.applying(to: original)

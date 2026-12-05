@@ -7,6 +7,8 @@ struct DictationTextPreferenceSnapshot: Sendable {
     let removeFillers: Bool
     let replacements: [DictationReplacement]
     var vocabulary: [String] = []
+    /// Ephemeral terms read from the active window for this session only; never persisted.
+    var ephemeralVocabulary: [String] = []
     var preservesCodeTokens: Bool = false
     var languageOverride: DictationLanguageChoice?
     var recipeID: String?
@@ -26,11 +28,15 @@ struct DictationTextPreferenceSnapshot: Sendable {
 
     var choice: DictationTextChoice { DictationTextChoice(mode: mode, recipeID: polishRecipe?.id) }
 
+    var effectiveVocabulary: [String] {
+        DictationScreenVocabulary.merge(personal: vocabulary, screen: ephemeralVocabulary)
+    }
+
     func applying(to text: String) -> String {
         DictationTextRules.apply(
             text, replacements: mode.appliesCleanRules ? replacements : [],
             removeFillers: mode.appliesCleanRules && removeFillers, spokenCommands: mode.appliesCleanRules,
-            vocabulary: mode.appliesCleanRules ? vocabulary : [],
+            vocabulary: mode.appliesCleanRules ? effectiveVocabulary : [],
             preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens)
     }
 }

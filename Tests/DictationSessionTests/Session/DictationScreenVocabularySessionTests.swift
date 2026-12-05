@@ -1,0 +1,213 @@
+import Foundation
+import DictationKit
+import Testing
+
+@testable import DictationSession
+
+@Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
+@MainActor
+struct DictationScreenVocabularySessionTests {
+    private final class PolishRecorder {
+        var vocabularies: [[String]] = []
+    }
+
+    private func dictate(
+        _ harness: DictationControllerHarness, _ dependencies: DictationSessionDependencies
+    ) async throws {
+        harness.controller.toggle(using: dependencies)
+        try await eventually { harness.controller.partialText == harness.text }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: dependencies)
+    }
+
+    @Test
+    func treeWalkSkipsSecureFieldsEditableValuesAndRespectsBounds() {
+        let secureChild = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXStaticText", value: "SecretTokenValue")
+        let secureField = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXTextField", subrole: "AXSecureTextField", title: "SuperSecretName",
+            value: "MyPassword123", children: [secureChild])
+        let editableChild = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXStaticText", value: "DraftBodySecret")
+        let editableBody = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXTextArea", title: "EditorPane", value: "PrivateBodyIdentifier",
+            children: [editableChild])
+        let contentEditable = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXGroup", isEditable: true,
+            children: [.init(role: "AXStaticText", value: "ContentEditableDraft")])
+        let webArea = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXWebArea",
+            children: [.init(role: "AXStaticText", value: "EmailMessageBody")])
+        let heading = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXHeading", title: "PR #190 · FastAPI OAuth")
+        let label = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXStaticText", value: "PostgreSQL · session_token")
+        let root = DictationScreenVocabularyReader.SyntheticNode(
+            role: "AXWindow", title: "secreteo — DictationController.swift",
+            document: "file:///Volumes/Workspace/dev/secreteo/DictationController.swift",
+            children: [secureField, editableBody, contentEditable, webArea, heading, label])
+
+        let snippets = DictationScreenVocabularyReader.collectSnippets(from: root)
+        let combined = snippets.joined(separator: " | ")
+
+        #expect(combined.contains("DictationController.swift"))
+        #expect(combined.contains("FastAPI OAuth"))
+        #expect(combined.contains("PostgreSQL"))
+        #expect(!combined.contains("SecretTokenValue"))
+        #expect(!combined.contains("SuperSecretName"))
+        #expect(!combined.contains("MyPassword123"))
+        #expect(!combined.contains("PrivateBodyIdentifier"))
+        #expect(!combined.contains("DraftBodySecret"))
+        #expect(!combined.contains("ContentEditableDraft"))
+        #expect(!combined.contains("EmailMessageBody"))
+
+        // Refuses Secreteo's own process ID immediately.
+        #expect(DictationScreenVocabularyReader.readTerms(processID: 42, ownProcessID: 42).isEmpty)
+        #expect(DictationScreenVocabularyReader.readTerms(processID: 0, ownProcessID: 42).isEmpty)
+    }
+
+    @Test
+    func ephemeralScreenTermsFeedCleanAndPolishForOneSessionOnlyWithoutPersisting() async throws {
+        let harness = DictationControllerHarness(text: "deploy fastapi on postgre sql")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set("Fastapi", forKey: DictationController.vocabularyKey)
+        harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+
+        let recorder = PolishRecorder()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            CapturedDictationDestination(name: "Editor", processID: 777, canRetry: true) { text in
+                harness?.insertions.append(text)
+                return .verified
+            }
+        }
+        deps.readScreenVocabulary = { _ in ["FastAPI", "PostgreSQL", "session_token"] }
+        deps.polishDictation = { text, _, vocabulary, _ in
+            recorder.vocabularies.append(vocabulary)
+            return .polished(text + ".")
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        // Personal vocabulary ("Fastapi") wins over screen ("FastAPI"); screen adds "PostgreSQL" and "session_token".
+        #expect(harness.insertions == ["deploy Fastapi on PostgreSQL."])
+        #expect(recorder.vocabularies == [["Fastapi", "PostgreSQL", "session_token"]])
+        #expect(harness.controller.textPolicy.ephemeralVocabulary.isEmpty)
+        #expect(harness.defaults.string(forKey: DictationController.vocabularyKey) == "Fastapi")
+
+        // Next session with an empty window sees zero leftover screen terms.
+        var secondDeps = deps
+        secondDeps.readScreenVocabulary = { _ in [] }
+        try await dictate(harness, secondDeps)
+        try await eventually { harness.insertions.count == 2 }
+
+        #expect(harness.insertions[1] == "deploy Fastapi on postgre sql.")
+        #expect(recorder.vocabularies.last == ["Fastapi"])
+    }
+
+    @Test
+    func literalModeSkipsReadAndHungReaderNeverBlocksDeliveryPastBudget() async throws {
+        let literalHarness = DictationControllerHarness(text: "deploy postgre sql")
+        defer { literalHarness.controller.cancel() }
+        literalHarness.set(DictationTextMode.literal.rawValue, forKey: DictationTextPreferences.modeKey)
+        literalHarness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+
+        actor ReadCounter {
+            var calls = 0
+            func record() { calls += 1 }
+        }
+        let counter = ReadCounter()
+        var literalDeps = literalHarness.dependencies
+        literalDeps.captureDestination = { [weak literalHarness] in
+            CapturedDictationDestination(name: "Editor", processID: 777, canRetry: true) { text in
+                literalHarness?.insertions.append(text)
+                return .verified
+            }
+        }
+        literalDeps.readScreenVocabulary = { _ in
+            await counter.record()
+            return ["PostgreSQL"]
+        }
+        try await dictate(literalHarness, literalDeps)
+        try await eventually { literalHarness.insertions.count == 1 }
+        #expect(await counter.calls == 0)
+        #expect(literalHarness.insertions == ["deploy postgre sql"])
+
+        // Hung reader in Clean mode settles within the 50 ms budget without stalling delivery.
+        let cleanHarness = DictationControllerHarness(text: "deploy postgre sql")
+        defer { cleanHarness.controller.cancel() }
+        cleanHarness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        cleanHarness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+        var hungDeps = cleanHarness.dependencies
+        hungDeps.captureDestination = { [weak cleanHarness] in
+            CapturedDictationDestination(name: "Editor", processID: 777, canRetry: true) { text in
+                cleanHarness?.insertions.append(text)
+                return .verified
+            }
+        }
+        hungDeps.readScreenVocabulary = { _ in
+            try? await Task.sleep(for: .seconds(10))
+            return ["PostgreSQL"]
+        }
+        try await dictate(cleanHarness, hungDeps)
+        try await eventually { cleanHarness.insertions.count == 1 }
+        #expect(cleanHarness.insertions == ["deploy postgre sql"])
+    }
+
+    @Test
+    func literalAppProfileSkipsReadWhileGlobalModeIsClean() async throws {
+        let harness = DictationControllerHarness(text: "deploy postgre sql")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(
+            #"[{"bundleIdentifier":"com.example.vault","mode":"literal"}]"#,
+            forKey: DictationTextPreferences.profilesKey)
+        harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+
+        actor ReadCounter {
+            var calls = 0
+            func record() { calls += 1 }
+        }
+        let counter = ReadCounter()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            var destination = CapturedDictationDestination(name: "Vault", processID: 777, canRetry: true) { text in
+                harness?.insertions.append(text)
+                return .verified
+            }
+            destination.bundleIdentifier = "com.example.vault"
+            return destination
+        }
+        deps.readScreenVocabulary = { _ in
+            await counter.record()
+            return ["PostgreSQL"]
+        }
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(await counter.calls == 0)
+        #expect(harness.insertions == ["deploy postgre sql"])
+    }
+
+    @Test
+    func cancellingTheReadReachesTheDetachedWalk() async {
+        let read = Task {
+            await DictationScreenVocabularyReader.detached {
+                let deadline = ContinuousClock.now + .seconds(2)
+                while ContinuousClock.now < deadline {
+                    if Task.isCancelled { return ["cancelled"] }
+                }
+                return ["ran to its deadline"]
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        read.cancel()
+        #expect(await read.value == ["cancelled"])
+    }
+
+    private func eventually(_ condition: @MainActor () -> Bool) async throws {
+        _ = await TestPolling.until(condition)
+        try #require(condition(), "The real controller must reach the asserted lifecycle boundary")
+    }
+}

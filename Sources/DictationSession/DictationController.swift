@@ -120,6 +120,7 @@ final class DictationController {
     var sessionClock: (() -> Date)?
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
+    @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
 
     let lastText: DictationLastText
     /// Practice words are not the user's last dictation, so they must not replace it.
@@ -280,6 +281,7 @@ final class DictationController {
         }
         activeSessionID = sessionID
         sessionClock = dependencies.now
+        beginScreenVocabularyRead(dependencies: dependencies, processID: destination.processID)
         armCancelKey(dependencies, sessionID: sessionID)
         // Before the microphone opens, so the cue itself is never captured.
         dependencies.playCue(.start)
@@ -394,6 +396,7 @@ final class DictationController {
     /// Esc or the panel's cancel control: throw everything away.
     func cancel() {
         cancelEditLearning()
+        cancelScreenVocabularyRead()
         releaseCancelKey()
         releaseSpeechGate()
         abandonPolish()
@@ -446,9 +449,12 @@ final class DictationController {
         stopTask = nil
         retireMicrophoneReadiness()
     }
+}
 
+extension DictationController {
     func completeSession(id: UUID) {
         guard activeSessionID == id else { return }
+        cancelScreenVocabularyRead()
         releaseCancelKey()
         releaseSpeechGate()
         activeSessionID = nil
@@ -465,9 +471,7 @@ final class DictationController {
         mouseOwnsSession = false
         modifierTrigger.ownsSession = false
     }
-}
 
-extension DictationController {
     private var holdsProtectedRecovery: Bool {
         switch phase {
         case .recovery: true
