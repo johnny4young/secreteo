@@ -3768,18 +3768,18 @@
         }
       }
     },
-    "Ollama has no models yet. Pull one with “ollama pull”." : {
+    "Ollama has no models yet. Pull one with “ollama pull %@”." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama has no models yet. Pull one with “ollama pull”."
+            "value" : "Ollama has no models yet. Pull one with “ollama pull %@”."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama aún no tiene modelos. Descarga uno con “ollama pull”."
+            "value" : "Ollama aún no tiene modelos. Descarga uno con “ollama pull %@”."
           }
         }
       }

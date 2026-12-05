@@ -59,11 +59,18 @@ public enum DictationTextRules {
             let correctionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingSelfCorrections(
                 to: result, claimed: claimed, excludedRanges: correctionExcluded)
+            let parallelExcluded = replacementRanges(for: ordered, in: result)
+            result = DictationCleanCommands.applyingParallelRepairs(
+                to: result, claimed: claimed, excludedRanges: parallelExcluded)
             result = DictationSpokenDomains.applying(
                 to: result,
                 claimed: claimed,
                 excludedRanges: { replacementRanges(for: ordered, in: $0) },
                 lexicon: lexicon)
+            let questionExcluded = replacementRanges(for: ordered, in: result)
+            result = DictationCleanCommands.applyingImplicitQuestions(
+                to: result, claimed: claimed, excludedRanges: questionExcluded,
+                preservesCodeTokens: preservesCodeTokens)
         }
         if !vocabulary.isEmpty {
             let excluded = replacementRanges(for: ordered, in: result)

@@ -10,7 +10,7 @@ extension PortavozPreferenceImport {
             DictationCompactIndicator.defaultsKey: true,
             DictationTextPreferences.modeKey: "clean",
             "dictationHotkeyKeyCode": 2,
-            "dictationLiveSpeechEngine": "parakeetUltra"
+            "dictationLiveSpeechEngine": LiveSpeechSelection.defaultEngine().rawValue
         ]
     }
 }
