@@ -86,7 +86,7 @@
       <div class="head-split">
         <h2 id="capsule-h">La cápsula de Secreteo muestra las palabras que oye</h2>
         <div class="stack">
-          <p>Una línea oscura se ubica bajo tu cursor, y su luz sube con tu voz. Las palabras que aún estás diciendo aparecen en cursiva y se enderezan cuando el reconocedor las confirma.</p>
+          <p>Una línea oscura se ubica bajo tu cursor en cualquier Space o app a pantalla completa, transcribiendo en vivo en tu Mac en español, inglés y frases que mezclan ambos. Las palabras que aún estás diciendo aparecen en cursiva y se enderezan al confirmarse.</p>
           <p><a class="link" href="#steps">Ver los tres pasos<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
         </div>
       </div>
@@ -143,7 +143,7 @@
   <section id="steps" aria-labelledby="steps-h">
     <div class="wrap">
       <h2 class="head" id="steps-h">Un dictado toma 3 pasos</h2>
-      <ol class="steps">
+      <ol class="steps" role="list">
         <li>
           <div class="stage" role="img" aria-label="La tecla Fn junto a los otros disparadores, y el botón Dictar del menú">
             <div class="keys" aria-hidden="true"><span class="keycap keycap--fn">fn</span></div>
@@ -175,7 +175,7 @@
             </div>
           </div>
           <h3>Suelta Fn y la app recibe el texto</h3>
-          <p>El texto se pega en el cursor y tu portapapeles vuelve. Si un campo lo rechaza, una tarjeta guarda las palabras, con Reinsertar primero.</p>
+          <p>La lectura por Accesibilidad verifica que el texto entró en campos legibles y restaura tu portapapeles ~50 ms después de pegar. Si cambia el foco o un campo rechaza el pegado, una tarjeta guarda tus palabras con Reinsertar y Pegar sin restaurar.</p>
         </li>
       </ol>
     </div>
@@ -211,18 +211,18 @@
       <h2 class="head" id="features-h">Secreteo se adapta a cada app. <span class="muted">Y a tu acento.</span></h2>
       <div class="cards">
         <article class="card">
-          <h3>Fija un idioma para cada app</h3>
-          <p>Los Perfiles por app fijan idioma, modo de texto y traducción para cada app<span>, con preajustes de Mensajería, Correo y Código / Terminal</span>.</p>
+          <h3>Fija idioma y traducción por app</h3>
+          <p>Habla en español y pega en inglés en Linear, deja Slack en Automático<span> (español e inglés en alfabeto latino, sin saltar a cirílico)</span> y fija VS Code en inglés.</p>
           <div class="stage stage--cut">
-            <div class="sheet" role="img" aria-label="Perfiles por app: Slack en Automático con el preajuste Mensajería, VS Code en inglés con Código, Notion en español con Pulir, y luego Cursor y Xcode">
+            <div class="sheet" role="img" aria-label="Perfiles por app: Slack en Automático con Limpio, Linear en español traduciendo a inglés con Pulir, VS Code en inglés con Código, Notion en español con Pulir Formal, y luego Cursor y Xcode">
               <div class="sheet__t">Perfiles por app <span>Agregar preajuste</span></div>
               <div class="prof"><img src="../icons/slack.svg" alt="" width="20" height="20" loading="lazy"><span>Slack</span><span class="pick">Auto</span><span class="pick">Limpio</span></div>
+              <div class="prof"><img src="../icons/linear.svg" alt="" width="20" height="20" loading="lazy"><span>Linear</span><span class="pick">ES</span><span class="pick">→ EN · Pulir</span></div>
               <div class="prof"><img src="../icons/visual-studio-code.svg" alt="" width="20" height="20" loading="lazy"><span>VS Code</span><span class="pick">EN</span><span class="pick">Limpio · Código</span></div>
               <div class="prof"><img src="../icons/notion.svg" alt="" width="20" height="20" loading="lazy"><span>Notion</span><span class="pick">ES</span><span class="pick">Pulir: Formal</span></div>
               <div class="prof"><img src="../icons/cursor.svg" alt="" width="20" height="20" loading="lazy"><span>Cursor</span><span class="pick">EN</span><span class="pick">Limpio · Código</span></div>
               <div class="prof"><img src="../icons/xcode.svg" alt="" width="20" height="20" loading="lazy"><span>Xcode</span><span class="pick">EN</span><span class="pick">Limpio · Código</span></div>
               <div class="prof"><img src="../icons/discord.svg" alt="" width="20" height="20" loading="lazy"><span>Discord</span><span class="pick">Auto</span><span class="pick">Limpio</span></div>
-              <div class="prof"><img src="../icons/linear.svg" alt="" width="20" height="20" loading="lazy"><span>Linear</span><span class="pick">EN</span><span class="pick">Pulir</span></div>
               <div class="prof"><img src="../icons/obsidian.svg" alt="" width="20" height="20" loading="lazy"><span>Obsidian</span><span class="pick">ES</span><span class="pick">Limpio</span></div>
               <div class="prof"><img src="../icons/figma.svg" alt="" width="20" height="20" loading="lazy"><span>Figma</span><span class="pick">EN</span><span class="pick">Literal</span></div>
             </div>
@@ -300,9 +300,9 @@
         <p class="lead">Nada por defecto.<span> Secreteo hace cuatro tipos de solicitud de red, y esta es la lista completa.</span></p>
       </div>
       <div class="split">
-        <ul class="rows">
+        <ul class="rows" role="list">
           <li><b>Descarga del modelo de voz</b>Desde Hugging Face, una vez por modelo, después de que aceptas.</li>
-          <li><b>Idioma de Apple Speech</b>Desde Apple, una vez por idioma, cuando macOS no lo tiene.</li>
+          <li><b>Idiomas de Apple</b>Desde Apple, una vez por idioma, cuando preparas Apple Speech o Traducción en Ajustes.</li>
           <li><b>Búsqueda de actualizaciones</b>Según lo programado, o cuando lo pides.</li>
           <li><b>Pulir con Ollama</b>Solo si lo activas, hacia <code>localhost:11434</code> en esta Mac.</li>
         </ul>
@@ -335,10 +335,10 @@
       </div>
       <div class="faq">
         <div><h3>¿Qué Macs corren Secreteo?</h3><p>Macs con Apple silicon y macOS 26 o posterior. Todas las mediciones hasta ahora vienen de una M4 Max con 36 GB, así que las Macs más pequeñas están sin medir.</p></div>
-        <div><h3>¿Cuánto cuesta Secreteo?</h3><p>Nada. Secreteo es gratis y de código abierto, con licencia MIT.</p></div>
-        <div><h3>¿Qué idiomas entiende Secreteo?</h3><p>Inglés y español, y Automático para frases que mezclan los dos.</p></div>
-        <div><h3>¿Qué permisos necesita Secreteo?</h3><p>Dos. Micrófono para oírte, y Accesibilidad para detectar la tecla de activación y poner el texto en la app activa.</p></div>
-        <div><h3>¿Secreteo graba reuniones?</h3><p>No. Las reuniones son de Portavoz, la app de donde salió este dictado. Actualiza Portavoz a la 1.4 o posterior para que las dos nunca respondan a la misma tecla.</p></div>
+        <div><h3>¿Cuánto cuesta Secreteo?</h3><p>Nada. Secreteo es gratis y de código abierto, con licencia MIT. Si te ahorra tiempo, puedes apoyar su mantenimiento en <a href="https://github.com/sponsors/johnny4young">GitHub Sponsors</a>.</p></div>
+        <div><h3>¿Qué idiomas entiende Secreteo?</h3><p>Español e inglés, más Automático para frases mixtas (filtrado a alfabeto latino para que respuestas cortas no salten a cirílico). Los perfiles también traducen entre español e inglés al pegar.</p></div>
+        <div><h3>¿Qué permisos necesita Secreteo?</h3><p>Dos, y nunca Grabación de pantalla y audio del sistema ni drivers de audio virtuales: Micrófono para oírte y Accesibilidad para detectar la tecla de activación, escribir y verificar el texto en la app activa, y aprender correcciones opcionales.</p></div>
+        <div><h3>¿Secreteo graba reuniones?</h3><p>No. Las reuniones son de <a href="https://portavoz.app">Portavoz</a>, la app de donde salió este dictado. Actualiza Portavoz a la 1.4 o posterior para que las dos nunca respondan a la misma tecla.</p></div>
       </div>
     </div>
   </section>
@@ -367,6 +367,8 @@
         <li><a href="https://github.com/johnny4young/secreteo/blob/main/docs/GAPS.md">Ver los límites conocidos</a></li>
         <li><a href="https://github.com/johnny4young/secreteo/blob/main/CHANGELOG.md">Ver el registro de cambios</a></li>
         <li><a href="https://github.com/johnny4young/secreteo">Ver el código</a></li>
+        <li><a href="https://portavoz.app">Portavoz</a></li>
+        <li><a href="https://github.com/sponsors/johnny4young">Apoyar</a></li>
       </ul>
     </div>
     <p class="legal"><span>&copy; 2026 Secreteo</span><a href="https://github.com/johnny4young/secreteo/blob/main/LICENSE">Licencia MIT</a><span>Los nombres y logotipos de productos son marcas de sus dueños.</span></p>
