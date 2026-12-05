@@ -44,8 +44,8 @@ public enum DictationCleanCommands {
         "abre par\u{E9}ntesis", "abre parentesis"
     ]
 
-    private static let sentenceEnders: Set<Character> = [".", "!", "?", "\u{2026}", "\n"]
-    private static let openingQuotes: Set<Character> = ["\"", "\u{201C}", "'", "\u{2018}", "\u{AB}"]
+    static let sentenceEnders: Set<Character> = [".", "!", "?", "\u{2026}", "\n"]
+    static let openingQuotes: Set<Character> = ["\"", "\u{201C}", "'", "\u{2018}", "\u{AB}"]
     private static let prosodicDelimiters = ",;:.!?\u{2026}\u{2014}-"
 
     /// Removes clauses discarded by explicit cues ("scratch that", "borra eso", "olvida eso").
@@ -255,7 +255,7 @@ public enum DictationCleanCommands {
         return punctuationDeterminers.contains(word)
     }
 
-    private static func previousWord(before index: String.Index, in text: String) -> String? {
+    static func previousWord(before index: String.Index, in text: String) -> String? {
         var cursor = index
         while cursor > text.startIndex {
             let prev = text.index(before: cursor)
@@ -275,7 +275,7 @@ public enum DictationCleanCommands {
         return text[cursor..<end].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
     }
 
-    private static func leadingSpanishInverter(in clause: Substring) -> Character? {
+    static func leadingSpanishInverter(in clause: Substring) -> Character? {
         guard let first = clause.first(where: { !$0.isWhitespace }) else { return nil }
         return (first == "\u{BF}" || first == "\u{A1}") ? first : nil
     }
@@ -343,7 +343,7 @@ public enum DictationCleanCommands {
 
     /// True when `.` is inside a version/decimal (`v1.2`), domain (`a.com`),
     /// initial (`J.`), or known abbreviation (`Dr.`, `e.g.`, `etc.`).
-    private static func isNonSentencePeriod(at dot: String.Index, in text: String) -> Bool {
+    static func isNonSentencePeriod(at dot: String.Index, in text: String) -> Bool {
         let after = text.index(after: dot)
         if after < text.endIndex, text[after].isLetter || text[after].isNumber {
             return true
@@ -364,11 +364,11 @@ public enum DictationCleanCommands {
         return token.count == 2 && token.first?.isLetter == true
     }
 
-    private static func mapRanges(
+    static func mapRanges(
         _ ranges: [Range<String.Index>], from rawText: String, to normalized: String
     ) -> [Range<String.Index>] {
         guard !ranges.isEmpty else { return [] }
-        if rawText == normalized { return ranges }
+        if rawText.utf8.elementsEqual(normalized.utf8) { return ranges }
         return ranges.compactMap { range in
             let prefixLen = rawText[..<range.lowerBound].precomposedStringWithCanonicalMapping.count
             let spanLen = rawText[range].precomposedStringWithCanonicalMapping.count
@@ -380,7 +380,7 @@ public enum DictationCleanCommands {
         }
     }
 
-    private static func shiftOffsets(
+    static func shiftOffsets(
         _ offsets: [(Int, Int)], editStart: Int, editEnd: Int, delta: Int, in text: String
     ) -> [Range<String.Index>] {
         offsets.compactMap { lower, upper in

@@ -5,6 +5,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🎯 **Higher accuracy on release without losing live streaming**: Parakeet and Parakeet Ultra keep streaming words live in the capsule while you speak and run a fast in-memory full-turn pass when you release the trigger (up to 45 seconds), while 8 GB Macs now default to standard Parakeet alongside Lightweight memory.
+- 🧹 **Smarter mid-sentence repairs, question marks, and Ollama model hint**: Clean and Polish modes now collapse parallel conversational repairs (`en unit tests, no espera, en smoke tests` → `en smoke tests`, `on Tuesday, actually wait, make it Wednesday` → `on Wednesday`), add question marks to unambiguous direct questions in Spanish and English, and suggest a memory-sized `ollama pull` model in Settings › Polish when Ollama has no models yet.
 - 🎙️ **Cleaner seams on longer dictations**: longer dictations with Parakeet and Parakeet Ultra no longer drop stray mid-sentence periods or repeat words across window boundaries, and currency symbols stay intact when the language is Automatic.
 - 🛠️ **No crash on launch with the held modifier key**: fixed a crash when Secreteo's background Fn/modifier key listener received its first keyboard event after opening the app.
 
