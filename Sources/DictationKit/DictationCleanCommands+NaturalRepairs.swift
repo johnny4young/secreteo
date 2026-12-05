@@ -33,6 +33,12 @@ extension DictationCleanCommands {
 
     private static let makeItPrepositions: Set<String> = ["on", "at", "for", "in"]
 
+    /// "wait a minute" / "espera un momento" continue the cue's verb; they name no replacement.
+    private static let waitIdiomUnits: Set<String> = [
+        "second", "sec", "minute", "min", "moment", "bit",
+        "segundo", "minuto", "momento", "rato", "poco"
+    ]
+
     /// Clause connectors and finite/existential markers that prove the span between the anchor
     /// and the cue is ordinary multi-clause prose rather than a discarded noun phrase.
     private static let repairSpanBreakers: Set<String> = [
@@ -245,6 +251,12 @@ extension DictationCleanCommands {
         let postTokens = wordTokens(in: text[afterCue..<postEnd])
         guard let firstPost = postTokens.first else { return nil }
         let firstWord = text[firstPost].lowercased()
+        let cueKey = canonicalCueKey(for: text[cueRange])
+        if postTokens.count >= 2, ["a", "un"].contains(firstWord),
+           cueKey.hasSuffix("wait") || cueKey.hasSuffix("espera"),
+           waitIdiomUnits.contains(text[postTokens[1]].lowercased()) {
+            return nil
+        }
 
         // English "<prep> <wrong>, <cue>, make it <right>" keeps the earlier preposition.
         if firstWord == "make", postTokens.count >= 3,
@@ -260,7 +272,6 @@ extension DictationCleanCommands {
             return RepairEdit(range: replaceRange, replacement: "")
         }
 
-        let cueKey = canonicalCueKey(for: text[cueRange])
         let maxWrongWords: Int
         if repairPrepositions.contains(firstWord) {
             maxWrongWords = 4

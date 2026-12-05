@@ -272,6 +272,23 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func waitIdiomsAfterRepairCuesStayProse() {
+        let untouched = [
+            "I need a break, no wait a minute, let me think.",
+            "Give me a hand, actually wait a second.",
+            "Dame un café, no espera un momento."
+        ]
+        for input in untouched {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true)
+            #expect(actual == input, "must stay untouched: \(input)")
+        }
+        #expect(DictationTextRules.apply(
+            "Let's meet in a week, no wait, in a month.",
+            replacements: [], removeFillers: false, spokenCommands: true) == "Let's meet in a month.")
+    }
+
+    @Test
     func implicitDirectQuestionsFormatBilingualInterrogativesWithoutTouchingProseOrCode() {
         let positive: [(String, String)] = [
             ("A qué hora empieza la demo de mañana.", "¿A qué hora empieza la demo de mañana?"),
