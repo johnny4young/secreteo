@@ -353,8 +353,7 @@ final class DictationController {
                 bufferingPolicy: .bufferingNewest(DictationRelayPolicy.capacity))
             localFeed = feed
             self.feed = feed
-            let analysis = makeSessionAnalysis(id: id, dependencies: dependencies)
-            self.analysis = analysis
+            let analysis = installSessionAnalysis(id: id, dependencies: dependencies)
             finalAudio = analysis.finalAudio
             pump = startPump(
                 readiness: readiness, stream: micStream, feed: feed, sessionID: id, measurement: measurement,
@@ -590,17 +589,19 @@ private extension DictationController {
         }
     }
 
-    func makeSessionAnalysis(
+    func installSessionAnalysis(
         id: UUID, dependencies: DictationSessionDependencies
     ) -> DictationSessionAnalysis {
         let buffersFinalAudio = LiveSpeechPurpose.dictation.selectedEngine(in: dependencies.defaults)
             != .appleSpeech
-        return DictationSessionAnalysis(
+        let analysis = DictationSessionAnalysis(
             gate: dependencies.makeSpeechGate(),
             pause: dependencies.makePauseDetector { [weak self] in
                 Task { @MainActor in self?.stopAfterPause(sessionID: id) }
             },
             finalAudio: buffersFinalAudio ? DictationFinalAudioBuffer() : nil)
+        self.analysis = analysis
+        return analysis
     }
 
     func makeMicrophoneReadiness(
