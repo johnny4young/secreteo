@@ -86,7 +86,7 @@
       <div class="head-split">
         <h2 id="capsule-h">Secreteo’s capsule shows the words it hears</h2>
         <div class="stack">
-          <p>One dark line sits under your caret, and its light rises with your voice. Words you are still saying appear in italics, then stand upright once the recognizer settles them.</p>
+          <p>One dark line sits under your caret across Spaces and full-screen apps, streaming live on your Mac in English, Spanish, and sentences that mix both. Words you are still saying appear in italics, then stand upright once settled.</p>
           <p><a class="link" href="#steps">See the three steps<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
         </div>
       </div>
@@ -143,7 +143,7 @@
   <section id="steps" aria-labelledby="steps-h">
     <div class="wrap">
       <h2 class="head" id="steps-h">A dictation takes 3 steps</h2>
-      <ol class="steps">
+      <ol class="steps" role="list">
         <li>
           <div class="stage" role="img" aria-label="The Fn key beside the other triggers, and the menu's Dictate button">
             <div class="keys" aria-hidden="true"><span class="keycap keycap--fn">fn</span></div>
@@ -175,7 +175,7 @@
             </div>
           </div>
           <h3>Release Fn and the app gets the text</h3>
-          <p>The text is pasted at the caret and your clipboard returns. If a field refuses it, a card keeps the words, with Reinsert first.</p>
+          <p>Accessibility readback verifies the words entered readable fields and restores your clipboard ~50 ms after paste. If focus shifts or a field refuses the paste, a card keeps your words with Reinsert and Paste Without Restoring.</p>
         </li>
       </ol>
     </div>
@@ -211,18 +211,18 @@
       <h2 class="head" id="features-h">Secreteo adapts to each app. <span class="muted">And to your accent.</span></h2>
       <div class="cards">
         <article class="card">
-          <h3>Sets a language for each app</h3>
-          <p>Application Profiles set language, text mode and translation per app<span>, with Chat, Email and Code / Terminal presets</span>.</p>
+          <h3>Sets language and translation per app</h3>
+          <p>Speak Spanish and paste English in Linear, keep Slack on Automatic<span> (English and Spanish in Latin script, never straying into Cyrillic)</span>, and lock VS Code to English.</p>
           <div class="stage stage--cut">
-            <div class="sheet" role="img" aria-label="Application Profiles: Slack on Auto with the Chat preset, VS Code in English with Code, Notion in Spanish with Polish, then Cursor and Xcode">
+            <div class="sheet" role="img" aria-label="Application Profiles: Slack on Auto with Clean, Linear in Spanish translating to English with Polish, VS Code in English with Code, Notion in Spanish with Formal Polish, then Cursor and Xcode">
               <div class="sheet__t">Application Profiles <span>Add Preset</span></div>
               <div class="prof"><img src="icons/slack.svg" alt="" width="20" height="20" loading="lazy"><span>Slack</span><span class="pick">Auto</span><span class="pick">Clean</span></div>
+              <div class="prof"><img src="icons/linear.svg" alt="" width="20" height="20" loading="lazy"><span>Linear</span><span class="pick">ES</span><span class="pick">→ EN · Polish</span></div>
               <div class="prof"><img src="icons/visual-studio-code.svg" alt="" width="20" height="20" loading="lazy"><span>VS Code</span><span class="pick">EN</span><span class="pick">Clean · Code</span></div>
               <div class="prof"><img src="icons/notion.svg" alt="" width="20" height="20" loading="lazy"><span>Notion</span><span class="pick">ES</span><span class="pick">Polish: Formal</span></div>
               <div class="prof"><img src="icons/cursor.svg" alt="" width="20" height="20" loading="lazy"><span>Cursor</span><span class="pick">EN</span><span class="pick">Clean · Code</span></div>
               <div class="prof"><img src="icons/xcode.svg" alt="" width="20" height="20" loading="lazy"><span>Xcode</span><span class="pick">EN</span><span class="pick">Clean · Code</span></div>
               <div class="prof"><img src="icons/discord.svg" alt="" width="20" height="20" loading="lazy"><span>Discord</span><span class="pick">Auto</span><span class="pick">Clean</span></div>
-              <div class="prof"><img src="icons/linear.svg" alt="" width="20" height="20" loading="lazy"><span>Linear</span><span class="pick">EN</span><span class="pick">Polish</span></div>
               <div class="prof"><img src="icons/obsidian.svg" alt="" width="20" height="20" loading="lazy"><span>Obsidian</span><span class="pick">ES</span><span class="pick">Clean</span></div>
               <div class="prof"><img src="icons/figma.svg" alt="" width="20" height="20" loading="lazy"><span>Figma</span><span class="pick">EN</span><span class="pick">Literal</span></div>
             </div>
@@ -300,9 +300,9 @@
         <p class="lead">Nothing by default.<span> Secreteo makes four kinds of network request, and this is the whole list.</span></p>
       </div>
       <div class="split">
-        <ul class="rows">
+        <ul class="rows" role="list">
           <li><b>Speech model download</b>From Hugging Face, once per model, after you agree.</li>
-          <li><b>Apple Speech language</b>From Apple, once per language, when macOS lacks it.</li>
+          <li><b>Apple language packs</b>From Apple, once per language, when you prepare Apple Speech or Translation in Settings.</li>
           <li><b>Update check</b>On schedule, or when you ask.</li>
           <li><b>Polish through Ollama</b>Only if you turn it on, to <code>localhost:11434</code> on this Mac.</li>
         </ul>
@@ -336,8 +336,8 @@
       <div class="faq">
         <div><h3>Which Macs run Secreteo?</h3><p>Apple silicon Macs with macOS 26 or later. Every measurement so far comes from one M4 Max with 36 GB, so smaller Macs are unmeasured.</p></div>
         <div><h3>What does Secreteo cost?</h3><p>Nothing. Secreteo is free and open source under the MIT license. If it saves you time, you can support maintenance via <a href="https://github.com/sponsors/johnny4young">GitHub Sponsors</a>.</p></div>
-        <div><h3>Which languages does Secreteo understand?</h3><p>English and Spanish, and Automatic for sentences that mix the two.</p></div>
-        <div><h3>Which permissions does Secreteo need?</h3><p>Two. Microphone to hear you, and Accessibility to detect the trigger key and place text in the active app.</p></div>
+        <div><h3>Which languages does Secreteo understand?</h3><p>English and Spanish, plus Automatic for mixed sentences (filtered to Latin script so short replies do not drift into Cyrillic). Profiles can also translate between English and Spanish as text is pasted.</p></div>
+        <div><h3>Which permissions does Secreteo need?</h3><p>Two, and never Screen &amp; System Audio Recording or virtual audio drivers: Microphone to hear you, and Accessibility to detect the trigger key, place and verify text in the active app, learn opt-in corrections, and read opt-in words from the active window.</p></div>
         <div><h3>Does Secreteo record meetings?</h3><p>No. Meetings belong to <a href="https://portavoz.app">Portavoz</a>, the app this dictation came from. Update Portavoz to 1.4 or later so the two never answer the same key.</p></div>
       </div>
     </div>

@@ -98,7 +98,7 @@ extension DictationController {
             replacements: textPolicy.replacements,
             removeFillers: false,
             spokenCommands: true,
-            vocabulary: textPolicy.vocabulary,
+            vocabulary: textPolicy.effectiveVocabulary,
             preservesCodeTokens: textPolicy.preservesCodeTokens)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,

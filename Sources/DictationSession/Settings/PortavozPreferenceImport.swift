@@ -133,7 +133,8 @@ struct PortavozPreferenceImport {
             flag(DictationPrewarmPolicy.defaultsKey, L10n.text("Keep Model in Memory")),
             // Copied without downloading or loading anything: Ultra still needs its own Download.
             choice(LiveSpeechSelection.dictationKey, L10n.text("Speech Engine"),
-                   LiveSpeechSelection.allCases.map(\.rawValue), LiveSpeechSelection.dictationDefault.rawValue),
+                   LiveSpeechSelection.allCases.map(\.rawValue),
+                   LiveSpeechSelection.defaultEngine(physicalMemory: physicalMemory).rawValue),
             // A recipe that no longer exists falls back to the conservative edit, so any name is safe.
             text(DictationTextPreferences.polishRecipeKey, L10n.text("Polish Recipe")),
             Entry(key: DictationTextPreferences.recipesKey, name: L10n.text("Polish Recipes"), fallback: "[]") {

@@ -28,13 +28,19 @@ final class PortavozPreferenceImportTests: XCTestCase {
             DictationAutoStop.pauseKey: 7.0,
         ]
 
-        let found = PortavozPreferenceImport(portavoz: portavoz, current: try scratchDefaults())
+        let gib: UInt64 = 1_024 * 1_024 * 1_024
+        let found = PortavozPreferenceImport(
+            portavoz: portavoz, current: try scratchDefaults(), physicalMemory: 16 * gib)
 
         // Clean needs no write: the imported language makes Secreteo derive it, as Portavoz did.
         XCTAssertEqual(
             Set(found.values.keys),
             [DictationController.languageKey, DictationSoundCue.defaultsKey, DictationTextPreferences.translationKey])
         XCTAssertEqual(Set(found.changes.map(\.key)), Set(found.values.keys))
+
+        let eightGiB = PortavozPreferenceImport(
+            portavoz: portavoz, current: try scratchDefaults(), physicalMemory: 8 * gib)
+        XCTAssertEqual(eightGiB.values[LiveSpeechSelection.dictationKey] as? String, "parakeetUltra")
     }
 
     func testAValueSecreteoAlreadyUsesIsNotAChange() throws {

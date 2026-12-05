@@ -108,6 +108,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
             "settings-dictation-text-mode", "settings-dictation-filler", "settings-dictation-dict-trigger",
             "settings-dictation-dict-replacement", "settings-dictation-dict-add", "settings-dictation-profiles",
             "settings-dictation-vocabulary-field", "settings-dictation-vocabulary-add",
+            "settings-dictation-screen-vocabulary",
             "settings-dictation-dictionary-export", "settings-dictation-dictionary-import",
             "settings-dictation-corrections", "settings-dictation-edit-learning", "settings-dictation-caret-case"
         ], in: app)
@@ -424,6 +425,25 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         remove.click()
 
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { !remove.exists })
+    }
+
+    func testScreenVocabularyStartsOffAndTogglesInCleanMode() throws {
+        let literalApp = try launchEnabled(defaults: #""dictationTextMode":"literal""#)
+        let disabledToggle = literalApp.control(withIdentifier: "settings-dictation-screen-vocabulary")
+        XCTAssertTrue(literalApp.revealInSettings(disabledToggle, tab: .text))
+        XCTAssertFalse(disabledToggle.isEnabled)
+        finishUITestApplication(literalApp)
+
+        let app = try launchEnabled(defaults: #""dictationTextMode":"clean""#)
+        defer { finishUITestApplication(app) }
+        let toggle = app.control(withIdentifier: "settings-dictation-screen-vocabulary")
+        XCTAssertTrue(app.revealInSettings(toggle, tab: .text))
+        XCTAssertTrue(toggle.isEnabled)
+        XCTAssertFalse(switchIsOn(toggle))
+
+        toggle.click()
+
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.switchIsOn(toggle) })
     }
 
     func testAMalformedShortcutIsRecovered() throws {

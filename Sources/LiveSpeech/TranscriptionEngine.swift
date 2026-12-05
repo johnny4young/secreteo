@@ -12,6 +12,26 @@ public protocol TranscriptionEngine: Sendable {
         _ audio: AsyncStream<AudioChunk>,
         hints: TranscriptionHints
     ) -> AsyncThrowingStream<TranscriptSegment, Error>
+
+    /// Whether `transcribeFinalSamples` performs an in-memory batch pass after capture stops.
+    var supportsBatchFinalization: Bool { get }
+
+    /// Optional in-memory final pass over 16 kHz mono samples after live capture stops.
+    func transcribeFinalSamples(
+        _ samples16kHz: [Float],
+        hints: TranscriptionHints
+    ) async throws -> String?
+}
+
+public extension TranscriptionEngine {
+    var supportsBatchFinalization: Bool { false }
+
+    func transcribeFinalSamples(
+        _ samples16kHz: [Float],
+        hints: TranscriptionHints
+    ) async throws -> String? {
+        nil
+    }
 }
 
 /// Static capabilities of an engine, used by the router and the model picker UI.

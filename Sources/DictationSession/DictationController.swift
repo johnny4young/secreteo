@@ -120,6 +120,7 @@ final class DictationController {
     var sessionClock: (() -> Date)?
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
+    @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
 
     let lastText: DictationLastText
     /// Practice words are not the user's last dictation, so they must not replace it.
@@ -281,6 +282,7 @@ final class DictationController {
         }
         activeSessionID = sessionID
         sessionClock = dependencies.now
+        beginScreenVocabularyRead(dependencies: dependencies, processID: destination.processID)
         armCancelKey(dependencies, sessionID: sessionID)
         // Before the microphone opens, so the cue itself is never captured.
         dependencies.playCue(.start)
@@ -322,6 +324,8 @@ final class DictationController {
     ) async {
         var localFeed: AsyncStream<AudioChunk>.Continuation?
         var pump: Task<Void, Never>?
+        // Its own buffer: a cancelled session can overlap its replacement's analysis.
+        var finalAudio: DictationFinalAudioBuffer?
         do {
             let input = try await dependencies.authorizedMicrophone()
             guard activeSessionID == id else { return }
@@ -352,27 +356,29 @@ final class DictationController {
                 bufferingPolicy: .bufferingNewest(DictationRelayPolicy.capacity))
             localFeed = feed
             self.feed = feed
-            let analysis = DictationSessionAnalysis(gate: dependencies.makeSpeechGate(), pause: dependencies
-                .makePauseDetector { [weak self] in Task { @MainActor in self?.stopAfterPause(sessionID: id) } })
-            self.analysis = analysis
+            let analysis = installSessionAnalysis(id: id, dependencies: dependencies)
+            finalAudio = analysis.finalAudio
             pump = startPump(
                 readiness: readiness, stream: micStream, feed: feed, sessionID: id, measurement: measurement,
                 mirror: analysis.offer)
 
             let runtime = try await awaitRuntime(acquisition, id: id, measurement: measurement)
             analysis.pause?.arm()
+            let hints = dependencies.transcriptionHints(language: sessionLanguage)
             try await consumeCaptions(
-                from: runtime.engine.transcribe(
-                    audio, hints: dependencies.transcriptionHints(language: sessionLanguage)),
+                from: runtime.engine.transcribe(audio, hints: hints),
                 sessionID: id, measurement: measurement)
             // Captions that end while audio still flows leave the rest untranscribed.
             if activeSessionID == id, relayEndedSessionID != id { throw rejectDelivery(id: id) }
             try await awaitCaptureCompletion(id: id, pump: pump, source: input.source)
-            await deliver(sessionID: id, dependencies: dependencies, capture: capture)
+            await deliver(
+                sessionID: id, dependencies: dependencies, capture: capture,
+                engine: runtime.engine, hints: hints, finalAudio: finalAudio)
         } catch {
             let cancelled = Task.isCancelled || activeSessionID != id
             let permissionDenied = (error as? DictationMicrophoneReadiness.Failure) == .permissionRequired
             measurement?.finish(cancelled ? .cancelled : (permissionDenied ? .permissionDenied : .pipelineFailed))
+            finalAudio?.clear()
             await stopCapture(feed: localFeed, pump: pump, microphone: microphone)
             guard !Task.isCancelled, activeSessionID == id else { return }
             if let message = DictationMicrophoneReadiness.preparationMessage(for: error) {
@@ -391,6 +397,7 @@ final class DictationController {
     /// Esc or the panel's cancel control: throw everything away.
     func cancel() {
         cancelEditLearning()
+        cancelScreenVocabularyRead()
         releaseCancelKey()
         releaseSpeechGate()
         abandonPolish()
@@ -432,72 +439,23 @@ final class DictationController {
         panel.close()
     }
 
-    private func deliver(
-        sessionID: UUID, dependencies: DictationSessionDependencies, capture: DictationCaptureOwnership
-    ) async {
-        guard activeSessionID == sessionID, let destination else { return }
-        // The two-tier dictionary's deterministic tier plus the filler
-        // filter run on the final text only — meeting transcripts stay
-        // verbatim records and never pass through here.
-        let measurement = self.measurement
-        let original = DictationAssembler.text(confirmed: confirmedText, partial: partialText)
-        let text = textPolicy.applying(to: original)
-        prepareHistory(original: original, text: text, dependencies: dependencies)
-        // Stop bookkeeping retires below while the phase stays active until the
-        // insertion settles; the panel must not offer a choice that cannot apply.
-        textPolicySealed = true
-        measurement?.record(.textPrepared)
+    func applyFinalizedBatchTranscript(_ text: String) {
+        confirmedText = text
+        partialText = ""
+    }
+
+    func retireStopBookkeeping() {
         microphone = nil
         feed = nil
         stopTask = nil
         retireMicrophoneReadiness()
-        guard DictationAssembler.hasLexicalContent(text) else {
-            measurement?.finish(.empty)
-            completeSession(id: sessionID)
-            self.destination = nil
-            self.dependencies = nil
-            phase = .idle
-            panel.close()
-            return
-        }
-        releaseCancelKey()
-        phase = .delivering
-        showPanel()
-        // Nothing optional runs for words that cannot be delivered: the other app is waiting for the lease.
-        guard !yieldsToHandoff, sessionLease?.revalidate() != false else {
-            refuseDelivery(text, sessionID: sessionID)
-            return
-        }
-        if let gate = analysis.gate, await gate.verdict() == .noSpeech {
-            guard activeSessionID == sessionID else { return }
-            presentNoSpeech(text, id: sessionID)
-            return
-        }
-        // A cancel during the verdict ends it as undetermined, so it lands here.
-        guard activeSessionID == sessionID else { return }
-        if await correctsLastInsertion(original: original, sessionID: sessionID, dependencies: dependencies) { return }
-        guard activeSessionID == sessionID, let delivery = await textToDeliver(
-            text, original: original, sessionID: sessionID, dependencies: dependencies, capture: capture)
-        else { return }
-        let delivered = delivery.text
-        // Rules run before Polish and translation, so only text they produced can teach one.
-        let learnsEdits = textPolicy.mode.appliesCleanRules && delivered == text
-            && dependencies.admissionKind == .global && !dependencies.deliversInternally
-        destination.armEditAnchors(learnsEdits)
-        measurement?.record(.deliveryStarted)
-        // Read again here: polish may have taken a while since the check above.
-        let stillOwner = dispatchesInsert(sessionID: sessionID)
-        let result = stillOwner ? await destination.insert(delivered) : .refused(.ownershipChanged)
-        measurement?.finishDelivery(result)
-        guard activeSessionID == sessionID else { return }
-        completeSession(id: sessionID)
-        deliveryID = sessionID
-        presentDelivery(
-            result, text: delivered, alternate: delivery, id: sessionID, canLearnEdits: learnsEdits)
     }
+}
 
+extension DictationController {
     func completeSession(id: UUID) {
         guard activeSessionID == id else { return }
+        cancelScreenVocabularyRead()
         releaseCancelKey()
         releaseSpeechGate()
         activeSessionID = nil
@@ -514,9 +472,7 @@ final class DictationController {
         mouseOwnsSession = false
         modifierTrigger.ownsSession = false
     }
-}
 
-extension DictationController {
     private var holdsProtectedRecovery: Bool {
         switch phase {
         case .recovery: true
@@ -563,7 +519,7 @@ extension DictationController {
     }
 
     /// From here sleep lets the delivery finish instead of cancelling it.
-    private func dispatchesInsert(sessionID: UUID) -> Bool {
+    func dispatchesInsert(sessionID: UUID) -> Bool {
         dispatched = (sessionID, false)
         return !yieldsToHandoff && sessionLease?.revalidate() != false
     }
@@ -636,6 +592,21 @@ private extension DictationController {
         (source as? any CaptureReportingSource)?.setCaptureFailureHandler { [weak self] in
             Task { @MainActor [weak self] in self?.failCapture(id: id) }
         }
+    }
+
+    func installSessionAnalysis(
+        id: UUID, dependencies: DictationSessionDependencies
+    ) -> DictationSessionAnalysis {
+        let buffersFinalAudio = LiveSpeechPurpose.dictation.selectedEngine(in: dependencies.defaults)
+            != .appleSpeech
+        let analysis = DictationSessionAnalysis(
+            gate: dependencies.makeSpeechGate(),
+            pause: dependencies.makePauseDetector { [weak self] in
+                Task { @MainActor in self?.stopAfterPause(sessionID: id) }
+            },
+            finalAudio: buffersFinalAudio ? DictationFinalAudioBuffer() : nil)
+        self.analysis = analysis
+        return analysis
     }
 
     func makeMicrophoneReadiness(

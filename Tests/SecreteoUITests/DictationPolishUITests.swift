@@ -108,6 +108,7 @@ final class DictationPolishUITests: SecreteoUITestCase {
         defer { finishUITestApplication(app) }
         let empty = app.control(withIdentifier: "settings-dictation-polish-ollama-empty")
         XCTAssertTrue(app.revealInSettings(empty, tab: .polish))
+        XCTAssertTrue(renderedText(of: empty).contains("ollama pull qwen3:"))
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-retry").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-model").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-checking").exists)

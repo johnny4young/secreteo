@@ -7,6 +7,7 @@ import DictationKit
 @MainActor
 struct CapturedDictationDestination {
     let name: String?
+    var processID: pid_t?
     var bundleIdentifier: String?
     var activeDomain: String?
     let canRetry: Bool
@@ -89,8 +90,8 @@ extension TextInserter {
                 capturesEditAnchors: capturesEditAnchors && recorded.capturesEditAnchors)
         }
         var destination = CapturedDictationDestination(
-            name: application.localizedName, bundleIdentifier: application.bundleIdentifier,
-            activeDomain: activeDomain, canRetry: true) { text in
+            name: application.localizedName, processID: application.processIdentifier,
+            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: true) { text in
             await insert(text, into: target, pasteboard: pasteboard, onVerified: recordInsertion)
         }
         destination.insertWithoutRestoringClipboard = { text in
@@ -158,8 +159,8 @@ extension TextInserter {
         }, route: .session)
         // A Reinsert click keys the panel, which this route then always refuses.
         return CapturedDictationDestination(
-            name: application.localizedName, bundleIdentifier: application.bundleIdentifier,
-            activeDomain: activeDomain, canRetry: false) { text in
+            name: application.localizedName, processID: application.processIdentifier,
+            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: false) { text in
             await insert(text, into: target, pasteboard: pasteboard)
         }
     }

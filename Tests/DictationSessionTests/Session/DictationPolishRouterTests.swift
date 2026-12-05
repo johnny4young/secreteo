@@ -65,6 +65,13 @@ final class DictationPolishRouterTests: XCTestCase {
             "Apple Intelligence is unavailable: it is off.")
     }
 
+    func testRecommendedOllamaModelScalesWithPhysicalMemory() {
+        let gib: UInt64 = 1_024 * 1_024 * 1_024
+        XCTAssertEqual(DictationPolishSettings.recommendedOllamaModel(physicalMemory: 8 * gib), "qwen3:1.7b")
+        XCTAssertEqual(DictationPolishSettings.recommendedOllamaModel(physicalMemory: 16 * gib), "qwen3:4b")
+        XCTAssertEqual(DictationPolishSettings.recommendedOllamaModel(physicalMemory: 36 * gib), "qwen3:4b")
+    }
+
     func testCancellationAndGenerationFailuresPassThrough() async {
         let cancelled = makeRouter(
             selected: EngineSelectionBox(.ollama), ollama: ThrowingPolisher(error: CancellationError()))

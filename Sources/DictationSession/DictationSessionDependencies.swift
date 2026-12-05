@@ -114,6 +114,12 @@ struct DictationSessionDependencies {
     /// personal vocabulary, and an optional recipe.
     var polishDictation: (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome =
         { _, _, _, _ in .kept(.failed) }
+    /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
+    var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
+        await DictationScreenVocabularyReader.detached {
+            DictationScreenVocabularyReader.readTerms(processID: pid)
+        }
+    }
 
     func runtimeAcquirer(language: String?) -> () async throws -> LiveTranscriptionRuntime {
         if let acquireRuntimeForLanguage {

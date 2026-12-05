@@ -130,6 +130,11 @@ struct DictationTextTab: View {
         SettingsEyebrow(Text("Vocabulary"))
         SettingsCard {
             DictationVocabularyEditor(stored: dictation.preference("customVocabulary", default: ""))
+            SettingsSwitch(
+                Text("Use Words From Active Window"),
+                identifier: "settings-dictation-screen-vocabulary",
+                isOn: dictation.preference(DictationScreenVocabularyReader.defaultsKey, default: false))
+                .disabled(!text.cleanModeInUse)
         }
         SettingsCard {
             SettingsRow(Text("Dictionary Backup")) {

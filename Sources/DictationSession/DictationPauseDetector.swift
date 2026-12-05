@@ -82,15 +82,18 @@ struct DictationSessionAnalysis: Sendable {
     var gate: DictationSpeechGate?
     var pause: DictationPauseDetector?
     var tail = DictationTrailingSilence()
+    var finalAudio: DictationFinalAudioBuffer?
 
     func offer(_ chunk: AudioChunk) {
         gate?.offer(chunk)
         pause?.offer(chunk)
         tail.offer(chunk)
+        finalAudio?.offer(chunk)
     }
 
     func cancel() {
         gate?.cancel()
         pause?.cancel()
+        finalAudio?.clear()
     }
 }

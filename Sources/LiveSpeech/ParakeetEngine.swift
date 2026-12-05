@@ -340,6 +340,42 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
 
     // MARK: - Batch files
 
+    public var supportsBatchFinalization: Bool { true }
+
+    /// Settles a bounded in-memory dictation turn on the full context without touching disk.
+    public func transcribeFinalSamples(
+        _ samples16kHz: [Float],
+        hints: TranscriptionHints = TranscriptionHints()
+    ) async throws -> String? {
+        let minimumSamples = ASRConstants.minimumRequiredSamples(forSampleRate: ASRConstants.sampleRate)
+        guard samples16kHz.count >= minimumSamples else { return nil }
+        let lease = modelLease
+        defer { withExtendedLifetime(lease) {} }
+        try Task.checkCancellation()
+        let config = ASRConfig(
+            parallelChunkConcurrency: 1,
+            melChunkContext: false
+        )
+        let manager = try await prepareBatchManager(config)
+        do {
+            try Task.checkCancellation()
+            let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
+            var decoderState = try TdtDecoderState()
+            let result = try await manager.transcribe(
+                samples16kHz, decoderState: &decoderState, language: language)
+            await manager.cleanup()
+            let cleaned = TranscriptionTextFilter.strippingCaptionMarkers(result.text)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard TranscriptionTextFilter.hasLexicalContent(cleaned),
+                  !TranscriptionTextFilter.isCharacterNoise(cleaned)
+            else { return nil }
+            return cleaned
+        } catch {
+            await manager.cleanup()
+            throw error
+        }
+    }
+
     /// Transcribes a whole file through the long-form batch pipeline.
     /// `parallelChunkConcurrency` stays at 1 on purpose: batch runs in the
     /// scheduler's batch slot and must not saturate the ANE while a live
