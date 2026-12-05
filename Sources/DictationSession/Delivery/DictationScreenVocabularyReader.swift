@@ -45,14 +45,15 @@ enum DictationScreenVocabularyReader {
         defaults.bool(forKey: defaultsKey)
     }
 
-    @MainActor
-    static func shouldRead(in defaults: UserDefaults, initialMode: DictationTextMode) -> Bool {
-        guard isEnabled(in: defaults) else { return false }
-        if initialMode.appliesCleanRules { return true }
-        if DictationTextPreferences.globalMode(in: defaults).appliesCleanRules { return true }
-        let profiles = (try? DictationTextPreferences.decodeProfiles(
-            defaults.string(forKey: DictationTextPreferences.profilesKey) ?? "[]")) ?? []
-        return profiles.contains { $0.mode.appliesCleanRules }
+    /// Only a session that can use the terms reads the window; a later mode change starts its own read.
+    static func shouldRead(in defaults: UserDefaults, mode: DictationTextMode) -> Bool {
+        isEnabled(in: defaults) && mode.appliesCleanRules
+    }
+
+    /// Runs the walk off the main thread; a detached task needs the caller's cancellation handed over.
+    static func detached(_ walk: @escaping @Sendable () -> [String]) async -> [String] {
+        let task = Task.detached(priority: .utility, operation: walk)
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
     static func readTerms(

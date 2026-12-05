@@ -116,9 +116,9 @@ struct DictationSessionDependencies {
         { _, _, _, _ in .kept(.failed) }
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
-        await Task.detached(priority: .utility) {
+        await DictationScreenVocabularyReader.detached {
             DictationScreenVocabularyReader.readTerms(processID: pid)
-        }.value
+        }
     }
 
     func runtimeAcquirer(language: String?) -> () async throws -> LiveTranscriptionRuntime {

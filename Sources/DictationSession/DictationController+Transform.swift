@@ -257,7 +257,7 @@ extension DictationController {
     func beginScreenVocabularyRead(dependencies: DictationSessionDependencies, processID: pid_t?) {
         cancelScreenVocabularyRead()
         guard DictationScreenVocabularyReader.shouldRead(
-                  in: dependencies.defaults, initialMode: textPolicy.mode),
+                  in: dependencies.defaults, mode: textPolicy.mode),
               !dependencies.deliversInternally,
               let processID, processID > 0 else { return }
         let read = dependencies.readScreenVocabulary

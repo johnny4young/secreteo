@@ -156,6 +156,56 @@ struct DictationScreenVocabularySessionTests {
         #expect(cleanHarness.insertions == ["deploy postgre sql"])
     }
 
+    @Test
+    func literalAppProfileSkipsReadWhileGlobalModeIsClean() async throws {
+        let harness = DictationControllerHarness(text: "deploy postgre sql")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(
+            #"[{"bundleIdentifier":"com.example.vault","mode":"literal"}]"#,
+            forKey: DictationTextPreferences.profilesKey)
+        harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+
+        actor ReadCounter {
+            var calls = 0
+            func record() { calls += 1 }
+        }
+        let counter = ReadCounter()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            var destination = CapturedDictationDestination(name: "Vault", processID: 777, canRetry: true) { text in
+                harness?.insertions.append(text)
+                return .verified
+            }
+            destination.bundleIdentifier = "com.example.vault"
+            return destination
+        }
+        deps.readScreenVocabulary = { _ in
+            await counter.record()
+            return ["PostgreSQL"]
+        }
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(await counter.calls == 0)
+        #expect(harness.insertions == ["deploy postgre sql"])
+    }
+
+    @Test
+    func cancellingTheReadReachesTheDetachedWalk() async {
+        let read = Task {
+            await DictationScreenVocabularyReader.detached {
+                let deadline = ContinuousClock.now + .seconds(2)
+                while ContinuousClock.now < deadline {
+                    if Task.isCancelled { return ["cancelled"] }
+                }
+                return ["ran to its deadline"]
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        read.cancel()
+        #expect(await read.value == ["cancelled"])
+    }
+
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
         _ = await TestPolling.until(condition)
         try #require(condition(), "The real controller must reach the asserted lifecycle boundary")
