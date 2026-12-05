@@ -6,7 +6,8 @@ import DictationKit
 @MainActor
 @Observable
 final class DictationTextSettingsModel {
-    enum SelectionError { case invalidApplication, unavailableWindow }
+    enum SelectionError { case invalidApplication, invalidDomain, unavailableWindow }
+    static let preferredBrowsers = DictationBrowserDomain.orderedBrowserBundleIdentifiers
     private(set) var globalMode: DictationTextMode
     private(set) var globalRecipeID: String?
     private(set) var globalTranslationTarget: DictationTranslationTarget
@@ -93,43 +94,113 @@ final class DictationTextSettingsModel {
         globalRecipeID = choice.recipeID
     }
 
-    func setProfile(bundleIdentifier: String, mode: DictationTextMode) {
-        setProfile(bundleIdentifier: bundleIdentifier, choice: DictationTextChoice(mode: mode))
+    func setProfile(bundleIdentifier: String, domain: String? = nil, mode: DictationTextMode) {
+        setProfile(bundleIdentifier: bundleIdentifier, domain: domain, choice: DictationTextChoice(mode: mode))
     }
 
     func setProfile(
         bundleIdentifier: String,
+        domain: String? = nil,
         choice: DictationTextChoice,
         preservesCodeTokens: Bool? = nil
     ) {
+        let normalizedDomain: String?
+        if let domain {
+            guard DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier) else {
+                selectionError = .invalidApplication
+                return
+            }
+            guard let clean = DictationBrowserDomain.normalize(domain) else {
+                selectionError = .invalidDomain
+                return
+            }
+            normalizedDomain = clean
+        } else {
+            normalizedDomain = nil
+        }
         guard !hasInvalidProfiles, DictationTextPreferences.isValidBundleIdentifier(bundleIdentifier) else {
             selectionError = .invalidApplication
             return
         }
-        let existing = profiles.first { $0.bundleIdentifier == bundleIdentifier }
-        var updated = profiles.filter { $0.bundleIdentifier != bundleIdentifier }
+        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: normalizedDomain)
+        let existing = profiles.first { $0.id == targetID }
+        var updated = profiles.filter { $0.id != targetID }
         let translation = existing?.translationTarget
         let keepsCode = preservesCodeTokens ?? existing?.preservesCodeTokens
         let language = existing?.language
         updated.append(.init(
-            bundleIdentifier: bundleIdentifier, mode: choice.mode, polishRecipeID: choice.recipeID,
-            translationTarget: translation, preservesCodeTokens: keepsCode, language: language))
+            bundleIdentifier: bundleIdentifier, domain: normalizedDomain, mode: choice.mode,
+            polishRecipeID: choice.recipeID, translationTarget: translation,
+            preservesCodeTokens: keepsCode, language: language))
         save(updated)
     }
 
-    func setProfile(bundleIdentifier: String, preservesCodeTokens: Bool) {
-        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.bundleIdentifier == bundleIdentifier })
+    @discardableResult
+    func addDomainProfile(bundleIdentifier: String, rawDomain: String) -> Bool {
+        guard !hasInvalidProfiles,
+              DictationTextPreferences.isValidBundleIdentifier(bundleIdentifier),
+              DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier) else {
+            selectionError = .invalidApplication
+            return false
+        }
+        guard let domain = DictationBrowserDomain.normalize(rawDomain) else {
+            selectionError = .invalidDomain
+            return false
+        }
+        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
+        if profiles.contains(where: { $0.id == targetID }) {
+            selectionError = nil
+            return true
+        }
+        guard profiles.count < DictationTextPreferences.maximumProfiles else {
+            selectionError = .invalidDomain
+            return false
+        }
+        let added: DictationApplicationTextProfile
+        if let preset = DictationProfilePreset.suggested(forDomain: domain) {
+            added = preset.makeProfile(bundleIdentifier: bundleIdentifier, domain: domain)
+        } else {
+            added = DictationApplicationTextProfile(
+                bundleIdentifier: bundleIdentifier, domain: domain, mode: globalMode)
+        }
+        save(profiles + [added])
+        return !hasInvalidProfiles && selectionError == nil
+    }
+
+    func ensureBrowserInstallCache() {
+        for identifier in Self.preferredBrowsers where installedPresetApps[identifier] == nil {
+            installedPresetApps[identifier] = isApplicationInstalled(identifier)
+        }
+    }
+
+    func availableBrowsers() -> [String] {
+        let configured = Set(profiles.map(\.bundleIdentifier))
+            .intersection(DictationBrowserDomain.browserBundleIdentifiers)
+        var result: [String] = []
+        for identifier in Self.preferredBrowsers {
+            let installed = installedPresetApps[identifier] ?? false
+            if installed || configured.contains(identifier) {
+                result.append(identifier)
+            }
+        }
+        return result.isEmpty ? ["com.apple.Safari"] : result
+    }
+
+    func setProfile(bundleIdentifier: String, domain: String? = nil, preservesCodeTokens: Bool) {
+        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
+        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID })
         else { return }
         profile.preservesCodeTokens = preservesCodeTokens ? true : nil
-        save(profiles.filter { $0.bundleIdentifier != bundleIdentifier } + [profile])
+        save(profiles.filter { $0.id != targetID } + [profile])
     }
 
     /// Nil makes the application follow the global dictation language.
-    func setProfile(bundleIdentifier: String, language: DictationLanguageChoice?) {
-        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.bundleIdentifier == bundleIdentifier })
+    func setProfile(bundleIdentifier: String, domain: String? = nil, language: DictationLanguageChoice?) {
+        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
+        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID })
         else { return }
         profile.language = language
-        save(profiles.filter { $0.bundleIdentifier != bundleIdentifier } + [profile])
+        save(profiles.filter { $0.id != targetID } + [profile])
     }
 
     /// Refreshes cached installation status for preset bundle identifiers when the disclosure opens.
@@ -140,12 +211,15 @@ final class DictationTextSettingsModel {
                 installedPresetApps[identifier] = isApplicationInstalled(identifier)
             }
         }
+        for identifier in Self.preferredBrowsers {
+            installedPresetApps[identifier] = isApplicationInstalled(identifier)
+        }
     }
 
     /// Installed applications matching `preset` that do not yet have a saved profile.
     func availableBundleIdentifiers(for preset: DictationProfilePreset) -> [String] {
         guard !hasInvalidProfiles else { return [] }
-        let existing = Set(profiles.map(\.bundleIdentifier))
+        let existing = Set(profiles.filter { $0.domain == nil }.map(\.bundleIdentifier))
         return preset.bundleIdentifiers.filter { identifier in
             guard !existing.contains(identifier) else { return false }
             if let cached = installedPresetApps[identifier] { return cached }
@@ -173,11 +247,12 @@ final class DictationTextSettingsModel {
     }
 
     /// Nil makes the application follow the default translation.
-    func setProfile(bundleIdentifier: String, translationTarget: DictationTranslationTarget?) {
-        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.bundleIdentifier == bundleIdentifier })
+    func setProfile(bundleIdentifier: String, domain: String? = nil, translationTarget: DictationTranslationTarget?) {
+        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
+        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID })
         else { return }
         profile.translationTarget = translationTarget
-        save(profiles.filter { $0.bundleIdentifier != bundleIdentifier } + [profile])
+        save(profiles.filter { $0.id != targetID } + [profile])
     }
 
     /// Adds a recipe or replaces the one with its identifier. False when it does not fit.
@@ -215,9 +290,14 @@ final class DictationTextSettingsModel {
         return true
     }
 
-    func removeProfile(bundleIdentifier: String) {
+    func removeProfile(bundleIdentifier: String, domain: String? = nil) {
         guard !hasInvalidProfiles else { return }
-        save(profiles.filter { $0.bundleIdentifier != bundleIdentifier })
+        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
+        save(profiles.filter { $0.id != targetID })
+    }
+
+    private static func profileID(bundleIdentifier: String, domain: String?) -> String {
+        DictationApplicationTextProfile(bundleIdentifier: bundleIdentifier, domain: domain, mode: .literal).id
     }
 
     func beginApplicationSelection() -> Bool {
@@ -228,6 +308,7 @@ final class DictationTextSettingsModel {
     }
 
     func finishApplicationSelection() { isSelectingApplication = false }
+    func clearSelectionError() { selectionError = nil }
     func resetProfiles() { save([]) }
     func reportSelectionError(_ error: SelectionError = .invalidApplication) { selectionError = error }
 
@@ -235,7 +316,7 @@ final class DictationTextSettingsModel {
         do {
             let json = try DictationTextPreferences.encodeProfiles(updated)
             write(json, forKey: DictationTextPreferences.profilesKey)
-            profiles = updated.sorted { $0.bundleIdentifier < $1.bundleIdentifier }
+            profiles = DictationTextPreferences.sortedProfiles(updated)
             hasInvalidProfiles = false
             selectionError = nil
         } catch { selectionError = .invalidApplication }

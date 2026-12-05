@@ -78,10 +78,11 @@ enum DictationTextPreferences {
     }
 
     static func snapshot(
-        in defaults: UserDefaults, bundleIdentifier: String?
+        in defaults: UserDefaults, bundleIdentifier: String?, activeDomain: String? = nil
     ) -> DictationTextPreferenceSnapshot {
         let profiles = (try? decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")) ?? []
-        let profile = profiles.first { $0.bundleIdentifier == bundleIdentifier }
+        let profile = DictationBrowserDomain.matchingProfile(
+            in: profiles, bundleIdentifier: bundleIdentifier, activeHost: activeDomain)
         return DictationTextPreferenceSnapshot(
             mode: profile?.mode ?? globalMode(in: defaults),
             removeFillers: DictationController.fillerFilterEnabled(in: defaults),
@@ -139,17 +140,27 @@ enum DictationTextPreferences {
         }
     }
 
+    static func hasDomainProfiles(in defaults: UserDefaults, for bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        let profiles = (try? decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")) ?? []
+        return profiles.contains { $0.bundleIdentifier == bundleIdentifier && $0.domain != nil }
+    }
+
+    static func sortedProfiles(_ profiles: [DictationApplicationTextProfile]) -> [DictationApplicationTextProfile] {
+        profiles.sorted { ($0.bundleIdentifier, $0.domain ?? "") < ($1.bundleIdentifier, $1.domain ?? "") }
+    }
+
     static func decodeProfiles(_ json: String) throws -> [DictationApplicationTextProfile] {
         guard json.utf8.count <= maximumProfileBytes, let data = json.data(using: .utf8),
               let profiles = try? JSONDecoder().decode([DictationApplicationTextProfile].self, from: data)
         else { throw ProfileFailure.invalid }
         try validate(profiles)
-        return profiles.sorted { $0.bundleIdentifier < $1.bundleIdentifier }
+        return sortedProfiles(profiles)
     }
 
     static func encodeProfiles(_ profiles: [DictationApplicationTextProfile]) throws -> String {
         try validate(profiles)
-        let ordered = profiles.sorted { $0.bundleIdentifier < $1.bundleIdentifier }
+        let ordered = sortedProfiles(profiles)
         let data = try JSONEncoder().encode(ordered)
         guard data.count <= maximumProfileBytes, let json = String(data: data, encoding: .utf8)
         else { throw ProfileFailure.invalid }
@@ -158,7 +169,10 @@ enum DictationTextPreferences {
 
     private static func validate(_ profiles: [DictationApplicationTextProfile]) throws {
         guard profiles.count <= maximumProfiles else { throw ProfileFailure.tooMany }
-        guard profiles.allSatisfy({ isValidBundleIdentifier($0.bundleIdentifier) }),
-              Set(profiles.map(\.bundleIdentifier)).count == profiles.count else { throw ProfileFailure.invalid }
+        guard profiles.allSatisfy({
+            isValidBundleIdentifier($0.bundleIdentifier)
+                && ($0.domain.map(DictationBrowserDomain.isValidDomain) ?? true)
+        }),
+              Set(profiles.map(\.id)).count == profiles.count else { throw ProfileFailure.invalid }
     }
 }

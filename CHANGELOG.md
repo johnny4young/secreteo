@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🌐 **Website profiles inside browsers**: Application Profiles in Settings › Text now support per-domain rules for browsers via **Add Website…**—automatically seeding presets like `github.com` / `linear.app` → Code, `mail.google.com` → Polish (Formal), and `app.slack.com` → Clean when the browser exposes the active page URL over Accessibility (falling back to the browser's app profile otherwise), without requesting Apple Events permission or storing URL paths.
 - 🎙️ **Cleaner seams on longer dictations**: longer dictations with Parakeet and Parakeet Ultra no longer drop stray mid-sentence periods or repeat words across window boundaries, and currency symbols stay intact when the language is Automatic.
 - 🛠️ **No crash on launch with the held modifier key**: fixed a crash when Secreteo's background Fn/modifier key listener received its first keyboard event after opening the app.
 

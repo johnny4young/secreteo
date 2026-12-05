@@ -403,6 +403,22 @@
         }
       }
     },
+    "Add Website…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Website…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agregar sitio web…"
+          }
+        }
+      }
+    },
     "Add another way “%@” is heard" : {
       "localizations" : {
         "en" : {
@@ -962,6 +978,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Equilibrado"
+          }
+        }
+      }
+    },
+    "Browser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navegador"
           }
         }
       }
@@ -2498,6 +2530,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El inglés y el español aún no están descargados, así que el dictado se pega sin traducir."
+          }
+        }
+      }
+    },
+    "Enter a valid domain such as github.com. Profiles are limited to 64." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a valid domain such as github.com. Profiles are limited to 64."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe un dominio válido como github.com. Hay un máximo de 64 perfiles."
           }
         }
       }
@@ -7028,6 +7076,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preparándose"
+          }
+        }
+      }
+    },
+    "Website" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Website"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sitio web"
           }
         }
       }

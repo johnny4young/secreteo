@@ -29,6 +29,8 @@ struct DictationCaretCase {
     var protectedPhrases: [String] = []
     /// Bundle identifiers whose Application Profile preserves code tokens and skips cursor recasing.
     var codeBundleIdentifiers: Set<String> = []
+    /// Saved application and domain profiles used to resolve per-domain code preservation.
+    var profiles: [DictationApplicationTextProfile] = []
     var isCommonWord: @MainActor (String) -> Bool = Self.systemDictionaryKnows
     var isName: @MainActor (_ word: String, _ sentence: String) -> Bool = Self.taggedAsName
 
@@ -59,11 +61,22 @@ struct DictationCaretCase {
         }
         let profiles = (try? DictationTextPreferences.decodeProfiles(
             defaults.string(forKey: DictationTextPreferences.profilesKey) ?? "[]")) ?? []
-        let codeBundles = Set(profiles.filter(\.keepsCodeTokens).map(\.bundleIdentifier))
+        let codeBundles = Set(profiles.filter { $0.domain == nil && $0.keepsCodeTokens }.map(\.bundleIdentifier))
         return Self(
             protectedWords: words,
             protectedPhrases: phrases.sorted { $0.count > $1.count },
-            codeBundleIdentifiers: codeBundles)
+            codeBundleIdentifiers: codeBundles,
+            profiles: profiles)
+    }
+
+    func preservesCodeTokens(bundleIdentifier: String?, activeDomain: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        if !profiles.isEmpty,
+           let matched = DictationBrowserDomain.matchingProfile(
+               in: profiles, bundleIdentifier: bundleIdentifier, activeHost: activeDomain) {
+            return matched.keepsCodeTokens
+        }
+        return codeBundleIdentifiers.contains(bundleIdentifier)
     }
 
     /// - Parameter atFieldStart: true when `preceding` reaches the start of the field.

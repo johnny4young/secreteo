@@ -150,6 +150,16 @@ struct DictationSessionDependencies {
             allowedLanguages: LiveSpeechSelection.dictationLanguages)
     }
 
+    private static func liveCaptureDestination(defaults: UserDefaults) -> CapturedDictationDestination {
+        TextInserter.captureDestination(
+            caretCase: .live(defaults),
+            capturesEditAnchors: DictationEditLearning.isEnabled(in: defaults),
+            resolveDomain: { pid, bundleID, focused in
+                DictationBrowserURLReader.activeHost(
+                    processID: pid, bundleIdentifier: bundleID, focusedElement: focused, defaults: defaults)
+            })
+    }
+
     static func live(
         services: AppServices, beginCapture: @escaping () -> () -> Void
     ) -> Self {
@@ -169,11 +179,7 @@ struct DictationSessionDependencies {
                     for: .dictation, languageOverride: language)
             },
             canInsert: { TextInserter.canInsert(promptIfNeeded: true) },
-            captureDestination: { [defaults = services.defaults] in
-                TextInserter.captureDestination(
-                    caretCase: .live(defaults),
-                    capturesEditAnchors: DictationEditLearning.isEnabled(in: defaults))
-            },
+            captureDestination: { [defaults = services.defaults] in liveCaptureDestination(defaults: defaults) },
             copyText: { TextInserter.copy($0) },
             defaults: services.defaults,
             admission: services.dictationAdmission,

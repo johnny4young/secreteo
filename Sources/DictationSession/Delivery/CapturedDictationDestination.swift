@@ -8,6 +8,7 @@ import DictationKit
 struct CapturedDictationDestination {
     let name: String?
     var bundleIdentifier: String?
+    var activeDomain: String?
     let canRetry: Bool
     let insert: (String) async -> DictationDeliveryOutcome
     /// Explicit recovery paste for a clipboard that cannot be backed up; the board is cleared afterwards.
@@ -47,7 +48,8 @@ extension TextInserter {
     @MainActor
     static func captureDestination(
         pasteboard: NSPasteboard = .general, matching expectedApplication: NSRunningApplication? = nil,
-        caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false
+        caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false,
+        resolveDomain: @MainActor (pid_t, String?, AXUIElement?) -> String? = { _, _, _ in nil }
     ) -> CapturedDictationDestination {
         let application = NSWorkspace.shared.frontmostApplication
         guard canInsert(promptIfNeeded: false), let application,
@@ -63,7 +65,8 @@ extension TextInserter {
                 return .unavailable(name: application.localizedName,
                                     bundleIdentifier: application.bundleIdentifier, result: .focusUnavailable)
             }
-            return sessionDestination(for: application, pasteboard: pasteboard)
+            let activeDomain = resolveDomain(application.processIdentifier, application.bundleIdentifier, nil)
+            return sessionDestination(for: application, activeDomain: activeDomain, pasteboard: pasteboard)
         }
         let initialSecurity = fieldSecurity(of: element)
         guard initialSecurity == .regular else {
@@ -71,11 +74,39 @@ extension TextInserter {
                                 bundleIdentifier: application.bundleIdentifier,
                                 result: initialSecurity == .secure ? .secureField : .focusUnavailable)
         }
+        let activeDomain = resolveDomain(application.processIdentifier, application.bundleIdentifier, element)
         var readback = DictationTextReadback.accessibility(element)
-        let preservesCode = application.bundleIdentifier
-            .map { caretCase?.codeBundleIdentifiers.contains($0) == true } ?? false
+        let preservesCode = caretCase?.preservesCodeTokens(
+            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain) ?? false
         readback?.caretCase = preservesCode ? nil : caretCase
-        let target = Target(processID: application.processIdentifier, readback: readback) {
+        let target = pinnedTarget(for: application, element: element, readback: readback)
+        let recorded = DictationInsertionRecord()
+        let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
+            guard let readback = target.readback else { return }
+            recorded.value = DictationInsertion.accessibility(
+                element: element, readback: readback, validate: target.validate,
+                range: span, text: output,
+                capturesEditAnchors: capturesEditAnchors && recorded.capturesEditAnchors)
+        }
+        var destination = CapturedDictationDestination(
+            name: application.localizedName, bundleIdentifier: application.bundleIdentifier,
+            activeDomain: activeDomain, canRetry: true) { text in
+            await insert(text, into: target, pasteboard: pasteboard, onVerified: recordInsertion)
+        }
+        destination.insertWithoutRestoringClipboard = { text in
+            await insert(
+                text, into: target, pasteboard: pasteboard, restoresClipboard: false, onVerified: recordInsertion)
+        }
+        destination.lastInsertion = { recorded.value }
+        destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }
+        return destination
+    }
+
+    @MainActor
+    private static func pinnedTarget(
+        for application: NSRunningApplication, element: AXUIElement, readback: DictationTextReadback?
+    ) -> Target {
+        Target(processID: application.processIdentifier, readback: readback) {
             guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
             // Apple specifies NSRunningApplication equality for process identity,
             // not PID equality. launchDate is absent for non-LaunchServices apps.
@@ -92,25 +123,6 @@ extension TextInserter {
             case .unavailable: return .focusUnavailable
             }
         }
-        let recorded = DictationInsertionRecord()
-        let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
-            guard let readback = target.readback else { return }
-            recorded.value = DictationInsertion.accessibility(
-                element: element, readback: readback, validate: target.validate,
-                range: span, text: output,
-                capturesEditAnchors: capturesEditAnchors && recorded.capturesEditAnchors)
-        }
-        var destination = CapturedDictationDestination(
-            name: application.localizedName, bundleIdentifier: application.bundleIdentifier, canRetry: true) { text in
-            await insert(text, into: target, pasteboard: pasteboard, onVerified: recordInsertion)
-        }
-        destination.insertWithoutRestoringClipboard = { text in
-            await insert(
-                text, into: target, pasteboard: pasteboard, restoresClipboard: false, onVerified: recordInsertion)
-        }
-        destination.lastInsertion = { recorded.value }
-        destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }
-        return destination
     }
 
     @MainActor
@@ -125,7 +137,7 @@ extension TextInserter {
     /// system-wide focused field must be inspectable and not secure at delivery.
     @MainActor
     static func sessionDestination(
-        for application: NSRunningApplication, pasteboard: NSPasteboard
+        for application: NSRunningApplication, activeDomain: String? = nil, pasteboard: NSPasteboard
     ) -> CapturedDictationDestination {
         let target = Target(processID: application.processIdentifier, validate: {
             guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
@@ -146,7 +158,8 @@ extension TextInserter {
         }, route: .session)
         // A Reinsert click keys the panel, which this route then always refuses.
         return CapturedDictationDestination(
-            name: application.localizedName, bundleIdentifier: application.bundleIdentifier, canRetry: false) { text in
+            name: application.localizedName, bundleIdentifier: application.bundleIdentifier,
+            activeDomain: activeDomain, canRetry: false) { text in
             await insert(text, into: target, pasteboard: pasteboard)
         }
     }

@@ -37,16 +37,22 @@ struct DictationApplicationDisplay {
     }
 }
 
-/// A text mode and translation per application, saved by bundle identifier.
+/// A text mode and translation per application (or browser domain), saved by bundle identifier.
 struct DictationProfileSettings: View {
     let model: DictationTextSettingsModel
     let selectApplication: @MainActor () async -> Void
     @State private var showsProfiles = false
+    @State private var showsDomainComposer = false
+    @State private var selectedBrowser = "com.apple.Safari"
+    @State private var newDomain = ""
 
     var body: some View {
         Button {
             showsProfiles.toggle()
-            if showsProfiles { model.refreshInstalledPresets() }
+            if showsProfiles {
+                model.refreshInstalledPresets()
+                syncSelectedBrowser()
+            }
         } label: {
             HStack {
                 Text("Application Profiles")
@@ -75,29 +81,10 @@ struct DictationProfileSettings: View {
                 ForEach(model.profiles) { profile in
                     profileRow(profile)
                 }
-                HStack(spacing: 8) {
-                    Button("Add Application Profile…") { Task { await selectApplication() } }
-                        .disabled(model.isSelectingApplication
-                            || model.profiles.count >= DictationTextPreferences.maximumProfiles)
-                        .accessibilityIdentifier("settings-dictation-profile-add")
-                    Menu {
-                        ForEach(DictationProfilePreset.allCases) { preset in
-                            let available = model.availableBundleIdentifiers(for: preset)
-                            Button(Self.presetTitle(preset)) {
-                                model.applyPreset(preset)
-                            }
-                            .disabled(available.isEmpty
-                                || model.profiles.count >= DictationTextPreferences.maximumProfiles)
-                            .accessibilityIdentifier("settings-dictation-profile-preset-" + preset.rawValue)
-                        }
-                    } label: {
-                        Text("Add Preset")
-                    }
-                    .fixedSize()
-                    .disabled(model.isSelectingApplication
-                        || model.profiles.count >= DictationTextPreferences.maximumProfiles)
-                    .accessibilityIdentifier("settings-dictation-profile-presets")
+                if showsDomainComposer {
+                    domainComposerRow
                 }
+                actionButtons
             }
             if let error = model.selectionError {
                 selectionErrorText(error)
@@ -108,8 +95,76 @@ struct DictationProfileSettings: View {
         }
     }
 
+    private var actionButtons: some View {
+        HStack(spacing: 8) {
+            Button("Add Application Profile…") { Task { await selectApplication() } }
+                .disabled(model.isSelectingApplication
+                    || model.profiles.count >= DictationTextPreferences.maximumProfiles)
+                .accessibilityIdentifier("settings-dictation-profile-add")
+            Button("Add Website…") {
+                if showsDomainComposer {
+                    showsDomainComposer = false
+                    model.clearSelectionError()
+                } else {
+                    model.ensureBrowserInstallCache()
+                    syncSelectedBrowser()
+                    model.clearSelectionError()
+                    showsDomainComposer = true
+                }
+            }
+            .disabled(model.isSelectingApplication
+                || model.profiles.count >= DictationTextPreferences.maximumProfiles)
+            .accessibilityIdentifier("settings-dictation-profile-domain-new")
+            Menu {
+                ForEach(DictationProfilePreset.allCases) { preset in
+                    let available = model.availableBundleIdentifiers(for: preset)
+                    Button(Self.presetTitle(preset)) {
+                        model.applyPreset(preset)
+                    }
+                    .disabled(available.isEmpty
+                        || model.profiles.count >= DictationTextPreferences.maximumProfiles)
+                    .accessibilityIdentifier("settings-dictation-profile-preset-" + preset.rawValue)
+                }
+            } label: {
+                Text("Add Preset")
+            }
+            .fixedSize()
+            .disabled(model.isSelectingApplication
+                || model.profiles.count >= DictationTextPreferences.maximumProfiles)
+            .accessibilityIdentifier("settings-dictation-profile-presets")
+        }
+    }
+
+    private var domainComposerRow: some View {
+        let browsers = model.availableBrowsers()
+        return HStack(spacing: 6) {
+            Picker("Browser", selection: $selectedBrowser) {
+                ForEach(browsers, id: \.self) { identifier in
+                    Text(verbatim: model.applicationDisplay(for: identifier).name)
+                        .tag(identifier)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier("settings-dictation-profile-domain-browser")
+            TextField(text: $newDomain, prompt: Text(verbatim: "github.com")) {
+                Text("Website")
+            }
+            .labelsHidden()
+            .onSubmit(submitDomainProfile)
+            .accessibilityIdentifier("settings-dictation-profile-domain-field")
+            Button("Add", action: submitDomainProfile)
+                .disabled(DictationBrowserDomain.normalize(newDomain) == nil
+                    || model.profiles.count >= DictationTextPreferences.maximumProfiles)
+                .accessibilityIdentifier("settings-dictation-profile-domain-add")
+        }
+    }
+
     private func profileRow(_ profile: DictationApplicationTextProfile) -> some View {
         let display = model.applicationDisplay(for: profile.bundleIdentifier)
+        let title = profile.domain.map { "\(display.name) · \($0)" } ?? display.name
+        let tooltip = profile.domain.map { "\(profile.bundleIdentifier) (\($0))" } ?? profile.bundleIdentifier
+        let rowID = profile.id
         return HStack(spacing: 6) {
             if let icon = display.icon {
                 Image(nsImage: icon)
@@ -117,53 +172,70 @@ struct DictationProfileSettings: View {
                     .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
             }
-            Text(verbatim: display.name)
+            Text(verbatim: title)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(minWidth: 56, alignment: .leading)
                 .layoutPriority(-1)
-                .help(profile.bundleIdentifier)
+                .help(tooltip)
                 .accessibilityHidden(true)
-            codeToggleButton(profile: profile, displayName: display.name)
+            codeToggleButton(profile: profile, displayName: title)
             Spacer(minLength: 4)
-            DictationLanguagePicker(
-                identifier: "settings-dictation-profile-language-" + profile.bundleIdentifier,
-                label: Text(verbatim: L10n.text("Language") + ": " + display.name),
-                selection: profile.language,
-                onSelect: { model.setProfile(bundleIdentifier: profile.bundleIdentifier, language: $0) })
-                .labelsHidden()
-            DictationTextModePicker(
-                identifier: "settings-dictation-profile-mode-" + profile.bundleIdentifier,
-                label: Text(verbatim: display.name), selection: Binding(
-                    get: { profile.choice },
-                    set: { model.setProfile(bundleIdentifier: profile.bundleIdentifier, choice: $0) }),
-                recipes: model.recipes)
-                .labelsHidden()
-            DictationTranslationPicker(
-                identifier: "settings-dictation-profile-translate-" + profile.bundleIdentifier,
-                label: Text(verbatim: L10n.text("Translate Into") + ": " + display.name),
-                selection: Binding(
-                    get: { profile.translationTarget ?? model.globalTranslationTarget },
-                    set: {
-                        model.setProfile(bundleIdentifier: profile.bundleIdentifier, translationTarget: $0)
-                    }),
-                followsDefault: profile.translationTarget == nil,
-                onFollowDefault: {
-                    model.setProfile(bundleIdentifier: profile.bundleIdentifier, translationTarget: nil)
-                })
-                .labelsHidden()
-            Button("Remove") { model.removeProfile(bundleIdentifier: profile.bundleIdentifier) }
-                .buttonStyle(.borderless)
-                .fixedSize()
-                .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + display.name)
-                .accessibilityIdentifier("settings-dictation-profile-remove-" + profile.bundleIdentifier)
+            profilePickers(profile: profile, title: title)
+            Button("Remove") {
+                model.removeProfile(bundleIdentifier: profile.bundleIdentifier, domain: profile.domain)
+            }
+            .buttonStyle(.borderless)
+            .fixedSize()
+            .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + title)
+            .accessibilityIdentifier("settings-dictation-profile-remove-" + rowID)
         }
+    }
+
+    @ViewBuilder
+    private func profilePickers(profile: DictationApplicationTextProfile, title: String) -> some View {
+        let rowID = profile.id
+        DictationLanguagePicker(
+            identifier: "settings-dictation-profile-language-" + rowID,
+            label: Text(verbatim: L10n.text("Language") + ": " + title),
+            selection: profile.language,
+            onSelect: {
+                model.setProfile(
+                    bundleIdentifier: profile.bundleIdentifier, domain: profile.domain, language: $0)
+            })
+            .labelsHidden()
+        DictationTextModePicker(
+            identifier: "settings-dictation-profile-mode-" + rowID,
+            label: Text(verbatim: title), selection: Binding(
+                get: { profile.choice },
+                set: {
+                    model.setProfile(
+                        bundleIdentifier: profile.bundleIdentifier, domain: profile.domain, choice: $0)
+                }),
+            recipes: model.recipes)
+            .labelsHidden()
+        DictationTranslationPicker(
+            identifier: "settings-dictation-profile-translate-" + rowID,
+            label: Text(verbatim: L10n.text("Translate Into") + ": " + title),
+            selection: Binding(
+                get: { profile.translationTarget ?? model.globalTranslationTarget },
+                set: {
+                    model.setProfile(
+                        bundleIdentifier: profile.bundleIdentifier, domain: profile.domain, translationTarget: $0)
+                }),
+            followsDefault: profile.translationTarget == nil,
+            onFollowDefault: {
+                model.setProfile(
+                    bundleIdentifier: profile.bundleIdentifier, domain: profile.domain, translationTarget: nil)
+            })
+            .labelsHidden()
     }
 
     private func codeToggleButton(profile: DictationApplicationTextProfile, displayName: String) -> some View {
         Button {
             model.setProfile(
                 bundleIdentifier: profile.bundleIdentifier,
+                domain: profile.domain,
                 preservesCodeTokens: !profile.keepsCodeTokens)
         } label: {
             Image(systemName: "chevron.left.forwardslash.chevron.right")
@@ -176,7 +248,21 @@ struct DictationProfileSettings: View {
         .help(L10n.text("Code"))
         .accessibilityLabel(L10n.text("Code") + ": " + displayName)
         .accessibilityValue(profile.keepsCodeTokens ? Text("On") : Text("Off"))
-        .accessibilityIdentifier("settings-dictation-profile-code-" + profile.bundleIdentifier)
+        .accessibilityIdentifier("settings-dictation-profile-code-" + profile.id)
+    }
+
+    private func syncSelectedBrowser() {
+        let browsers = model.availableBrowsers()
+        if !browsers.contains(selectedBrowser), let first = browsers.first {
+            selectedBrowser = first
+        }
+    }
+
+    private func submitDomainProfile() {
+        syncSelectedBrowser()
+        guard model.addDomainProfile(bundleIdentifier: selectedBrowser, rawDomain: newDomain) else { return }
+        newDomain = ""
+        showsDomainComposer = false
     }
 
     private static func presetTitle(_ preset: DictationProfilePreset) -> String {
@@ -191,6 +277,8 @@ struct DictationProfileSettings: View {
         switch error {
         case .invalidApplication:
             Text("Choose an application with a valid bundle identifier. Profiles are limited to 64.")
+        case .invalidDomain:
+            Text("Enter a valid domain such as github.com. Profiles are limited to 64.")
         case .unavailableWindow:
             Text("The application chooser needs a Settings window. Open Settings and try again.")
         }

@@ -259,7 +259,8 @@ final class DictationController {
         self.destination = destination
         targetApp = destination.name
         panelAnchor = dependencies.locatePanelAnchor()
-        textPolicy = Self.textPolicy(for: dependencies, bundleIdentifier: destination.bundleIdentifier)
+        textPolicy = Self.textPolicy(
+            for: dependencies, bundleIdentifier: destination.bundleIdentifier, activeDomain: destination.activeDomain)
         sessionLanguage = dependencies.resolvedLanguage(languageOverride: textPolicy.languageOverride)
         textPolicySealed = false
         sessionEngine = nil

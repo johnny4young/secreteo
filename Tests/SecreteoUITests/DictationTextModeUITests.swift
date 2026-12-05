@@ -228,4 +228,48 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0).write(to: plist)
         return plist
     }
+
+    @MainActor
+    func testBrowserDomainProfileNormalizesUrlSeedsPresetAndRemovesCleanly() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationTextMode":"literal","dictationApplicationTextProfiles":"[]""#)
+        defer { finishUITestApplication(app) }
+        app.openSettingsTab(.text)
+        try openProfiles(in: app)
+
+        let addWebsite = app.buttons["settings-dictation-profile-domain-new"]
+        XCTAssertTrue(app.revealInSettings(addWebsite))
+        addWebsite.click()
+
+        let browserPicker = app.control(withIdentifier: "settings-dictation-profile-domain-browser")
+        let domainField = app.textFields["settings-dictation-profile-domain-field"]
+        let submit = app.buttons["settings-dictation-profile-domain-add"]
+        XCTAssertTrue(domainField.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(app.revealInSettings(domainField))
+        XCTAssertTrue(browserPicker.exists)
+        XCTAssertFalse(submit.isEnabled)
+
+        domainField.click()
+        app.typeText("https://www.GitHub.com/org/repo\r")
+
+        let modeRows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier ENDSWITH %@", "#github.com"))
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { modeRows.count >= 1 })
+        let codeButton = app.descendants(matching: .button)
+            .matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@",
+                "settings-dictation-profile-code-", "#github.com"))
+            .firstMatch
+        XCTAssertTrue(codeButton.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: codeButton).contains(UITestLocale.environmentLocale == "es" ? "Activado" : "On"))
+
+        let removeButton = app.descendants(matching: .button)
+            .matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@",
+                "settings-dictation-profile-remove-", "#github.com"))
+            .firstMatch
+        XCTAssertTrue(app.revealInSettings(removeButton))
+        removeButton.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !removeButton.exists })
+    }
 }

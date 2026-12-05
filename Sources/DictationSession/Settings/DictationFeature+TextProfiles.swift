@@ -30,7 +30,9 @@ extension DictationFeature {
         // Choosing an application that already has a profile keeps its saved mode;
         // a newly chosen known Chat, Email or Code/Terminal app seeds its preset.
         textSettings.rememberApplicationURL(url, for: identifier)
-        if let existing = textSettings.profiles.first(where: { $0.bundleIdentifier == identifier }) {
+        if let existing = textSettings.profiles.first(where: {
+            $0.bundleIdentifier == identifier && $0.domain == nil
+        }) {
             textSettings.setProfile(
                 bundleIdentifier: identifier, choice: existing.choice,
                 preservesCodeTokens: existing.preservesCodeTokens)
