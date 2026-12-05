@@ -13,9 +13,11 @@ struct DictationStatsDraft {
 }
 
 extension DictationController {
-    func prepareStats(text: String, sessionID: UUID, dependencies: DictationSessionDependencies) {
-        let now = dependencies.now()
-        let startedAt = captureStartedAt ?? now
+    func prepareStats(
+        text: String, sessionID: UUID, dependencies: DictationSessionDependencies, spoken: DateInterval? = nil
+    ) {
+        let now = spoken?.end ?? dependencies.now()
+        let startedAt = spoken?.start ?? captureStartedAt ?? now
         statsDraft = DictationStatsDraft(
             sessionID: sessionID, startedAt: startedAt, spokenDuration: max(0, now.timeIntervalSince(startedAt)),
             words: DictationStatsCalendar.wordCount(text), applicationName: destination?.name,

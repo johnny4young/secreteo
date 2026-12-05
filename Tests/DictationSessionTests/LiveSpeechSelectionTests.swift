@@ -9,16 +9,36 @@ import XCTest
 
 @MainActor
 final class LiveSpeechSelectionTests: XCTestCase {
+    private static let sixteenGiB: UInt64 = 16 * 1_024 * 1_024 * 1_024
+
     func testAbsentOrCorruptPreferencesDefaultDictationToUltra() async throws {
         let suite = "live-speech-selection-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults), .parakeetUltra)
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: Self.sixteenGiB), .parakeetUltra)
         defaults.set("unknown-engine", forKey: LiveSpeechSelection.dictationKey)
-        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults), .parakeetUltra)
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: Self.sixteenGiB), .parakeetUltra)
         defaults.set(LiveSpeechSelection.parakeet.rawValue, forKey: LiveSpeechSelection.dictationKey)
-        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults), .parakeet,
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: Self.sixteenGiB), .parakeet,
                        "an explicit Parakeet choice survives the new default")
+    }
+
+    func testDefaultEngineScalesWithPhysicalMemoryWhileKeepingSavedChoice() throws {
+        let suite = "live-speech-memory-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gib: UInt64 = 1_024 * 1_024 * 1_024
+
+        XCTAssertEqual(LiveSpeechSelection.defaultEngine(physicalMemory: 8 * gib), .parakeet)
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: 8 * gib), .parakeet)
+        XCTAssertEqual(LiveSpeechSelection.defaultEngine(physicalMemory: 16 * gib), .parakeetUltra)
+        XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: 16 * gib), .parakeetUltra)
+
+        defaults.set(LiveSpeechSelection.parakeetUltra.rawValue, forKey: LiveSpeechSelection.dictationKey)
+        XCTAssertEqual(
+            LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: 8 * gib),
+            .parakeetUltra,
+            "an explicit Ultra choice is honored on 8 GB Macs")
     }
 
     /// Until Ultra is downloaded, its default reads v3 for readiness and for the load.
@@ -26,7 +46,9 @@ final class LiveSpeechSelectionTests: XCTestCase {
         let suite = "live-speech-ultra-default-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(LiveSpeechPurpose.dictation.selectedEngine(in: defaults), .parakeetUltra)
+        XCTAssertEqual(
+            LiveSpeechPurpose.dictation.selectedEngine(in: defaults, physicalMemory: Self.sixteenGiB),
+            .parakeetUltra)
         let installs = Mutex(0)
         let models = DictationModels(
             isVerified: { _ in true }, wasVerified: { _ in true }, remember: { _, _ in },
@@ -56,14 +78,18 @@ final class LiveSpeechSelectionTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let removed = LocalModelStore.LocalModelStoreError.notInstalled(missing: ["model"], corrupted: [])
 
-        let loaded = try await DictationFeature.loadSpeechModel(defaults: defaults) { checkpoint in
+        let loaded = try await DictationFeature.loadSpeechModel(
+            defaults: defaults, physicalMemory: Self.sixteenGiB
+        ) { checkpoint in
             if checkpoint == .ultra { throw removed }
             return checkpoint
         }
         XCTAssertEqual(loaded, .v3)
 
         do {
-            _ = try await DictationFeature.loadSpeechModel(defaults: defaults) { _ -> ParakeetCheckpoint in throw removed }
+            _ = try await DictationFeature.loadSpeechModel(
+                defaults: defaults, physicalMemory: Self.sixteenGiB
+            ) { _ -> ParakeetCheckpoint in throw removed }
             XCTFail("No installed checkpoint must surface as modelMissing")
         } catch DictationFeatureError.modelMissing {}
     }

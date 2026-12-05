@@ -128,10 +128,12 @@ extension DictationFeature {
     }
 
     nonisolated static func loadSpeechModel<Engine>(
-        defaults: UserDefaults, load: (ParakeetCheckpoint) async throws -> Engine
+        defaults: UserDefaults,
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
+        load: (ParakeetCheckpoint) async throws -> Engine
     ) async throws -> Engine {
         // The lease verifies under its lock, so a separate check first would only race it.
-        if LiveSpeechSelection.dictation(defaults: defaults) == .parakeetUltra {
+        if LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: physicalMemory) == .parakeetUltra {
             do {
                 return try await load(.ultra)
             } catch LocalModelStore.LocalModelStoreError.notInstalled {}
