@@ -8,8 +8,17 @@ import SpeechCore
 /// or a detector failure turns it off for the session, and silence counts only
 /// from `arm()`, once the speech model is ready.
 final class DictationPauseDetector: Sendable {
+    enum Heard: Sendable, Equatable {
+        case speech
+        case silence
+        /// The detector lost its context across a gap or a rate change, so the silence before it proves nothing.
+        case reset
+
+        init(speech: Bool) { self = speech ? .speech : .silence }
+    }
+
     /// Nil when the chunk completed no detector frame, so it is not evidence of silence.
-    typealias Detector = @Sendable (AudioChunk) async throws -> Bool?
+    typealias Detector = @Sendable (AudioChunk) async throws -> Heard?
 
     static let capacity = DictationSpeechGate.capacity
 
@@ -38,13 +47,20 @@ final class DictationPauseDetector: Sendable {
                     try Task.checkCancellation()
                     guard !dropped.withLock({ $0 }), chunk.sampleRate > 0 else { return }
                     let end = chunk.timestamp + Double(chunk.samples.count) / chunk.sampleRate
-                    guard let heard = try await detect(chunk) else { continue }
-                    if heard {
+                    // Capture fills a device change with silence on a continuous clock, so the detector cannot see it.
+                    guard let heard = chunk.isPadding ? .reset : try await detect(chunk) else { continue }
+                    switch heard {
+                    case .speech:
                         lastSpeechEnd = end
-                    } else if let lastSpeechEnd, let armedAt = clock.withLock({ $0.armedAt }),
-                              end - max(lastSpeechEnd, armedAt) >= pause {
-                        onPause()
-                        return
+                    case .reset:
+                        // The pause is counted again from here, and still only after speech.
+                        if lastSpeechEnd != nil { lastSpeechEnd = end }
+                    case .silence:
+                        if let lastSpeechEnd, let armedAt = clock.withLock({ $0.armedAt }),
+                           end - max(lastSpeechEnd, armedAt) >= pause {
+                            onPause()
+                            return
+                        }
                     }
                 }
             } catch {

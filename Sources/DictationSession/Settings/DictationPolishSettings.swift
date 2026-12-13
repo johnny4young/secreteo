@@ -22,7 +22,7 @@ struct DictationPolishSettings: View {
                 ])
         }
         // The window is kept when closed, so Ollama may have started or pulled a model since.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+        .onChange(of: dictation.settingsActivations) {
             guard checkedOllama, dictation.polishEngine(capability: capability) == .ollama else { return }
             Task { await refresh() }
         }

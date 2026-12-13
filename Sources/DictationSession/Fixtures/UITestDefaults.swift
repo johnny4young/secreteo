@@ -2,11 +2,10 @@ import Foundation
 
 /// Per-launch preference overrides for the disposable XCUITest process.
 ///
-/// `-use-temp-store` isolates the meeting database, but the app still runs
-/// under its production bundle identifier and therefore sees the user's real
-/// `UserDefaults`. Tests pass a JSON object through the environment; those
-/// values are merged into `NSArgumentDomain`, the highest-priority volatile
-/// domain, before app services read preferences. Nothing is persisted.
+/// A disposable launch shares the Debug identity's defaults with Xcode runs, so tests
+/// pass a JSON object through the environment. Its values are merged into
+/// `NSArgumentDomain`, the highest-priority volatile domain, before app services
+/// read preferences. Nothing is persisted.
 enum UITestDefaults {
     static let environmentKey = "SECRETEO_UI_TEST_DEFAULTS"
 

@@ -171,7 +171,7 @@ private struct DictationStatsDays: View {
                             .foregroundStyle(isToday ? SecreteoDesign.text : SecreteoDesign.tertiaryText)
                     }
                     .frame(maxWidth: 34)
-                    .help(L10n.format("%@: %d words", day.day, words))
+                    .help(dayName(day.day) + ": " + DictationHistoryFormat.words(words))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(dayName(day.day))
                     .accessibilityValue(DictationHistoryFormat.words(words))

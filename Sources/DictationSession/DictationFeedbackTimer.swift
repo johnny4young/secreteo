@@ -7,8 +7,6 @@ final class DictationFeedbackTimer {
     private var task: Task<Void, Never>?
     private var id: UUID?
 
-    var isCounting: Bool { task != nil }
-
     func schedule(
         after delay: Duration,
         wait: @escaping @MainActor (Duration) async throws -> Void,

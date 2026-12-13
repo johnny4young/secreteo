@@ -1,7 +1,7 @@
 import AppKit
 
 /// An agent with microphone and Accessibility access must never run without a visible
-/// icon. `tick` reports the loss once, and the owner cancels any session and quits. It
+/// icon. `tick` reports the loss once, and the owner quits. It
 /// waits for a few misses in a row, because a display change recreates the menu bar.
 /// Launch, a miss, or any event that can take the icon away puts it on the fast schedule
 /// for a few checks. Otherwise a slow timer covers a loss that nothing announced.

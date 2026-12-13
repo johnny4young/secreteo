@@ -524,7 +524,8 @@ extension DictationControllerTests {
 final class DictationControllerHarness {
     let controller: DictationController
     let microphone = ControlledDictationMicrophone()
-    let defaults = UserDefaults(suiteName: "dictation-tests-\(UUID().uuidString)")!
+    private let suite = "dictation-tests-\(UUID().uuidString)"
+    let defaults: UserDefaults
     let text: String
     var now = Date(timeIntervalSince1970: 1_000)
     var loads = 0
@@ -547,10 +548,14 @@ final class DictationControllerHarness {
     ) {
         self.controller = controller
         self.text = text
+        defaults = UserDefaults(suiteName: suite)!
         self.consumerGate = consumerGate
         self.stopsReadingAfterFirstCaption = stopsReadingAfterFirstCaption
         defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
     }
+
+    // Without this every harness that stores a preference leaves a plist in the real Preferences folder.
+    deinit { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
     func set(_ value: Any, forKey key: String) {
         var values = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
@@ -595,7 +600,7 @@ final class DictationControllerHarness {
                 }
             },
             copyText: { _ in false },
-            defaults: defaults, now: { [weak self] in self?.now ?? .distantPast },
+            defaults: defaults, now: { [weak self] in self?.now ?? .distantPast }, frameLag: { _ in .zero },
             waitForStopTail: { [weak self, waitForStopTail] tail in
                 self?.stopTails += 1
                 try await waitForStopTail(tail)

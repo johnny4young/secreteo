@@ -71,18 +71,7 @@ public struct CaptionCoalescer: Sendable {
             return captions.count - 1
         }
 
-        captions[captions.count - 1] = TranscriptSegment(
-            id: last.id,
-            meetingID: last.meetingID,
-            speakerID: last.speakerID,
-            channel: last.channel,
-            text: Self.join(last.text, text, mode: segment.liveUpdateMode),
-            language: last.language ?? segment.language,
-            startTime: last.startTime,
-            endTime: max(last.endTime, segment.endTime),
-            confidence: last.confidence,
-            isFinal: segment.isFinal
-        )
+        captions[captions.count - 1] = Self.merged(last, with: segment, text: text)
         return captions.count - 1
     }
 
@@ -122,10 +111,22 @@ public struct CaptionCoalescer: Sendable {
         return false
     }
 
-    /// Whether `segment` would extend the open row instead of starting one.
-    public func extendsOpenRow(_ segment: TranscriptSegment, in captions: [TranscriptSegment]) -> Bool {
-        guard let last = captions.last, last.channel == segment.channel else { return false }
-        return shouldExtend(last, with: segment)
+    /// The open row grown by `text`: it keeps its identity, start and confidence.
+    private static func merged(
+        _ last: TranscriptSegment, with segment: TranscriptSegment, text: String
+    ) -> TranscriptSegment {
+        TranscriptSegment(
+            id: last.id,
+            meetingID: last.meetingID,
+            speakerID: last.speakerID,
+            channel: last.channel,
+            text: join(last.text, text, mode: segment.liveUpdateMode),
+            language: last.language ?? segment.language,
+            startTime: last.startTime,
+            endTime: max(last.endTime, segment.endTime),
+            confidence: last.confidence,
+            isFinal: segment.isFinal
+        )
     }
 
     private static func isRemoteChannel(_ segment: TranscriptSegment) -> Bool {
@@ -176,18 +177,7 @@ public struct CaptionCoalescer: Sendable {
                 || segment.liveUpdateMode == .tokenContinuation
         else { return nil }
 
-        captions[captions.count - 1] = TranscriptSegment(
-            id: last.id,
-            meetingID: last.meetingID,
-            speakerID: last.speakerID,
-            channel: last.channel,
-            text: Self.join(last.text, text, mode: segment.liveUpdateMode),
-            language: last.language ?? segment.language,
-            startTime: last.startTime,
-            endTime: max(last.endTime, segment.endTime),
-            confidence: last.confidence,
-            isFinal: segment.isFinal
-        )
+        captions[captions.count - 1] = Self.merged(last, with: segment, text: text)
         return captions.count - 1
     }
 

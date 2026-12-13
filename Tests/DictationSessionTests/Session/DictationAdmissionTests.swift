@@ -388,7 +388,7 @@ struct DictationAdmissionTests {
                 recorder.captures += 1
                 recorder.heldWhileCapturing.append(port.held)
                 return .success(CapturedSelection(
-                    text: "so we ship it tomorrow", source: .accessibility, applicationName: "Receiver",
+                    text: "so we ship it tomorrow", applicationName: "Receiver",
                     revalidate: { nil },
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                         recorder.heldWhileReplacing.append(port.held)

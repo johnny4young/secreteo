@@ -101,6 +101,12 @@ final class DictationLastText {
         }
     }
 
+    /// The same words sent again keep the alternate stored with them; a replay brings none of its own.
+    func renew(_ value: String, app: String? = nil) {
+        let kept = current == value ? alternate : nil
+        remember(value, app: app, alternate: kept, isOriginal: kept != nil && alternateIsOriginal)
+    }
+
     func clear() {
         expiry?.cancel()
         expiry = nil

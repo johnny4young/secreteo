@@ -63,7 +63,7 @@ enum DictationToolbox {
                     {"type":"object","properties":{"offset":{"type":"integer","description":"Dictations to skip (default 0)"},"limit":{"type":"integer","description":"Max dictations to return (default 20, max 100)"}}}
                     """
             ) { data in
-                let args = (try? JSONDecoder().decode(ListArguments.self, from: data)) ?? ListArguments()
+                let args = try JSONDecoder().decode(ListArguments.self, from: data)
                 let limit = min(max(1, args.limit ?? pageDefault), pageMaximum)
                 return render(try await reader.page(.all, args.offset ?? 0, limit))
             },

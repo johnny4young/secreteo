@@ -57,14 +57,21 @@ public struct MCPServer: Sendable {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        guard
-            let data = trimmed.data(using: .utf8),
-            let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else {
+        guard let parsed = try? JSONSerialization.jsonObject(
+            with: Data(trimmed.utf8), options: [.fragmentsAllowed]
+        ) else {
             return encode(error: -32700, message: "parse error", id: NSNull())
+        }
+        // Valid JSON that is not an object, such as a batch array, is a request this server does not take.
+        guard let message = parsed as? [String: Any] else {
+            return encode(error: -32600, message: "invalid request", id: NSNull())
         }
 
         let id = message["id"]
+        // JSONSerialization raises, not throws, on an id it cannot write, such as -1e400 read as infinity.
+        if let id, !JSONSerialization.isValidJSONObject([id]) {
+            return encode(error: -32600, message: "invalid request", id: NSNull())
+        }
         guard let method = message["method"] as? String else {
             return encode(error: -32600, message: "invalid request", id: id ?? NSNull())
         }
@@ -92,31 +99,39 @@ public struct MCPServer: Sendable {
             return encode(result: ["tools": list], id: id)
 
         case "tools/call":
-            let params = message["params"] as? [String: Any] ?? [:]
-            guard
-                let name = params["name"] as? String,
-                let tool = tools.first(where: { $0.name == name })
-            else {
-                return encode(error: -32602, message: "unknown tool", id: id)
-            }
-            let arguments = params["arguments"] as? [String: Any] ?? [:]
-            let argumentsData =
-                (try? JSONSerialization.data(withJSONObject: arguments)) ?? Data("{}".utf8)
-            do {
-                let text = try await tool.handler(argumentsData)
-                return encode(result: [
-                    "content": [["type": "text", "text": text]],
-                    "isError": false
-                ], id: id)
-            } catch {
-                return encode(result: [
-                    "content": [["type": "text", "text": "error: \(error.localizedDescription)"]],
-                    "isError": true
-                ], id: id)
-            }
+            return await callTool(params: message["params"] as? [String: Any] ?? [:], id: id)
 
         default:
             return encode(error: -32601, message: "method not found: \(method)", id: id)
+        }
+    }
+
+    private func callTool(params: [String: Any], id: Any) async -> String {
+        guard
+            let name = params["name"] as? String,
+            let tool = tools.first(where: { $0.name == name })
+        else {
+            return encode(error: -32602, message: "unknown tool", id: id)
+        }
+        let rawArguments = params["arguments"]
+        if let rawArguments,
+           !(rawArguments is [String: Any]) || !JSONSerialization.isValidJSONObject(rawArguments) {
+            return encode(error: -32602, message: "invalid arguments", id: id)
+        }
+        let arguments = rawArguments as? [String: Any] ?? [:]
+        let argumentsData =
+            (try? JSONSerialization.data(withJSONObject: arguments)) ?? Data("{}".utf8)
+        do {
+            let text = try await tool.handler(argumentsData)
+            return encode(result: [
+                "content": [["type": "text", "text": text]],
+                "isError": false
+            ], id: id)
+        } catch {
+            return encode(result: [
+                "content": [["type": "text", "text": "error: \(error.localizedDescription)"]],
+                "isError": true
+            ], id: id)
         }
     }
 

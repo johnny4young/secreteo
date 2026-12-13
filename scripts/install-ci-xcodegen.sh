@@ -10,8 +10,8 @@ if [[ -z "${GITHUB_PATH:-}" ]]; then
   exit 64
 fi
 
-version="2.46.0"
-archive_sha256="4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
+version="2.49.0"
+archive_sha256="ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53"
 archive_url="https://github.com/yonaskolb/XcodeGen/releases/download/${version}/xcodegen.zip"
 destination="$1"
 if [[ -e "$destination" ]]; then

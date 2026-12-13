@@ -27,10 +27,14 @@ enum DictationAutoStop {
     ) -> DictationPauseDetector {
         DictationPauseDetector(pause: pause, load: {
             let acquired = try await acquire()
-            return { chunk in
-                let batch = try await acquired.detector.process(chunk)
-                return batch.observations.isEmpty ? nil : DictationSpeechGate.heardSpeech(batch)
-            }
+            return { chunk in heard(in: try await acquired.detector.process(chunk)) }
         }, onPause: onPause)
+    }
+
+    /// Speech wins over a reset in the same batch; a batch with no frame says nothing unless it reset.
+    static func heard(in batch: VoiceActivityBatch) -> DictationPauseDetector.Heard? {
+        if DictationSpeechGate.heardSpeech(batch) { return .speech }
+        if batch.didResetForDiscontinuity { return .reset }
+        return batch.observations.isEmpty ? nil : .silence
     }
 }

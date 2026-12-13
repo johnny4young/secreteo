@@ -26,6 +26,8 @@ extension DictationController {
     static let noticeFeedbackDuration: Duration = .seconds(4)
     /// How long a result stays: the pill with a correction, or only the menu bar face.
     static let resultFeedbackDuration: Duration = .milliseconds(1600)
+    /// A failure, or a correction offered to learn, stays long enough to read and act on.
+    static let failureFeedbackDuration: Duration = .seconds(6)
     /// Listening while the model still loads; the relay holds the speech.
     var isLoadingModel: Bool { loadingModelSessionID != nil && loadingModelSessionID == activeSessionID }
     var textMode: DictationTextMode { textPolicy.mode }
@@ -88,6 +90,8 @@ extension DictationController {
         endPolish(nil)
     }
 
+    /// The mic keeps capturing this long after the finish gesture, so the tail of the
+    /// last word survives; stopping on the release clips it mid-phoneme.
     private static let stopTail: Duration = .milliseconds(250)
 
     /// False when the stop itself was cancelled. Silence after the gesture ends the wait early.
@@ -99,6 +103,7 @@ extension DictationController {
         let outcome = await withTaskCancellationHandler { await tail.result } onCancel: { tail.cancel() }
         if Task.isCancelled { return false }
         if case .success = outcome { return true }
+        // The tail was cancelled but the stop was not: only the silence callback does that.
         return silence.isSilent
     }
 

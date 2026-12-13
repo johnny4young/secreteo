@@ -134,7 +134,7 @@ final class DictationCompactIndicatorTests: XCTestCase {
             let controls = NSRect(
                 x: origin.x + size.width - DictationCompactIndicator.trailingControls, y: origin.y,
                 width: DictationCompactIndicator.trailingControls, height: size.height)
-            XCTAssertFalse(controls.intersects(atEdge), "Cancel and Discard are never under the glyph just clicked")
+            XCTAssertFalse(controls.intersects(atEdge), "Cancel is never under the glyph just clicked")
             XCTAssertGreaterThanOrEqual(origin.x, visible.minX)
         }
         XCTAssertGreaterThan(

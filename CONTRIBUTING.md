@@ -11,6 +11,18 @@ By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report
 - **Explain the code, not the ticket.** No private tracker keys, sprint names or agent-session names in identifiers, comments or docs.
 - **Keep local work local.** Scratch plans, result bundles and ad-hoc screenshots are ignored. Durable behavior and decisions belong in `docs/`.
 
+## Build from source
+
+You need macOS 26 on Apple silicon, Xcode 26.6, and [XcodeGen](https://github.com/yonaskolb/XcodeGen), [SwiftLint](https://github.com/realm/SwiftLint), Node (the line in `.nvmrc`) and Python 3 on your `PATH`.
+
+```sh
+swift build         # the package, enough for the unit tests
+make project        # generates Secreteo.xcodeproj from project.yml; never edit it by hand
+make install SIGN_IDENTITY=-   # builds the app and installs it as /Applications/Secreteo Dev.app
+```
+
+`SIGN_IDENTITY=-` signs ad hoc; without it `make install` expects the maintainer's Developer ID. The Dev app has its own identity, so it never replaces a released Secreteo, and macOS asks it for Microphone and Accessibility separately.
+
 ## Workflow
 
 1. Open an issue before a large PR.

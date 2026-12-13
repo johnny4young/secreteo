@@ -78,7 +78,7 @@ public enum DictationVocabularyNormalizer {
         guard !entries.isEmpty, !rawText.isEmpty else { return rawText }
         // Precompose decomposed accents (e.g. e + U+0301) so regex tokens cover full characters.
         let text = rawText.precomposedStringWithCanonicalMapping
-        let mappedExclusions = mapExcludedRanges(excludedRanges, from: rawText, to: text)
+        let mappedExclusions = DictationCleanCommands.mapRanges(excludedRanges, from: rawText, to: text)
         let dotEntries = Set(entries.filter(\.hasInternalDot).map { fold($0.spelling) })
         var protected = protectedRanges(in: text, exemptDotTerms: dotEntries) + mappedExclusions
         if preservesCodeTokens {
@@ -282,6 +282,8 @@ public enum DictationVocabularyNormalizer {
         return entry.spelling
     }
 
+    /// One edit away is not enough on its own: the initials must agree, and with no such
+    /// candidate only a longer word with the same phonetic key qualifies.
     private static func matchFuzzy(token: Token, pool: [Entry], lexicon: DictationLexicon) -> Entry? {
         guard token.folded.count >= minimumFuzzyLength, !pool.isEmpty else { return nil }
         let distanceOne = pool.filter { entry in
@@ -336,22 +338,6 @@ public enum DictationVocabularyNormalizer {
         if entry.hasInternalDot, separator == "." { return true }
         if entry.hasInternalApostrophe, separator == "'" || separator == "\u{2019}" { return true }
         return false
-    }
-
-    private static func mapExcludedRanges(
-        _ ranges: [Range<String.Index>], from rawText: String, to normalized: String
-    ) -> [Range<String.Index>] {
-        guard !ranges.isEmpty else { return [] }
-        if rawText == normalized { return ranges }
-        return ranges.compactMap { range in
-            let prefixLen = rawText[..<range.lowerBound].precomposedStringWithCanonicalMapping.count
-            let spanLen = rawText[range].precomposedStringWithCanonicalMapping.count
-            guard let start = normalized.index(
-                normalized.startIndex, offsetBy: prefixLen, limitedBy: normalized.endIndex),
-                  let end = normalized.index(start, offsetBy: spanLen, limitedBy: normalized.endIndex)
-            else { return nil }
-            return start..<end
-        }
     }
 
     private static func protectedRanges(

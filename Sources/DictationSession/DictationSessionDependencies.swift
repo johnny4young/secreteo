@@ -37,6 +37,8 @@ struct DictationSessionDependencies {
     /// The disposable app writes learned preferences to its volatile domain only.
     var storesPreferencesTemporarily = false
     var now: () -> Date = Date.init
+    /// How long a microphone frame waited for the main actor; a test clock pins it to zero.
+    var frameLag: (ContinuousClock.Instant) -> Duration = { $0.duration(to: .now) }
     var waitForFeedbackDismissal: @MainActor (Duration) async throws -> Void = {
         try await Task.sleep(for: $0)
     }
@@ -141,10 +143,6 @@ struct DictationSessionDependencies {
         case nil:
             return validGlobal
         }
-    }
-
-    func transcriptionHints(languageOverride: DictationLanguageChoice? = nil) -> TranscriptionHints {
-        transcriptionHints(language: resolvedLanguage(languageOverride: languageOverride))
     }
 
     func transcriptionHints(language: String?) -> TranscriptionHints {

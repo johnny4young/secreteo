@@ -117,7 +117,7 @@ struct PortavozPreferenceImport {
             choice(DictationController.languageKey, L10n.text("Language"), ["auto", "es", "en"], "auto"),
             flag(DictationController.fillerFilterKey, L10n.text("Filter Out Filler Words"), true),
             text(DictationController.replacementsKey, L10n.text("Text Replacements")),
-            text("customVocabulary", L10n.text("Vocabulary")),
+            text(DictationController.vocabularyKey, L10n.text("Vocabulary")),
             flag(DictationSoundCue.defaultsKey, L10n.text("Play Start and Stop Sounds")),
             flag(DictationCompactIndicator.defaultsKey, L10n.text("Show Only a Small Indicator")),
             flag(DictationSpeechGate.defaultsKey, L10n.text("Skip Dictations Without Speech"),

@@ -129,23 +129,10 @@ private final class AudioConverterInputBox: @unchecked Sendable {
     }
 }
 
-/// Apple's `SpeechAnalyzer`/`SpeechTranscriber` (macOS 26) in the LIVE
-/// role — the spike that answers D25's open architecture question: does
-/// the OS engine compete with Parakeet for captions? Zero download when
-/// the locale asset is installed, streaming via `volatileResults`, and —
-/// verified against the local SDK, correcting earlier research — it DOES
-/// take custom vocabulary (`AnalysisContext.contextualStrings`).
-///
-/// Emission model differs from Parakeet on purpose: Parakeet emits
-/// append-only DELTAS; SpeechTranscriber emits results that cover a time
-/// range — volatile ones get replaced, finalized ones are stable. This
-/// engine forwards them as `TranscriptSegment`s with `isFinal` mapped, and
-/// leaves append-versus-replace admission to `SpeechAnalyzerLiveEngine` when
-/// serving live captions; the raw spike remains useful for batch/benchmark work.
+/// Apple Speech for live dictation. Its results cover a time range, where volatile ones get replaced,
+/// so append-versus-replace admission is left to `SpeechAnalyzerLiveEngine`.
 public struct SpeechAnalyzerEngine: Sendable {
     public init() {}
-
-    public static var isAvailable: Bool { SpeechTranscriber.isAvailable }
 
     /// Resolves the closest supported locale and downloads its model asset
     /// if missing (one-time, Apple-hosted — the "zero download" claim only

@@ -14,9 +14,6 @@ public enum DictationLanguageChoice: String, Codable, CaseIterable, Sendable {
     case automatic = "auto"
     case english = "en"
     case spanish = "es"
-
-    /// Concrete BCP-47 language code for ASR and translation, or nil when Automatic.
-    public var languageCode: String? { self == .automatic ? nil : rawValue }
 }
 
 /// Application identity and an optional browser domain; window titles, full URLs and editor contents are not stored.

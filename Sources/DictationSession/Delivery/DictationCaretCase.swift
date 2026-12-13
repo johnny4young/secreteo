@@ -38,7 +38,7 @@ struct DictationCaretCase {
         defaults.bool(forKey: defaultsKey)
     }
 
-    /// Nil while the setting is off, so only the two characters of D560 are read.
+    /// Nil while the setting is off, so the two characters before the caret are read only when it is on.
     @MainActor
     static func live(_ defaults: UserDefaults = .standard) -> Self? {
         guard isEnabled(in: defaults) else { return nil }

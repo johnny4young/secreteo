@@ -5,6 +5,11 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🗂️ **Settings › Text in four groups**: Text Mode and editing, Application Profiles, Vocabulary, and Text Replacements with **Learn From Your Corrections** and Dictionary Backup beside them.
+- 🩹 **Clean mode keeps real words**: removing fillers no longer deletes `ER`, `uh-huh` or a closing `¿eh?`, and a replacement trigger stays protected after an earlier “scratch that”.
+- 📋 **Paste Last keeps Paste Without Polish**: pasting or reinserting the same dictation again no longer drops its original text.
+- ⏱️ **Auto-stop survives a device change**: switching microphone or headphones mid-dictation no longer counts the gap as the pause that ends it.
+- 🧰 **Settings, history and Rewrite fixes**: the dictionary import message stays visible, a shortcut recorder stops listening when its window closes, a history row that retention already removed can be cleared from the list, the Rewrite card no longer says Copied for a new preview, the stats tooltip names the weekday, and moving Secreteo to Applications relaunches reliably.
+- 🔌 **MCP argument errors**: `list_dictations` reports a wrongly typed argument instead of silently returning the first page, and a number too large to read no longer stops the server.
 - 🔘 **Turn dictation off from the menu**: the menu's header has a switch for dictation, the 🌐 key fix is a full row, and **Stop Dictating** is no longer cut short by its key hints.
 - 🎨 **A quieter look**: the app is now ink and paper, with amber kept for your voice alone; not-sent and delete are rose so they no longer look like links, and the capsule's leading edge lights up while you speak.
 - 🌐 **Website profiles inside browsers**: Application Profiles in Settings › Text now support per-domain rules for browsers via **Add Website…**—automatically seeding presets like `github.com` / `linear.app` → Code, `mail.google.com` → Polish (Formal), and `app.slack.com` → Clean when the browser exposes the active page URL over Accessibility (falling back to the browser's app profile otherwise), without requesting Apple Events permission or storing URL paths.

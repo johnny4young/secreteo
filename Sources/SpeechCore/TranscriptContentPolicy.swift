@@ -9,19 +9,4 @@ public enum TranscriptContentPolicy {
     public static func hasLexicalContent(_ text: String) -> Bool {
         text.unicodeScalars.contains { lexicalCharacters.contains($0) }
     }
-
-    public static func retainLexicalSegments(
-        _ segments: [TranscriptSegment]
-    ) -> [TranscriptSegment] {
-        segments.filter { hasLexicalContent($0.text) }
-    }
-
-    /// Reading view over stored rows: older transcripts can still hold
-    /// punctuation-only rows, which stay only while a correction targets them.
-    public static func readableSegments(
-        _ segments: [TranscriptSegment],
-        keeping targetedIDs: Set<UUID>
-    ) -> [TranscriptSegment] {
-        segments.filter { targetedIDs.contains($0.id) || hasLexicalContent($0.text) }
-    }
 }
