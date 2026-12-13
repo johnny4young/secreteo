@@ -97,4 +97,4 @@ The release build writes `Secreteo.app.dSYM` and `secreteo-mcp.dSYM` next to the
 
 ## G21. Website rules have edges
 
-A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addresses, other single-label hosts and underscores are refused, non-ASCII domains need their punycode form, and a shared suffix such as `github.io` counts as one site. Website rules share the saved list of application profiles, which an older Secreteo cannot tell apart: it applies a website rule to the whole browser, and refuses the whole list when a browser has more than one entry, so going back to an older version after adding rules needs the list reset.
+A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addresses, other single-label hosts and underscores are refused, non-ASCII domains need their punycode form, and a shared suffix such as `github.io` counts as one site.

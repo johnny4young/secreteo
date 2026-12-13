@@ -48,10 +48,9 @@ struct DictationBrowserDomainSessionTests {
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
         #expect(!DictationTextPreferences.hasDomainProfiles(in: defaults, for: "com.apple.Safari"))
-        let encoded = try DictationTextPreferences.encodeProfiles([
+        try DictationTextPreferences.storeProfiles([
             DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .clean)
-        ])
-        defaults.set(encoded, forKey: DictationTextPreferences.profilesKey)
+        ], in: defaults, temporary: false)
         #expect(DictationTextPreferences.hasDomainProfiles(in: defaults, for: "com.apple.Safari"))
         #expect(DictationBrowserURLReader.activeHost(
             processID: 42, bundleIdentifier: "com.apple.Safari", defaults: defaults, ownProcessID: 42) == nil)
@@ -87,12 +86,10 @@ struct DictationBrowserDomainSessionTests {
         #expect(gmailProfile.mode == .polish)
         #expect(gmailProfile.polishRecipeID == "builtin.formal")
 
-        let encoded = try DictationTextPreferences.encodeProfiles(model.profiles)
-
         // Session 1: github.com applies Clean + code preservation.
         let githubHarness = DictationControllerHarness(text: "um check the fetchData flag")
         defer { githubHarness.controller.cancel() }
-        githubHarness.set(encoded, forKey: DictationTextPreferences.profilesKey)
+        try DictationTextPreferences.storeProfiles(model.profiles, in: githubHarness.defaults, temporary: true)
 
         var githubDeps = githubHarness.dependencies
         githubDeps.captureDestination = { [weak githubHarness] in
@@ -110,7 +107,7 @@ struct DictationBrowserDomainSessionTests {
         // Session 2 (independent harness): unmatched domain falls back to Safari's browser-wide Literal profile.
         let fallbackHarness = DictationControllerHarness(text: "um keep literal words here")
         defer { fallbackHarness.controller.cancel() }
-        fallbackHarness.set(encoded, forKey: DictationTextPreferences.profilesKey)
+        try DictationTextPreferences.storeProfiles(model.profiles, in: fallbackHarness.defaults, temporary: true)
 
         var fallbackDeps = fallbackHarness.dependencies
         fallbackDeps.captureDestination = { [weak fallbackHarness] in
