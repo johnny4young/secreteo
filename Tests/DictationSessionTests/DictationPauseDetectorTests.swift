@@ -132,6 +132,30 @@ final class DictationPauseDetectorTests: XCTestCase {
         XCTAssertTrue(ended, "a full pause after the reset ends it once")
     }
 
+    func testSilenceThatFillsADeviceChangeIsNotAPause() async {
+        let pauses = OSAllocatedUnfairLock(initialState: 0)
+        let heard = OSAllocatedUnfairLock(initialState: 0)
+        let detector = DictationPauseDetector(pause: 1.5, load: {
+            { chunk in
+                heard.withLock { $0 += 1 }
+                return .init(speech: chunk.samples.contains { $0 > 0 })
+            }
+        }, onPause: { pauses.withLock { $0 += 1 } })
+        detector.arm()
+        // Speech, 2.3 s of padding on a continuous clock, then speech again.
+        for index in 0..<3 { detector.offer(chunk(index)) }
+        for index in 3..<12 {
+            detector.offer(AudioChunk(
+                channel: .microphone, samples: [Float](repeating: 0, count: 4_096),
+                sampleRate: 16_000, timestamp: Double(index) * 0.256, isPadding: true))
+        }
+        for index in 12..<15 { detector.offer(chunk(index)) }
+        let finished = await TestPolling.until { heard.withLock { $0 } == 6 || pauses.withLock { $0 } > 0 }
+        detector.cancel()
+        XCTAssertTrue(finished)
+        XCTAssertEqual(pauses.withLock { $0 }, 0, "the person was still talking across the device change")
+    }
+
     func testABatchSaysSpeechSilenceResetOrNothing() {
         func batch(reset: Bool, probabilities: [Float]) -> VoiceActivityBatch {
             VoiceActivityBatch(didResetForDiscontinuity: reset, observations: probabilities.map {
