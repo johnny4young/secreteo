@@ -157,7 +157,7 @@ enum DictationTextPreferences {
         let stored = try decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")
         let websites = try decodeProfiles(defaults.string(forKey: websiteProfilesKey) ?? "[]")
         guard websites.allSatisfy({ $0.domain != nil }) else { throw ProfileFailure.invalid }
-        // An unreleased build kept website rules in the application list; the next save moves them.
+        // Website rules found in the application list still apply, and the next save moves them.
         let moved = Set(websites.map(\.id))
         let merged = stored.filter { !moved.contains($0.id) } + websites
         try validate(merged)
@@ -176,10 +176,12 @@ enum DictationTextPreferences {
         let websites = profiles.filter { $0.domain != nil }
         let applicationJSON = try encodeProfiles(profiles.filter { $0.domain == nil })
         let websiteJSON = try encodeProfiles(websites)
-        store(applicationJSON, forKey: profilesKey, in: defaults, temporary: temporary)
+        // Website rules land first so moving them out of the application list never drops them.
         // Someone who never adds a website rule never gets the key.
-        guard !websites.isEmpty || defaults.object(forKey: websiteProfilesKey) != nil else { return }
-        store(websiteJSON, forKey: websiteProfilesKey, in: defaults, temporary: temporary)
+        if !websites.isEmpty || defaults.object(forKey: websiteProfilesKey) != nil {
+            store(websiteJSON, forKey: websiteProfilesKey, in: defaults, temporary: temporary)
+        }
+        store(applicationJSON, forKey: profilesKey, in: defaults, temporary: temporary)
     }
 
     static func sortedProfiles(_ profiles: [DictationApplicationTextProfile]) -> [DictationApplicationTextProfile] {

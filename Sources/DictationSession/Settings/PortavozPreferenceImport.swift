@@ -40,7 +40,8 @@ struct PortavozPreferenceImport {
             defaults.string(forKey: DictationTextPreferences.recipesKey) ?? "[]")) ?? []).isEmpty {
             ownLists.insert(DictationTextPreferences.recipesKey)
         }
-        if !DictationTextPreferences.profiles(in: defaults).isEmpty {
+        // An unreadable list still belongs to the user until they reset it.
+        if (try? DictationTextPreferences.loadProfiles(in: defaults))?.isEmpty != true {
             ownLists.insert(DictationTextPreferences.profilesKey)
         }
         let entries = Self.entries(current: defaults, physicalMemory: physicalMemory)
