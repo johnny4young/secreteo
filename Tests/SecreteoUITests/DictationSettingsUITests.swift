@@ -276,7 +276,10 @@ final class DictationSettingsUITests: SecreteoUITestCase {
     }
 
     func testUltraIsDownloadedOnlyWhenAsked() throws {
-        let app = try launchEnabled(arguments: ["-seed-model-download-held"])
+        // Pin Ultra explicitly because <= 8 GB Macs (including CI VMs) default to standard Parakeet.
+        let app = try launchEnabled(
+            defaults: #""dictationLiveSpeechEngine":"parakeetUltra""#,
+            arguments: ["-seed-model-download-held"])
         defer { finishUITestApplication(app) }
         let engine = app.control(withIdentifier: "settings-dictation-engine")
         let download = app.control(withIdentifier: "settings-dictation-ultra-download")
@@ -290,8 +293,9 @@ final class DictationSettingsUITests: SecreteoUITestCase {
             XCTAssertTrue(app.control(withIdentifier: other).exists, other)
             XCTAssertFalse(app.control(withIdentifier: other).isSelected, other)
         }
-        XCTAssertTrue(app.revealInSettings(download), "Ultra is the default, and nothing has fetched it yet")
+        XCTAssertTrue(app.revealInSettings(download), "Ultra is selected, and nothing has fetched it yet")
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-ultra-failed").exists)
+        XCTAssertFalse(progress.exists)
 
         download.click()
 
