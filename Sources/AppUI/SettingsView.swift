@@ -104,6 +104,7 @@ public struct SettingsView: View {
                     .accessibilityIdentifier("settings-open-notices")
             }
             .fontWeight(.semibold)
+            .underline()
             .foregroundStyle(SecreteoDesign.accent)
         }
     }
