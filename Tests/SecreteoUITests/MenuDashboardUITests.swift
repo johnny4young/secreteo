@@ -29,8 +29,12 @@ final class MenuDashboardUITests: SecreteoUITestCase {
 
         dictate.click()
         XCTAssertTrue(app.staticTexts["dictation-panel-transcript"].waitForExistenceFast(timeout: 5))
+        XCTAssertFalse(
+            app.control(withIdentifier: "menu-dictation-enabled").exists,
+            "The switch hides while a dictation is live")
         dictate.click()
         XCTAssertTrue(waitForQuietDelivery(app), "A delivered dictation leaves no panel behind")
+        XCTAssertTrue(app.control(withIdentifier: "menu-dictation-enabled").waitForExistence(timeout: 5))
 
         XCTAssertTrue(app.control(withIdentifier: "menu-last-dictation").waitForExistence(timeout: 5))
         XCTAssertFalse(renderedText(of: app.control(withIdentifier: "menu-last-dictation-text")).isEmpty)
