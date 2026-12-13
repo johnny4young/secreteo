@@ -1,7 +1,7 @@
 import Foundation
 
-/// Separates the private `<think>` / `<thinking>` reasoning that local and
-/// hosted models may emit from the answer they actually return.
+/// Separates the private `<think>` / `<thinking>` reasoning that a local
+/// model may emit from the answer it actually returns.
 enum ReasoningEnvelope {
     private static let fenceOpener = #"^\s*(?:```[A-Za-z]*\s*)?"#
     private static let open = #"<think(?:ing)?(?:\s[^>]*)?>"#

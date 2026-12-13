@@ -33,7 +33,9 @@ public enum TranscriptLanguagePolicy: Codable, Equatable, Sendable {
     case fixed(LanguageCode)
 
     public init(persistedValue: String?) {
-        guard persistedValue != "auto", let language = LanguageCode(persistedValue) else {
+        // Compared after the same folding `LanguageCode` applies, or "AUTO" would become a language.
+        let folded = persistedValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard folded != "auto", let language = LanguageCode(persistedValue) else {
             self = .automatic
             return
         }
@@ -51,39 +53,6 @@ public enum TranscriptLanguagePolicy: Codable, Equatable, Sendable {
         switch self {
         case .automatic: nil
         case .fixed(let language): language.identifier
-        }
-    }
-}
-
-/// Controls generated output only. Following the spoken language is the
-/// least-surprising default; mixed/unknown meetings use the app locale.
-public enum SummaryLanguagePolicy: Codable, Equatable, Sendable {
-    case followSpokenLanguage
-    case fixed(LanguageCode)
-
-    public init(persistedValue: String?) {
-        guard persistedValue != "spoken", let language = LanguageCode(persistedValue) else {
-            self = .followSpokenLanguage
-            return
-        }
-        self = .fixed(language)
-    }
-
-    public var persistedValue: String {
-        switch self {
-        case .followSpokenLanguage: "spoken"
-        case .fixed(let language): language.identifier
-        }
-    }
-
-    public func resolve(
-        spokenLanguage: String?, fallbackLanguage: String?
-    ) -> LanguageCode {
-        switch self {
-        case .fixed(let language):
-            language
-        case .followSpokenLanguage:
-            LanguageCode(spokenLanguage) ?? LanguageCode(fallbackLanguage) ?? .english
         }
     }
 }

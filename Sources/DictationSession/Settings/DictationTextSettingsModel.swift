@@ -187,19 +187,23 @@ final class DictationTextSettingsModel {
     }
 
     func setProfile(bundleIdentifier: String, domain: String? = nil, preservesCodeTokens: Bool) {
-        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
-        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID })
-        else { return }
-        profile.preservesCodeTokens = preservesCodeTokens ? true : nil
-        save(profiles.filter { $0.id != targetID } + [profile])
+        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) {
+            $0.preservesCodeTokens = preservesCodeTokens ? true : nil
+        }
     }
 
     /// Nil makes the application follow the global dictation language.
     func setProfile(bundleIdentifier: String, domain: String? = nil, language: DictationLanguageChoice?) {
+        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) { $0.language = language }
+    }
+
+    /// Changes one saved profile and moves it to the end; an unknown profile or an invalid list is left alone.
+    private func updateProfile(
+        bundleIdentifier: String, domain: String?, _ change: (inout DictationApplicationTextProfile) -> Void
+    ) {
         let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
-        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID })
-        else { return }
-        profile.language = language
+        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID }) else { return }
+        change(&profile)
         save(profiles.filter { $0.id != targetID } + [profile])
     }
 
@@ -248,11 +252,7 @@ final class DictationTextSettingsModel {
 
     /// Nil makes the application follow the default translation.
     func setProfile(bundleIdentifier: String, domain: String? = nil, translationTarget: DictationTranslationTarget?) {
-        let targetID = Self.profileID(bundleIdentifier: bundleIdentifier, domain: domain)
-        guard !hasInvalidProfiles, var profile = profiles.first(where: { $0.id == targetID })
-        else { return }
-        profile.translationTarget = translationTarget
-        save(profiles.filter { $0.id != targetID } + [profile])
+        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) { $0.translationTarget = translationTarget }
     }
 
     /// Adds a recipe or replaces the one with its identifier. False when it does not fit.

@@ -46,7 +46,7 @@ Dictation on, Secreteo the owner: if the menu offers Use Secreteo for Dictation,
 | Copy an image, dictate, then paste with ⌘V | The image comes back after 1.5 s, or right after the paste is verified | Clipboard restored, G9 |
 | Dictate with the caret mid-sentence after a lowercase word | No capital and one space | Capitals and spacing from the caret |
 | Dictate into a password field | Nothing is pasted; the words wait in the panel | Retry with no double paste |
-| Start a dictation, switch apps before it pastes, then press Retry in the panel | The words land once, in the app you retried in | Retry with no double paste, Text recovery |
+| Start a dictation, switch apps before it pastes, then press Reinsert in the panel | The words land once, in the app you reinserted in | Retry with no double paste, Text recovery |
 | Start a dictation and press Esc while it prepares, then again during Stop | No text lands and the next dictation starts clean | Cancel during prepare and during Stop |
 | Revoke Microphone in System Settings while Secreteo runs, then dictate | Secreteo says what is missing; granting it again works without a relaunch | Permissions revoked |
 | Revoke Accessibility in System Settings while Secreteo runs, then dictate | Secreteo says what is missing; granting it again works without a relaunch | Permissions revoked |

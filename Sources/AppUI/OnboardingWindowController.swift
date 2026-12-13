@@ -78,6 +78,14 @@ final class OnboardingWindowController {
     private func closed() {
         practiceShown(false)
         onClose()
+        // Closing does not take the SwiftUI tree down, and its permission check would run until quit.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            window?.contentViewController = nil
+            window = nil
+        }
     }
 
     private func observe(_ window: NSWindow) {

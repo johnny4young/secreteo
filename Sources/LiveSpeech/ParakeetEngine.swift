@@ -10,8 +10,8 @@ public enum ParakeetCheckpoint: String, Sendable {
     case ultra
 }
 
-/// Parakeet TDT 0.6B v3 (FluidAudio, CoreML/ANE): the default engine for
-/// both live and final transcription in M2.
+/// Parakeet TDT 0.6B (FluidAudio, CoreML/ANE): the engine behind live
+/// dictation and its batch pass.
 ///
 /// Live path: FluidAudio's `SlidingWindowAsrManager` with a short-chunk
 /// window layout (see `liveWindowConfig`) — its stock `.streaming` config
@@ -83,16 +83,6 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
             liveWorkObserver: engine.liveWorkObserver,
             checkpoint: checkpoint,
             modelLease: lease)
-    }
-
-    /// Ensures the catalog model is downloaded + verified, then loads it.
-    public static func loadRecommended(
-        store: LocalModelStore,
-        seeds: [URL] = [],
-        progress: (@Sendable (LocalModelStore.InstallEvent) -> Void)? = nil
-    ) async throws -> ParakeetEngine {
-        try await store.ensureAvailable(ModelCatalog.parakeetTdtV3, seeds: seeds, progress: progress)
-        return try await load(from: store)
     }
 
     /// Shares verified immutable model weights while observing only public
@@ -377,9 +367,8 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
     }
 
     /// Transcribes a whole file through the long-form batch pipeline.
-    /// `parallelChunkConcurrency` stays at 1 on purpose: batch runs in the
-    /// scheduler's batch slot and must not saturate the ANE while a live
-    /// job holds the live slot (D7: lo vivo nunca espera a lo batch).
+    /// `parallelChunkConcurrency` stays at 1 on purpose: a batch pass must
+    /// not saturate the ANE while a live job is running.
     public func transcribeFile(
         at url: URL,
         hints: TranscriptionHints = TranscriptionHints(),
@@ -395,7 +384,13 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
         let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
         var decoderState = try TdtDecoderState()
         let started = Date()
-        let result = try await manager.transcribe(url, decoderState: &decoderState, language: language)
+        let result: ASRResult
+        do {
+            result = try await manager.transcribe(url, decoderState: &decoderState, language: language)
+        } catch {
+            await manager.cleanup()
+            throw error
+        }
         let processingTime = Date().timeIntervalSince(started)
 
         // The disk-backed long-form path reports duration 0; read the real

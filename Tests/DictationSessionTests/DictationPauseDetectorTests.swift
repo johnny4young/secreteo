@@ -1,6 +1,7 @@
 import Foundation
 import os
 import DictationKit
+@testable import LiveSpeech
 import SpeechCore
 import XCTest
 
@@ -20,7 +21,7 @@ final class DictationPauseDetectorTests: XCTestCase {
             { _ in
                 let index = calls.withLock { $0 += 1; return $0 - 1 }
                 if index == failsAt { throw Failure() }
-                return speech.contains(index)
+                return .init(speech: speech.contains(index))
             }
         }, onPause: { pauses.withLock { $0 += 1 } })
         detector.arm()
@@ -48,7 +49,7 @@ final class DictationPauseDetectorTests: XCTestCase {
     func testUnevaluatedAudioAndOverflowNeverStopEarly() async {
         let pauses = OSAllocatedUnfairLock(initialState: 0)
         let unevaluated = DictationPauseDetector(pause: 1.5, load: {
-            { chunk in chunk.timestamp < 0.5 ? true : nil }
+            { chunk in chunk.timestamp < 0.5 ? .speech : nil }
         }, onPause: { pauses.withLock { $0 += 1 } })
         unevaluated.arm()
         for index in 0..<40 { unevaluated.offer(chunk(index)) }
@@ -59,7 +60,7 @@ final class DictationPauseDetectorTests: XCTestCase {
         let overflowing = DictationPauseDetector(pause: 1.5, load: {
             try await Task.sleep(for: .milliseconds(100))
             // Speech sits among the newest chunks the bounded queue keeps.
-            return { chunk in (25.6..<26.4).contains(chunk.timestamp) }
+            return { chunk in .init(speech: (25.6..<26.4).contains(chunk.timestamp)) }
         }, onPause: { pauses.withLock { $0 += 1 } })
         overflowing.arm()
         for index in 0..<(DictationPauseDetector.capacity + 40) { overflowing.offer(chunk(index)) }
@@ -75,7 +76,7 @@ final class DictationPauseDetectorTests: XCTestCase {
         let detector = DictationPauseDetector(pause: 1.5, load: {
             { chunk in
                 processed.withLock { $0 += 1 }
-                return chunk.timestamp < 1
+                return .init(speech: chunk.timestamp < 1)
             }
         }, onPause: { pauses.withLock { $0 += 1 } })
         func processedAll(_ count: Int) async -> Bool {
@@ -102,6 +103,48 @@ final class DictationPauseDetectorTests: XCTestCase {
         }
         detector.cancel()
         XCTAssertEqual(pauses.withLock { $0 }, 1, "a full pause after readiness ends it once")
+    }
+
+    func testADetectorResetRestartsThePauseInsteadOfCountingTheGap() async {
+        let pauses = OSAllocatedUnfairLock(initialState: 0)
+        let processed = OSAllocatedUnfairLock(initialState: 0)
+        // Speech, then the route changes: audio resumes 4 s later and the detector starts over.
+        let resumesAt = chunk(20).timestamp
+        let detector = DictationPauseDetector(pause: 1.5, load: {
+            { chunk in
+                defer { processed.withLock { $0 += 1 } }
+                if chunk.timestamp < 0.7 { return .speech }
+                return chunk.timestamp == resumesAt ? .reset : .silence
+            }
+        }, onPause: { pauses.withLock { $0 += 1 } })
+        func processedAll(_ count: Int) async -> Bool {
+            await TestPolling.until { processed.withLock { $0 } >= count || pauses.withLock { $0 } > 0 }
+        }
+        detector.arm()
+        for index in [0, 1, 2, 20, 21, 22, 23, 24] { detector.offer(chunk(index)) }
+        let heard = await processedAll(8)
+        XCTAssertTrue(heard)
+        XCTAssertEqual(pauses.withLock { $0 }, 0, "one second of silence after the reset is not a pause yet")
+
+        for index in 25...27 { detector.offer(chunk(index)) }
+        let ended = await TestPolling.until { pauses.withLock { $0 } == 1 }
+        detector.cancel()
+        XCTAssertTrue(ended, "a full pause after the reset ends it once")
+    }
+
+    func testABatchSaysSpeechSilenceResetOrNothing() {
+        func batch(reset: Bool, probabilities: [Float]) -> VoiceActivityBatch {
+            VoiceActivityBatch(didResetForDiscontinuity: reset, observations: probabilities.map {
+                VoiceActivityObservation(
+                    frameStart: 0, frameEnd: 0.032, speechProbability: $0, isSpeechActive: false, event: nil)
+            })
+        }
+        XCTAssertNil(DictationAutoStop.heard(in: batch(reset: false, probabilities: [])), "no frame, no evidence")
+        XCTAssertEqual(DictationAutoStop.heard(in: batch(reset: false, probabilities: [0.01])), .silence)
+        XCTAssertEqual(DictationAutoStop.heard(in: batch(reset: false, probabilities: [0.99])), .speech)
+        XCTAssertEqual(DictationAutoStop.heard(in: batch(reset: true, probabilities: [])), .reset)
+        XCTAssertEqual(DictationAutoStop.heard(in: batch(reset: true, probabilities: [0.01])), .reset)
+        XCTAssertEqual(DictationAutoStop.heard(in: batch(reset: true, probabilities: [0.99])), .speech)
     }
 
     func testPauseSettingFallsBackToTheDefaultAndStaysOptIn() async throws {

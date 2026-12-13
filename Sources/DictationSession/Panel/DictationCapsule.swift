@@ -180,14 +180,14 @@ struct DictationCapsuleView: View {
 
     private var face: some View {
         SecreteoGlyph(controller.statusFace, ink: SecreteoPalette.capsuleText.color)
-            .frame(width: 28, height: 26)
+            .frame(width: DictationCapsuleBudget.face, height: 26)
             .background {
                 // The face is the state; its name is there to be read, not seen.
                 Text(title)
                     .font(.system(size: 1))
                     .foregroundStyle(.clear)
                     .lineLimit(1)
-                    .frame(width: 28, height: 26)
+                    .frame(width: DictationCapsuleBudget.face, height: 26)
                     .clipped()
                     .accessibilityIdentifier("dictation-panel-state")
             }
@@ -366,7 +366,7 @@ struct DictationCapsuleView: View {
                 .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
                 .frame(width: 18, height: 18)
                 .background(.white.opacity(0.08), in: Circle())
-                .frame(width: 28, height: 28)
+                .frame(width: DictationCapsuleBudget.cancel, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -380,11 +380,10 @@ struct DictationCapsuleView: View {
     @ViewBuilder private var glass: some View {
         DictationLacquer()
         if controller.phase == .listening {
-            DictationLiquidLevel(
-                level: controller.micLevel,
+            DictationCapsuleVoice(
+                controller: controller,
                 motion: DictationLiquidShape.motion(microphoneIsOpen: microphoneIsOpen, reduceMotion: reduceMotion),
                 paused: !microphoneIsOpen, dimmed: showsModelLoading, opaque: reduceTransparency)
-                .equatable()
             // Kept under the controls so it never covers one for assistive tech.
             Color.clear
                 .frame(height: 6)
@@ -513,5 +512,19 @@ private struct DictationCapsuleElapsed: View {
             .lineLimit(1)
             .fixedSize()
             .accessibilityIdentifier("dictation-panel-elapsed")
+    }
+}
+
+/// Reads the microphone level in a view of its own, so each buffer redraws the light and not the capsule.
+private struct DictationCapsuleVoice: View {
+    let controller: DictationController
+    let motion: DictationLiquidShape.Motion
+    let paused: Bool
+    let dimmed: Bool
+    let opaque: Bool
+
+    var body: some View {
+        DictationLiquidLevel(level: controller.micLevel, motion: motion, paused: paused, dimmed: dimmed, opaque: opaque)
+            .equatable()
     }
 }

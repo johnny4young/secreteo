@@ -39,7 +39,7 @@ A sandboxed process resolves that path into its container and would lock private
 | File | Purpose |
 |---|---|
 | `capture.lock` | Held exclusively for each lease, and during an ownership change |
-| `state.lock` | Held briefly around every write to the state file. Never held across a wait |
+| `state.lock` | Held briefly around every write to the state file, and tried without waiting by every status check. Never held across a wait |
 | `ownership.json` | The state |
 
 **Lock order:** capture, then state. Marking an intent takes only the state lock, because it has to work while another app's session holds the capture lock.
@@ -84,7 +84,7 @@ An intent is live until `now >= expiresAt`, or until `expiresAt` is more than 15
 
 A missing file means `owner: null`, `generation: 0`. A file that exists and does not parse or validate reports `unavailable(corruptState)`. That includes an empty file, one over 64 KiB, an empty `owner` or intent participant, and an `expiresAt` that is not `createdAt` plus 15 seconds. Any other read failure reports `ioError`.
 
-**Writes** happen under the state lock: write a temporary file in the same directory, `fcntl(F_FULLFSYNC)`, then `rename`. The rename is the commit point. Any leftover temporary file seen under the state lock is stale and may be removed. Reads need no lock, because the rename is atomic.
+**Writes** happen under the state lock: write a temporary file in the same directory, `fcntl(F_FULLFSYNC)`, or `fsync` on a volume without it, then `rename`. The rename is the commit point. Any leftover temporary file seen under the state lock is stale and may be removed. Reads need no lock, because the rename is atomic.
 
 The files hold identifiers, a counter and timestamps. Never audio, text, or anything about a session.
 

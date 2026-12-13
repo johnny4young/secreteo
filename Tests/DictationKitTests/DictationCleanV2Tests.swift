@@ -42,6 +42,25 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func aTriggerStaysProtectedAfterAnEarlierSelfCorrection() {
+        let rules = [DictationReplacement(trigger: "borra eso ya", replacement: "BORRADO")]
+        #expect(DictationTextRules.apply(
+            "Compra pan, borra eso, compra leche. Luego, borra eso ya.",
+            replacements: rules, removeFillers: false, spokenCommands: true)
+            == "Compra leche. Luego, BORRADO.")
+    }
+
+    @Test
+    func manyTriggersStillClaimTheirPhrases() {
+        let triggers = (0..<40).map { "term \($0)" } + ["big question mark"]
+        let claimed = DictationTextRules.claims(triggers)
+        #expect(claimed("a big question mark here"))
+        #expect(claimed("Term 12"))
+        #expect(!claimed("question mark"))
+        #expect(!DictationTextRules.claims([" ", ""])("anything"))
+    }
+
+    @Test
     func spokenPunctuationAndSelfCorrectionsYieldToMultiWordAndNFDTriggers() {
         let rules = [
             DictationReplacement(trigger: "big question mark", replacement: "???"),

@@ -43,7 +43,6 @@ public enum SecreteoPalette {
     public static let verified = SecreteoColor(light: 0x1F6F5C, dark: 0x7FD1B9)
     public static let notSent = SecreteoColor(light: 0xB93A22, dark: 0xFF8D73)
     public static let lacquer = SecreteoColor(0x15100D)
-    public static let paper = SecreteoColor(0xFBF7F2)
     public static let window = SecreteoColor(light: 0xFBF7F2, dark: 0x1B120E)
     public static let text = SecreteoColor(light: 0x1E1612, dark: 0xFBF1E6)
     public static let secondaryText = SecreteoColor(light: 0x5F4F44, dark: 0xCDB9A8)

@@ -3,15 +3,14 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const DOCS_ONLY = ['docs/*', '*.md', 'LICENSE', 'site/*', '.github/ISSUE_TEMPLATE/*'];
-const CI = ['.github/workflows/ci.yml', 'scripts/ci_changes.mjs', 'scripts/ci_gate.mjs', 'scripts/ci_reuse_gate.mjs', 'scripts/ci_reuse_gate.py',
-  'scripts/ci_changes.py', 'scripts/ci_gate.py'];
+const CI = ['.github/workflows/ci.yml', 'scripts/ci_changes.mjs', 'scripts/ci_gate.mjs', 'scripts/ci_reuse_gate.mjs'];
 const DELIVERY = ['Sources/DictationSession/Delivery/*', 'Sources/DictationSession/Triggers/*',
   'Tests/DictationSessionTests/Delivery/*', 'Tests/DictationSessionTests/Triggers/*',
   'spikes/tcc-adhoc/*', 'scripts/run-signed-handoff.sh', ...CI];
 const RELEASE = ['scripts/package-release.sh', 'scripts/sign-app.sh', 'scripts/release-dryrun.sh',
   'scripts/generate-appcast.sh', 'scripts/verify_release.py', 'scripts/verify_appcast.py',
   'scripts/verify-ed-signature.swift', 'scripts/smoke-launch.sh', 'scripts/enable-gatekeeper.sh',
-  'scripts/fetch-sparkle.sh', 'scripts/throwaway-sparkle-key.swift', 'project.yml',
+  'scripts/fetch-sparkle.sh', 'scripts/throwaway-sparkle-key.swift', 'scripts/install-ci-xcodegen.sh', 'project.yml',
   'Apps/Secreteo/Info.plist', 'Apps/Secreteo/Secreteo.entitlements',
   'Apps/Secreteo/SecreteoMain.swift', 'Apps/Secreteo/SparkleUpdater.swift',
   'Sources/DictationSession/DictationFeature+UpdateDryRun.swift', ...CI];

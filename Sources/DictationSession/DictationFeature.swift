@@ -57,6 +57,8 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored let selectionRewrite = SelectionRewriteController()
     /// Bumped on every write, because `UserDefaults` is not observable.
     var preferenceRevision = 0
+    /// Bumped when the Settings window becomes key, so its panes re-read what changed while it was closed.
+    var settingsActivations = 0
     var portavozImport: PortavozPreferenceImport?
     @ObservationIgnored private var preferencesObserver: (any NSObjectProtocol)?
     let controller: DictationController
@@ -460,13 +462,14 @@ public final class DictationFeature: AppServices {
         // A cancelled check stops hashing and reports the files as bad, which says nothing about them.
         guard !Task.isCancelled else { return }
         showModels(speechIsInstalled: speech ?? speechModelIsInstalled, detectorIsInstalled: detector)
-        watchReadiness()
         if let speech { await models.remember(.speech, speech) }
         await models.remember(.speechDetector, detector)
         // Another app's install, or a crash before this app's claim, leaves files nobody here keeps.
         // Only while dictation uses them, so a model the person removed stays removed.
         await adoptVerifiedPart(.speech, isVerified: speech, using: models)
         await adoptVerifiedPart(.speechDetector, isVerified: detector, using: models)
+        // Last: on the poll's own path this cancels the task that is running here.
+        watchReadiness()
     }
 
     private func watchReadiness() {

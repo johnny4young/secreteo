@@ -174,21 +174,7 @@ struct SelectionRewriteView: View {
             .padding(.top, Layout.spacing)
     }
 
-    @ViewBuilder private var liveInstruction: some View {
-        let live = controller.liveInstruction
-        Group {
-            if live.confirmed.isEmpty && live.partial.isEmpty {
-                Color.clear
-            } else {
-                DictationCapsuleTranscript(
-                    identifier: "rewrite-live-instruction",
-                    confirmed: live.confirmed, partial: live.partial,
-                    spoken: DictationAssembler.text(confirmed: live.confirmed, partial: live.partial),
-                    settle: DictationCapsuleMotion.settle(microphoneIsOpen: true))
-            }
-        }
-        .frame(height: Layout.liveHeight)
-    }
+    private var liveInstruction: some View { SelectionRewriteLiveInstruction(controller: controller) }
 
     private var chips: some View {
         let names = controller.recipes.map { DictationTextModePicker.name(of: $0) }
@@ -390,5 +376,26 @@ struct DictationCardFocusRing: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
+    }
+}
+
+/// Reads the spoken instruction in a view of its own, so each caption redraws this line and not the card.
+private struct SelectionRewriteLiveInstruction: View {
+    let controller: SelectionRewriteController
+
+    var body: some View {
+        let live = controller.liveInstruction
+        Group {
+            if live.confirmed.isEmpty && live.partial.isEmpty {
+                Color.clear
+            } else {
+                DictationCapsuleTranscript(
+                    identifier: "rewrite-live-instruction",
+                    confirmed: live.confirmed, partial: live.partial,
+                    spoken: DictationAssembler.text(confirmed: live.confirmed, partial: live.partial),
+                    settle: DictationCapsuleMotion.settle(microphoneIsOpen: true))
+            }
+        }
+        .frame(height: SelectionRewriteLayout.liveHeight)
     }
 }

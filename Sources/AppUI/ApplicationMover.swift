@@ -36,7 +36,10 @@ enum ApplicationMover {
             return false
         }
         releaseInstanceLock()
-        NSWorkspace.shared.openApplication(at: destination, configuration: .init())
+        // LaunchServices takes the request on another queue; quitting first can leave no app running.
+        NSWorkspace.shared.openApplication(at: destination, configuration: .init()) { _, _ in
+            Task { @MainActor in NSApp.terminate(nil) }
+        }
         return true
     }
 

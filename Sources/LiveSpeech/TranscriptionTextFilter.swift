@@ -1,24 +1,14 @@
 import Foundation
 import SpeechCore
 
-/// Small, deterministic transcript hygiene rules shared by live captions and
-/// the quality pass. These are intentionally conservative: ASR should keep
-/// real words, but punctuation-only deltas and repeated silence boilerplate
-/// should not become meeting facts.
+/// Small, deterministic transcript hygiene rules for live dictation. They are
+/// intentionally conservative: ASR should keep real words, but punctuation-only
+/// deltas and character noise should not reach the text.
 enum TranscriptionTextFilter {
     private static let lexicalCharacters = CharacterSet.letters.union(.decimalDigits)
     private static let whitespace = CharacterSet.whitespacesAndNewlines
     private static let separators = whitespace.union(.punctuationCharacters)
     private static let space = Unicode.Scalar(" ")
-    private static let silenceHallucinations: Set<String> = [
-        "thank you",
-        "thanks",
-        "thank you for watching",
-        "thanks for watching",
-        "gracias",
-        "gracias por ver",
-        "gracias por ver el video"
-    ]
     /// Whisper learned subtitle markers: a speaker label such as "JOHN
     /// MUELLER:" (one to three upper-case words, the first of three or more
     /// letters) or a leading dialogue dash.
@@ -56,10 +46,6 @@ enum TranscriptionTextFilter {
         return String(text[labelRange.upperBound...])
     }
 
-    static func isKnownSilenceHallucination(_ text: String) -> Bool {
-        silenceHallucinations.contains(normalizedPhrase(text))
-    }
-
     /// Low mic signal makes the live engine emit character noise —
     /// "DDDDD", "....", "kkkkkk" (field evidence, Jul 2026). A delta is
     /// noise when, after normalizing, every "word" is the same character
@@ -73,43 +59,5 @@ enum TranscriptionTextFilter {
             guard let first = word.first else { return true }
             return word.count >= 3 && word.allSatisfy { $0 == first }
         }
-    }
-
-    /// Whisper silence hallucinations often arrive as the same short phrase
-    /// every VAD window (≈30 s). Drop the repeated/regular pattern so a
-    /// single genuine "Thank you" still survives. Field evidence (Jul 10):
-    /// with speaker bleed breaking the silence, the cadence turns irregular
-    /// while the phrase still floods the channel — from 5 occurrences the
-    /// count alone is proof enough and the cadence check is skipped.
-    static func repeatedSilenceHallucinationPhrases(
-        in segments: [TranscriptSegment],
-        minimumCount: Int = 3,
-        cadenceFreeCount: Int = 5
-    ) -> Set<String> {
-        var startsByPhrase: [String: [TimeInterval]] = [:]
-        for segment in segments
-            where segment.channel == .microphone && isKnownSilenceHallucination(segment.text) {
-            startsByPhrase[normalizedPhrase(segment.text), default: []].append(segment.startTime)
-        }
-
-        return Set(startsByPhrase.compactMap { phrase, starts in
-            guard starts.count >= minimumCount else { return nil }
-            guard starts.count >= cadenceFreeCount || looksLikeVADCadence(starts) else { return nil }
-            return phrase
-        })
-    }
-
-    private static func looksLikeVADCadence(_ starts: [TimeInterval]) -> Bool {
-        let sorted = starts.sorted()
-        let gaps = zip(sorted.dropFirst(), sorted).map { $0.0 - $0.1 }
-        guard gaps.count >= 2 else { return false }
-        guard gaps.allSatisfy({ $0 >= 5 }) else { return false }
-
-        let orderedGaps = gaps.sorted()
-        let median = orderedGaps[orderedGaps.count / 2]
-        guard median >= 8 else { return false }
-        let tolerance = max(3, median * 0.25)
-        let regularCount = gaps.filter { abs($0 - median) <= tolerance }.count
-        return regularCount >= max(2, gaps.count - 1)
     }
 }

@@ -211,7 +211,7 @@ struct DictationSettingsControls: View {
             // The strip is the first thing to go when the label needs the room.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    DictationHoldKeyStrip(key: ModifierKeySetting(rawValue: key.wrappedValue) ?? .off)
+                    DictationHoldKeyStrip(key: ModifierKeySetting.stored(key.wrappedValue))
                     picker
                 }
                 picker
@@ -283,9 +283,7 @@ struct DictationSettingsControls: View {
         .accessibilityIdentifier("settings-dictation-microphone-device")
         .task { await refreshMicrophones() }
         // The window is kept when closed, so a microphone plugged in since needs another look.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            Task { await refreshMicrophones() }
-        }
+        .onChange(of: dictation.settingsActivations) { Task { await refreshMicrophones() } }
     }
 
     private func refreshMicrophones() async {

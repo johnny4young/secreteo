@@ -57,11 +57,12 @@ public struct MCPServer: Sendable {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        guard
-            let data = trimmed.data(using: .utf8),
-            let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else {
+        guard let parsed = try? JSONSerialization.jsonObject(with: Data(trimmed.utf8)) else {
             return encode(error: -32700, message: "parse error", id: NSNull())
+        }
+        // Valid JSON that is not an object, such as a batch array, is a request this server does not take.
+        guard let message = parsed as? [String: Any] else {
+            return encode(error: -32600, message: "invalid request", id: NSNull())
         }
 
         let id = message["id"]

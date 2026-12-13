@@ -66,7 +66,7 @@ public extension DictationTextRules {
         return commaParts.contains(where: { $0.count <= 2 }) ? [trimmed] : commaParts
     }
 
-    /// Adds one or more comma-separated heard triggers pointing to `replacement`, updating any
+    /// Adds one or more heard triggers, split as the field splits them, pointing to `replacement`, updating any
     /// matching trigger in place so batch variants never stack dead duplicates.
     static func adding(
         heardInput: String, as replacement: String, into rules: [DictationReplacement]

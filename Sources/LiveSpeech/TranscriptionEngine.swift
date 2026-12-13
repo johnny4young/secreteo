@@ -1,11 +1,8 @@
 import Foundation
 import SpeechCore
 
-/// A speech-to-text engine. Implementations planned: Parakeet (FluidAudio,
-/// ANE), WhisperKit, Apple SpeechAnalyzer (macOS 26+), and remote
-/// OpenAI-compatible endpoints. The task router picks an engine per job:
-/// a fast one for the live transcript, a high-quality one for the final
-/// post-meeting pass — never one global setting.
+/// A speech-to-text engine. `ParakeetEngine` (FluidAudio, ANE) and
+/// `SpeechAnalyzerLiveEngine` (Apple Speech) implement it.
 public protocol TranscriptionEngine: Sendable {
     var descriptor: EngineDescriptor { get }
     func transcribe(

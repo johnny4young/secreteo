@@ -103,9 +103,8 @@ public enum DictationCleanCommands {
             }
             let prefix = buildReplacementPrefix(
                 afterEnd: &afterEnd, in: text, hadCapitalStart: hadCapitalStart, leadingInverter: leadingInverter)
-            text.replaceSubrange(clauseStart..<afterEnd, with: prefix)
+            replace(clauseStart..<afterEnd, with: prefix, in: &text, shifting: &exclusions)
             // Re-scan from clauseStart so chained "scratch that, scratch that" fires cleanly.
-            exclusions = []
             repeatedAfterCollapseAt = (clauseStart, hadCapitalStart, leadingInverter)
             searchStart = clauseStart
         }
@@ -157,15 +156,7 @@ public enum DictationCleanCommands {
             if exclusions.contains(where: { $0.overlaps(range) }) { continue }
             if hasDeterminerBefore(range.lowerBound, in: output) { continue }
             let replacementRange = punctuationSpan(for: range, kind: kind, in: output)
-            let editStart = replacementRange.lowerBound.utf16Offset(in: output)
-            let editEnd = replacementRange.upperBound.utf16Offset(in: output)
-            let offsets = exclusions.map {
-                ($0.lowerBound.utf16Offset(in: output), $0.upperBound.utf16Offset(in: output))
-            }
-            output.replaceSubrange(replacementRange, with: symbol)
-            exclusions = shiftOffsets(
-                offsets, editStart: editStart, editEnd: editEnd,
-                delta: symbol.utf16.count - (editEnd - editStart), in: output)
+            replace(replacementRange, with: symbol, in: &output, shifting: &exclusions)
         }
         return output
     }
@@ -364,6 +355,8 @@ public enum DictationCleanCommands {
         return token.count == 2 && token.first?.isLetter == true
     }
 
+    /// Moves ranges from the raw text onto its precomposed form. Bytes are compared, not characters:
+    /// decomposed and precomposed accents are equal as strings but not as indices.
     static func mapRanges(
         _ ranges: [Range<String.Index>], from rawText: String, to normalized: String
     ) -> [Range<String.Index>] {
@@ -380,6 +373,23 @@ public enum DictationCleanCommands {
         }
     }
 
+    /// Applies one edit and moves the exclusions with it, so a protected trigger later in the text stays protected.
+    private static func replace(
+        _ range: Range<String.Index>, with replacement: String,
+        in text: inout String, shifting exclusions: inout [Range<String.Index>]
+    ) {
+        let editStart = range.lowerBound.utf16Offset(in: text)
+        let editEnd = range.upperBound.utf16Offset(in: text)
+        let offsets = exclusions.map {
+            ($0.lowerBound.utf16Offset(in: text), $0.upperBound.utf16Offset(in: text))
+        }
+        text.replaceSubrange(range, with: replacement)
+        exclusions = shiftOffsets(
+            offsets, editStart: editStart, editEnd: editEnd,
+            delta: replacement.utf16.count - (editEnd - editStart), in: text)
+    }
+
+    /// Offsets after the edit move by `delta`; ones inside it are dropped because their text is gone.
     static func shiftOffsets(
         _ offsets: [(Int, Int)], editStart: Int, editEnd: Int, delta: Int, in text: String
     ) -> [Range<String.Index>] {

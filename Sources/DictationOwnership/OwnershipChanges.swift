@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import notify
 
-/// Fixed by the spec. Only tests shorten them.
+/// The change deadline is fixed by the spec; the two poll intervals are this implementation's. Only tests shorten them.
 public struct OwnershipTimings: Sendable {
     public static let standard = OwnershipTimings(
         changeDeadline: .seconds(10), capturePoll: .milliseconds(10), armRetry: .milliseconds(50))

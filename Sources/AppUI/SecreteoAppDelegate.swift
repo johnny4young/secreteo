@@ -71,11 +71,8 @@ public final class SecreteoAppDelegate: NSObject, NSApplicationDelegate {
         guard takeInstanceLock() else { return }
 
         #if !DEBUG
-            if !options.usesTemporaryStore,
-               ApplicationMover.offerIfNeeded(releaseInstanceLock: { instanceLock?.release() }) {
-                NSApp.terminate(nil)
-                return
-            }
+            // The mover quits this copy once the installed one is launching.
+            if ApplicationMover.offerIfNeeded(releaseInstanceLock: { instanceLock?.release() }) { return }
         #endif
 
         ProcessInfo.processInfo.disableAutomaticTermination("Secreteo stays resident in the menu bar")

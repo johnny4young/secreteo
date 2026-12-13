@@ -5,7 +5,6 @@ struct DictationOutcomeCard<Actions: View>: View {
     let face: SecreteoGlyphFace
     let title: String
     let reason: String
-    var notice: String?
     let words: String
     let titleIdentifier: String
     let reasonIdentifier: String
@@ -30,15 +29,6 @@ struct DictationOutcomeCard<Actions: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let notice {
-                Text(notice)
-                    .font(.system(size: 11))
-                    .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
-                    .accessibilityIdentifier("dictation-panel-polish-notice")
             }
             if !words.isEmpty {
                 DictationOutcomeWords(text: words, identifier: textIdentifier)

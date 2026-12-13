@@ -29,6 +29,21 @@ final class DictationTextRulesTests: XCTestCase {
             "summer at the museum was vehemente")
     }
 
+    func testFillerRemovalKeepsAcronymsCompoundsAndTagQuestions() {
+        let kept = [
+            "She is in the ER right now.",
+            "Uh-huh, I agree.",
+            "Qu\u{E9} bonito, \u{BF}eh?",
+            "That works, eh?"
+        ]
+        for text in kept {
+            XCTAssertEqual(DictationTextRules.apply(text, replacements: [], removeFillers: true), text)
+        }
+        XCTAssertEqual(
+            DictationTextRules.apply("Er, hello. Um, again", replacements: [], removeFillers: true),
+            "hello. again", "a capitalized filler still goes")
+    }
+
     func testFillerFilterOffLeavesTextVerbatim() {
         XCTAssertEqual(
             DictationTextRules.apply(

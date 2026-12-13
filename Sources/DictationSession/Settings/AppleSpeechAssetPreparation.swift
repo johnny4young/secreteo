@@ -46,7 +46,9 @@ final class AppleSpeechAssetPreparation {
     private(set) var missingLanguages: [String] = []
     private(set) var preparingLanguage: String?
     private(set) var failedLanguage: String?
+    /// Ends an install that `clear` or a newer `prepare` replaced.
     @ObservationIgnored private var generation = 0
+    /// Only drops an older readiness read.
     @ObservationIgnored private var refreshToken = 0
     @ObservationIgnored private var installTask: Task<Void, Never>?
 

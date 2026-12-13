@@ -397,7 +397,7 @@ enum TextInserter {
                 var length = 0
                 let status = UCKeyTranslate(
                     layout, candidate, UInt16(kUCKeyActionDisplay), 0,
-                    UInt32(LMGetKbdType()), UInt32(kUCKeyTranslateNoDeadKeysBit),
+                    UInt32(LMGetKbdType()), UInt32(kUCKeyTranslateNoDeadKeysMask),
                     &deadKeyState, chars.count, &length, &chars)
                 guard status == noErr, length > 0,
                     let scalar = UnicodeScalar(chars[0])

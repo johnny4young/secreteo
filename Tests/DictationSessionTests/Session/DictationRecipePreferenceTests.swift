@@ -1,6 +1,7 @@
 import AppKit
 import DictationKit
 import Foundation
+import os
 import Testing
 
 @testable import DictationSession
@@ -8,9 +9,18 @@ import Testing
 /// Reads defaults, so it shares the guard of the suites that write the process-wide argument domain.
 @Suite(.serialized, .exclusiveArgumentDomain)
 @MainActor
-struct DictationRecipePreferenceTests {
+final class DictationRecipePreferenceTests {
+    private let suites = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    // Stored preferences would otherwise stay behind as plists in the real Preferences folder.
+    deinit {
+        for suite in suites.withLock({ $0 }) { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    }
+
     private func defaults(_ values: [String: Any]) -> UserDefaults {
-        let defaults = UserDefaults(suiteName: "dictation-recipes-\(UUID().uuidString)")!
+        let suite = "dictation-recipes-\(UUID().uuidString)"
+        suites.withLock { $0.append(suite) }
+        let defaults = UserDefaults(suiteName: suite)!
         for (key, value) in values { defaults.set(value, forKey: key) }
         return defaults
     }

@@ -74,9 +74,7 @@ public struct DictationSettingsHost: ViewModifier {
             }
             // The Settings window is reused, and either app may have changed a value since.
             .onAppear { dictation.refreshPortavozImport() }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-                dictation.refreshPortavozImport()
-            }
+            .onChange(of: dictation.settingsActivations) { dictation.refreshPortavozImport() }
             .onChange(of: dictation.preferenceRevision) { dictation.refreshPortavozImport() }
     }
 }
@@ -105,7 +103,7 @@ public struct DictationPortavozImportRow: View {
 struct DictationTextTab: View {
     let dictation: DictationFeature
     @State private var dictionaryStatus: String?
-    @State private var dictionaryStatusRevision: Int?
+    @State private var dictionaryStatusContent: [String]?
     @State private var isTransferringDictionary = false
 
     var body: some View {
@@ -129,7 +127,7 @@ struct DictationTextTab: View {
         }
         SettingsEyebrow(Text("Vocabulary"))
         SettingsCard {
-            DictationVocabularyEditor(stored: dictation.preference("customVocabulary", default: ""))
+            DictationVocabularyEditor(stored: dictation.preference(DictationController.vocabularyKey, default: ""))
             SettingsSwitch(
                 Text("Use Words From Active Window"),
                 identifier: "settings-dictation-screen-vocabulary",
@@ -158,10 +156,11 @@ struct DictationTextTab: View {
                     .accessibilityIdentifier("settings-dictation-dictionary-status")
             }
         }
-        .onChange(of: dictation.preferenceRevision) { _, newValue in
-            if dictionaryStatus != nil, newValue != dictionaryStatusRevision {
+        // Tied to the dictionary itself: the revision also moves on every other defaults write.
+        .onChange(of: dictionaryContent) { _, content in
+            if dictionaryStatus != nil, content != dictionaryStatusContent {
                 dictionaryStatus = nil
-                dictionaryStatusRevision = nil
+                dictionaryStatusContent = nil
             }
         }
         SettingsCard {
@@ -180,6 +179,12 @@ struct DictationTextTab: View {
         }
     }
 
+    private var dictionaryContent: [String] {
+        [DictationController.vocabularyKey, DictationController.replacementsKey].map {
+            dictation.preference($0, default: "").wrappedValue
+        }
+    }
+
     private func runDictionaryTransfer(_ operation: @escaping @MainActor () async -> String?) {
         guard !isTransferringDictionary else { return }
         isTransferringDictionary = true
@@ -187,7 +192,7 @@ struct DictationTextTab: View {
             defer { isTransferringDictionary = false }
             let status = await operation()
             if let status {
-                dictionaryStatusRevision = dictation.preferenceRevision
+                dictionaryStatusContent = dictionaryContent
                 dictionaryStatus = status
             }
         }

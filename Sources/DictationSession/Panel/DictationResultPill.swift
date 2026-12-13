@@ -33,7 +33,7 @@ struct DictationResultPill: View {
             guard fades else { return }
             try? await Task.sleep(for: DictationPanelLayout.resultHold)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.2)) { faded = true }
+            withAnimation(.easeIn(duration: DictationPanelLayout.resultFadeSeconds)) { faded = true }
         }
     }
 

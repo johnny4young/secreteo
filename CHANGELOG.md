@@ -4,6 +4,11 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🩹 **Clean mode keeps real words**: removing fillers no longer deletes `ER`, `uh-huh` or a closing `¿eh?`, and a replacement trigger stays protected after an earlier “scratch that”.
+- 📋 **Paste Last keeps Paste Without Polish**: pasting or reinserting the same dictation again no longer drops its original text.
+- ⏱️ **Auto-stop survives a device change**: switching microphone or headphones mid-dictation no longer counts the gap as the pause that ends it.
+- 🧰 **Settings, history and Rewrite fixes**: the dictionary import message stays visible, a shortcut recorder stops listening when its window closes, a history row that retention already removed can be cleared from the list, the Rewrite card no longer says Copied for a new preview, the stats tooltip names the weekday, and moving Secreteo to Applications relaunches reliably.
+- 🔌 **MCP argument errors**: `list_dictations` reports a wrongly typed argument instead of silently returning the first page.
 - 🌐 **Website profiles inside browsers**: Application Profiles in Settings › Text now support per-domain rules for browsers via **Add Website…**—automatically seeding presets like `github.com` / `linear.app` → Code, `mail.google.com` → Polish (Formal), and `app.slack.com` → Clean when the browser exposes the active page URL over Accessibility (falling back to the browser's app profile otherwise), without requesting Apple Events permission or storing URL paths.
 - 🪟 **Active-window vocabulary**: turning on **Use Words From Active Window** in Settings › Text › Vocabulary reads up to 24 technical identifiers, acronyms, and proper names from the focused window's titles, headings, tabs, buttons, links and short labels into session-only memory (skipping password fields, editable text and web page content) to guide Clean and Polish without saving or logging screen text.
 - 🎯 **Higher accuracy on release without losing live streaming**: Parakeet and Parakeet Ultra keep streaming words live in the capsule while you speak and run a fast in-memory full-turn pass when you release the trigger (up to 45 seconds), while 8 GB Macs now default to standard Parakeet alongside Lightweight memory.

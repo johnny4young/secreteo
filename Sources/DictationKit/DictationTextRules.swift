@@ -16,8 +16,7 @@ public struct DictationReplacement: Codable, Equatable, Sendable {
 
 /// The deterministic tier of the dictation dictionary: explicit trigger rules,
 /// filler removal, spoken layout/domain commands, and personal vocabulary
-/// normalization. Runs AFTER transcription on the final text only — never on
-/// meeting transcripts, which must stay verbatim records.
+/// normalization. Runs AFTER transcription, on the final text only.
 public enum DictationTextRules {
     /// Non-lexical hesitation fillers in the two supported dictation
     /// languages. Deliberately conservative: every entry is meaningless in
@@ -103,15 +102,20 @@ public enum DictationTextRules {
 
     /// Any user trigger inside a phrase, as whole words, keeps that phrase literal.
     static func claims(_ triggers: [String]) -> (String) -> Bool {
-        { phrase in
-            triggers.contains { trigger in
-                let trimmed = trigger.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.isEmpty else { return false }
-                let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: trimmed)
-                    + "(?![\\p{L}\\p{N}])"
-                return phrase.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
-            }
+        let trimmed = triggers.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        // One expression for every trigger: compiling one per trigger and phrase overflows the regex cache.
+        guard let expression = wholeWordExpression(for: trimmed) else { return { _ in false } }
+        return { phrase in
+            expression.firstMatch(in: phrase, range: NSRange(phrase.startIndex..., in: phrase)) != nil
         }
+    }
+
+    /// Any of `phrases` as whole words, case-insensitive; nil when there are none.
+    static func wholeWordExpression(for phrases: [String]) -> NSRegularExpression? {
+        guard !phrases.isEmpty else { return nil }
+        let alternatives = phrases.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        return try? NSRegularExpression(
+            pattern: "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
     }
 
     /// Removes standalone fillers plus one trailing comma/semicolon each
@@ -119,10 +123,13 @@ public enum DictationTextRules {
     /// and no space left hanging before closing punctuation ("hello um."
     /// → "hello.").
     static func strippingFillers(_ text: String) -> String {
+        // Lowercase or capitalized only, so "ER" stays; a hyphen or a question keeps
+        // the word too ("uh-huh", "\u{BF}eh?").
         let alternation = fillers.sorted { $0.count > $1.count }
+            .map { "[\($0.prefix(1).uppercased())\($0.prefix(1))]\($0.dropFirst())" }
             .joined(separator: "|")
         let pattern =
-            "(?i)(?<![\\p{L}\\p{N}])(?:\(alternation))(?![\\p{L}\\p{N}])[,;]?\\s*"
+            "(?<![\\p{L}\\p{N}\u{BF}-])(?:\(alternation))(?![\\p{L}\\p{N}-]|[ \\t]*\\?)[,;]?\\s*"
         var result = text.replacingOccurrences(
             of: pattern, with: "", options: [.regularExpression])
         result = result.replacingOccurrences(
@@ -141,16 +148,7 @@ public enum DictationTextRules {
     ) -> String {
         let ordered = canonical(replacements)
             .sorted { $0.trigger.count > $1.trigger.count }
-        guard !ordered.isEmpty else { return text }
-
-        let alternatives = ordered
-            .map { NSRegularExpression.escapedPattern(for: $0.trigger) }
-            .joined(separator: "|")
-        let pattern =
-            "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
-        guard let expression = try? NSRegularExpression(
-            pattern: pattern, options: [.caseInsensitive])
-        else { return text }
+        guard let expression = wholeWordExpression(for: ordered.map(\.trigger)) else { return text }
 
         let source = text as NSString
         let result = NSMutableString(string: text)
@@ -175,13 +173,7 @@ public enum DictationTextRules {
         for replacements: [DictationReplacement], in text: String
     ) -> [Range<String.Index>] {
         let ordered = canonical(replacements).sorted { $0.trigger.count > $1.trigger.count }
-        guard !ordered.isEmpty, !text.isEmpty else { return [] }
-        let alternatives = ordered
-            .map { NSRegularExpression.escapedPattern(for: $0.trigger) }
-            .joined(separator: "|")
-        let pattern = "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
-        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-        else { return [] }
+        guard !text.isEmpty, let expression = wholeWordExpression(for: ordered.map(\.trigger)) else { return [] }
         return expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text) }
     }

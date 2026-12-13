@@ -59,6 +59,7 @@ extension DictationStore {
                 let ranking = DictationHybridSearch.semanticRanking(query: meaning.vector, candidates: candidates)
                 meaningIDs = try Self.meaningOnly(in: database, ranking: ranking, wordFilter: filtered)
             }
+            // Word matches fill the page first; meaning-only matches take what is left of it.
             let end = start > Int.max - size ? Int.max : start + size
             let meaningStart = max(start, wordTotal) - wordTotal
             let meaningEnd = min(end - wordTotal, meaningIDs.count)

@@ -105,7 +105,7 @@ enum DictationCompactIndicator {
         return origin
     }
 
-    /// The trailing part of the capsule and the cards, where Cancel, Close and Discard sit.
+    /// The trailing part of the capsule, where Cancel sits; a card that replaces the glyph keeps the same clearance.
     static let trailingControls: CGFloat = 120
 
     /// One button for VoiceOver: the app, the state and the time when it shows.

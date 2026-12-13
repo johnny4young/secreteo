@@ -17,6 +17,7 @@ enum DictationPanelTranscript {
         let full = confirmed + joined
         guard limit > 0, full.count > limit else { return Visible(confirmed: confirmed, partial: joined) }
         var start = full.index(full.endIndex, offsetBy: -limit)
+        // Cut at a word boundary only while half the window survives; one very long word is cut mid-word.
         if let space = full[start...].firstIndex(where: \.isWhitespace),
            full.distance(from: space, to: full.endIndex) > limit / 2 {
             start = full.index(after: space)

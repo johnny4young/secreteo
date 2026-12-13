@@ -13,7 +13,8 @@ enum DictationPanelLayout {
     static let wordsMaxHeight: CGFloat = 118
     /// The pill holds, then fades just before the controller closes the panel.
     static let resultContraction: TimeInterval = 0.32
-    static let resultFade: Duration = .milliseconds(200)
+    static let resultFadeSeconds: TimeInterval = 0.2
+    static let resultFade: Duration = .seconds(resultFadeSeconds)
     @MainActor static var resultHold: Duration { DictationController.resultFeedbackDuration - resultFade }
 
     /// A notice to read or a correction to answer keeps the panel open longer, and the pill with it.

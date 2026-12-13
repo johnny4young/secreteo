@@ -143,10 +143,6 @@ struct DictationSessionDependencies {
         }
     }
 
-    func transcriptionHints(languageOverride: DictationLanguageChoice? = nil) -> TranscriptionHints {
-        transcriptionHints(language: resolvedLanguage(languageOverride: languageOverride))
-    }
-
     func transcriptionHints(language: String?) -> TranscriptionHints {
         TranscriptionHints(
             language: language,

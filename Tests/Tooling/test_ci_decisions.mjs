@@ -47,10 +47,10 @@ test('delivery and triggers select the signed lane', () => {
 });
 test('ci machinery runs every lane', () => {
   for (const path of ['.github/workflows/ci.yml', 'scripts/ci_changes.mjs', 'scripts/ci_gate.mjs',
-    'scripts/ci_changes.py', 'scripts/ci_gate.py', 'scripts/ci_reuse_gate.py', 'scripts/ci_reuse_gate.mjs']) assert.deepEqual(classify([path]), all, path);
+    'scripts/ci_reuse_gate.mjs']) assert.deepEqual(classify([path]), all, path);
 });
 test('packaging selects the release dry run', () => {
-  for (const path of ['scripts/package-release.sh', 'project.yml', 'Apps/Secreteo/SparkleUpdater.swift',
+  for (const path of ['scripts/package-release.sh', 'project.yml', 'scripts/install-ci-xcodegen.sh', 'Apps/Secreteo/SparkleUpdater.swift',
     'Sources/DictationSession/DictationFeature+UpdateDryRun.swift']) {
     assert.equal(classify([path]).release, true, path);
   }
