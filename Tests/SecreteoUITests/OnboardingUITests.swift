@@ -46,6 +46,7 @@ final class OnboardingUITests: SecreteoUITestCase {
         XCTAssertEqual(app.control(withIdentifier: "onboarding-progress").label, Self.stepLabel(2))
         let prepare = app.control(withIdentifier: "onboarding-model-prepare")
         XCTAssertTrue(prepare.waitForStableFrame(timeout: 5))
+        XCTAssertTrue(renderedText(of: prepare).contains("Download Speech Model"))
         XCTAssertTrue(app.control(withIdentifier: "onboarding-model-speech-status").exists)
         XCTAssertTrue(app.control(withIdentifier: "onboarding-model-detector-status").exists)
         prepare.click()
@@ -96,6 +97,7 @@ final class OnboardingUITests: SecreteoUITestCase {
         app.control(withIdentifier: "onboarding-continue").click()
         let prepare = app.control(withIdentifier: "onboarding-model-prepare")
         XCTAssertTrue(prepare.waitForStableFrame(timeout: 5))
+        XCTAssertTrue(renderedText(of: prepare).contains("Download Speech Model"))
         prepare.click()
 
         let failure = app.control(withIdentifier: "onboarding-model-error")

@@ -33,7 +33,7 @@ struct OnboardingModelStep: View {
         case .idle:
             Button(action: prepare) {
                 OnboardingModelCapsule(face: .ready, fraction: 0) {
-                    // Nothing to fetch when the models are already on this Mac.
+                    // Names the speech download when that model is still missing.
                     dictation.speechModelIsRequired && !dictation.speechModelIsInstalled
                         ? Text("Download Speech Model") : Text("Prepare")
                 }
