@@ -47,7 +47,7 @@ public struct MenuContentView: View {
         .background(SecreteoDesign.windowBackground)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-content")
-        .tint(SecreteoDesign.accent)
+        .tint(SecreteoDesign.tint)
     }
 }
 

@@ -32,7 +32,7 @@ public enum SettingsMetrics {
     static let cardRadius: CGFloat = 11
 }
 
-/// Icon over label; the selected tab gets a copper wash.
+/// Icon over label; the selected tab gets an ink wash.
 public struct SettingsTabBar: View {
     let tabs: [SettingsTab]
     @Binding var selection: SettingsTab
@@ -361,13 +361,14 @@ struct SettingsFlow: Layout {
     }
 }
 
-/// A text action in the accent colour, for a fix or an edit inside a row.
+/// A text action inside a row, for a fix or an edit. Underlined, since ink alone reads as a label.
 struct SettingsLinkStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .fontWeight(.semibold)
+            .underline()
             .foregroundStyle(SecreteoDesign.accent)
             .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
             .contentShape(Rectangle())
@@ -382,6 +383,7 @@ struct SettingsStepStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .fontWeight(.semibold)
+            .underline(!isNext)
             .foregroundStyle(isNext ? SecreteoDesign.onAccent : SecreteoDesign.accent)
             .padding(.horizontal, isNext ? 9 : 0)
             .padding(.vertical, isNext ? 3 : 0)

@@ -38,7 +38,7 @@ final class OnboardingWindowController {
                 dictation: dictation,
                 practiceShown: { [weak self] in self?.practiceShown($0) },
                 onFinish: { [weak self] in self?.window?.close() })
-            let hosting = NSHostingController(rootView: view.tint(SecreteoDesign.accent))
+            let hosting = NSHostingController(rootView: view.tint(SecreteoDesign.tint))
             // The progress sits beside the window's buttons, in the title bar.
             hosting.safeAreaRegions = []
             let created = NSWindow(contentViewController: hosting)

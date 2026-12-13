@@ -232,7 +232,7 @@ struct DictationHistoryRow: View {
     }
 }
 
-/// An icon on a quiet row; the board's labelled copper pill on a row that was not delivered.
+/// An icon on a quiet row; the board's labelled ink pill on a row that was not delivered.
 private struct DictationHistoryCopyStyle: LabelStyle {
     let showsTitle: Bool
 

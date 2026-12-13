@@ -102,7 +102,7 @@ struct DictationMenuToday: View {
                         .foregroundStyle(SecreteoDesign.text)
                     Text(today.words == 1 ? L10n.text("word") : L10n.text("words"))
                         .font(.secreteoSerif(20, italic: true))
-                        .foregroundStyle(SecreteoDesign.accent)
+                        .foregroundStyle(SecreteoDesign.secondaryText)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("menu-today-words")
@@ -124,7 +124,7 @@ struct DictationMenuToday: View {
         return HStack(alignment: .bottom, spacing: 5) {
             ForEach(Array(heights.enumerated()), id: \.offset) { index, height in
                 RoundedRectangle(cornerRadius: 2.5)
-                    .fill(index == heights.count - 1 ? SecreteoDesign.amber : SecreteoDesign.accent.opacity(0.65))
+                    .fill(index == heights.count - 1 ? SecreteoDesign.amber : SecreteoPalette.dayBar.color)
                     .frame(width: 8, height: max(3, 36 * height))
             }
         }
