@@ -19,6 +19,7 @@ final class DictationMicrophoneReadiness {
     private var accepting = true
     private var deadlineTask: Task<Void, Never>?
     private let now: () -> Date
+    private let frameLag: (ContinuousClock.Instant) -> Duration
     private let onReady: () -> Void
     private let onFailure: (Failure) -> Void
 
@@ -50,8 +51,13 @@ final class DictationMicrophoneReadiness {
         return nil
     }
 
-    init(now: @escaping () -> Date, onReady: @escaping () -> Void, onFailure: @escaping (Failure) -> Void) {
+    init(
+        now: @escaping () -> Date,
+        frameLag: @escaping (ContinuousClock.Instant) -> Duration = { $0.duration(to: .now) },
+        onReady: @escaping () -> Void, onFailure: @escaping (Failure) -> Void
+    ) {
         self.now = now
+        self.frameLag = frameLag
         self.onReady = onReady
         self.onFailure = onFailure
     }
@@ -74,7 +80,7 @@ final class DictationMicrophoneReadiness {
         guard accepting else { return false }
         if firstFrameAt == nil {
             // A main-actor stall before admission must not shorten the minimum capture.
-            let lag = arrivedAt.duration(to: .now).components
+            let lag = frameLag(arrivedAt).components
             firstFrameAt = now().addingTimeInterval(-(Double(lag.seconds) + Double(lag.attoseconds) * 1e-18))
             deadlineTask?.cancel()
             deadlineTask = nil
