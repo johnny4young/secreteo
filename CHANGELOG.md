@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ⌨️ **Paste and copy on custom keyboard layouts**: `⌘V` and `⌘C` now read the active keyboard layout's Command modifier table directly instead of a hardcoded layout list, fixing delivery on custom layouts that keep shortcuts on QWERTY positions (such as Command-QWERTY and Ukelele bundles).
 - 🗂️ **Settings › Text in four groups**: Text Mode and editing, Application Profiles, Vocabulary, and Text Replacements with **Learn From Your Corrections** and Dictionary Backup beside them.
 - 👋 **Clearer first run**: setup's first step ends in one **Turn On Dictation** button, the 🌐 key fix is a row beside the permissions, and the model step says **Download Speech Model** when there is something to download.
 - 🩹 **Clean mode keeps real words**: removing fillers no longer deletes `ER`, `uh-huh` or a closing `¿eh?`, and a replacement trigger stays protected after an earlier “scratch that”.
