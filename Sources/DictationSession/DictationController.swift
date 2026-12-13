@@ -612,7 +612,8 @@ private extension DictationController {
         id: UUID, dependencies: DictationSessionDependencies,
         measurement: DictationSessionMeasurementRecorder?
     ) -> DictationMicrophoneReadiness {
-        let readiness = DictationMicrophoneReadiness(now: dependencies.now, onReady: { [weak self] in
+        let lag = dependencies.frameLag
+        let readiness = DictationMicrophoneReadiness(now: dependencies.now, frameLag: lag, onReady: { [weak self] in
             guard let self, activeSessionID == id, phase == .preparing else { return }
             phase = .listening
         }, onFailure: { [weak self] failure in

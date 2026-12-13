@@ -57,7 +57,7 @@ public enum SecreteoPalette {
     public static let dayBar = SecreteoColor(light: 0x6E665E, dark: 0xA89D91)
     public static let emptyBar = SecreteoColor(light: 0x948B82, dark: 0x6F675F)
     /// Amber deep enough to read as a mark on a white card.
-    public static let todayBar = SecreteoColor(light: 0xC27F00, dark: 0xF4B63C)
+    public static let amberMark = SecreteoColor(light: 0xC27F00, dark: 0xF4B63C)
     /// Fills for the parts of a whole, strongest first; the last is the rest.
     public static let shareRamp = [
         accent, SecreteoColor(light: 0x58514A, dark: 0xBFB4A8), SecreteoColor(light: 0x8F867C, dark: 0x8F857A),

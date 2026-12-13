@@ -61,6 +61,16 @@ public struct DictationMenuDashboard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Not offered mid-dictation, where it would throw away the words being spoken.
+            if dictation.menuState != .live {
+                Toggle(isOn: Binding(get: { dictation.isEnabled }, set: { dictation.setEnabled($0) })) {
+                    Text("Dictate Anywhere")
+                }
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .accessibilityIdentifier("menu-dictation-enabled")
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-state")
@@ -87,9 +97,26 @@ public struct DictationMenuDashboard: View {
             .accessibilityValue(triggers)
             .accessibilityIdentifier("menu-bar-dictate")
             if dictation.fnKeyConflicts {
-                Button("Set 🌐 Key to Do Nothing…") { dictation.openKeyboardSettings() }
-                    .buttonStyle(SettingsLinkStyle())
-                    .accessibilityIdentifier("menu-bar-fn-key-settings")
+                Button(action: dictation.openKeyboardSettings) {
+                    HStack(spacing: 8) {
+                        Text("Set 🌐 Key to Do Nothing…")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(SecreteoDesign.text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        Image(systemName: "arrow.up.forward")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(SecreteoDesign.tertiaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(SecreteoDesign.control, in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(DictationMenuPressStyle())
+                .accessibilityIdentifier("menu-bar-fn-key-settings")
             }
         case .standingBy:
             Button(action: dictation.takeOwnership) {
@@ -153,7 +180,23 @@ private struct DictationMenuCapsuleLabel: View {
     /// Set while a download runs; an inner nil is a download that has not reported bytes yet.
     var progress: Double??
 
+    /// How much of the triggers is spelled out; the action's name never gives way to them.
+    enum Hints: CaseIterable {
+        case words, keys, firstKey, none
+    }
+
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(Array(Hints.allCases.enumerated()), id: \.offset) { row(hints: $0.element) }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 46)
+        .background(DictationMenuStyle.capsule, in: Capsule())
+        .overlay { Capsule().strokeBorder(DictationMenuStyle.rim) }
+        .contentShape(Capsule())
+    }
+
+    private func row(hints: Hints) -> some View {
         HStack(spacing: 7) {
             if showsGlyph {
                 SecreteoGlyph(.listening, ink: SecreteoPalette.capsuleText.color)
@@ -165,12 +208,14 @@ private struct DictationMenuCapsuleLabel: View {
                 .lineLimit(1)
                 .padding(.leading, showsGlyph ? 3 : 0)
             Spacer(minLength: 4)
-            if let holdKey {
-                word(L10n.text("hold"))
+            if let holdKey, hints != .none {
+                if hints == .words { word(L10n.text("hold")) }
                 keyCap(holdKey, isHeld: true)
-                if shortcut != nil { word(L10n.text("or")) }
+                if shortcut != nil, hints == .words { word(L10n.text("or")) }
             }
-            if let shortcut { keyCap(shortcut, isHeld: false) }
+            if let shortcut, hints == .words || hints == .keys || (hints == .firstKey && holdKey == nil) {
+                keyCap(shortcut, isHeld: false)
+            }
             if let progress {
                 ProgressView(value: progress)
                     .controlSize(.small)
@@ -179,11 +224,6 @@ private struct DictationMenuCapsuleLabel: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 46)
-        .background(DictationMenuStyle.capsule, in: Capsule())
-        .overlay { Capsule().strokeBorder(DictationMenuStyle.rim) }
-        .contentShape(Capsule())
     }
 
     private func word(_ text: String) -> some View {

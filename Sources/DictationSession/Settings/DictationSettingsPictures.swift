@@ -32,7 +32,7 @@ struct DictationPauseDiagram: View {
                     control: CGPoint(x: x + 3.5, y: middle + (step.isMultiple(of: 2) ? -9 : 9)))
             }
             let round = StrokeStyle(lineWidth: 1.7, lineCap: .round)
-            context.stroke(wave, with: .color(SecreteoDesign.amber), style: round)
+            context.stroke(wave, with: .color(SecreteoPalette.amberMark.color), style: round)
             var silence = Path()
             silence.move(to: CGPoint(x: 42, y: middle))
             silence.addLine(to: CGPoint(x: size.width - 24, y: middle))
@@ -61,7 +61,7 @@ struct DictationMicrophoneMeter: View {
             ForEach(0..<Self.bars, id: \.self) { index in
                 let height = index < lit ? 4 + 12 * Self.shape[index % Self.shape.count] : 3
                 Capsule()
-                    .fill(index < lit ? SecreteoDesign.amber : SecreteoDesign.keyEdge)
+                    .fill(index < lit ? SecreteoPalette.amberMark.color : SecreteoDesign.keyEdge)
                     .frame(width: 2.5, height: height)
             }
         }
