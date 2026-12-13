@@ -26,19 +26,139 @@ final class MCPServerTests: XCTestCase {
         ])
     }
 
-    private func send(_ line: String) async -> [String: Any]? {
-        guard let response = await makeServer().handleLine(line) else { return nil }
+    private func send(_ line: String, to server: MCPServer? = nil) async -> [String: Any]? {
+        guard let response = await (server ?? makeServer()).handleLine(line) else { return nil }
         return try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any]
     }
 
     func testInitializeHandshake() async {
-        let response = await send(
-            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}"#)
-        let result = response?["result"] as? [String: Any]
-        XCTAssertEqual(result?["protocolVersion"] as? String, MCPServer.protocolVersion)
-        let info = result?["serverInfo"] as? [String: Any]
+        let server = makeServer()
+        let legacy = await send(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}"#, to: server)
+        let legacyResult = legacy?["result"] as? [String: Any]
+        XCTAssertEqual(legacyResult?["protocolVersion"] as? String, "2024-11-05")
+        let info = legacyResult?["serverInfo"] as? [String: Any]
         XCTAssertEqual(info?["name"] as? String, "secreteo")
-        XCTAssertNotNil((result?["capabilities"] as? [String: Any])?["tools"])
+        XCTAssertNotNil((legacyResult?["capabilities"] as? [String: Any])?["tools"])
+
+        let mid20250326 = await send(#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}"#, to: makeServer())
+        XCTAssertEqual((mid20250326?["result"] as? [String: Any])?["protocolVersion"] as? String, "2025-03-26")
+
+        let mid = await send(#"{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}"#, to: makeServer())
+        XCTAssertEqual((mid?["result"] as? [String: Any])?["protocolVersion"] as? String, "2025-06-18")
+
+        let between = await send(#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-05-01","capabilities":{}}}"#, to: makeServer())
+        XCTAssertEqual((between?["result"] as? [String: Any])?["protocolVersion"] as? String, "2025-03-26")
+
+        let unknown = await send(#"{"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{}}}"#, to: makeServer())
+        XCTAssertEqual((unknown?["result"] as? [String: Any])?["protocolVersion"] as? String, MCPServer.protocolVersion)
+    }
+
+    func testServerDiscoverAndMetaProtocolVersionValidation() async {
+        let server = MCPServer(instructions: "Read-only server.", tools: [
+            MCPTool.structured(
+                name: "echo",
+                title: "Echo Text",
+                description: "Echoes.",
+                inputSchema: #"{"type":"object"}"#,
+                outputSchema: #"{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}"#,
+                annotations: .readOnly,
+                handler: { _ in
+                    let data = try JSONSerialization.data(withJSONObject: ["ok": true])
+                    return MCPToolResult(text: "ok", structuredContentJSON: data)
+                })
+        ])
+        // Future _meta versions must not block discovery or handshake negotiation.
+        let discovered = await send(
+            #"{"jsonrpc":"2.0","id":10,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2099-01-01"}}}"#,
+            to: server)
+        let result = discovered?["result"] as? [String: Any]
+        XCTAssertEqual(result?["protocolVersions"] as? [String], MCPServer.supportedProtocolVersions)
+        XCTAssertEqual(result?["instructions"] as? String, "Read-only server.")
+        XCTAssertEqual((result?["serverInfo"] as? [String: Any])?["name"] as? String, "secreteo")
+
+        let handshakeWithFutureMeta = await send(
+            #"{"jsonrpc":"2.0","id":11,"method":"initialize","params":{"protocolVersion":"2024-11-05","_meta":{"io.modelcontextprotocol/protocolVersion":"2099-01-01"}}}"#,
+            to: server)
+        XCTAssertEqual((handshakeWithFutureMeta?["result"] as? [String: Any])?["protocolVersion"] as? String, "2024-11-05")
+
+        // Per-request _meta overrides the negotiated 2024-11-05 version for tools/list and tools/call.
+        let metaList = ((await send(
+            #"{"jsonrpc":"2.0","id":12,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#,
+            to: server))?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
+        XCTAssertEqual(metaList?.first?["title"] as? String, "Echo Text")
+        let metaCall = (await send(
+            #"{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"echo","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#,
+            to: server))?["result"] as? [String: Any]
+        XCTAssertEqual((metaCall?["structuredContent"] as? [String: Any])?["ok"] as? Bool, true)
+
+        let unsupportedMeta = await send(
+            #"{"jsonrpc":"2.0","id":14,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2099-01-01"}}}"#,
+            to: server)
+        let error = unsupportedMeta?["error"] as? [String: Any]
+        XCTAssertEqual(error?["code"] as? Int, -32022)
+        let errorData = error?["data"] as? [String: Any]
+        XCTAssertEqual(errorData?["supported"] as? [String], MCPServer.supportedProtocolVersions)
+        XCTAssertEqual(errorData?["requested"] as? String, "2099-01-01")
+    }
+
+    func testRichToolMetadataAndStructuredContentRespectNegotiatedVersion() async {
+        let server = MCPServer(tools: [
+            MCPTool.structured(
+                name: "echo",
+                title: "Echo Text",
+                description: "Echoes the input back.",
+                inputSchema: #"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#,
+                outputSchema: #"{"type":"object","properties":{"echoed":{"type":"string"}},"required":["echoed"]}"#,
+                annotations: .readOnly,
+                handler: { data in
+                    struct Args: Decodable { var text: String }
+                    let text = try JSONDecoder().decode(Args.self, from: data).text
+                    let structured = try JSONSerialization.data(withJSONObject: ["echoed": text])
+                    return MCPToolResult(text: "echo: \(text)", structuredContentJSON: structured)
+                }),
+            MCPTool(
+                name: "broken_structured",
+                title: "Broken",
+                description: "Declares outputSchema but returns no structured content.",
+                inputSchema: #"{"type":"object"}"#,
+                outputSchema: #"{"type":"object"}"#,
+                handler: { _ in "text only" })
+        ])
+
+        // 2024-11-05 omits annotations, title, outputSchema, and structuredContent.
+        _ = await send(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#, to: server)
+        let legacyTools = ((await send(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, to: server))?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
+        XCTAssertNil(legacyTools?.first?["annotations"])
+        XCTAssertNil(legacyTools?.first?["title"])
+        XCTAssertNil(legacyTools?.first?["outputSchema"])
+        let legacyCall = (await send(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hi"}}}"#, to: server))?["result"] as? [String: Any]
+        XCTAssertNil(legacyCall?["structuredContent"])
+
+        // 2025-03-26 exposes annotations but omits title, outputSchema, and structuredContent.
+        _ = await send(#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#, to: server)
+        let marchTools = ((await send(#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#, to: server))?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
+        XCTAssertEqual((marchTools?.first?["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool, true)
+        XCTAssertNil(marchTools?.first?["title"])
+        XCTAssertNil(marchTools?.first?["outputSchema"])
+        let marchCall = (await send(#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hi"}}}"#, to: server))?["result"] as? [String: Any]
+        XCTAssertNil(marchCall?["structuredContent"])
+
+        // 2025-06-18+ publishes annotations, title, outputSchema, and structuredContent alongside text.
+        _ = await send(#"{"jsonrpc":"2.0","id":7,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#, to: server)
+        let modernTools = ((await send(#"{"jsonrpc":"2.0","id":8,"method":"tools/list"}"#, to: server))?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
+        let annotations = modernTools?.first?["annotations"] as? [String: Any]
+        XCTAssertEqual(modernTools?.first?["title"] as? String, "Echo Text")
+        XCTAssertEqual(annotations?["readOnlyHint"] as? Bool, true)
+        XCTAssertEqual(annotations?["destructiveHint"] as? Bool, false)
+        XCTAssertEqual(annotations?["idempotentHint"] as? Bool, true)
+        XCTAssertEqual(annotations?["openWorldHint"] as? Bool, false)
+        XCTAssertNotNil(modernTools?.first?["outputSchema"])
+        let modernCall = (await send(#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hi"}}}"#, to: server))?["result"] as? [String: Any]
+        XCTAssertEqual((modernCall?["structuredContent"] as? [String: Any])?["echoed"] as? String, "hi")
+
+        // A tool declaring outputSchema that fails to return structuredContent surfaces isError on >= 2025-06-18.
+        let brokenCall = (await send(#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"broken_structured","arguments":{}}}"#, to: server))?["result"] as? [String: Any]
+        XCTAssertEqual(brokenCall?["isError"] as? Bool, true)
     }
 
     func testInitializeCarriesInstructionsOnlyWhenProvided() async {

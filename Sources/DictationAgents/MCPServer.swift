@@ -1,43 +1,155 @@
 import Foundation
+import os
+
+/// Optional behavioral hints exposed to MCP clients (protocol revisions >= 2025-03-26).
+public struct MCPToolAnnotations: Sendable, Equatable {
+    public let title: String?
+    public let readOnlyHint: Bool?
+    public let destructiveHint: Bool?
+    public let idempotentHint: Bool?
+    public let openWorldHint: Bool?
+
+    public init(
+        title: String? = nil,
+        readOnlyHint: Bool? = nil,
+        destructiveHint: Bool? = nil,
+        idempotentHint: Bool? = nil,
+        openWorldHint: Bool? = nil
+    ) {
+        self.title = title
+        self.readOnlyHint = readOnlyHint
+        self.destructiveHint = destructiveHint
+        self.idempotentHint = idempotentHint
+        self.openWorldHint = openWorldHint
+    }
+
+    public static let readOnly = Self(
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+    )
+
+    fileprivate var dictionary: [String: Any] {
+        var result: [String: Any] = [:]
+        if let title { result["title"] = title }
+        if let readOnlyHint { result["readOnlyHint"] = readOnlyHint }
+        if let destructiveHint { result["destructiveHint"] = destructiveHint }
+        if let idempotentHint { result["idempotentHint"] = idempotentHint }
+        if let openWorldHint { result["openWorldHint"] = openWorldHint }
+        return result
+    }
+}
+
+/// Output of one MCP tool invocation: the human-readable text block plus optional
+/// JSON-encoded `structuredContent` for clients that negotiate modern protocol versions.
+public struct MCPToolResult: Sendable, Equatable {
+    public let text: String
+    /// Raw JSON object data for `structuredContent` (must decode to a JSON object).
+    public let structuredContentJSON: Data?
+
+    public init(text: String, structuredContentJSON: Data? = nil) {
+        self.text = text
+        self.structuredContentJSON = structuredContentJSON
+    }
+}
 
 /// One tool exposed over MCP. The handler receives the raw `arguments`
-/// JSON and returns the text content of the result — tools decode their
-/// own arguments with small Codable structs, keeping this layer free of
-/// any storage knowledge (the CLI/app assemble the toolbox).
+/// JSON and returns the result — tools decode their own arguments with
+/// small Codable structs, keeping this layer free of any storage knowledge.
 public struct MCPTool: Sendable {
     public let name: String
+    public let title: String?
     public let description: String
     /// JSON Schema for the arguments, as a raw JSON string.
     public let inputSchema: String
+    /// Optional JSON Schema for `structuredContent`, as a raw JSON string.
+    public let outputSchema: String?
+    public let annotations: MCPToolAnnotations?
     public let handler: @Sendable (Data) async throws -> String
+    public let resultHandler: @Sendable (Data) async throws -> MCPToolResult
 
     public init(
         name: String,
+        title: String? = nil,
         description: String,
         inputSchema: String,
+        outputSchema: String? = nil,
+        annotations: MCPToolAnnotations? = nil,
         handler: @escaping @Sendable (Data) async throws -> String
     ) {
         self.name = name
+        self.title = title
         self.description = description
         self.inputSchema = inputSchema
+        self.outputSchema = outputSchema
+        self.annotations = annotations
         self.handler = handler
+        self.resultHandler = { data in MCPToolResult(text: try await handler(data)) }
+    }
+
+    public static func structured(
+        name: String,
+        title: String? = nil,
+        description: String,
+        inputSchema: String,
+        outputSchema: String? = nil,
+        annotations: MCPToolAnnotations? = nil,
+        handler: @escaping @Sendable (Data) async throws -> MCPToolResult
+    ) -> MCPTool {
+        MCPTool(
+            name: name,
+            title: title,
+            description: description,
+            inputSchema: inputSchema,
+            outputSchema: outputSchema,
+            annotations: annotations,
+            resultHandler: handler)
+    }
+
+    private init(
+        name: String,
+        title: String?,
+        description: String,
+        inputSchema: String,
+        outputSchema: String?,
+        annotations: MCPToolAnnotations?,
+        resultHandler: @escaping @Sendable (Data) async throws -> MCPToolResult
+    ) {
+        self.name = name
+        self.title = title
+        self.description = description
+        self.inputSchema = inputSchema
+        self.outputSchema = outputSchema
+        self.annotations = annotations
+        self.handler = { data in try await resultHandler(data).text }
+        self.resultHandler = resultHandler
     }
 }
 
 /// Minimal MCP server over newline-delimited JSON-RPC 2.0 (the stdio
-/// transport): `initialize`, `ping`, `tools/list`, `tools/call`. Local by
-/// construction — it only ever talks through the pipes of the process
-/// that spawned it.
-public struct MCPServer: Sendable {
-    public static let protocolVersion = "2024-11-05"
+/// transport): `initialize`, `server/discover`, `ping`, `tools/list`,
+/// `tools/call`. Local by construction — it only ever talks through the
+/// pipes of the process that spawned it.
+public final class MCPServer: Sendable {
+    /// Supported protocol versions, newest first.
+    public static let supportedProtocolVersions = [
+        "2026-07-28",
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26",
+        "2024-11-05"
+    ]
+    public static let protocolVersion = supportedProtocolVersions[0]
+    static let protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
+    static let unsupportedProtocolVersionErrorCode = -32022
 
     private let serverName: String
     private let serverVersion: String
-    /// Optional guidance surfaced to clients in the `initialize` response —
-    /// the MCP-sanctioned place to state the server's contract (read-only,
-    /// which tool to reach for) before any tool is called.
+    /// Optional guidance surfaced to clients in `initialize` and `server/discover`.
     private let instructions: String?
     private let tools: [MCPTool]
+    private let negotiatedVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     public init(
         serverName: String = "secreteo",
@@ -78,35 +190,123 @@ public struct MCPServer: Sendable {
         // Notifications (no id) never get a response.
         guard let id else { return nil }
 
+        let params = message["params"] as? [String: Any] ?? [:]
+        // Discovery and negotiation must remain reachable even if a newer client attaches an unknown _meta version.
+        if method == "initialize" || method == "server/discover" {
+            let version = negotiatedVersion.withLock { $0 } ?? Self.protocolVersion
+            return await dispatch(method: method, params: params, requestVersion: version, id: id)
+        }
+        switch resolveMetaProtocolVersion(from: params) {
+        case .supported(let explicitVersion):
+            let version = explicitVersion ?? negotiatedVersion.withLock { $0 } ?? Self.protocolVersion
+            return await dispatch(method: method, params: params, requestVersion: version, id: id)
+        case .unsupported(let rawVersion):
+            return encode(
+                error: Self.unsupportedProtocolVersionErrorCode,
+                message: "unsupported protocol version: \(rawVersion)",
+                data: ["supported": Self.supportedProtocolVersions, "requested": rawVersion],
+                id: id)
+        }
+    }
+
+    private func dispatch(
+        method: String,
+        params: [String: Any],
+        requestVersion: String,
+        id: Any
+    ) async -> String {
         switch method {
         case "initialize":
-            return encode(result: initializeResult(), id: id)
+            let chosen = negotiateVersion(requested: params["protocolVersion"] as? String)
+            negotiatedVersion.withLock { $0 = chosen }
+            return encode(result: initializeResult(protocolVersion: chosen), id: id)
+
+        case "server/discover":
+            return encode(result: discoverResult(), id: id)
 
         case "ping":
             return encode(result: [String: Any](), id: id)
 
         case "tools/list":
-            let list = tools.map { tool -> [String: Any] in
-                let schema =
-                    (try? JSONSerialization.jsonObject(with: Data(tool.inputSchema.utf8)))
-                    as? [String: Any] ?? ["type": "object"]
-                return [
-                    "name": tool.name,
-                    "description": tool.description,
-                    "inputSchema": schema
-                ]
-            }
-            return encode(result: ["tools": list], id: id)
+            return encode(result: toolsListResult(protocolVersion: requestVersion), id: id)
 
         case "tools/call":
-            return await callTool(params: message["params"] as? [String: Any] ?? [:], id: id)
+            return await callTool(params: params, protocolVersion: requestVersion, id: id)
 
         default:
             return encode(error: -32601, message: "method not found: \(method)", id: id)
         }
     }
 
-    private func callTool(params: [String: Any], id: Any) async -> String {
+    private enum MetaProtocolVersion {
+        case supported(String?)
+        case unsupported(String)
+    }
+
+    private func resolveMetaProtocolVersion(from params: [String: Any]) -> MetaProtocolVersion {
+        guard let meta = params["_meta"] as? [String: Any],
+              let raw = meta[Self.protocolVersionMetaKey]
+        else {
+            return .supported(nil)
+        }
+        guard let version = raw as? String,
+              Self.supportedProtocolVersions.contains(version)
+        else {
+            return .unsupported(String(describing: raw))
+        }
+        return .supported(version)
+    }
+
+    private func negotiateVersion(requested: String?) -> String {
+        guard let requested else { return Self.protocolVersion }
+        if Self.supportedProtocolVersions.contains(requested) {
+            return requested
+        }
+        if let compatible = Self.supportedProtocolVersions.first(where: { $0 <= requested }) {
+            return compatible
+        }
+        return Self.supportedProtocolVersions.last ?? Self.protocolVersion
+    }
+
+    private static func supportsToolAnnotations(_ version: String) -> Bool {
+        version >= "2025-03-26"
+    }
+
+    private static func supportsRichToolMetadata(_ version: String) -> Bool {
+        version >= "2025-06-18"
+    }
+
+    private func toolsListResult(protocolVersion: String) -> [String: Any] {
+        let includeAnnotations = Self.supportsToolAnnotations(protocolVersion)
+        let includeRichMetadata = Self.supportsRichToolMetadata(protocolVersion)
+        let list = tools.map { tool -> [String: Any] in
+            let schema =
+                (try? JSONSerialization.jsonObject(with: Data(tool.inputSchema.utf8)))
+                as? [String: Any] ?? ["type": "object"]
+            var entry: [String: Any] = [
+                "name": tool.name,
+                "description": tool.description,
+                "inputSchema": schema
+            ]
+            if includeAnnotations, let annotations = tool.annotations {
+                let dict = annotations.dictionary
+                if !dict.isEmpty { entry["annotations"] = dict }
+            }
+            if includeRichMetadata {
+                if let title = tool.title {
+                    entry["title"] = title
+                }
+                if let outputSchema = tool.outputSchema,
+                   let parsed = (try? JSONSerialization.jsonObject(with: Data(outputSchema.utf8))) as? [String: Any] {
+                    entry["outputSchema"] = parsed
+                }
+            }
+            return entry
+        }
+        return ["tools": list]
+    }
+
+    private func callTool(params: [String: Any], protocolVersion: String, id: Any) async -> String {
         guard
             let name = params["name"] as? String,
             let tool = tools.first(where: { $0.name == name })
@@ -122,24 +322,52 @@ public struct MCPServer: Sendable {
         let argumentsData =
             (try? JSONSerialization.data(withJSONObject: arguments)) ?? Data("{}".utf8)
         do {
-            let text = try await tool.handler(argumentsData)
-            return encode(result: [
-                "content": [["type": "text", "text": text]],
+            let toolResult = try await tool.resultHandler(argumentsData)
+            var payload: [String: Any] = [
+                "content": [["type": "text", "text": toolResult.text]],
                 "isError": false
-            ], id: id)
+            ]
+            if Self.supportsRichToolMetadata(protocolVersion) {
+                if let structuredData = toolResult.structuredContentJSON {
+                    guard let structured = (try? JSONSerialization.jsonObject(with: structuredData))
+                        as? [String: Any] else {
+                        return toolErrorResult("invalid structured content", id: id)
+                    }
+                    payload["structuredContent"] = structured
+                } else if tool.outputSchema != nil {
+                    return toolErrorResult("missing structured content", id: id)
+                }
+            }
+            return encode(result: payload, id: id)
         } catch {
-            return encode(result: [
-                "content": [["type": "text", "text": "error: \(error.localizedDescription)"]],
-                "isError": true
-            ], id: id)
+            return toolErrorResult("error: \(error.localizedDescription)", id: id)
         }
+    }
+
+    private func toolErrorResult(_ message: String, id: Any) -> String {
+        encode(result: [
+            "content": [["type": "text", "text": message]],
+            "isError": true
+        ], id: id)
     }
 
     // MARK: - JSON-RPC envelopes
 
-    private func initializeResult() -> [String: Any] {
+    private func initializeResult(protocolVersion: String) -> [String: Any] {
         var result: [String: Any] = [
-            "protocolVersion": Self.protocolVersion,
+            "protocolVersion": protocolVersion,
+            "capabilities": ["tools": [String: Any]()],
+            "serverInfo": ["name": serverName, "version": serverVersion]
+        ]
+        if let instructions {
+            result["instructions"] = instructions
+        }
+        return result
+    }
+
+    private func discoverResult() -> [String: Any] {
+        var result: [String: Any] = [
+            "protocolVersions": Self.supportedProtocolVersions,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": serverName, "version": serverVersion]
         ]
@@ -153,8 +381,10 @@ public struct MCPServer: Sendable {
         encodeEnvelope(["jsonrpc": "2.0", "id": id, "result": result])
     }
 
-    private func encode(error code: Int, message: String, id: Any) -> String {
-        encodeEnvelope(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
+    private func encode(error code: Int, message: String, data: [String: Any]? = nil, id: Any) -> String {
+        var errorPayload: [String: Any] = ["code": code, "message": message]
+        if let data { errorPayload["data"] = data }
+        return encodeEnvelope(["jsonrpc": "2.0", "id": id, "error": errorPayload])
     }
 
     private func encodeEnvelope(_ envelope: [String: Any]) -> String {
