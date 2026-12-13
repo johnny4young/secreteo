@@ -159,7 +159,7 @@ private struct OnboardingModelCapsule<Content: View>: View {
                     colors: [SecreteoPalette.capsuleHighlight.color, SecreteoPalette.lacquer.color],
                     startPoint: .top, endPoint: .bottom)
                 LinearGradient(
-                    colors: [SecreteoPalette.accent.color, SecreteoDesign.ember, SecreteoPalette.capsuleAmber.color],
+                    colors: [SecreteoDesign.ember, SecreteoPalette.capsuleAmber.color],
                     startPoint: .leading, endPoint: .trailing)
                     // Dim enough that the words over it keep their contrast.
                     .opacity(0.38)

@@ -48,7 +48,7 @@ public struct SettingsView: View {
         .modifier(DictationHost(dictation: model.dictation, showsPortavozImport: $showsPortavozImport))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-root")
-        .tint(SecreteoDesign.accent)
+        .tint(SecreteoDesign.tint)
     }
 
     private var tabs: [SettingsTab] {
@@ -104,6 +104,7 @@ public struct SettingsView: View {
                     .accessibilityIdentifier("settings-open-notices")
             }
             .fontWeight(.semibold)
+            .underline()
             .foregroundStyle(SecreteoDesign.accent)
         }
     }

@@ -2,7 +2,7 @@ import DictationKit
 import SwiftUI
 
 /// The rewrite as a card in the capsule's language: the selection quoted, the recipes as chips,
-/// and one copper action once there is a rewrite to accept.
+/// and one paper action once there is a rewrite to accept.
 struct SelectionRewriteView: View {
     let controller: SelectionRewriteController
     @FocusState private var focusedChip: SelectionRewriteLayout.ChipStop?

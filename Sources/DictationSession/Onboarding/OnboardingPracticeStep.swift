@@ -106,7 +106,7 @@ struct OnboardingPracticeStep: View {
             .foregroundStyle(SecreteoDesign.text)
         let provisional = Text(live.provisional)
             .font(.secreteoSerif(24, italic: true))
-            .foregroundStyle(SecreteoDesign.accent)
+            .foregroundStyle(SecreteoDesign.secondaryText)
         let caret = Text(verbatim: sessionIsHere ? " |" : "")
             .font(.system(size: 20, weight: .light))
             .foregroundStyle(SecreteoDesign.amber)

@@ -61,7 +61,7 @@ struct DictationReadinessHeader: View {
             .frame(width: 46, height: 46)
             .background(
                 LinearGradient(
-                    colors: [SecreteoDesign.ember, Color(nsColor: SecreteoColor.make(SecreteoPalette.accent.light))],
+                    colors: [SecreteoPalette.capsuleHighlight.color, SecreteoPalette.lacquer.color],
                     startPoint: .top, endPoint: .bottom),
                 in: RoundedRectangle(cornerRadius: 11))
     }

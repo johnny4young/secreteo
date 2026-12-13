@@ -57,7 +57,11 @@ struct DictationCapsuleTests {
             #expect(!rim.glows, "only the voice, the polish and a refusal glow")
         }
         #expect(DictationCapsuleRim(face: .polishing, transforms: true) == .polish)
-        #expect(DictationCapsuleRim(face: .polishing, transforms: false) == .quiet, "a plain paste is not copper")
+        #expect(DictationCapsuleRim(face: .polishing, transforms: false) == .quiet, "a plain paste has no light")
+        #expect(DictationCapsuleRim.voice.isOpen, "the parenthesis stays open while you speak")
+        for rim: DictationCapsuleRim in [.quiet, .loading, .polish, .rewrite, .notSent, .verified, .sent] {
+            #expect(!rim.isOpen, "every other phase lights both ends alike")
+        }
         for face: SecreteoGlyphFace in [.ready, .noSpeech, .notOwner] {
             #expect(DictationCapsuleRim(face: face) == .quiet)
         }

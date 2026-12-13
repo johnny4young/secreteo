@@ -102,9 +102,9 @@ enum DictationLiquidShape {
         let location: Double
     }
 
-    /// Along the capsule: a trace of copper where it starts, amber where the voice is newest.
+    /// Along the capsule: a trace of ember where it starts, amber where the voice is newest.
     static let body = [
-        Stop(color: SecreteoPalette.capsuleCopper, alpha: 0.15, location: 0),
+        Stop(color: SecreteoPalette.ember, alpha: 0.15, location: 0),
         Stop(color: SecreteoPalette.ember, alpha: 0.55, location: 0.55),
         Stop(color: SecreteoPalette.capsuleAmber, alpha: 0.8, location: 1)
     ]
