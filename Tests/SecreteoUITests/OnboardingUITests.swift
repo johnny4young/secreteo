@@ -22,16 +22,11 @@ final class OnboardingUITests: SecreteoUITestCase {
         "Step \(step) of 3"
     }
 
-    private func isOn(_ element: XCUIElement) -> Bool {
-        element.value as? Int == 1 || element.value as? String == "1"
-    }
-
     func testTheStepsWalkForwardAndBackAndDoneLeavesDictationOff() throws {
         let app = try launch()
         defer { finishUITestApplication(app) }
-        let toggle = app.control(withIdentifier: "onboarding-dictation-toggle")
-        XCTAssertTrue(toggle.exists)
-        XCTAssertFalse(isOn(toggle))
+        let turnOn = app.control(withIdentifier: "onboarding-dictation-turn-on")
+        XCTAssertTrue(turnOn.exists, "Off, turning it on is the step's primary action")
         XCTAssertTrue(app.control(withIdentifier: "onboarding-skip").exists)
         XCTAssertFalse(app.control(withIdentifier: "onboarding-back").exists, "The first step has nothing behind it")
         XCTAssertEqual(app.control(withIdentifier: "onboarding-progress").label, Self.stepLabel(1))
@@ -64,7 +59,7 @@ final class OnboardingUITests: SecreteoUITestCase {
 
         app.control(withIdentifier: "onboarding-back").click()
         XCTAssertTrue(app.control(withIdentifier: "onboarding-dictation").waitForExistence(timeout: 5))
-        XCTAssertFalse(isOn(app.control(withIdentifier: "onboarding-dictation-toggle")), "Continuing never turns it on")
+        XCTAssertTrue(turnOn.exists, "Continuing never turns it on")
         next.click()
         XCTAssertTrue(app.control(withIdentifier: "onboarding-model-ready").waitForExistence(timeout: 5))
         next.click()
@@ -134,11 +129,14 @@ final class OnboardingUITests: SecreteoUITestCase {
         let app = try launch()
         defer { finishUITestApplication(app) }
         try requireForeground(app)
-        let toggle = app.control(withIdentifier: "onboarding-dictation-toggle")
-        toggle.click()
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.isOn(toggle) })
+        let turnOn = app.control(withIdentifier: "onboarding-dictation-turn-on")
+        XCTAssertTrue(
+            app.control(withIdentifier: "onboarding-dictation-modifier-fn-settings").exists,
+            "Fn is held by default, and the Globe key row offers the fix before dictation is on")
+        turnOn.click()
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-hotkey-recorder").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.control(withIdentifier: "onboarding-dictation-modifier-fn-note").exists)
+        XCTAssertTrue(turnOn.waitForDisappearance(timeout: 5), "On, Continue is the one primary action")
+        XCTAssertTrue(app.control(withIdentifier: "onboarding-continue").exists)
         XCTAssertTrue(app.control(withIdentifier: "onboarding-dictation-modifier-fn-settings").exists)
         XCTAssertTrue(app.control(withIdentifier: "onboarding-microphone-allowed").exists)
         XCTAssertTrue(app.control(withIdentifier: "onboarding-accessibility-allowed").exists)

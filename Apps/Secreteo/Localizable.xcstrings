@@ -2710,6 +2710,22 @@
         }
       }
     },
+    "Globe Key" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Globe Key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla Globo"
+          }
+        }
+      }
+    },
     "Heard" : {
       "localizations" : {
         "en" : {
@@ -5620,6 +5636,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Configurar Secreteo"
+          }
+        }
+      }
+    },
+    "Set to Do Nothing…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set to Do Nothing…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurar en No hacer nada…"
           }
         }
       }

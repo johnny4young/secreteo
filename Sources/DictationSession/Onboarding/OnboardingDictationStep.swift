@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Onboarding step for system-wide dictation. The switch starts off, so
-/// continuing past the step never registers a global shortcut.
+/// Onboarding step for system-wide dictation. It starts off and only its own button
+/// turns it on, so continuing past the step never registers a global shortcut.
 struct OnboardingDictationStep: View {
     let dictation: DictationFeature
 
@@ -12,27 +12,13 @@ struct OnboardingDictationStep: View {
                 VStack(alignment: .leading, spacing: 12) {
                     rows
                     if dictation.isEnabled {
-                        VStack(alignment: .leading, spacing: 8) {
-                            DictationShortcutSettings(
-                                shortcut: dictation.controller.shortcut,
-                                isUnavailable: dictation.shortcutIsUnavailable,
-                                record: { dictation.recordShortcut($0) },
-                                recordingChanged: { dictation.shortcutRecording($0) },
-                                retry: { dictation.triggersChanged() })
-                            if dictation.fnKeyConflicts {
-                                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Text("So macOS doesn't also react, set “Press 🌐 key to” to “Do Nothing”.")
-                                        .foregroundStyle(SecreteoDesign.secondaryText)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .accessibilityIdentifier("onboarding-dictation-modifier-fn-note")
-                                    Spacer(minLength: 4)
-                                    Button("Open Keyboard Settings") { dictation.openKeyboardSettings() }
-                                        .buttonStyle(SettingsLinkStyle())
-                                        .accessibilityIdentifier("onboarding-dictation-modifier-fn-settings")
-                                }
-                            }
-                        }
-                        .font(.system(size: 13))
+                        DictationShortcutSettings(
+                            shortcut: dictation.controller.shortcut,
+                            isUnavailable: dictation.shortcutIsUnavailable,
+                            record: { dictation.recordShortcut($0) },
+                            recordingChanged: { dictation.shortcutRecording($0) },
+                            retry: { dictation.triggersChanged() })
+                            .font(.system(size: 13))
                     }
                 }
                 .padding(.top, 24)
@@ -68,15 +54,16 @@ struct OnboardingDictationStep: View {
                     allowed: "onboarding-accessibility-allowed", allow: "onboarding-accessibility-allow"
                 ) { dictation.requestAccessibility() }
             }
-            Rectangle().fill(SecreteoDesign.hairline).frame(height: 1)
-            row(title: Text("Turn On Dictation")) {
-                SecreteoGlyph(.ready, ink: SecreteoDesign.accent, tinted: false).frame(width: 22, height: 20)
-            } status: {
-                Toggle(L10n.text("Turn On Dictation"), isOn: Binding(
-                    get: { dictation.isEnabled }, set: { dictation.setEnabled($0) }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .accessibilityIdentifier("onboarding-dictation-toggle")
+            // Held Fn also runs the system's own action for the key until that is set to Do Nothing.
+            if dictation.fnKeyConflicts {
+                Rectangle().fill(SecreteoDesign.hairline).frame(height: 1)
+                row(title: Text("Globe Key")) {
+                    Image(systemName: "globe")
+                } status: {
+                    Button("Set to Do Nothing…") { dictation.openKeyboardSettings() }
+                        .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                        .accessibilityIdentifier("onboarding-dictation-modifier-fn-settings")
+                }
             }
         }
         .onboardingCard()
