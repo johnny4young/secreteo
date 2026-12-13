@@ -136,6 +136,8 @@ An agent opens and merges the version PR, then tags the merge commit with the ow
 
 ## D31. The Brasa identity replaces the first icon
 
+[D37](#d37-ink-and-paper-carry-the-product-and-amber-is-only-your-voice) replaces the colours below; the mark, the serif and the amber stand.
+
 The indigo bubble with a keyhole was a placeholder. Secreteo's mark is two parentheses keeping one amber bar, on copper, and its colours are the Brasa palette in `SecreteoPalette`: copper for buttons, links and selection (`#9A4A1F` on light, `#E8936A` on dark), amber for your voice and caret, ember for the voice light only, sage for verified and coral for not sent or failed. Amber is `#E9A318` on light and `#F4B63C` on dark, the same values as Portavoz, so the two apps read as siblings without sharing a package ([D5](#d5-code-is-copied-not-shared)). Each colour keeps one meaning, and every text pair passes 4.5:1, which a unit test checks.
 
 Instrument Serif (OFL-1.1) is bundled unmodified in `Contents/Resources/Fonts` and registered by `ATSApplicationFontsPath`, for titles, large numerals and words the engine has not confirmed. The interface stays in SF Pro and SF Mono. When the font does not register, the serif falls back to New York. The app's accent colour is copper through the asset catalog, and each window sets the same tint so a system accent choice does not repaint the product.
@@ -159,3 +161,9 @@ While a dictation runs, Parakeet streams partial and confirmed words to the caps
 ## D36. Website rules read only the page's host
 
 An application profile may carry a browser domain. When the app that receives the text is a known browser with at least one such rule, `DictationBrowserURLReader` reads the active page's host from the `AXURL` of its `AXWebArea` through Accessibility, within 400 nodes, 40 hops and 35 ms. Apple Events and the Automation permission are never used. Only the normalized host of an http or https address leaves the reader; user info, port, path and query are discarded. The host picks that one session's rule, the most specific domain first and the browser's own profile otherwise, and is never written to disk, history or a log. A rule stores the host the user typed and nothing else. No new permission is involved, so the Accessibility copy names this read.
+
+## D37. Ink and paper carry the product, and amber is only your voice
+
+This replaces the colours of [D31](#d31-the-brasa-identity-replaces-the-first-icon); its mark, its serif and its amber stay. Copper, amber and coral sat in one hue family, so a link, the voice and a refusal read alike (coral on copper was 1.06:1 on dark), and cream paper under an italic serif is another dictation app's look. To secretear is to speak quietly, so the interface is quiet too: buttons, links, switches and selection are ink on paper (`#1A1714` on `#F4F2EE`) and paper on ink in dark (`#F7F1E8` on `#121110`), which is also what secreteo.app already shows. Amber means your voice and nothing else. Sage still means verified, and not sent or delete is rose (`#B4233F` on light, `#FF8FA3` on dark), far from amber in hue. Ember survives only at the foot of the voice light.
+
+A text action is underlined, because ink alone would read as a label. The capsule's rim is the mark's parentheses: while you speak only the leading end is lit, and the outcome lights both in its colour. The icon keeps its copper body. System controls draw white on their tint, so a switch or a default button takes ink on light and graphite (`#7A7168`) on dark through `SecreteoPalette.tint` and the asset catalog's accent, never paper. The same unit test checks every text pair at 4.5:1.

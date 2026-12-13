@@ -16,7 +16,7 @@ final class HistoryWindowController {
         if window == nil {
             let created = NSWindow(
                 contentViewController: NSHostingController(
-                    rootView: DictationHistoryView(dictation: dictation).tint(SecreteoDesign.accent)))
+                    rootView: DictationHistoryView(dictation: dictation).tint(SecreteoDesign.tint)))
             created.title = String(localized: "Dictation History")
             created.styleMask = [.titled, .closable, .resizable]
             // The page has its own heading; the title stays for the Window menu and VoiceOver.

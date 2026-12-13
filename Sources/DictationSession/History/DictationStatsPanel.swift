@@ -64,7 +64,7 @@ struct DictationStatsPanel: View {
                     .monospacedDigit()
                 Text(DictationHistoryFormat.wordsNoun(totals.words))
                     .font(.secreteoSerif(34, italic: true))
-                    .foregroundStyle(SecreteoDesign.accent)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)

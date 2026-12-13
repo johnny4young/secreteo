@@ -65,7 +65,9 @@ struct SecreteoDesignTests {
         ("capsule secondary on its highlight", SecreteoPalette.capsuleSecondaryText.light,
          SecreteoPalette.capsuleHighlight.light),
         ("ink on an amber key", SecreteoPalette.capsuleInk.light, SecreteoPalette.capsuleAmber.light),
-        ("ink on a copper button", SecreteoPalette.capsuleInk.light, SecreteoPalette.capsuleAccent.light),
+        ("ink on a paper button", SecreteoPalette.capsuleInk.light, SecreteoPalette.capsuleAccent.light),
+        ("white on the system tint", 0xFFFFFF, SecreteoPalette.tint.light),
+        ("white on the dark system tint", 0xFFFFFF, SecreteoPalette.tint.dark),
         ("text on a card", SecreteoPalette.text.light, SecreteoPalette.card.light),
         ("secondary on a card", SecreteoPalette.secondaryText.light, SecreteoPalette.card.light),
         ("tertiary on a card", SecreteoPalette.tertiaryText.light, SecreteoPalette.card.light),
@@ -100,8 +102,8 @@ struct SecreteoDesignTests {
         ("indicator not sent on its outline", SecreteoPalette.capsuleNotSent.light, SecreteoPalette.asideOutline.light),
         ("indicator no speech on its outline", SecreteoPalette.asideQuiet.light, SecreteoPalette.asideOutline.light),
         // Lacquer under the amber wash of a quoted selection (22 %) and of a selected chip (16 %).
-        ("capsule text on a quoted selection", SecreteoPalette.capsuleText.light, 0x463517),
-        ("crest on a selected chip", SecreteoPalette.capsuleVoiceCrest.light, 0x392B15),
+        ("capsule text on a quoted selection", SecreteoPalette.capsuleText.light, 0x413116),
+        ("crest on a selected chip", SecreteoPalette.capsuleVoiceCrest.light, 0x332713),
         ("white on accent", 0xFFFFFF, SecreteoPalette.accent.light)
     ] as [(String, UInt32, UInt32)])
     func textMeetsContrast(_ pair: (String, UInt32, UInt32)) {
@@ -120,7 +122,9 @@ struct SecreteoDesignTests {
         ("step ahead, light", SecreteoPalette.tertiaryText.light, SecreteoPalette.window.light),
         ("step ahead, dark", SecreteoPalette.tertiaryText.dark, SecreteoPalette.window.dark),
         ("step done, light", SecreteoPalette.accent.light, SecreteoPalette.window.light),
-        ("step done, dark", SecreteoPalette.accent.dark, SecreteoPalette.window.dark)
+        ("step done, dark", SecreteoPalette.accent.dark, SecreteoPalette.window.dark),
+        ("switch on a card, light", SecreteoPalette.tint.light, SecreteoPalette.card.light),
+        ("switch on a card, dark", SecreteoPalette.tint.dark, SecreteoPalette.card.dark)
     ] as [(String, UInt32, UInt32)])
     func chartMarksMeetGraphicContrast(_ pair: (String, UInt32, UInt32)) {
         #expect(Self.contrast(pair.1, pair.2) >= 3, "\(pair.0)")
@@ -132,8 +136,8 @@ struct SecreteoDesignTests {
         var light = NSColor.clear, dark = NSColor.clear
         NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance { light = color.usingColorSpace(.sRGB)! }
         NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance { dark = color.usingColorSpace(.sRGB)! }
-        #expect(Int((light.redComponent * 255).rounded()) == 0x9A)
-        #expect(Int((dark.redComponent * 255).rounded()) == 0xE8)
+        #expect(Int((light.redComponent * 255).rounded()) == 0x1A)
+        #expect(Int((dark.redComponent * 255).rounded()) == 0xF7)
     }
 
     @Test

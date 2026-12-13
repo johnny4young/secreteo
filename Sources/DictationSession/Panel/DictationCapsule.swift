@@ -5,7 +5,7 @@ import SwiftUI
 enum DictationCapsuleRim: Equatable {
     case quiet, loading, voice, polish, rewrite, notSent, verified, sent
 
-    /// `transforms`: polishing or translating. A plain paste shares their face but not their copper.
+    /// `transforms`: polishing or translating. A plain paste shares their face but not their light.
     init(face: SecreteoGlyphFace, transforms: Bool = false) {
         switch face {
         case .listening: self = .voice
@@ -18,14 +18,17 @@ enum DictationCapsuleRim: Equatable {
         }
     }
 
+    /// While you speak the parenthesis is open: only its leading end is lit, and the outcome closes it.
+    var isOpen: Bool { self == .voice }
+
     /// The colour of each end; the long edges between them carry only a trace of it.
     var ends: (leading: Color, trailing: Color) {
         let quiet = SecreteoPalette.capsuleSecondaryText.color.opacity(0.6)
         switch self {
         case .quiet, .loading: return (quiet, quiet)
-        case .voice: return (SecreteoPalette.capsuleAmber.color, SecreteoDesign.ember)
-        case .polish: return (SecreteoPalette.capsuleText.color, SecreteoPalette.capsuleAccent.color)
-        case .rewrite: return (SecreteoPalette.capsuleVoiceCrest.color, SecreteoPalette.capsuleAccent.color)
+        case .voice: return (SecreteoPalette.capsuleAmber.color, isOpen ? quiet : SecreteoPalette.capsuleAmber.color)
+        case .polish: return (SecreteoPalette.capsuleText.color, SecreteoPalette.capsuleText.color)
+        case .rewrite: return (SecreteoPalette.capsuleVoiceCrest.color, SecreteoPalette.capsuleText.color)
         case .notSent: return (SecreteoPalette.capsuleNotSent.color, SecreteoPalette.capsuleNotSent.color)
         case .verified: return (SecreteoPalette.capsuleVerified.color, SecreteoPalette.capsuleVerified.color)
         case .sent: return (SecreteoPalette.capsuleAmber.color, SecreteoPalette.capsuleAmber.color)
