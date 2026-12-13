@@ -150,8 +150,8 @@ private final class AppleSpeechParts: Sendable {
 
     @MainActor
     func feature(portavoz: [String: Any] = [:]) throws -> (DictationFeature, () -> Void) {
-        let suite = "apple-speech-readiness-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+        let suite = ScratchDefaults("apple-speech-readiness")
+        let defaults = suite.defaults
         if choosesApple {
             defaults.set(LiveSpeechSelection.appleSpeech.rawValue, forKey: LiveSpeechSelection.dictationKey)
         }
@@ -172,8 +172,13 @@ private final class AppleSpeechParts: Sendable {
             size: { _ in 100 }, collectUnused: {})
         var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false, models: models)
         environment.portavozPreferences = { portavoz }
-        let feature = try DictationFeature(
-            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults, environment: environment)
-        return (feature, { defaults.removePersistentDomain(forName: suite) })
+        do {
+            let feature = try DictationFeature(
+                usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults, environment: environment)
+            return (feature, { suite.remove() })
+        } catch {
+            suite.remove()
+            throw error
+        }
     }
 }

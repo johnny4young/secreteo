@@ -104,9 +104,9 @@ final class DictationPolishRouterTests: XCTestCase {
 
     @MainActor
     func testTheDefaultEngineIsOneThatCanRunHere() {
-        let suite = "polish-engine-\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("polish-engine")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertEqual(DictationPolishEngine.current(in: defaults, capability: .available), .appleOnDevice)
         XCTAssertEqual(DictationPolishEngine.current(in: defaults, capability: .unavailable("off")), .ollama)
         defaults.set("mlx", forKey: DictationPolishEngine.defaultsKey)

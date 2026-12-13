@@ -7,11 +7,7 @@ import XCTest
 
 @MainActor
 final class PortavozPreferenceImportTests: XCTestCase {
-    private func scratchDefaults() throws -> UserDefaults {
-        let name = "PortavozPreferenceImportTests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
-        return try XCTUnwrap(UserDefaults(suiteName: name))
-    }
+    private func scratchDefaults() -> UserDefaults { scratchDefaults("PortavozPreferenceImportTests") }
 
     func testOnlyAllowedSettingsOfTheRightTypeAreOffered() throws {
         let portavoz: [String: Any] = [
@@ -30,7 +26,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
 
         let gib: UInt64 = 1_024 * 1_024 * 1_024
         let found = PortavozPreferenceImport(
-            portavoz: portavoz, current: try scratchDefaults(), physicalMemory: 16 * gib)
+            portavoz: portavoz, current: scratchDefaults(), physicalMemory: 16 * gib)
 
         // Clean needs no write: the imported language makes Secreteo derive it, as Portavoz did.
         XCTAssertEqual(
@@ -39,12 +35,12 @@ final class PortavozPreferenceImportTests: XCTestCase {
         XCTAssertEqual(Set(found.changes.map(\.key)), Set(found.values.keys))
 
         let eightGiB = PortavozPreferenceImport(
-            portavoz: portavoz, current: try scratchDefaults(), physicalMemory: 8 * gib)
+            portavoz: portavoz, current: scratchDefaults(), physicalMemory: 8 * gib)
         XCTAssertEqual(eightGiB.values[LiveSpeechSelection.dictationKey] as? String, "parakeetUltra")
     }
 
     func testAValueSecreteoAlreadyUsesIsNotAChange() throws {
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         defaults.set("es", forKey: DictationController.languageKey)
         let portavoz: [String: Any] = [
             DictationController.languageKey: "es",
@@ -59,20 +55,20 @@ final class PortavozPreferenceImportTests: XCTestCase {
 
     func testAnUntouchedPortavozLeavesTheTextModeAlone() throws {
         let found = PortavozPreferenceImport(
-            portavoz: [DictationSoundCue.defaultsKey: true], current: try scratchDefaults())
+            portavoz: [DictationSoundCue.defaultsKey: true], current: scratchDefaults())
 
         XCTAssertNil(found.values[DictationTextPreferences.modeKey])
     }
 
     func testOlderPortavozSettingsImportTheCleanModeTheyShowed() throws {
         let found = PortavozPreferenceImport(
-            portavoz: [DictationController.defaultsKey: true], current: try scratchDefaults())
+            portavoz: [DictationController.defaultsKey: true], current: scratchDefaults())
 
         XCTAssertEqual(found.values[DictationTextPreferences.modeKey] as? String, DictationTextMode.clean.rawValue)
     }
 
     func testALiteralModeStaysLiteralWhenOlderKeysArrive() throws {
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         let portavoz: [String: Any] = [
             DictationTextPreferences.modeKey: DictationTextMode.literal.rawValue,
             DictationController.languageKey: "es",
@@ -87,7 +83,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
 
     func testAPolishModeIsImportedNowThatSettingsShowsIt() throws {
         let found = PortavozPreferenceImport(
-            portavoz: [DictationTextPreferences.modeKey: DictationTextMode.polish.rawValue], current: try scratchDefaults())
+            portavoz: [DictationTextPreferences.modeKey: DictationTextMode.polish.rawValue], current: scratchDefaults())
 
         XCTAssertEqual(found.values[DictationTextPreferences.modeKey] as? String, DictationTextMode.polish.rawValue)
     }
@@ -95,7 +91,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
     func testRecipesAreImportedOnlyWhenSecreteoCanReadThem() throws {
         let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
         let readable = try DictationTextPreferences.encodeRecipes([recipe])
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
 
         let found = PortavozPreferenceImport(
             portavoz: [DictationTextPreferences.recipesKey: readable, DictationTextPreferences.polishRecipeKey: "custom-1"],
@@ -112,7 +108,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
     func testApplicationProfilesAreImportedOnlyWhenSecreteoCanReadThem() throws {
         let readable = try DictationTextPreferences.encodeProfiles(
             [DictationApplicationTextProfile(bundleIdentifier: "com.example.notes", mode: .polish)])
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
 
         let found = PortavozPreferenceImport(portavoz: [DictationTextPreferences.profilesKey: readable], current: defaults)
         let unreadable = PortavozPreferenceImport(
@@ -128,7 +124,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
             [DictationApplicationTextProfile(bundleIdentifier: "com.example.terminal", mode: .literal)])
         let theirs = try DictationTextPreferences.encodeProfiles(
             [DictationApplicationTextProfile(bundleIdentifier: "com.example.notes", mode: .polish)])
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         defaults.set(own, forKey: DictationTextPreferences.profilesKey)
         defaults.set("not json", forKey: DictationTextPreferences.websiteProfilesKey)
 
@@ -140,7 +136,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
     func testRecipesNeverReplaceOnesWrittenInSecreteo() throws {
         let own = DictationRecipe(id: "own-1", name: "Mine", instruction: "Keep it short.")
         let theirs = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         defaults.set(try DictationTextPreferences.encodeRecipes([own]), forKey: DictationTextPreferences.recipesKey)
 
         let found = PortavozPreferenceImport(
@@ -153,7 +149,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
     func testProfilesNeverReplaceOnesSavedInSecreteo() throws {
         let own = DictationApplicationTextProfile(bundleIdentifier: "com.example.mail", mode: .clean)
         let theirs = DictationApplicationTextProfile(bundleIdentifier: "com.example.notes", mode: .polish)
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         defaults.set(try DictationTextPreferences.encodeProfiles([own]), forKey: DictationTextPreferences.profilesKey)
 
         let found = PortavozPreferenceImport(
@@ -164,7 +160,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
     }
 
     func testImportingTwiceChangesNothingTheSecondTime() throws {
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         // A disposable launch writes to the process-wide argument domain.
         addTeardownBlock { @MainActor in
             var domain = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
@@ -195,9 +191,9 @@ final class PortavozPreferenceImportTests: XCTestCase {
 struct PortavozImportIntoOpenSettingsTests {
     @Test
     func anOpenTextSectionShowsWhatWasImported() throws {
-        let name = "PortavozImportIntoOpenSettingsTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let suite = ScratchDefaults("PortavozImportIntoOpenSettingsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
         environment.portavozPreferences = { [DictationTextPreferences.translationKey: "en"] }
         let feature = try DictationFeature(

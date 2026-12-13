@@ -9,14 +9,19 @@ import Testing
 @Suite(.serialized, .exclusiveArgumentDomain)
 @MainActor
 struct DictationSettingsErgonomicsTests {
-    private func makeFeature() throws -> (DictationFeature, UserDefaults, String) {
-        let suite = "DictationSettingsErgonomicsTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
+    private func makeFeature() throws -> (DictationFeature, UserDefaults, ScratchDefaults) {
+        let suite = ScratchDefaults("DictationSettingsErgonomicsTests")
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
-        let feature = try DictationFeature(
-            usesTemporaryStore: true, arguments: [], defaults: defaults,
-            environment: .disposable(permissionsAreMissing: false))
-        return (feature, defaults, suite)
+        do {
+            let feature = try DictationFeature(
+                usesTemporaryStore: true, arguments: [], defaults: defaults,
+                environment: .disposable(permissionsAreMissing: false))
+            return (feature, defaults, suite)
+        } catch {
+            suite.remove()
+            throw error
+        }
     }
 
     @Test
@@ -53,9 +58,9 @@ struct DictationSettingsErgonomicsTests {
 
     @Test
     func aMissingApplicationIsResolvedAgainOnceItAppears() throws {
-        let suite = "DictationSettingsErgonomicsTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationSettingsErgonomicsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
         var installed = false
         var lookups = 0
@@ -83,7 +88,7 @@ struct DictationSettingsErgonomicsTests {
     @Test
     func appleSpeechCoercesAutomaticOrInvalidLanguageOnSwitchAndLaunch() throws {
         let (feature, defaults, suite) = try makeFeature()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { suite.remove() }
 
         feature.store([DictationController.languageKey: "auto"])
         feature.speechEngineBinding.wrappedValue = .appleSpeech
@@ -117,7 +122,7 @@ struct DictationSettingsErgonomicsTests {
     @Test
     func modelMemoryChoiceMapsCleanlyToMemoryProfileAndPrewarmPreference() throws {
         let (feature, defaults, suite) = try makeFeature()
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { suite.remove() }
 
         let expectedDefault: DictationModelMemoryChoice =
             DictationModelMemory.defaultProfile() == .lightweight ? .lightweight : .balanced
@@ -141,9 +146,9 @@ struct DictationSettingsErgonomicsTests {
 
     @Test
     func portavozImportIsIdempotentForAppleSpeechAutoAndLightweightPrewarm() throws {
-        let suite = "DictationSettingsErgonomicsTests.import.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationSettingsErgonomicsTests.import")
+        defer { suite.remove() }
+        let defaults = suite.defaults
 
         let portavoz: [String: Any] = [
             LiveSpeechSelection.dictationKey: LiveSpeechSelection.appleSpeech.rawValue,
@@ -164,9 +169,9 @@ struct DictationSettingsErgonomicsTests {
 
     @Test
     func portavozImportUsesEightGigabyteLightweightFallbackAccurately() throws {
-        let suite = "DictationSettingsErgonomicsTests.import8gb.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationSettingsErgonomicsTests.import8gb")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let eightGB: UInt64 = 8 * 1_024 * 1_024 * 1_024
 
         // Already running Lightweight on 8 GB: importing lightweight is a no-op.

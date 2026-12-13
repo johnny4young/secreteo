@@ -6,9 +6,9 @@ import XCTest
 
 final class DictationCompactIndicatorTests: XCTestCase {
     func testOnlyCaptureShrinksTheStrip() throws {
-        let suite = "compact-indicator-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("compact-indicator")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         isolateArgumentDomain()
         XCTAssertFalse(DictationCompactIndicator.applies(to: .listening, defaults: defaults), "off by default")
 
@@ -27,9 +27,9 @@ final class DictationCompactIndicatorTests: XCTestCase {
     }
 
     func testTheGlyphIsAloneUntilAnOptionAddsTheTimeOrTheBead() throws {
-        let suite = "compact-options-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("compact-options")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         isolateArgumentDomain()
         XCTAssertEqual(DictationCompactIndicator.Options.current(defaults), .init(), "both options are off by default")
         XCTAssertEqual(DictationCompactIndicator.size(for: .init()), NSSize(width: 30, height: 24))

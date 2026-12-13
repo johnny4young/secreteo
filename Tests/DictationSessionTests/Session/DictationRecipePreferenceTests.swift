@@ -10,17 +10,17 @@ import Testing
 @Suite(.serialized, .exclusiveArgumentDomain)
 @MainActor
 final class DictationRecipePreferenceTests {
-    private let suites = OSAllocatedUnfairLock<[String]>(initialState: [])
+    private let suites = OSAllocatedUnfairLock<[ScratchDefaults]>(initialState: [])
 
-    // Stored preferences would otherwise stay behind as plists in the real Preferences folder.
+    // Swift Testing has no teardown hook, so the suite instance removes what its tests stored.
     deinit {
-        for suite in suites.withLock({ $0 }) { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        for suite in suites.withLock({ $0 }) { suite.remove() }
     }
 
     private func defaults(_ values: [String: Any]) -> UserDefaults {
-        let suite = "dictation-recipes-\(UUID().uuidString)"
+        let suite = ScratchDefaults("dictation-recipes")
         suites.withLock { $0.append(suite) }
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = suite.defaults
         for (key, value) in values { defaults.set(value, forKey: key) }
         return defaults
     }

@@ -39,7 +39,7 @@ final class HotkeySettingTests: XCTestCase {
     }
 
     func testAbsentDefaultsDifferFromIncompleteSavedCombinationAndDoNotWrite() {
-        let defaults = UserDefaults(suiteName: "hotkey-tests-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("hotkey-tests")
         defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
         XCTAssertFalse(HotkeySetting.restore(from: defaults).usedFallback)
         let incomplete = [HotkeySetting.keyCodeKey: -1]
@@ -85,9 +85,9 @@ final class HotkeySettingTests: XCTestCase {
     }
 
     func testExplicitSaveSupersedesOnlyOwnedStartupOverrides() {
-        let suite = "hotkey-save-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("hotkey-save-tests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.setVolatileDomain([
             HotkeySetting.keyCodeKey: -1, HotkeySetting.modifiersKey: 0,
             HotkeySetting.labelKey: "invalid", "unrelatedPreference": "kept",
@@ -97,11 +97,11 @@ final class HotkeySettingTests: XCTestCase {
         XCTAssertFalse(HotkeySetting.restore(from: defaults).usedFallback)
         XCTAssertEqual(defaults.string(forKey: "unrelatedPreference"), "kept")
         XCTAssertEqual(defaults.volatileDomain(forName: UserDefaults.argumentDomain).count, 1)
-        XCTAssertEqual(defaults.persistentDomain(forName: suite)?[HotkeySetting.keyCodeKey] as? Int, Int(kVK_ANSI_D))
+        XCTAssertEqual(defaults.persistentDomain(forName: suite.name)?[HotkeySetting.keyCodeKey] as? Int, Int(kVK_ANSI_D))
     }
 
     private func preferences(_ overrides: [String: Any]) -> UserDefaults {
-        let defaults = UserDefaults(suiteName: "hotkey-tests-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("hotkey-tests")
         defaults.setVolatileDomain(valid.merging(overrides) { _, new in new }, forName: UserDefaults.argumentDomain)
         return defaults
     }

@@ -9,9 +9,9 @@ import Testing
 struct DictationProfileLanguageAndTransferTests {
     @Test
     func applicationProfilePersistsLanguageOverrideAndFeedsSessionSnapshot() async throws {
-        let suite = "DictationProfileLanguageTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationProfileLanguageTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
 
         let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
         model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", mode: .clean)
@@ -103,9 +103,9 @@ struct DictationProfileLanguageAndTransferTests {
 
     @Test
     func exportReportsEntriesBeyondTheBackupLimits() async throws {
-        let suite = "DictationDictionaryTransferTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationDictionaryTransferTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set("FastAPI", forKey: DictationController.vocabularyKey)
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -138,9 +138,9 @@ struct DictationProfileLanguageAndTransferTests {
 
     @Test
     func featureDictionaryImportMergesValidFilesHandlesSymlinksAndMapsErrors() async throws {
-        let suite = "DictationDictionaryTransferTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationDictionaryTransferTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set("Secreteo, C++", forKey: DictationController.vocabularyKey)
 
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
@@ -193,9 +193,9 @@ struct DictationProfileLanguageAndTransferTests {
 
     @Test
     func vocabularyOnlyImportLeavesStoredReplacementsUntouched() async throws {
-        let suite = "DictationDictionaryTransferTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationDictionaryTransferTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let unreadable = #"[{"trigger":"sig""#
         defaults.set(unreadable, forKey: DictationController.replacementsKey)
 

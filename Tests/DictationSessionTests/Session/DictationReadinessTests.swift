@@ -413,7 +413,7 @@ final class DictationReadinessTests: XCTestCase {
     }
 
     func testLiveMicrophoneAdapterUsesSelectedUIDOrVisibleNonDestructiveFallback() async {
-        let defaults = UserDefaults(suiteName: "microphone-selection-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("microphone-selection")
         addTeardownBlock { Self.forgetInputPreference() }
         for (stored, expected, fallback) in [
             (nil, nil, false), ("", nil, false), ("default", nil, false),
@@ -434,7 +434,7 @@ final class DictationReadinessTests: XCTestCase {
     }
 
     func testABluetoothDefaultGivesWayToTheMacsOwnMicrophone() async {
-        let defaults = UserDefaults(suiteName: "microphone-bluetooth-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("microphone-bluetooth")
         addTeardownBlock { Self.forgetInputPreference() }
         let headset = SystemInput(defaultTransport: .bluetooth, builtInIdentifier: "BuiltIn", transport: { _ in .builtIn })
         let cases: [(String, String?, SystemInput, String?, Bool, Bool)] = [
@@ -467,7 +467,7 @@ final class DictationReadinessTests: XCTestCase {
     }
 
     func testCorruptInputDefaultsDoNotBecomeDeviceIdentifiers() async {
-        let defaults = UserDefaults(suiteName: "microphone-malformed-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("microphone-malformed")
         // The argument domain is process-wide, so a later composition would read the corrupt value.
         addTeardownBlock { Self.forgetInputPreference() }
         for malformed: Any in [true, -1, 1.5, ["USB-Café"], ["uid": "USB-Café"]] {
@@ -496,12 +496,7 @@ final class DictationReadinessTests: XCTestCase {
         XCTAssertTrue(input.usesSystemFallback, "dictation must resolve the composition's own Audio preference")
     }
 
-    private func scratchDefaults() -> UserDefaults {
-        let name = "dictation-readiness-composition-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
-        return defaults
-    }
+    private func scratchDefaults() -> UserDefaults { scratchDefaults("dictation-readiness-composition") }
 
     private func admittedDependencies(_ feature: DictationFeature) -> DictationSessionDependencies {
         var dependencies = feature.makeDictationSessionDependencies()
@@ -529,7 +524,8 @@ final class DictationReadinessTests: XCTestCase {
 private final class ReadinessHarness {
     let controller = DictationController(presentsPanel: false)
     let microphone = ReadinessMicrophone()
-    let defaults = UserDefaults(suiteName: "dictation-readiness-\(UUID().uuidString)")!
+    private let suite = ScratchDefaults("dictation-readiness")
+    var defaults: UserDefaults { suite.defaults }
     let text: String
     var now: TimeInterval = 1_000
     var engineStarted = false
@@ -546,6 +542,8 @@ private final class ReadinessHarness {
             DictationController.fillerFilterKey: false
         ], forName: UserDefaults.argumentDomain)
     }
+
+    deinit { suite.remove() }
 
     var dependencies: DictationSessionDependencies {
         DictationSessionDependencies(

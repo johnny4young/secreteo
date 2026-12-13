@@ -191,9 +191,9 @@ struct DictationOwnershipCoordinatorTests {
 
     @Test
     func theLiveCoordinatorOffersOwnershipOnlyWhenReady() throws {
-        let suite = "secreteo-ownership-readiness-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("secreteo-ownership-readiness")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
         let missing = Mutex<String?>("microphone")
         let coordinator = DictationOwnershipCoordinator.live(
@@ -209,9 +209,9 @@ struct DictationOwnershipCoordinatorTests {
 
     @Test
     func aSeededLegacyPeerRefusesOnlyAsTheRealOneWould() throws {
-        let suite = "secreteo-ownership-legacy-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("secreteo-ownership-legacy")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
 
         let coordinator = DictationOwnershipCoordinator.live(
@@ -460,9 +460,9 @@ struct DictationOwnershipCoordinatorTests {
 
     @Test
     func onlyTheOwnerArmsTheShortcut() throws {
-        let suite = "secreteo-ownership-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("secreteo-ownership")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
         let feature = try disposableFeature(defaults)
         #expect(!feature.dictationTriggersMayArm)
@@ -1054,9 +1054,9 @@ struct DictationOwnershipCoordinatorTests {
 
     @Test
     func theFeatureRoutesUpdateCallbacksToItsAdmissionCoordinator() async throws {
-        let suite = "update-feature-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("update-feature")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let feature = try disposableFeature(defaults)
         let admission = feature.dictationAdmission
         let lease = try admission.acquire(.practice).get()
@@ -1085,9 +1085,9 @@ struct DictationOwnershipCoordinatorTests {
 
     @Test
     func aHeldTriggerKeepsItsWordsWhenAHandoffDisarmsIt() async throws {
-        let suite = "secreteo-ownership-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("secreteo-ownership")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let feature = try disposableFeature(defaults)
         let harness = DictationControllerHarness(text: "So we ship it tomorrow.")
         defer { harness.controller.cancel() }
@@ -1108,9 +1108,9 @@ struct DictationOwnershipCoordinatorTests {
 
     @Test
     func aHeldTriggerStillCancelsWhenItIsDisabledWithNoHandoff() async throws {
-        let suite = "secreteo-ownership-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("secreteo-ownership")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let feature = try disposableFeature(defaults)
         let harness = DictationControllerHarness(text: "So we ship it tomorrow.")
         harness.controller.toggle(using: harness.dependencies)

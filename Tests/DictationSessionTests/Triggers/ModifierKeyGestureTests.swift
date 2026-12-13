@@ -43,9 +43,9 @@ final class ModifierKeyGestureTests: XCTestCase {
         XCTAssertNotEqual(ModifierKeySetting.rightOption.flag, 0)
         XCTAssertNotEqual(ModifierKeySetting.rightOption.keyCode, ModifierKeySetting.rightCommand.keyCode)
 
-        let suite = "modifier-key-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("modifier-key")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertEqual(ModifierKeySetting.load(from: defaults), .function, "Holding Fn works out of the box")
         defaults.set("capsLock", forKey: ModifierKeySetting.defaultsKey)
         XCTAssertEqual(ModifierKeySetting.load(from: defaults), .function)

@@ -31,7 +31,9 @@ enum DictationControllerModelProbe {
         var runtimeAcquired = false
         var proposedText = ""
         var inputCompleted = false
-        let defaults = UserDefaults(suiteName: "dictation-controller-probe-\(UUID().uuidString)")!
+        let suite = ScratchDefaults("dictation-controller-probe")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.setVolatileDomain([
             DictationController.fillerFilterKey: false,
             DictationController.languageKey: "auto",

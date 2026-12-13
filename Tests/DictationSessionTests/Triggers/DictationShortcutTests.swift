@@ -91,9 +91,9 @@ final class DictationShortcutTests: XCTestCase {
         XCTAssertEqual(shortcut.availability, .inactive)
         XCTAssertEqual(shortcut.setting, .default)
 
-        let suite = "shortcut-composition-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("shortcut-composition")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
         XCTAssertNil(feature.dictationShortcutRegistrar)
@@ -123,7 +123,7 @@ final class DictationShortcutTests: XCTestCase {
     }
 
     private func preferences() -> UserDefaults {
-        let defaults = UserDefaults(suiteName: "shortcut-tests-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("shortcut-tests")
         defaults.setVolatileDomain([DictationController.defaultsKey: true], forName: UserDefaults.argumentDomain)
         return defaults
     }

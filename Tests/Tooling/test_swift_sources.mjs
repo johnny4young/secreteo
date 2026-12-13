@@ -47,6 +47,7 @@ test('malformed UTF-8 source fails the check rather than disappearing', t => {
 for (const [name, file, sourcePath, badSource] of [
   ['log privacy', 'test_log_privacy.mjs', 'Sources/space café.swift', 'print(secret)\n'],
   ['stop tail', 'test_stop_tail_in_tests.mjs', 'Tests/space café.swift', 'let d = DictationSessionDependencies(a: 1)\n'],
+  ['scratch defaults', 'test_scratch_defaults.mjs', 'Tests/space café.swift', 'let d = UserDefaults(suiteName: "x")\n'],
 ]) {
   test(`${name} rejects an offending source with a spaced Unicode path through its actual test entrypoint`, t => {
     const { root, env, write } = fixture(t);

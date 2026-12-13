@@ -153,9 +153,9 @@ struct DictationTranslationDeliveryTests {
 
     @Test
     func anApplicationProfileOverridesTheDefaultTarget() throws {
-        let suite = "translation-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("translation")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set("en", forKey: DictationTextPreferences.translationKey)
         let profiles = [
             DictationApplicationTextProfile(

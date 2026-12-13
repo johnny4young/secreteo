@@ -10,9 +10,7 @@ import XCTest
 @MainActor
 final class DictationMenuTests: XCTestCase {
     private func makeDefaults(enabled: Bool = true) -> UserDefaults {
-        let name = "DictationMenuTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults("DictationMenuTests")
         defaults.set(enabled, forKey: DictationController.defaultsKey)
         return defaults
     }

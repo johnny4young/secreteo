@@ -20,11 +20,7 @@ final class DictationModelListTests: XCTestCase {
         return directory
     }
 
-    private func scratchDefaults() throws -> UserDefaults {
-        let name = "DictationModelListTests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
-        return try XCTUnwrap(UserDefaults(suiteName: name))
-    }
+    private func scratchDefaults() -> UserDefaults { scratchDefaults("DictationModelListTests") }
 
     private var manifest: ModelManifest {
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
@@ -51,7 +47,7 @@ final class DictationModelListTests: XCTestCase {
     private func models(_ store: LocalModelStore, defaults: UserDefaults? = nil) throws -> DictationModels {
         let manifest = manifest
         return DictationModels.live(
-            store: store, defaults: try defaults ?? scratchDefaults(), seedRoot: try makeScratch(),
+            store: store, defaults: defaults ?? scratchDefaults(), seedRoot: try makeScratch(),
             manifests: { _ in manifest })
     }
 
@@ -94,9 +90,7 @@ final class DictationModelListTests: XCTestCase {
         let root = try makeScratch()
         let liveStore = try store(root, secreteo)
         try await install(liveStore)
-        let suite = "DictationModelListTests.remember.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults("DictationModelListTests.remember")
         let manifest = self.manifest
         let models = DictationModels.live(
             store: liveStore, defaults: defaults, seedRoot: root.appendingPathComponent("seed"),
@@ -140,7 +134,7 @@ final class DictationModelListTests: XCTestCase {
         try await install(try store(root, other))
         let mine = try store(root, secreteo)
         try await install(mine)
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         let models = try models(mine, defaults: defaults)
         await models.remember(.speech, true)
         let entry = try await first(models)

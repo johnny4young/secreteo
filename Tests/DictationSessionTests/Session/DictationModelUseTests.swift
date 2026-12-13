@@ -11,9 +11,7 @@ final class DictationModelUseTests: XCTestCase {
     }
 
     private func feature(enabled: Bool, adopted: Adopted = Adopted()) throws -> DictationFeature {
-        let suite = "DictationModelUseTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults("DictationModelUseTests")
         defaults.set(enabled, forKey: DictationController.defaultsKey)
         var models = DictationModels.heldDownload
         models.isVerified = { _ in true }
@@ -73,9 +71,7 @@ final class DictationModelUseTests: XCTestCase {
         let adopted = Adopted()
         let verified = Mutex(true)
         let adoptSucceeds = Mutex(false)
-        let suite = "DictationModelUseTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults("DictationModelUseTests")
         defaults.set(true, forKey: DictationController.defaultsKey)
         var models = DictationModels.heldDownload
         models.isVerified = { _ in verified.withLock { $0 } }

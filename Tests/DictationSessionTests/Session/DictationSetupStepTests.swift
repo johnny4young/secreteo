@@ -25,9 +25,7 @@ final class DictationSetupStepTests: XCTestCase {
 
     @MainActor
     func testADisposableLaunchNeedsNoPracticeUnlessSeeded() throws {
-        let name = "DictationSetupStepTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults("DictationSetupStepTests")
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: [], defaults: defaults)
         feature.start()
         XCTAssertTrue(feature.practiceIsComplete)

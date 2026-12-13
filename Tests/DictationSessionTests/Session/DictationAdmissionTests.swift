@@ -111,9 +111,9 @@ struct DictationAdmissionTests {
 
     @Test
     func thePreferenceAdmitsGlobalWorkAndPracticeAlwaysRuns() throws {
-        let suite = "dictation-admission-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("dictation-admission")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let admission = DictationAdmission.preference(in: defaults)
 
         #expect(throws: DictationAdmissionRefusal.dictationOff) { try admission.acquire(.global).get() }
@@ -352,9 +352,9 @@ struct DictationAdmissionTests {
 
     @Test
     func compositionReadsOwnershipForPrewarmAndAdmission() throws {
-        let suite = "dictation-admission-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("dictation-admission")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
 

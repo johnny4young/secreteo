@@ -165,9 +165,9 @@ final class DictationIntentTests: XCTestCase {
 
     @MainActor
     func testTheAppRefusesAnIntentWhileAnOlderPortavozDictates() async throws {
-        let name = "DictationIntentTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let suite = ScratchDefaults("DictationIntentTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
         let feature = try DictationFeature(
             usesTemporaryStore: true, arguments: ["-seed-dictation-legacy-peer"], defaults: defaults)
@@ -272,9 +272,9 @@ final class DictationIntentTests: XCTestCase {
     func testOpenDictationsSearchesAClosedOrAnAlreadyLoadedHistory() async throws {
         let previous = SecreteoAppIntentBridge.navigationHandler
         defer { SecreteoAppIntentBridge.navigationHandler = previous }
-        let name = "DictationIntentTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let suite = ScratchDefaults("DictationIntentTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let feature = try DictationFeature(
             usesTemporaryStore: true, arguments: ["-seed-dictation-history", "-seed-dictation-history-records"],
             defaults: defaults)
