@@ -66,4 +66,30 @@ final class MenuDashboardUITests: SecreteoUITestCase {
         XCTAssertTrue(app.buttons["menu-bar-dictate"].waitForStableFrame(timeout: 30))
         XCTAssertFalse(app.buttons["menu-bar-fn-key-settings"].exists)
     }
+
+    func testTheHeaderSwitchTurnsDictationOffAndOn() throws {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments += ["-seed-dictation", "-seed-dictation-verified", "-seed-fn-key-free"]
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+
+        let dictate = app.buttons["menu-bar-dictate"]
+        let enabled = app.control(withIdentifier: "menu-dictation-enabled")
+        XCTAssertTrue(dictate.waitForStableFrame(timeout: 30))
+        XCTAssertTrue(enabled.value as? Int == 1 || enabled.value as? String == "1", "On while dictation is")
+
+        enabled.click()
+
+        let setUp = app.buttons["menu-bar-set-up-dictation"]
+        XCTAssertTrue(setUp.waitForExistence(timeout: 5), "Off, the menu offers to turn it back on")
+        XCTAssertFalse(dictate.exists)
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { enabled.value as? Int == 0 || enabled.value as? String == "0" })
+        attachScreenshot(named: "pr-menu-off")
+
+        enabled.click()
+
+        XCTAssertTrue(dictate.waitForExistence(timeout: 5))
+        XCTAssertFalse(setUp.exists)
+    }
 }
