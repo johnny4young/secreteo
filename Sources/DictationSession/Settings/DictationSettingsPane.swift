@@ -118,9 +118,13 @@ struct DictationTextTab: View {
                 Text("Filter Out Filler Words"), identifier: "settings-dictation-filler",
                 isOn: dictation.preference(DictationController.fillerFilterKey, default: true))
                 .disabled(!text.cleanModeInUse)
-            DictationDictionaryEditor(stored: dictation.preference(DictationController.replacementsKey, default: ""))
-                .labeledContentStyle(SettingsLabeledStyle())
-                .disabled(!text.cleanModeInUse)
+            SettingsSwitch(
+                Text("Match Capitalization to the Cursor"), identifier: "settings-dictation-caret-case",
+                isOn: dictation.preference(DictationCaretCase.defaultsKey, default: false))
+            SettingsSwitch(
+                Text("Correct the Last Dictation by Voice"), identifier: "settings-dictation-corrections",
+                isOn: dictation.preference(DictationCorrections.defaultsKey, default: false))
+                .help(L10n.text("Start a dictation with “change Friday to Monday”, “delete Friday” or “scratch that”."))
         }
         SettingsCard {
             DictationProfileSettings(model: text) { await dictation.selectDictationProfileApplication() }
@@ -134,7 +138,16 @@ struct DictationTextTab: View {
                 isOn: dictation.preference(DictationScreenVocabularyReader.defaultsKey, default: false))
                 .disabled(!text.cleanModeInUse)
         }
+        // What replaces a word sits with what learns a replacement and what backs both lists up.
         SettingsCard {
+            DictationDictionaryEditor(stored: dictation.preference(DictationController.replacementsKey, default: ""))
+                .labeledContentStyle(SettingsLabeledStyle())
+                .disabled(!text.cleanModeInUse)
+            SettingsSwitch(
+                Text("Learn From Your Corrections"), identifier: "settings-dictation-edit-learning",
+                isOn: dictation.preference(DictationEditLearning.defaultsKey, default: false))
+                .help(L10n.text("Offers to save a replacement when you fix a word right after pasting."))
+                .disabled(!text.cleanModeInUse)
             SettingsRow(Text("Dictionary Backup")) {
                 HStack(spacing: 8) {
                     Button("Export…") {
@@ -162,20 +175,6 @@ struct DictationTextTab: View {
                 dictionaryStatus = nil
                 dictionaryStatusContent = nil
             }
-        }
-        SettingsCard {
-            SettingsSwitch(
-                Text("Correct the Last Dictation by Voice"), identifier: "settings-dictation-corrections",
-                isOn: dictation.preference(DictationCorrections.defaultsKey, default: false))
-                .help(L10n.text("Start a dictation with “change Friday to Monday”, “delete Friday” or “scratch that”."))
-            SettingsSwitch(
-                Text("Learn From Your Corrections"), identifier: "settings-dictation-edit-learning",
-                isOn: dictation.preference(DictationEditLearning.defaultsKey, default: false))
-                .help(L10n.text("Offers to save a replacement when you fix a word right after pasting."))
-                .disabled(!text.cleanModeInUse)
-            SettingsSwitch(
-                Text("Match Capitalization to the Cursor"), identifier: "settings-dictation-caret-case",
-                isOn: dictation.preference(DictationCaretCase.defaultsKey, default: false))
         }
     }
 
