@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🔘 **Turn dictation off from the menu**: the menu's header has a switch for dictation, the 🌐 key fix is a full row, and **Stop Dictating** is no longer cut short by its key hints.
 - 🎨 **A quieter look**: the app is now ink and paper, with amber kept for your voice alone; not-sent and delete are rose so they no longer look like links, and the capsule's leading edge lights up while you speak.
 - 🌐 **Website profiles inside browsers**: Application Profiles in Settings › Text now support per-domain rules for browsers via **Add Website…**—automatically seeding presets like `github.com` / `linear.app` → Code, `mail.google.com` → Polish (Formal), and `app.slack.com` → Clean when the browser exposes the active page URL over Accessibility (falling back to the browser's app profile otherwise), without requesting Apple Events permission or storing URL paths.
 - 🪟 **Active-window vocabulary**: turning on **Use Words From Active Window** in Settings › Text › Vocabulary reads up to 24 technical identifiers, acronyms, and proper names from the focused window's titles, headings, tabs, buttons, links and short labels into session-only memory (skipping password fields, editable text and web page content) to guide Clean and Polish without saving or logging screen text.
