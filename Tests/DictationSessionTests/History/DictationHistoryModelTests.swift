@@ -68,6 +68,24 @@ final class DictationHistoryModelTests: XCTestCase {
         XCTAssertEqual(model.records.map(\.id), [existing.id])
     }
 
+    func testDeletingARowAlreadyPurgedFromTheStoreStillDropsItFromTheList() async throws {
+        let store = try DictationStore.inMemory()
+        let model = DictationHistoryModel(store: store)
+        await model.load()
+        await model.update(isEnabled: true)
+        let write = try XCTUnwrap(model.admit())
+        let dictation = record("Already purged by retention.", app: "Notes")
+        _ = await write(dictation)
+        XCTAssertEqual(model.records.map(\.id), [dictation.id])
+
+        // Simulate retention removing the row from the store after the list loaded.
+        _ = try await store.deleteDictationRecord(dictation.id)
+        await model.delete(dictation.id)
+
+        XCTAssertEqual(model.records, [])
+        XCTAssertNil(model.failure)
+    }
+
     private func record(_ text: String, app: String) -> DictationRecord {
         DictationRecord(
             id: DictationRecordID(), createdAt: Date(), duration: 1, text: text, originalText: nil,

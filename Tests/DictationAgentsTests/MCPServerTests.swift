@@ -110,5 +110,20 @@ final class MCPServerTests: XCTestCase {
         let batch = await send(#"[{"jsonrpc":"2.0","id":7,"method":"ping"}]"#)
         XCTAssertEqual(
             ((batch?["error"] as? [String: Any])?["code"] as? Int), -32600, "valid JSON that is not a request")
+
+        for scalar in ["42", #""ping""#, "true", "null"] {
+            let response = await send(scalar)
+            XCTAssertEqual(
+                ((response?["error"] as? [String: Any])?["code"] as? Int), -32600,
+                "valid JSON scalar \(scalar) must be invalid request, not parse error")
+        }
+
+        for badArguments in [#""2""#, "[1, 2]", "123", "null"] {
+            let response = await send(
+                #"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"echo","arguments":\#(badArguments)}}"#)
+            XCTAssertEqual(
+                ((response?["error"] as? [String: Any])?["code"] as? Int), -32602,
+                "non-object arguments \(badArguments) must be rejected")
+        }
     }
 }
