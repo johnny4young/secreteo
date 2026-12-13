@@ -25,10 +25,9 @@ struct DictationWebsiteProfileStorageTests {
     }
 
     private func scratch(_ body: (UserDefaults) throws -> Void) throws {
-        let suite = "DictationWebsiteProfileStorageTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        try body(defaults)
+        let suite = ScratchDefaults("DictationWebsiteProfileStorageTests")
+        defer { suite.remove() }
+        try body(suite.defaults)
     }
 
     private func websiteIDs(in defaults: UserDefaults) -> [String]? {
@@ -202,14 +201,14 @@ struct DictationWebsiteProfileStorageTests {
 
     @Test
     func aTemporaryStoreKeepsBothKeysOutOfThePreferenceFile() throws {
-        let suite = "DictationWebsiteProfileStorageTests.temporary.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationWebsiteProfileStorageTests.temporary")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let model = DictationTextSettingsModel(defaults: defaults, temporary: true)
         model.setProfile(bundleIdentifier: Self.safari, mode: .literal)
         #expect(model.addDomainProfile(bundleIdentifier: Self.safari, rawDomain: "github.com"))
 
-        #expect(defaults.persistentDomain(forName: suite) == nil)
+        #expect(defaults.persistentDomain(forName: suite.name) == nil)
         let volatile = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         #expect(earlierBuildReads(volatile[Preferences.profilesKey] as? String) == [Self.safari])
         #expect(volatile[Preferences.websiteProfilesKey] is String)

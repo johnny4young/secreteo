@@ -124,7 +124,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
             [DictationApplicationTextProfile(bundleIdentifier: "com.example.terminal", mode: .literal)])
         let theirs = try DictationTextPreferences.encodeProfiles(
             [DictationApplicationTextProfile(bundleIdentifier: "com.example.notes", mode: .polish)])
-        let defaults = try scratchDefaults()
+        let defaults = scratchDefaults()
         defaults.set(own, forKey: DictationTextPreferences.profilesKey)
         defaults.set("not json", forKey: DictationTextPreferences.websiteProfilesKey)
 
