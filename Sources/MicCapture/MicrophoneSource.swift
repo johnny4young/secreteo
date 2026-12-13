@@ -40,17 +40,43 @@ enum AudioInputTapPolicy {
 /// `start()`/`stop()` and the serial `restartQueue`; the tap block runs
 /// serialized on the render thread and closes over its own continuation.
 public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable {
+    struct RestartPolicy: Sendable {
+        let settleDelay: TimeInterval
+        let retryDelay: TimeInterval
+        let maximumRetries: Int
+        let maximumRecoveryWindow: Duration
+
+        static let production = Self(
+            settleDelay: AudioRouteTransitionTiming.settleDelay,
+            retryDelay: AudioRouteTransitionTiming.retryDelay,
+            maximumRetries: AudioRouteTransitionTiming.maximumRetries,
+            maximumRecoveryWindow: AudioRouteTransitionTiming.maximumRecoveryWindow)
+    }
+
     public let channel: AudioChannel = .microphone
 
     private var engine = AVAudioEngine()
     private let clock = HostClock()
     private let deviceIdentifier: String?
+    private let restartPolicy: RestartPolicy
+    private let monotonicNow: @Sendable () -> ContinuousClock.Instant
+    private let customRebuildEngine: (@Sendable () -> Bool)?
     private let restartQueue = DispatchQueue(label: "com.johnny4young.secreteo.mic-restart")
     private let delivery = CaptureDeliveryBuffer(channel: .microphone)
     private var continuation: CaptureDeliveryBuffer?
-    private let failureHandler = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    private struct ActiveRecovery {
+        let startedAt: ContinuousClock.Instant
+        let acceptedFramesAtStart: Int64
+        var attempts: Int
+        var recoveredWithoutAudio: Bool
+    }
 
-    public var captureReport: CaptureChannelReport { delivery.report() }
+    private let failureHandler = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    private var activeRecovery: ActiveRecovery?
+
+    public var captureReport: CaptureChannelReport {
+        delivery.report()
+    }
 
     public func setCaptureFailureHandler(_ handler: @escaping @Sendable () -> Void) {
         failureHandler.withLock { $0 = handler }
@@ -97,7 +123,24 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     ///     Nil uses the system default input.
     public init(deviceIdentifier: String? = nil) {
         self.deviceIdentifier = deviceIdentifier
+        self.restartPolicy = .production
+        self.monotonicNow = { .now }
+        self.customRebuildEngine = nil
     }
+
+    #if DEBUG
+    init(
+        deviceIdentifier: String? = nil,
+        restartPolicy: RestartPolicy = .production,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        rebuildEngine: (@Sendable () -> Bool)? = nil
+    ) {
+        self.deviceIdentifier = deviceIdentifier
+        self.restartPolicy = restartPolicy
+        self.monotonicNow = now
+        self.customRebuildEngine = rebuildEngine
+    }
+    #endif
 
     /// Starts the engine WITHOUT a tap while the caller prepares the rest of
     /// its pipeline. Yields no chunks and the session clock still anchors at
@@ -168,6 +211,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     /// Must run on `restartQueue` (or before the stream exists, in `start`).
     private func teardown() {
         routeTransitions.deactivate()
+        activeRecovery = nil
         discardCurrentEngine()
         continuation?.finish()
         continuation = nil
@@ -277,14 +321,43 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     /// burst. Gap padding covers the handoff downtime.
     private func requestRestart() {
         restartQueue.async { [weak self] in
-            guard let self, let ticket = self.routeTransitions.request() else {
+            self?.handleRouteChangeRequest()
+        }
+    }
+
+    private func handleRouteChangeRequest() {
+        let accepted = delivery.acceptedFrameCount
+        if let existing = activeRecovery, accepted > existing.acceptedFramesAtStart {
+            // Audio flowed after the previous rebuild, so a later route switch gets a fresh budget.
+            activeRecovery = nil
+        }
+        if let existing = activeRecovery {
+            let elapsed = existing.startedAt.duration(to: monotonicNow())
+            if existing.attempts >= restartPolicy.maximumRetries
+                || elapsed >= restartPolicy.maximumRecoveryWindow {
+                failRouteRecovery()
                 return
             }
-            self.scheduleRestart(
-                ticket: ticket,
-                delay: AudioRouteTransitionTiming.settleDelay
-            )
         }
+        guard let ticket = routeTransitions.request() else { return }
+        if var existing = activeRecovery {
+            if existing.recoveredWithoutAudio {
+                existing.attempts += 1
+                existing.recoveredWithoutAudio = false
+                activeRecovery = existing
+                delivery.recordRestartRetry()
+            }
+        } else {
+            activeRecovery = ActiveRecovery(
+                startedAt: monotonicNow(),
+                acceptedFramesAtStart: accepted,
+                attempts: 0,
+                recoveredWithoutAudio: false)
+        }
+        scheduleRestart(
+            ticket: ticket,
+            delay: restartPolicy.settleDelay
+        )
     }
 
     private func scheduleRestart(
@@ -300,31 +373,88 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
                 return
             }
 
-            self.discardCurrentEngine()
-            self.engine = AVAudioEngine()
-            try? self.applyPinnedDeviceIfNeeded(required: false)
-            let input = self.engine.inputNode
-            guard AudioInputFormatPolicy.isUsable(input.outputFormat(forBus: 0)) else {
-                self.scheduleRestart(
-                    ticket: ticket,
-                    delay: AudioRouteTransitionTiming.retryDelay
-                )
+            let recovered: Bool
+            if let customRebuildEngine = self.customRebuildEngine {
+                recovered = customRebuildEngine()
+            } else {
+                recovered = self.rebuildHardwareEngine()
+            }
+            if recovered {
+                // Keep activeRecovery armed until real audio arrives so a flapping device cannot reset its budget.
+                self.activeRecovery?.recoveredWithoutAudio = true
                 return
             }
-            self.installTap()
-            self.engine.prepare()
-            do {
-                try self.engine.start()
-                self.installConfigurationObserver()
-            } catch {
-                self.discardCurrentEngine()
+
+            let recovery = self.activeRecovery ?? ActiveRecovery(
+                startedAt: self.monotonicNow(),
+                acceptedFramesAtStart: self.delivery.acceptedFrameCount,
+                attempts: 0,
+                recoveredWithoutAudio: false)
+            let elapsed = recovery.startedAt.duration(to: self.monotonicNow())
+            if recovery.attempts < self.restartPolicy.maximumRetries,
+               elapsed < self.restartPolicy.maximumRecoveryWindow {
+                self.activeRecovery = ActiveRecovery(
+                    startedAt: recovery.startedAt,
+                    acceptedFramesAtStart: recovery.acceptedFramesAtStart,
+                    attempts: recovery.attempts + 1,
+                    recoveredWithoutAudio: false)
+                self.delivery.recordRestartRetry()
                 self.scheduleRestart(
                     ticket: ticket,
-                    delay: AudioRouteTransitionTiming.retryDelay
+                    delay: self.restartPolicy.retryDelay
                 )
+            } else {
+                self.failRouteRecovery()
             }
         }
     }
+
+    private func rebuildHardwareEngine() -> Bool {
+        discardCurrentEngine()
+        engine = AVAudioEngine()
+        try? applyPinnedDeviceIfNeeded(required: false)
+        let input = engine.inputNode
+        guard AudioInputFormatPolicy.isUsable(input.outputFormat(forBus: 0)) else {
+            return false
+        }
+        installTap()
+        engine.prepare()
+        do {
+            try engine.start()
+            installConfigurationObserver()
+            return true
+        } catch {
+            discardCurrentEngine()
+            return false
+        }
+    }
+
+    /// Marks the session failed on `restartQueue` so no later route notification
+    /// can revive it, discards the audio graph, and surfaces `.routeUnavailable`.
+    private func failRouteRecovery() {
+        routeTransitions.markFailed()
+        activeRecovery = nil
+        discardCurrentEngine()
+        delivery.finish(failure: .routeUnavailable)
+    }
+
+    #if DEBUG
+    /// Activates the delivery buffer and route gate without opening hardware audio,
+    /// so unit tests can exercise bounded restart recovery deterministically.
+    func beginSyntheticRouteRecoveryForTesting() {
+        restartQueue.sync {
+            observeDeliveryFailure()
+            continuation = delivery
+            routeTransitions.activate()
+        }
+    }
+
+    func triggerRouteChangeForTesting() {
+        restartQueue.sync {
+            handleRouteChangeRequest()
+        }
+    }
+    #endif
 
     /// Re-selects the pinned input device. `required` start fails hard on a
     /// missing device; a mid-recording restart falls back to the default

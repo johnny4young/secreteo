@@ -47,6 +47,7 @@ struct DictationSessionAudioCounts: Codable, Equatable, Sendable {
     var relayDroppedChunks = 0
     var relayDroppedFrames: Int64 = 0
     var captureFailure: CaptureFailure?
+    var restartRetries: Int?
 
     var lostFrames: Int64? {
         guard let paddingFrames, let rejectedFrames else { return nil }
@@ -178,6 +179,7 @@ final class DictationSessionMeasurementRecorder {
             audio.paddingFrames = report.paddingFrames
             audio.rejectedFrames = report.rejectedFrames
             audio.captureFailure = report.failure
+            audio.restartRetries = report.restartRetries
         }
         recordSink(DictationSessionTimingRecord(
             schemaVersion: DictationSessionTimingRecord.currentSchemaVersion,
