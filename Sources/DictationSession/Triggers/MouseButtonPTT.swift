@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import os
 
 /// The configured push-to-talk mouse button as stored settings. Button
 /// numbers follow `CGEvent`: 0 = left, 1 = right, 2 = middle, 3+ = extra
@@ -30,6 +31,231 @@ struct MouseButtonSetting {
     }
 }
 
+/// Thread-safe event router run on the mouse-button tap's dedicated thread so
+/// main-thread work never delays auxiliary clicks in other applications.
+final class MouseButtonTapRouter: Sendable {
+    enum EventDecision: Equatable, Sendable {
+        case passThrough
+        case consume
+        case reenableTap
+    }
+
+    private struct State: Sendable {
+        var hold = MousePTTHold()
+        var invalidated = false
+    }
+
+    private let button: Int64
+    private let onPress: @MainActor @Sendable () -> Void
+    private let onRelease: @MainActor @Sendable () -> Void
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    init(
+        button: Int64,
+        onPress: @escaping @MainActor @Sendable () -> Void,
+        onRelease: @escaping @MainActor @Sendable () -> Void
+    ) {
+        self.button = button
+        self.onPress = onPress
+        self.onRelease = onRelease
+    }
+
+    private var isInvalidated: Bool {
+        state.withLock(\.invalidated)
+    }
+
+    func invalidate() {
+        let shouldRelease = state.withLock { current -> Bool in
+            current.invalidated = true
+            return current.hold.tapLost()
+        }
+        if shouldRelease {
+            dispatchToMain(onRelease, allowAfterInvalidation: true)
+        }
+    }
+
+    func handleEvent(type: CGEventType, button: Int64) -> EventDecision {
+        // macOS disables a tap it considers slow; re-arm and release any stuck hold.
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            let (shouldReenable, shouldRelease): (Bool, Bool) = state.withLock { current in
+                guard !current.invalidated else { return (false, false) }
+                return (true, current.hold.tapLost())
+            }
+            if shouldRelease { dispatchToMain(onRelease, allowAfterInvalidation: true) }
+            return shouldReenable ? .reenableTap : .passThrough
+        }
+
+        guard button == self.button else { return .passThrough }
+        guard type == .otherMouseDown || type == .otherMouseUp else { return .passThrough }
+
+        let result: (callback: @MainActor @Sendable () -> Void, isRelease: Bool)? = state.withLock { current in
+            guard !current.invalidated else { return nil }
+            if type == .otherMouseDown {
+                current.hold.press()
+                return (onPress, false)
+            }
+            current.hold.release()
+            return (onRelease, true)
+        }
+        guard let result else { return .passThrough }
+        dispatchToMain(result.callback, allowAfterInvalidation: result.isRelease)
+        return .consume
+    }
+
+    private func dispatchToMain(
+        _ callback: @escaping @MainActor @Sendable () -> Void,
+        allowAfterInvalidation: Bool
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if !allowAfterInvalidation, self.isInvalidated { return }
+            MainActor.assumeIsolated { callback() }
+        }
+    }
+}
+
+/// Core Foundation handles handed once to the dedicated tap thread and stopped via
+/// thread-safe `CGEvent.tapEnable` and `CFRunLoopStop`; released after `CFRunLoopRun` exits.
+final class MouseTapHandles: @unchecked Sendable {
+    let router: MouseButtonTapRouter
+    private let lock = NSLock()
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+    private var runLoop: CFRunLoop?
+    private var started = false
+    private var stopped = false
+
+    init(router: MouseButtonTapRouter) {
+        self.router = router
+    }
+
+    /// C event-tap callback kept outside `@MainActor` so Swift 6 does not assert
+    /// main-queue isolation when SkyLight invokes it on the background tap thread.
+    static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
+        guard let userInfo else { return Unmanaged.passUnretained(event) }
+        let handles = Unmanaged<MouseTapHandles>.fromOpaque(userInfo).takeUnretainedValue()
+        let button = event.getIntegerValueField(.mouseEventButtonNumber)
+        switch handles.router.handleEvent(type: type, button: button) {
+        case .consume:
+            return nil
+        case .reenableTap:
+            handles.reenableTap()
+            return Unmanaged.passUnretained(event)
+        case .passThrough:
+            return Unmanaged.passUnretained(event)
+        }
+    }
+
+    func installAndStart() -> Bool {
+        lock.lock()
+        guard !started, !stopped else {
+            lock.unlock()
+            return false
+        }
+        started = true
+        lock.unlock()
+
+        let mask = (1 << CGEventType.otherMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseUp.rawValue)
+        let handlesPointer = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: CGEventMask(mask),
+            callback: Self.eventTapCallback,
+            userInfo: handlesPointer)
+        else { return false }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            return false
+        }
+
+        install(tap: tap, source: source)
+        let ready = DispatchSemaphore(value: 0)
+        // The thread closure retains self until CFMachPortInvalidate finishes.
+        let thread = Thread {
+            self.runOnCurrentThread(ready: ready)
+        }
+        thread.name = "com.johnny4young.secreteo.mouse-ptt"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return true
+    }
+
+    private func install(tap: CFMachPort, source: CFRunLoopSource) {
+        lock.lock()
+        self.tap = tap
+        self.source = source
+        lock.unlock()
+    }
+
+    private func reenableTap() {
+        lock.lock()
+        if !stopped, let activeTap = tap {
+            CGEvent.tapEnable(tap: activeTap, enable: true)
+        }
+        lock.unlock()
+    }
+
+    private func runOnCurrentThread(ready: DispatchSemaphore) {
+        guard let runLoop = CFRunLoopGetCurrent() else {
+            ready.signal()
+            return
+        }
+        lock.lock()
+        let activeTap = tap
+        let activeSource = source
+        let canStart = !stopped && activeTap != nil && activeSource != nil
+        if canStart { self.runLoop = runLoop }
+        lock.unlock()
+        if canStart, let activeTap, let activeSource {
+            CFRunLoopAddSource(runLoop, activeSource, .commonModes)
+            CGEvent.tapEnable(tap: activeTap, enable: true)
+            // Signal once CFRunLoopRun has entered its loop so stop() cannot miss it.
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
+                ready.signal()
+            }
+            CFRunLoopRun()
+            CFRunLoopRemoveSource(runLoop, activeSource, .commonModes)
+        } else {
+            ready.signal()
+        }
+        if let activeTap {
+            CGEvent.tapEnable(tap: activeTap, enable: false)
+            CFMachPortInvalidate(activeTap)
+        }
+        lock.lock()
+        tap = nil
+        source = nil
+        self.runLoop = nil
+        lock.unlock()
+    }
+
+    func stop() {
+        lock.lock()
+        guard !stopped else {
+            lock.unlock()
+            return
+        }
+        stopped = true
+        let activeTap = tap
+        let loop = runLoop
+        runLoop = nil
+        lock.unlock()
+        if let activeTap { CGEvent.tapEnable(tap: activeTap, enable: false) }
+        if let loop {
+            CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) {
+                CFRunLoopStop(loop)
+            }
+            CFRunLoopStop(loop)
+            CFRunLoopWakeUp(loop)
+        }
+    }
+}
+
 /// A session event tap that turns one spare mouse button into a
 /// push-to-talk trigger anywhere on the system. The tap CONSUMES the
 /// configured button's press/release (the target app never sees the click)
@@ -38,88 +264,29 @@ struct MouseButtonSetting {
 /// without it and the caller stays keyboard-only.
 @MainActor
 final class MouseButtonPTT {
-    private var tap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
-    private let button: Int64
-    private let onPress: () -> Void
-    private let onRelease: () -> Void
-    private var hold = MousePTTHold()
+    private let router: MouseButtonTapRouter
+    private let handles: MouseTapHandles
 
     init?(
         button: Int,
-        onPress: @escaping () -> Void,
-        onRelease: @escaping () -> Void
+        onPress: @escaping @MainActor @Sendable () -> Void,
+        onRelease: @escaping @MainActor @Sendable () -> Void
     ) {
         guard MouseButtonSetting.isEligible(button) else { return nil }
-        self.button = Int64(button)
-        self.onPress = onPress
-        self.onRelease = onRelease
-
-        let mask = (1 << CGEventType.otherMouseDown.rawValue)
-            | (1 << CGEventType.otherMouseUp.rawValue)
-        let selfPointer = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: CGEventMask(mask),
-            callback: { _, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let ptt = Unmanaged<MouseButtonPTT>.fromOpaque(userInfo)
-                    .takeUnretainedValue()
-                let button = event.getIntegerValueField(.mouseEventButtonNumber)
-                // The source is attached to the main run loop, so the
-                // callback always arrives on the main thread. Only Sendable
-                // values cross into the isolation check — the CGEvent stays
-                // out here.
-                let consumed = MainActor.assumeIsolated {
-                    ptt.handle(type: type, button: button)
-                }
-                return consumed ? nil : Unmanaged.passUnretained(event)
-            },
-            userInfo: selfPointer)
-        else { return nil }
-
-        self.tap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-    }
-
-    /// Returns whether the event was consumed — true means the click never
-    /// reaches the app under the cursor.
-    private func handle(type: CGEventType, button: Int64) -> Bool {
-        // macOS disables a tap it considers slow; silently staying dead
-        // would strand the user mid-dictation, so always re-arm.
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            if hold.tapLost() { onRelease() }
-            return false
-        }
-        guard button == self.button else { return false }
-        if type == .otherMouseDown {
-            hold.press()
-            onPress()
-        } else {
-            hold.release()
-            onRelease()
-        }
-        return true
+        let router = MouseButtonTapRouter(button: Int64(button), onPress: onPress, onRelease: onRelease)
+        let handles = MouseTapHandles(router: router)
+        guard handles.installAndStart() else { return nil }
+        self.router = router
+        self.handles = handles
     }
 
     func invalidate() {
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            self.tap = nil
-        }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-            self.runLoopSource = nil
-        }
+        router.invalidate()
+        handles.stop()
     }
 
-    // No deinit cleanup for the same reason as GlobalHotkey: a nonisolated
-    // deinit cannot touch main-actor state under Swift 6. The controller
-    // owns exactly one instance and always calls `invalidate()` first.
+    deinit {
+        router.invalidate()
+        handles.stop()
+    }
 }
