@@ -36,8 +36,27 @@ enum ApplicationMover {
             return false
         }
         releaseInstanceLock()
-        NSWorkspace.shared.openApplication(at: destination, configuration: .init())
+        // LaunchServices reuses this still-running copy unless a new instance is asked for,
+        // and quitting before it accepts the request can leave no app running.
+        NSWorkspace.shared.openApplication(at: destination, configuration: relaunchConfiguration()) { _, error in
+            Task { @MainActor in
+                if error != nil {
+                    let failure = NSAlert()
+                    failure.messageText = String(localized: "Could not open Secreteo from Applications.")
+                    NSApp.activate()
+                    failure.runModal()
+                }
+                NSApp.terminate(nil)
+            }
+        }
         return true
+    }
+
+    /// Forces a fresh process at the installed path so LaunchServices never reuses this dying copy.
+    static func relaunchConfiguration() -> NSWorkspace.OpenConfiguration {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        return configuration
     }
 
     /// Copies before touching anything, so a failed copy leaves the installed app in place,

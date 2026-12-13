@@ -61,6 +61,11 @@ struct ApplicationLocationTests {
     func otherLocationsGetTheOffer(path: String) {
         #expect(ApplicationLocation.shouldOfferMove(bundleURL: URL(fileURLWithPath: path), homeDirectory: home))
     }
+
+    @MainActor
+    @Test func relaunchingRequestsANewInstanceSoTheDyingCopyIsNotReused() {
+        #expect(ApplicationMover.relaunchConfiguration().createsNewApplicationInstance)
+    }
 }
 
 @MainActor

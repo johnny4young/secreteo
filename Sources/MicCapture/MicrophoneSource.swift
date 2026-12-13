@@ -33,21 +33,8 @@ enum AudioInputTapPolicy {
     }
 }
 
-/// Captures the local microphone through AVAudioEngine at the device's
-/// native format, downmixed to mono. Recording keeps native quality;
-/// resampling for STT is TranscriptionKit's job.
-///
-/// Two real-world hazards are handled here:
-/// - **Device changes mid-recording** (plugging in headphones): the engine
-///   stops silently. We listen for `AVAudioEngineConfigurationChange`,
-///   reinstall the tap and restart; if the replacement device runs at a
-///   different rate its audio is resampled to the stream's original rate,
-///   and the capture gap is padded with silence so the file stays aligned
-///   with the system channel.
-///
-/// Raw capture is the default. Apple's voice-processing IO changes both the
-/// input and output graph and may duck other audio, so meeting and dictation
-/// surfaces must opt in only when they explicitly own that trade-off.
+/// The microphone at the device's native format, downmixed to mono and never voice-processed. A device
+/// change stops the engine silently, so the tap is reinstalled and the gap padded to keep the timeline.
 ///
 /// `@unchecked Sendable`: the engine and continuation are mutated only from
 /// `start()`/`stop()` and the serial `restartQueue`; the tap block runs
@@ -58,7 +45,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     private var engine = AVAudioEngine()
     private let clock = HostClock()
     private let deviceIdentifier: String?
-    private let voiceProcessing: Bool
     private let restartQueue = DispatchQueue(label: "com.johnny4young.secreteo.mic-restart")
     private let delivery = CaptureDeliveryBuffer(channel: .microphone)
     private var continuation: CaptureDeliveryBuffer?
@@ -109,24 +95,18 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     /// - Parameters:
     ///   - deviceIdentifier: UID or name of the input device to use (macOS).
     ///     Nil uses the system default input.
-    ///   - voiceProcessing: explicitly enables Apple's echo cancellation.
-    ///     It is off by default because voice-processing IO also changes the
-    ///     output path and can interfere with an active call.
-    public init(deviceIdentifier: String? = nil, voiceProcessing: Bool = false) {
+    public init(deviceIdentifier: String? = nil) {
         self.deviceIdentifier = deviceIdentifier
-        self.voiceProcessing = voiceProcessing
     }
 
     /// Starts the engine WITHOUT a tap while the caller prepares the rest of
     /// its pipeline. Yields no chunks and the session clock still anchors at
-    /// the first real tap callback. Explicit voice-processing clients also
-    /// use this time for their adaptive filter to converge. Safe to skip —
+    /// the first real tap callback. Safe to skip —
     /// `start()` does the full setup itself when the engine isn't warm.
     public func warmUp() async {
         restartQueue.sync {
             guard delivery.isAccepting, continuation == nil, !engine.isRunning else { return }
             try? applyPinnedDeviceIfNeeded(required: false)
-            applyVoiceProcessingIfEnabled()
             // AVAudioEngine.prepare() can raise an Objective-C exception
             // instead of a Swift error when the current input route has no
             // hardware format. Fail closed and let start() surface the typed
@@ -150,7 +130,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             if !engine.isRunning {
                 // Cold start; a warm engine already has device policy applied.
                 try applyPinnedDeviceIfNeeded(required: true)
-                applyVoiceProcessingIfEnabled()
             }
 
             let format = input.outputFormat(forBus: 0)
@@ -177,20 +156,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             }
             installConfigurationObserver()
             return stream
-        }
-    }
-
-    private func applyVoiceProcessingIfEnabled() {
-        guard voiceProcessing else { return }
-        do {
-            try engine.inputNode.setVoiceProcessingEnabled(true)
-            // Without this, enabling AEC ducks the very meeting audio the
-            // user is listening to.
-            engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = .init(
-                enableAdvancedDucking: false, duckingLevel: .min)
-        } catch {
-            // Some devices reject voice processing; raw capture with echo
-            // beats no capture.
         }
     }
 
@@ -338,7 +303,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             self.discardCurrentEngine()
             self.engine = AVAudioEngine()
             try? self.applyPinnedDeviceIfNeeded(required: false)
-            self.applyVoiceProcessingIfEnabled()
             let input = self.engine.inputNode
             guard AudioInputFormatPolicy.isUsable(input.outputFormat(forBus: 0)) else {
                 self.scheduleRestart(

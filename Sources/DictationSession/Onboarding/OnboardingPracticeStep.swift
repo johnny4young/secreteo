@@ -40,9 +40,8 @@ struct OnboardingPracticeStep: View {
 
     /// The key that dictates everywhere else, lit while the microphone is open.
     private var keyCap: some View {
-        let modifier = ModifierKeySetting(
-            rawValue: dictation.preference(
-                ModifierKeySetting.defaultsKey, default: ModifierKeySetting.standard.rawValue).wrappedValue) ?? .off
+        let modifier = ModifierKeySetting.stored(dictation.preference(
+            ModifierKeySetting.defaultsKey, default: ModifierKeySetting.standard.rawValue).wrappedValue)
         let label = Self.keyLabel(modifier: modifier, shortcut: controller.shortcut.setting.label)
         let shape = RoundedRectangle(cornerRadius: 10)
         return Text(verbatim: label)

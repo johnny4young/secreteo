@@ -10,19 +10,8 @@ public enum ParakeetCheckpoint: String, Sendable {
     case ultra
 }
 
-/// Parakeet TDT 0.6B v3 (FluidAudio, CoreML/ANE): the default engine for
-/// both live and final transcription in M2.
-///
-/// Live path: FluidAudio's `SlidingWindowAsrManager` with a short-chunk
-/// window layout (see `liveWindowConfig`) — its stock `.streaming` config
-/// only emits one update per 11 s chunk, far over the 2 s latency budget.
-/// Batch path: `AsrManager`'s long-form pipeline (disk-backed over ~30 s),
-/// tuned to be polite to a concurrent live job.
-///
-/// The class is stateless after init (models are immutable); every job
-/// gets its own FluidAudio manager, so concurrent jobs never share decoder
-/// state — only the loaded CoreML models (MLModel prediction is
-/// thread-safe).
+/// Parakeet TDT 0.6B through FluidAudio. Live uses a short-window layout, because the stock streaming
+/// config emits one update per 11 s chunk. Each job gets its own manager, so jobs share only the models.
 public final class ParakeetEngine: TranscriptionEngine, Sendable {
     public let descriptor: EngineDescriptor
     public let checkpoint: ParakeetCheckpoint
@@ -83,16 +72,6 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
             liveWorkObserver: engine.liveWorkObserver,
             checkpoint: checkpoint,
             modelLease: lease)
-    }
-
-    /// Ensures the catalog model is downloaded + verified, then loads it.
-    public static func loadRecommended(
-        store: LocalModelStore,
-        seeds: [URL] = [],
-        progress: (@Sendable (LocalModelStore.InstallEvent) -> Void)? = nil
-    ) async throws -> ParakeetEngine {
-        try await store.ensureAvailable(ModelCatalog.parakeetTdtV3, seeds: seeds, progress: progress)
-        return try await load(from: store)
     }
 
     /// Shares verified immutable model weights while observing only public
@@ -377,9 +356,8 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
     }
 
     /// Transcribes a whole file through the long-form batch pipeline.
-    /// `parallelChunkConcurrency` stays at 1 on purpose: batch runs in the
-    /// scheduler's batch slot and must not saturate the ANE while a live
-    /// job holds the live slot (D7: lo vivo nunca espera a lo batch).
+    /// `parallelChunkConcurrency` stays at 1 on purpose: a batch pass must
+    /// not saturate the ANE while a live job is running.
     public func transcribeFile(
         at url: URL,
         hints: TranscriptionHints = TranscriptionHints(),
@@ -391,11 +369,17 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
             melChunkContext: false
         )
         let manager = try await prepareBatchManager(config)
-
-        let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
-        var decoderState = try TdtDecoderState()
         let started = Date()
-        let result = try await manager.transcribe(url, decoderState: &decoderState, language: language)
+        let result: ASRResult
+        do {
+            try Task.checkCancellation()
+            let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
+            var decoderState = try TdtDecoderState()
+            result = try await manager.transcribe(url, decoderState: &decoderState, language: language)
+        } catch {
+            await manager.cleanup()
+            throw error
+        }
         let processingTime = Date().timeIntervalSince(started)
 
         // The disk-backed long-form path reports duration 0; read the real

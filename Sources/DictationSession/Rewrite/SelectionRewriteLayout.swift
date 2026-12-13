@@ -3,7 +3,7 @@ import AppKit
 /// One size authority for the rewrite card: AppKit sizes the panel from the same numbers
 /// SwiftUI lays out with, so the card never moves after a re-show.
 enum SelectionRewriteLayout {
-    static let width: CGFloat = 520
+    static let width = DictationPanelLayout.width
     static let horizontalPadding: CGFloat = 20
     static let verticalPadding: CGFloat = 17
     static let contentWidth = width - horizontalPadding * 2
@@ -171,6 +171,7 @@ enum SelectionRewriteLayout {
     ) -> Int {
         let total = widths.reduce(0, +) + spacing * CGFloat(max(widths.count - 1, 0))
         guard total > available else { return widths.count }
+        // The overflow chip's room is set aside first, and the first chip always stays, even alone and too wide.
         var used = overflowWidth
         var count = 0
         for width in widths {

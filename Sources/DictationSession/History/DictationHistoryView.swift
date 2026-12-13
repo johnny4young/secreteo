@@ -74,6 +74,7 @@ public struct DictationHistoryView: View {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             var filter = model.filter
+            // A row opened from a Shortcut pins the list to it; a different search lets go.
             if filter.query != query { filter.recordID = nil }
             filter.query = query
             await model.apply(filter)

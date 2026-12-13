@@ -6,10 +6,6 @@ public enum AudioCaptureError: Error, Sendable {
     case noInputDevice
     case coreAudioError(operation: String, status: Int32)
     case unsupportedFormat
-    case invalidCaptureFile(String)
-    case captureDestinationExists(String)
-    case nonAtomicCapturePublication(String)
-    case captureWriterClosed
 }
 
 enum AudioRouteTransitionTiming {

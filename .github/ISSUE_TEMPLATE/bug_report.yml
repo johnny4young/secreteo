@@ -59,7 +59,7 @@ body:
     id: version
     attributes:
       label: Secreteo version
-      placeholder: e.g. 0.1.0 (202611021200) or a commit
+      placeholder: e.g. 1.4.0, or a commit
     validations:
       required: true
   - type: input

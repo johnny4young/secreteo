@@ -68,7 +68,7 @@ struct DictationTranslationSettings: View {
         let forward = await availability.status(from: spanish, to: english)
         let backward = await availability.status(from: english, to: spanish)
         let ready = forward == .installed && backward == .installed
-        await MainActor.run { installed = ready }
+        installed = ready
     }
 }
 

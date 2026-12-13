@@ -42,6 +42,35 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func aTriggerStaysProtectedAfterAnEarlierSelfCorrection() {
+        let rules = [DictationReplacement(trigger: "borra eso ya", replacement: "BORRADO")]
+        #expect(DictationTextRules.apply(
+            "Compra pan, borra eso, compra leche. Luego, borra eso ya.",
+            replacements: rules, removeFillers: false, spokenCommands: true)
+            == "Compra leche. Luego, BORRADO.")
+        let adjacent = [DictationReplacement(trigger: "scratch that, please", replacement: "STP")]
+        #expect(DictationTextRules.apply(
+            "Buy milk, scratch that, scratch that, please.",
+            replacements: adjacent, removeFillers: false, spokenCommands: true)
+            == "STP.")
+        let spanish = [DictationReplacement(trigger: "borra eso, por favor", replacement: "BORRADO")]
+        #expect(DictationTextRules.apply(
+            "¿Mal, borra eso, borra eso, por favor?",
+            replacements: spanish, removeFillers: false, spokenCommands: true)
+            == "¿BORRADO?")
+    }
+
+    @Test
+    func manyTriggersStillClaimTheirPhrases() {
+        let triggers = (0..<40).map { "term \($0)" } + ["big question mark"]
+        let claimed = DictationTextRules.claims(triggers)
+        #expect(claimed("a big question mark here"))
+        #expect(claimed("Term 12"))
+        #expect(!claimed("question mark"))
+        #expect(!DictationTextRules.claims([" ", ""])("anything"))
+    }
+
+    @Test
     func spokenPunctuationAndSelfCorrectionsYieldToMultiWordAndNFDTriggers() {
         let rules = [
             DictationReplacement(trigger: "big question mark", replacement: "???"),

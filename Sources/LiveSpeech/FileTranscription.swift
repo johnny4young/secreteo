@@ -1,8 +1,7 @@
 import Foundation
 import SpeechCore
 
-/// The result of transcribing a whole audio file — shared by every batch
-/// engine (Parakeet for speed, Whisper for the final quality pass).
+/// The result of transcribing a whole audio file.
 public struct FileTranscription: Sendable {
     public let text: String
     public let segments: [TranscriptSegment]

@@ -187,7 +187,7 @@ final class CaptureDeliveryBuffer: Sendable {
                 case .silence(let count, let rate, let time):
                     return AudioChunk(
                         channel: channel, samples: Array(repeating: 0, count: count),
-                        sampleRate: rate, timestamp: time)
+                        sampleRate: rate, timestamp: time, isPadding: true)
                 case .finished(let failure):
                     if failure == .cancelled { throw CancellationError() }
                     try Task.checkCancellation()

@@ -90,6 +90,7 @@ final class DictationHistoryModel {
                 let revision = mutationRevision
                 let page = try await ListDictations(store: store).execute(.init(filter: filter, after: last))
                 guard request == pageRequest else { return }
+                // A write landed during the read; read again rather than show rows from two states.
                 if revision != mutationRevision { continue }
                 mutationRevision += 1
                 records += page
@@ -178,14 +179,16 @@ final class DictationHistoryModel {
 
     func delete(_ id: DictationRecordID) async {
         do {
-            if try await DeleteDictation(store: store).execute(id) {
+            let deleted = try await DeleteDictation(store: store).execute(id)
+            // Listed but already gone from the store: retention purged it after this page loaded.
+            if let index = records.firstIndex(where: { $0.id == id }) {
                 mutationRevision += 1
-                if let index = records.firstIndex(where: { $0.id == id }) {
-                    if index >= records.count - meaningCount { meaningCount -= 1 }
-                    records.remove(at: index)
-                }
-                await semantic?.invalidate()
+                if index >= records.count - meaningCount { meaningCount -= 1 }
+                records.remove(at: index)
+            } else if deleted {
+                mutationRevision += 1
             }
+            if deleted { await semantic?.invalidate() }
             failure = nil
         } catch {
             failure = L10n.text("The dictation could not be deleted.")

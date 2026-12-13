@@ -23,7 +23,7 @@ final class SelectionRewritePanelController {
             backing: .buffered,
             defer: false)
         panel.setAccessibilityIdentifier("rewrite-panel")
-        panel.level = UITestWindowPlacement.floatingPanelLevel()
+        panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
@@ -34,7 +34,8 @@ final class SelectionRewritePanelController {
         panel.contentView = hosting
         if let screen = NSScreen.main {
             let frame = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.minY + 48))
+            panel.setFrameOrigin(NSPoint(
+                x: frame.midX - size.width / 2, y: frame.minY + DictationCompactIndicator.fallbackLift))
         }
         resize(panel, to: size, lifted: controller.staysAboveCapsule)
         panel.orderFrontRegardless()

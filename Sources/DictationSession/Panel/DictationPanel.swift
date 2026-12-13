@@ -2,9 +2,8 @@ import AppKit
 import SwiftUI
 import DictationKit
 
-/// The floating dictation strip: same non-activating panel recipe as the
-/// recording HUD — always on top, never steals focus, so the keystrokes
-/// keep landing in the app the user is dictating INTO.
+/// The floating dictation panel: non-activating and always on top, so keystrokes
+/// keep landing in the app being dictated into.
 @MainActor
 final class DictationPanelController {
     private var panel: NSPanel?
@@ -37,7 +36,7 @@ final class DictationPanelController {
             backing: .buffered,
             defer: false)
         panel.setAccessibilityIdentifier("dictation-panel")
-        panel.level = UITestWindowPlacement.floatingPanelLevel()
+        panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear

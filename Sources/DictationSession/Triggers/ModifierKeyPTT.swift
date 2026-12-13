@@ -13,8 +13,11 @@ enum ModifierKeySetting: String, CaseIterable, Sendable {
     static let standard = Self.function
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
-        Self(rawValue: defaults.string(forKey: defaultsKey) ?? "") ?? standard
+        stored(defaults.string(forKey: defaultsKey) ?? "")
     }
+
+    /// A value this build does not know dictates with the standard key, wherever it is read.
+    static func stored(_ rawValue: String) -> Self { Self(rawValue: rawValue) ?? standard }
 
     /// macOS's “Press 🌐 key to” choice; only “Do Nothing” (0) leaves the key to Secreteo alone.
     static func systemFnKeyIsFree(usage: Int?) -> Bool { usage == 0 }

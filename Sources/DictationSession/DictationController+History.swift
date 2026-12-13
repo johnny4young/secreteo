@@ -103,18 +103,16 @@ extension DictationController {
 
     /// Also prepares the statistics, which count a session without its text.
     func prepareHistory(
-        original: String, text: String, dependencies: DictationSessionDependencies, spoken: DateInterval? = nil
+        original: String, text: String, dependencies: DictationSessionDependencies, spoken: DateInterval
     ) {
         if let sessionID = activeSessionID {
             prepareStats(text: text, sessionID: sessionID, dependencies: dependencies, spoken: spoken)
         }
         guard let history else { return }
-        let now = spoken?.end ?? dependencies.now()
-        let startedAt = spoken?.start ?? captureStartedAt ?? now
         history.prepare(DictationRecord(
             id: DictationRecordID(rawValue: history.sessionID),
-            createdAt: startedAt,
-            duration: max(0, now.timeIntervalSince(startedAt)),
+            createdAt: spoken.start,
+            duration: spoken.duration,
             text: text,
             originalText: original,
             mode: textMode,
@@ -137,7 +135,11 @@ extension DictationController {
         recordStats(result, id: id)
         guard let history, history.sessionID == id else { return }
         if result == .verified || result == .dispatched {
-            history.onSaveFailed = { [weak self] in self?.showHistoryFailure() }
+            // Words that went out leave no panel, so a failed save shows on the menu bar for a moment.
+            let wait = dependencies?.waitForFeedbackDismissal
+            history.onSaveFailed = { [weak self] in
+                self?.historyFailure.show(for: Self.noticeFeedbackDuration, wait: wait)
+            }
         }
         history.record(result)
     }
