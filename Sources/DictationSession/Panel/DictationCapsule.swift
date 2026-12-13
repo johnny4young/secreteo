@@ -26,7 +26,7 @@ enum DictationCapsuleRim: Equatable {
         let quiet = SecreteoPalette.capsuleSecondaryText.color.opacity(0.6)
         switch self {
         case .quiet, .loading: return (quiet, quiet)
-        case .voice: return (SecreteoPalette.capsuleAmber.color, isOpen ? quiet : SecreteoPalette.capsuleAmber.color)
+        case .voice: return (SecreteoPalette.capsuleAmber.color, quiet)
         case .polish: return (SecreteoPalette.capsuleText.color, SecreteoPalette.capsuleText.color)
         case .rewrite: return (SecreteoPalette.capsuleVoiceCrest.color, SecreteoPalette.capsuleText.color)
         case .notSent: return (SecreteoPalette.capsuleNotSent.color, SecreteoPalette.capsuleNotSent.color)
