@@ -185,7 +185,7 @@ struct DictationProfileSettings: View {
             Button("Remove") {
                 model.removeProfile(bundleIdentifier: profile.bundleIdentifier, domain: profile.domain)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(SettingsLinkStyle())
             .fixedSize()
             .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + title)
             .accessibilityIdentifier("settings-dictation-profile-remove-" + rowID)
