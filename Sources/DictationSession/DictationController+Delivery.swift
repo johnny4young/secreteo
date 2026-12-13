@@ -375,24 +375,25 @@ extension DictationController {
         finalAudio: DictationFinalAudioBuffer?
     ) async -> String? {
         guard engine.supportsBatchFinalization,
+              !batchFinalizationInFlight,
               activeSessionID == sessionID,
               let samples = finalAudio?.takeSamples()
         else {
             finalAudio?.clear()
             return nil
         }
-        // The group ends only when the engine notices cancellation, so this bounds engines that check it.
-        let timeout = Self.batchFinalizeTimeout
-        let finalized: String? = try? await withThrowingTaskGroup(of: String?.self) { group in
-            group.addTask { try await engine.transcribeFinalSamples(samples, hints: hints) }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                return nil
+        // Run off @MainActor and decouple delivery from inference so an uninterruptible pass cannot exceed the budget.
+        batchFinalizationInFlight = true
+        let job = Task.detached(priority: .userInitiated) { [weak self] () async throws -> String? in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.batchFinalizationInFlight = false
+                }
             }
-            defer { group.cancelAll() }
-            guard let first = try await group.next() else { return nil }
-            return first
+            return try await engine.transcribeFinalSamples(samples, hints: hints)
         }
+        let finalized = (await DictationBoundedRace.awaitValue(
+            job, budget: Self.batchFinalizeTimeout)).flatMap { $0 }
         guard let finalized,
               activeSessionID == sessionID,
               !Task.isCancelled,

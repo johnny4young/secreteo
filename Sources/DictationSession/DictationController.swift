@@ -117,6 +117,8 @@ final class DictationController {
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
     @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
+    /// True while a detached batch finalization pass is still unwinding so repeated timeouts never pile up.
+    @ObservationIgnored var batchFinalizationInFlight = false
 
     let lastText: DictationLastText
     /// Practice words are not the user's last dictation, so they must not replace it.
