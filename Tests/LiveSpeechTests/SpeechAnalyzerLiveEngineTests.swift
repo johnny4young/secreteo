@@ -110,4 +110,93 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertTrue(try gate.accept(segment("two", start: 1, end: 2, final: true)))
         XCTAssertNoThrow(try gate.finish())
     }
+
+    func testTranscriberSelectorUsesDictationTranscriberForVocabularyWithSafeFallback() async {
+        let enUS = Locale(identifier: "en_US")
+        let esCL = Locale(identifier: "es_CL")
+        let esES = Locale(identifier: "es_ES")
+
+        // Empty vocabulary stays on SpeechTranscriber without probing DictationTranscriber.
+        let noVocab = await SpeechAnalyzerTranscriberSelector.select(
+            locale: enUS,
+            vocabulary: [],
+            probe: .init(
+                supportedDictationLocale: { _ in
+                    XCTFail("Empty vocabulary should not probe DictationTranscriber")
+                    return enUS
+                },
+                installedDictationLocales: { [enUS] }))
+        XCTAssertEqual(noVocab, .speechTranscriber(enUS))
+
+        // Non-empty vocabulary picks DictationTranscriber when the supported locale is installed.
+        let withVocab = await SpeechAnalyzerTranscriberSelector.select(
+            locale: enUS,
+            vocabulary: ["Parakeet", "Secreteo"],
+            probe: .init(
+                supportedDictationLocale: { _ in enUS },
+                installedDictationLocales: { [enUS] }))
+        XCTAssertEqual(withVocab, .dictationTranscriber(enUS))
+
+        // Equivalent installed language variant is accepted without re-downloading.
+        let equivalent = await SpeechAnalyzerTranscriberSelector.select(
+            locale: esCL,
+            vocabulary: ["Cognosos"],
+            probe: .init(
+                supportedDictationLocale: { _ in esCL },
+                installedDictationLocales: { [esES] }))
+        XCTAssertEqual(equivalent, .dictationTranscriber(esES))
+
+        // Unsupported locale falls back to SpeechTranscriber without blocking dictation.
+        let unsupported = await SpeechAnalyzerTranscriberSelector.select(
+            locale: enUS,
+            vocabulary: ["Parakeet"],
+            probe: .init(
+                supportedDictationLocale: { _ in nil },
+                installedDictationLocales: { [enUS] }))
+        XCTAssertEqual(unsupported, .speechTranscriber(enUS))
+
+        // Supported but uninstalled DictationTranscriber asset falls back to SpeechTranscriber.
+        let missingAsset = await SpeechAnalyzerTranscriberSelector.select(
+            locale: enUS,
+            vocabulary: ["Parakeet"],
+            probe: .init(
+                supportedDictationLocale: { _ in enUS },
+                installedDictationLocales: { [esES] }))
+        XCTAssertEqual(missingAsset, .speechTranscriber(enUS))
+
+        // Whitespace-only vocabulary stays on SpeechTranscriber without probing.
+        let blankVocab = await SpeechAnalyzerTranscriberSelector.select(
+            locale: enUS,
+            vocabulary: ["", "   \n "],
+            probe: .init(
+                supportedDictationLocale: { _ in
+                    XCTFail("Blank vocabulary should not probe DictationTranscriber")
+                    return enUS
+                },
+                installedDictationLocales: { [enUS] }))
+        XCTAssertEqual(blankVocab, .speechTranscriber(enUS))
+
+        // Canonical BCP-47 comparison prefers exact en-US over lexicographically earlier en_AU.
+        let enUSHyphen = Locale(identifier: "en-US")
+        let enAU = Locale(identifier: "en_AU")
+        let canonicalMatch = await SpeechAnalyzerTranscriberSelector.select(
+            locale: enUSHyphen,
+            vocabulary: ["Parakeet"],
+            probe: .init(
+                supportedDictationLocale: { _ in enUSHyphen },
+                installedDictationLocales: { [enAU, enUS] }))
+        XCTAssertEqual(canonicalMatch, .dictationTranscriber(enUS))
+
+        // Different scripts or Chinese dialects must not cross-match (zh_CN never picks zh_HK or zh_TW).
+        let zhCN = Locale(identifier: "zh_CN")
+        let zhHK = Locale(identifier: "zh_HK")
+        let zhTW = Locale(identifier: "zh_TW")
+        let scriptMismatch = await SpeechAnalyzerTranscriberSelector.select(
+            locale: zhCN,
+            vocabulary: ["Secreteo"],
+            probe: .init(
+                supportedDictationLocale: { _ in zhCN },
+                installedDictationLocales: { [zhHK, zhTW] }))
+        XCTAssertEqual(scriptMismatch, .speechTranscriber(zhCN))
+    }
 }

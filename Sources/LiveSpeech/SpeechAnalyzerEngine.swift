@@ -129,10 +129,98 @@ private final class AudioConverterInputBox: @unchecked Sendable {
     }
 }
 
-/// Apple Speech for live dictation. Its results cover a time range, where volatile ones get replaced,
-/// so append-versus-replace admission is left to `SpeechAnalyzerLiveEngine`.
+enum SpeechAnalyzerTranscriberSelection: Equatable, Sendable {
+    case speechTranscriber(Locale)
+    case dictationTranscriber(Locale)
+}
+
+enum SpeechAnalyzerTranscriberSelector {
+    struct Probe: Sendable {
+        let supportedDictationLocale: @Sendable (Locale) async -> Locale?
+        let installedDictationLocales: @Sendable () async -> [Locale]
+
+        static let live = Self(
+            supportedDictationLocale: { await DictationTranscriber.supportedLocale(equivalentTo: $0) },
+            installedDictationLocales: { await DictationTranscriber.installedLocales }
+        )
+    }
+
+    /// Trims and removes blank entries so whitespace-only hints never force `DictationTranscriber`.
+    static func normalizedVocabulary(_ vocabulary: [String]) -> [String] {
+        vocabulary
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    /// Selects `DictationTranscriber` when personal vocabulary is present and an installed
+    /// equivalent locale exists, because `SpeechTranscriber` ignores `AnalysisContext.contextualStrings`.
+    /// Falls back to `SpeechTranscriber` without blocking dictation when the asset is absent.
+    static func select(
+        locale: Locale,
+        vocabulary: [String],
+        probe: Probe = .live
+    ) async -> SpeechAnalyzerTranscriberSelection {
+        guard !normalizedVocabulary(vocabulary).isEmpty else { return .speechTranscriber(locale) }
+        guard let supported = await probe.supportedDictationLocale(locale) else {
+            return .speechTranscriber(locale)
+        }
+        let installed = await probe.installedDictationLocales()
+        let supportedBCP47 = supported.identifier(.bcp47)
+        if let exact = installed.first(where: {
+            $0.identifier(.bcp47).caseInsensitiveCompare(supportedBCP47) == .orderedSame
+        }) {
+            return .dictationTranscriber(exact)
+        }
+        if let equivalent = compatibleVariant(for: supported, in: installed) {
+            return .dictationTranscriber(equivalent)
+        }
+        return .speechTranscriber(locale)
+    }
+
+    private static func compatibleVariant(for target: Locale, in installed: [Locale]) -> Locale? {
+        guard let targetLanguage = target.language.languageCode?.identifier else { return nil }
+        let targetScript = Locale.Language(identifier: target.language.maximalIdentifier).script
+        let targetRegion = target.region?.identifier.uppercased()
+        let targetIsCantonese = targetLanguage == "zh" && (targetRegion == "HK" || targetRegion == "MO")
+
+        return installed
+            .sorted(by: { $0.identifier < $1.identifier })
+            .first { candidate in
+                guard candidate.language.languageCode?.identifier == targetLanguage else { return false }
+                let candidateScript = Locale.Language(identifier: candidate.language.maximalIdentifier).script
+                guard candidateScript == targetScript else { return false }
+                if targetLanguage == "zh" {
+                    let candidateRegion = candidate.region?.identifier.uppercased()
+                    let candidateIsCantonese = candidateRegion == "HK" || candidateRegion == "MO"
+                    guard candidateIsCantonese == targetIsCantonese else { return false }
+                }
+                return true
+            }
+    }
+}
+
+/// Apple Speech for live dictation. Uses `DictationTranscriber` when personal vocabulary is present
+/// (and its locale asset is installed) so `AnalysisContext.contextualStrings` takes effect; otherwise
+/// uses `SpeechTranscriber`. Append-versus-replace admission is left to `SpeechAnalyzerLiveEngine`.
 public struct SpeechAnalyzerEngine: Sendable {
     public init() {}
+
+    static func makeDictationTranscriber(locale: Locale) -> DictationTranscriber {
+        DictationTranscriber(
+            locale: locale,
+            contentHints: [],
+            transcriptionOptions: [.punctuation],
+            reportingOptions: [.volatileResults, .frequentFinalization],
+            attributeOptions: [.audioTimeRange])
+    }
+
+    static func makeSpeechTranscriber(locale: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(
+            locale: locale,
+            transcriptionOptions: [],
+            reportingOptions: [.volatileResults, .fastResults],
+            attributeOptions: [.audioTimeRange])
+    }
 
     /// Resolves the closest supported locale and downloads its model asset
     /// if missing (one-time, Apple-hosted — the "zero download" claim only
@@ -147,11 +235,17 @@ public struct SpeechAnalyzerEngine: Sendable {
             throw TranscriptionError.engineUnavailable(
                 "Apple Speech does not support the language '\(requested.identifier)'")
         }
-        let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-        if let request = try await AssetInventory.assetInstallationRequest(
-            supporting: [transcriber]) {
+        let speechModule = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [speechModule]) {
             progress?("Downloading macOS speech model for \(locale.identifier)…")
             try await request.downloadAndInstall()
+        }
+        // Best-effort prefetch for DictationTranscriber so vocabulary bias works without blocking core setup.
+        if let dictationLocale = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
+            let dictationModule = makeDictationTranscriber(locale: dictationLocale)
+            if let request = try? await AssetInventory.assetInstallationRequest(supporting: [dictationModule]) {
+                try? await request.downloadAndInstall()
+            }
         }
         return locale
     }
@@ -166,30 +260,16 @@ public struct SpeechAnalyzerEngine: Sendable {
         locale: Locale
     ) -> AsyncThrowingStream<TranscriptSegment, Error> {
         let meetingID = hints.meetingID ?? MeetingID()
-        let vocabulary = hints.vocabulary
+        let vocabulary = SpeechAnalyzerTranscriberSelector.normalizedVocabulary(hints.vocabulary)
         let language = hints.language
 
         return AsyncThrowingStream { continuation in
             let job = Task {
                 do {
-                    let transcriber = SpeechTranscriber(
-                        locale: locale,
-                        transcriptionOptions: [],
-                        reportingOptions: [.volatileResults, .fastResults],
-                        attributeOptions: [.audioTimeRange])
-
-                    let context = AnalysisContext()
-                    if !vocabulary.isEmpty {
-                        context.contextualStrings[.general] = vocabulary
-                    }
-
-                    guard
-                        let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-                            compatibleWith: [transcriber])
-                    else {
-                        throw TranscriptionError.engineUnavailable(
-                            "Apple Speech offered no compatible audio format")
-                    }
+                    let selection = await SpeechAnalyzerTranscriberSelector.select(
+                        locale: locale, vocabulary: vocabulary)
+                    let (activeTranscriber, context, analyzerFormat) = try await Self.prepareActiveTranscriber(
+                        selection: selection, fallbackLocale: locale, vocabulary: vocabulary)
 
                     // Bridge AudioChunk → AnalyzerInput, converting to the
                     // analyzer's format (typically ≠ the capture rate).
@@ -198,7 +278,7 @@ public struct SpeechAnalyzerEngine: Sendable {
 
                     let analyzer = SpeechAnalyzer(
                         inputSequence: inputSequence,
-                        modules: [transcriber],
+                        modules: [activeTranscriber.module],
                         analysisContext: context)
                     let cancellationGate = SpeechAnalyzerCancellationGate {
                         await analyzer.cancelAndFinishNow()
@@ -223,7 +303,7 @@ public struct SpeechAnalyzerEngine: Sendable {
                                 },
                                 consuming: {
                                     try await Self.consume(
-                                        transcriber,
+                                        activeTranscriber,
                                         meetingID: meetingID,
                                         language: language
                                             ?? locale.language.languageCode?.identifier,
@@ -262,6 +342,31 @@ public struct SpeechAnalyzerEngine: Sendable {
         }
     }
 
+    private static func prepareActiveTranscriber(
+        selection: SpeechAnalyzerTranscriberSelection,
+        fallbackLocale: Locale,
+        vocabulary: [String]
+    ) async throws -> (ActiveTranscriber, AnalysisContext, AVAudioFormat) {
+        if case .dictationTranscriber(let dictationLocale) = selection {
+            let dictation = makeDictationTranscriber(locale: dictationLocale)
+            if let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [dictation]) {
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = vocabulary
+                return (.dictation(dictation), context, format)
+            }
+        }
+        let speechLocale: Locale = if case .speechTranscriber(let selectedLocale) = selection {
+            selectedLocale
+        } else {
+            fallbackLocale
+        }
+        let speech = makeSpeechTranscriber(locale: speechLocale)
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [speech]) else {
+            throw TranscriptionError.engineUnavailable("Apple Speech offered no compatible audio format")
+        }
+        return (.speech(speech), AnalysisContext(), format)
+    }
+
     private static func feed(
         _ audio: AsyncStream<AudioChunk>,
         to analyzer: SpeechAnalyzer,
@@ -284,27 +389,39 @@ public struct SpeechAnalyzerEngine: Sendable {
             abort: { await cancellationGate.cancel() })
     }
 
+    private enum ActiveTranscriber {
+        case speech(SpeechTranscriber)
+        case dictation(DictationTranscriber)
+
+        var module: any SpeechModule {
+            switch self {
+            case .speech(let transcriber): transcriber
+            case .dictation(let transcriber): transcriber
+            }
+        }
+    }
+
     private static func consume(
-        _ transcriber: SpeechTranscriber,
+        _ transcriber: ActiveTranscriber,
         meetingID: MeetingID,
         language: String?,
         continuation: AsyncThrowingStream<TranscriptSegment, Error>.Continuation,
         cancellationGate: SpeechAnalyzerCancellationGate
     ) async throws {
         do {
-            for try await result in transcriber.results {
-                let text = String(result.text.characters)
-                guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-                continuation.yield(
-                    TranscriptSegment(
-                        meetingID: meetingID,
-                        channel: .microphone,
-                        text: text,
-                        language: language,
-                        startTime: result.range.start.seconds,
-                        endTime: result.range.end.seconds,
-                        isFinal: result.isFinal
-                    ))
+            switch transcriber {
+            case .speech(let speechTranscriber):
+                for try await result in speechTranscriber.results {
+                    emitResult(
+                        text: result.text, range: result.range, isFinal: result.isFinal,
+                        meetingID: meetingID, language: language, continuation: continuation)
+                }
+            case .dictation(let dictationTranscriber):
+                for try await result in dictationTranscriber.results {
+                    emitResult(
+                        text: result.text, range: result.range, isFinal: result.isFinal,
+                        meetingID: meetingID, language: language, continuation: continuation)
+                }
             }
         } catch {
             // Cancel the analyzer before this error leaves the structured
@@ -312,6 +429,28 @@ public struct SpeechAnalyzerEngine: Sendable {
             await cancellationGate.cancel()
             throw error
         }
+    }
+
+    private static func emitResult(
+        text attributed: AttributedString,
+        range: CMTimeRange,
+        isFinal: Bool,
+        meetingID: MeetingID,
+        language: String?,
+        continuation: AsyncThrowingStream<TranscriptSegment, Error>.Continuation
+    ) {
+        let text = String(attributed.characters)
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        continuation.yield(
+            TranscriptSegment(
+                meetingID: meetingID,
+                channel: .microphone,
+                text: text,
+                language: language,
+                startTime: range.start.seconds,
+                endTime: range.end.seconds,
+                isFinal: isFinal
+            ))
     }
 
     /// Float-mono `AudioChunk` → `AVAudioPCMBuffer` in the analyzer's
