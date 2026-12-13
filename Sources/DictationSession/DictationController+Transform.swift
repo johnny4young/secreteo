@@ -2,6 +2,38 @@ import DictationKit
 import Foundation
 import LiveSpeech
 
+/// One-shot `@MainActor` continuation gate used by `DictationController.awaitBounded`.
+@MainActor
+private final class BoundedAwaitGate<Value: Sendable> {
+    private var continuation: CheckedContinuation<Value?, Never>?
+    private var timer: Task<Void, Never>?
+    private var settled = false
+    private var pending: Value?
+
+    func arm(_ continuation: CheckedContinuation<Value?, Never>, timer: Task<Void, Never>) {
+        if settled {
+            timer.cancel()
+            continuation.resume(returning: pending)
+            return
+        }
+        self.continuation = continuation
+        self.timer = timer
+    }
+
+    func finish(_ value: Value?) {
+        guard !settled else { return }
+        settled = true
+        timer?.cancel()
+        timer = nil
+        if let continuation {
+            self.continuation = nil
+            continuation.resume(returning: value)
+        } else {
+            pending = value
+        }
+    }
+}
+
 /// The post-recognition steps that run between the speech gate and the paste.
 enum DictationTransformKind: Equatable { case polish, translate }
 
@@ -38,6 +70,7 @@ extension DictationController {
 
     func selectTextMode(_ mode: DictationTextMode) {
         guard canChangeTextMode else { return }
+        textPolicyManuallyChosen = true
         textPolicy.mode = mode
         if mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
             beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
@@ -49,6 +82,7 @@ extension DictationController {
 
     func selectTranslationTarget(_ target: DictationTranslationTarget) {
         guard canChangeTextMode else { return }
+        textPolicyManuallyChosen = true
         textPolicy.translationTarget = target
     }
 
@@ -57,6 +91,7 @@ extension DictationController {
 
     func selectTextChoice(_ choice: DictationTextChoice) {
         guard canChangeTextMode else { return }
+        textPolicyManuallyChosen = true
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
         if choice.mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
@@ -261,6 +296,90 @@ extension DictationController {
         wait?.resume(returning: result)
     }
 
+    func resetPolicyForNewSession() {
+        textPolicySealed = false
+        textPolicyManuallyChosen = false
+    }
+
+    func beginSessionReaders(
+        sessionID: UUID,
+        destination: CapturedDictationDestination,
+        dependencies: DictationSessionDependencies
+    ) {
+        beginScreenVocabularyRead(dependencies: dependencies, processID: destination.processID)
+        beginBrowserDomainRead(sessionID: sessionID, destination: destination, dependencies: dependencies)
+    }
+
+    func beginBrowserDomainRead(
+        sessionID: UUID,
+        destination: CapturedDictationDestination,
+        dependencies: DictationSessionDependencies
+    ) {
+        cancelBrowserDomainRead()
+        guard destination.activeDomain == nil else {
+            destination.domainTask?.cancel()
+            return
+        }
+        guard let task = destination.domainTask else { return }
+        browserDomainTask = task
+        browserDomainWatcher = Task { @MainActor [weak self] in
+            let host = await task.value
+            guard let self, self.activeSessionID == sessionID, !Task.isCancelled else { return }
+            self.browserDomainTask = nil
+            self.browserDomainWatcher = nil
+            guard let host else { return }
+            self.applyResolvedBrowserDomain(host, sessionID: sessionID, dependencies: dependencies)
+        }
+    }
+
+    func cancelBrowserDomainRead() {
+        browserDomainWatcher?.cancel()
+        browserDomainWatcher = nil
+        browserDomainTask?.cancel()
+        browserDomainTask = nil
+    }
+
+    func settleBrowserDomain(sessionID: UUID, dependencies: DictationSessionDependencies) async {
+        guard let task = browserDomainTask else { return }
+        browserDomainWatcher?.cancel()
+        browserDomainWatcher = nil
+        defer {
+            if browserDomainTask == task { browserDomainTask = nil }
+        }
+        let host = (await Self.awaitBounded(task, budget: browserDomainAwaitBudget)).flatMap { $0 }
+        guard !Task.isCancelled, activeSessionID == sessionID, let host else { return }
+        applyResolvedBrowserDomain(host, sessionID: sessionID, dependencies: dependencies, ignoreSeal: true)
+    }
+
+    private func applyResolvedBrowserDomain(
+        _ host: String,
+        sessionID: UUID,
+        dependencies: DictationSessionDependencies,
+        ignoreSeal: Bool = false
+    ) {
+        guard activeSessionID == sessionID,
+              ignoreSeal || !textPolicySealed,
+              var current = destination else { return }
+        current.activeDomain = host
+        current.applyResolvedDomain(host)
+        destination = current
+        let existingEphemeral = textPolicy.ephemeralVocabulary
+        let existingLanguage = textPolicy.languageOverride
+        var updated = Self.textPolicy(for: dependencies, destination: current)
+        updated.ephemeralVocabulary = existingEphemeral
+        // Keep languageOverride aligned with the sessionLanguage already bound to the running recognizer.
+        updated.languageOverride = existingLanguage
+        if textPolicyManuallyChosen {
+            updated.mode = textPolicy.mode
+            updated.recipeID = textPolicy.recipeID
+            updated.translationTarget = textPolicy.translationTarget
+        }
+        textPolicy = updated
+        if updated.mode.appliesCleanRules, screenVocabularyTask == nil {
+            beginScreenVocabularyRead(dependencies: dependencies, processID: current.processID)
+        }
+    }
+
     func beginScreenVocabularyRead(dependencies: DictationSessionDependencies, processID: pid_t?) {
         cancelScreenVocabularyRead()
         guard DictationScreenVocabularyReader.shouldRead(
@@ -283,34 +402,43 @@ extension DictationController {
             readerTask.cancel()
             return
         }
-        let terms = await Self.awaitBoundedScreenVocabulary(readerTask)
+        let terms = await Self.awaitBounded(
+            readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
         guard !Task.isCancelled, activeSessionID == sessionID else { return }
         textPolicy.ephemeralVocabulary = terms
     }
 
-    private static func awaitBoundedScreenVocabulary(_ readerTask: Task<[String], Never>) async -> [String] {
-        final class RaceGate {
-            var continuation: CheckedContinuation<[String]?, Never>?
-            func finish(_ value: [String]?) {
-                guard let continuation else { return }
-                self.continuation = nil
-                continuation.resume(returning: value)
-            }
+    private static func awaitBounded<Value: Sendable>(
+        _ readerTask: Task<Value, Never>,
+        budget: Duration
+    ) async -> Value? {
+        guard !Task.isCancelled else {
+            readerTask.cancel()
+            return nil
         }
-        let gate = RaceGate()
-        let result = await withCheckedContinuation { continuation in
-            gate.continuation = continuation
-            Task { @MainActor in
-                let terms = await readerTask.value
-                gate.finish(terms)
+        let gate = BoundedAwaitGate<Value>()
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let timer = Task.detached {
+                    try? await Task.sleep(for: budget)
+                    await gate.finish(nil)
+                }
+                gate.arm(continuation, timer: timer)
+                Task.detached {
+                    let value = await readerTask.value
+                    await gate.finish(value)
+                }
             }
-            Task { @MainActor in
-                try? await Task.sleep(for: DictationScreenVocabularyReader.deliveryAwaitBudget)
-                gate.finish(nil)
-            }
+        } onCancel: {
+            readerTask.cancel()
+            Task { @MainActor in gate.finish(nil) }
+        }
+        guard !Task.isCancelled else {
+            readerTask.cancel()
+            return nil
         }
         if result == nil { readerTask.cancel() }
-        return result ?? []
+        return result
     }
 
     func abandonPolish() {

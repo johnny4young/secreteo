@@ -158,8 +158,8 @@ struct DictationSessionDependencies {
         TextInserter.captureDestination(
             caretCase: .live(defaults),
             capturesEditAnchors: DictationEditLearning.isEnabled(in: defaults),
-            resolveDomain: { pid, bundleID, focused in
-                DictationBrowserURLReader.activeHost(
+            startDomainResolution: { pid, bundleID, focused in
+                DictationBrowserURLReader.startResolution(
                     processID: pid, bundleIdentifier: bundleID, focusedElement: focused, defaults: defaults)
             })
     }

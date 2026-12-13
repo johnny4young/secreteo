@@ -259,6 +259,11 @@ extension DictationController {
             finalAudio?.clear()
             return
         }
+        await settleBrowserDomain(sessionID: sessionID, dependencies: dependencies)
+        guard activeSessionID == sessionID else {
+            finalAudio?.clear()
+            return
+        }
         await settleScreenVocabulary(sessionID: sessionID)
         guard activeSessionID == sessionID else {
             finalAudio?.clear()

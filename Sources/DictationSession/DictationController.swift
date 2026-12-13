@@ -117,6 +117,10 @@ final class DictationController {
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
     @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
+    @ObservationIgnored var browserDomainTask: Task<String?, Never>?
+    @ObservationIgnored var browserDomainWatcher: Task<Void, Never>?
+    @ObservationIgnored var textPolicyManuallyChosen = false
+    @ObservationIgnored var browserDomainAwaitBudget: Duration = DictationBrowserURLReader.deliveryAwaitBudget
 
     let lastText: DictationLastText
     /// Practice words are not the user's last dictation, so they must not replace it.
@@ -251,7 +255,7 @@ final class DictationController {
         panelAnchor = dependencies.locatePanelAnchor()
         textPolicy = Self.textPolicy(for: dependencies, destination: destination)
         sessionLanguage = dependencies.resolvedLanguage(languageOverride: textPolicy.languageOverride)
-        textPolicySealed = false
+        resetPolicyForNewSession()
         sessionEngine = nil
         phase = .preparing
         confirmedText = ""
@@ -270,7 +274,7 @@ final class DictationController {
         }
         activeSessionID = sessionID
         sessionClock = dependencies.now
-        beginScreenVocabularyRead(dependencies: dependencies, processID: destination.processID)
+        beginSessionReaders(sessionID: sessionID, destination: destination, dependencies: dependencies)
         armCancelKey(dependencies, sessionID: sessionID)
         // Before the microphone opens, so the cue itself is never captured.
         dependencies.playCue(.start)
@@ -386,6 +390,7 @@ final class DictationController {
     func cancel() {
         cancelEditLearning()
         cancelScreenVocabularyRead()
+        cancelBrowserDomainRead()
         releaseCancelKey()
         releaseSpeechGate()
         abandonPolish()
@@ -444,6 +449,7 @@ extension DictationController {
     func completeSession(id: UUID) {
         guard activeSessionID == id else { return }
         cancelScreenVocabularyRead()
+        cancelBrowserDomainRead()
         releaseCancelKey()
         releaseSpeechGate()
         activeSessionID = nil

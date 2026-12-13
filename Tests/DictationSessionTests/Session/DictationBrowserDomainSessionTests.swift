@@ -123,6 +123,177 @@ struct DictationBrowserDomainSessionTests {
         #expect(fallbackHarness.insertions == ["um keep literal words here"])
     }
 
+    @Test
+    func asyncBrowserDomainStartsMicrophoneImmediatelyAppliesBeforeStopAndFallsBackOnDeadline() async throws {
+        let safari = "com.apple.Safari"
+        let profiles = [
+            DictationApplicationTextProfile(bundleIdentifier: safari, mode: .literal),
+            DictationApplicationTextProfile(
+                bundleIdentifier: safari, domain: "github.com", mode: .clean, preservesCodeTokens: true)
+        ]
+
+        // Case 1: domain resolves after capture starts (120 ms) — beginCapture runs BEFORE the domain resolves,
+        // and the website rule still applies before delivery once the host arrives.
+        let slowHarness = DictationControllerHarness(text: "um check the fetchData flag")
+        defer { slowHarness.controller.cancel() }
+        try DictationTextPreferences.storeProfiles(profiles, in: slowHarness.defaults, temporary: true)
+
+        var captureStartedBeforeDomain = false
+        var domainResolved = false
+        var appliedResolvedDomain: String?
+        let domainTask = Task<String?, Never> {
+            try? await Task.sleep(for: .milliseconds(120))
+            return "github.com"
+        }
+        var slowDeps = slowHarness.dependencies
+        let baseBeginCapture = slowDeps.beginCapture
+        slowDeps.beginCapture = {
+            captureStartedBeforeDomain = !domainResolved
+            return baseBeginCapture()
+        }
+        slowDeps.captureDestination = { [weak slowHarness] in
+            var dest = CapturedDictationDestination(
+                name: "Safari", bundleIdentifier: safari, activeDomain: nil, canRetry: true
+            ) { text in
+                slowHarness?.insertions.append(text)
+                return .verified
+            }
+            dest.domainTask = Task {
+                let host = await domainTask.value
+                await MainActor.run { domainResolved = true }
+                return host
+            }
+            dest.applyResolvedDomain = { appliedResolvedDomain = $0 }
+            return dest
+        }
+
+        slowHarness.controller.toggle(using: slowDeps)
+        #expect(captureStartedBeforeDomain)
+        try await eventually { slowHarness.controller.partialText == slowHarness.text }
+        try await eventually { domainResolved }
+        slowHarness.now = slowHarness.now.addingTimeInterval(1)
+        slowHarness.controller.toggle(using: slowDeps)
+        try await eventually { slowHarness.insertions.count == 1 }
+        #expect(appliedResolvedDomain == "github.com")
+        #expect(slowHarness.insertions == ["check the fetchData flag"])
+
+        // Case 2: domain never arrives within the delivery budget — browser fallback (Literal) applies
+        // and the pending domain lookup task is cancelled.
+        let timeoutHarness = DictationControllerHarness(text: "um keep browser fallback")
+        defer { timeoutHarness.controller.cancel() }
+        timeoutHarness.controller.browserDomainAwaitBudget = .milliseconds(40)
+        try DictationTextPreferences.storeProfiles(profiles, in: timeoutHarness.defaults, temporary: true)
+
+        let stalledDomain = Task<String?, Never> {
+            try? await Task.sleep(for: .seconds(5))
+            return "github.com"
+        }
+        defer { stalledDomain.cancel() }
+        var timeoutDeps = timeoutHarness.dependencies
+        timeoutDeps.captureDestination = { [weak timeoutHarness] in
+            var dest = CapturedDictationDestination(
+                name: "Safari", bundleIdentifier: safari, activeDomain: nil, canRetry: true
+            ) { text in
+                timeoutHarness?.insertions.append(text)
+                return .verified
+            }
+            dest.domainTask = stalledDomain
+            return dest
+        }
+
+        try await dictate(timeoutHarness, timeoutDeps)
+        try await eventually { timeoutHarness.insertions.count == 1 }
+        #expect(stalledDomain.isCancelled)
+        #expect(timeoutHarness.insertions == ["um keep browser fallback"])
+
+        // Case 3: domain resolves AFTER stop is triggered, within deliveryAwaitBudget —
+        // settleBrowserDomain still applies the website rule even though the policy was sealed on stop.
+        let lateGate = PreparationGate()
+        let lateHarness = DictationControllerHarness(text: "um check the fetchData flag")
+        defer { lateHarness.controller.cancel() }
+        lateHarness.controller.browserDomainAwaitBudget = .seconds(1)
+        try DictationTextPreferences.storeProfiles(profiles, in: lateHarness.defaults, temporary: true)
+
+        var lateDeps = lateHarness.dependencies
+        let baseWait = lateDeps.waitForStopTail
+        lateDeps.waitForStopTail = { duration in
+            try await baseWait(duration)
+            // Release the domain task right after stop completes so it settles inside settleBrowserDomain.
+            Task {
+                try? await Task.sleep(for: .milliseconds(25))
+                lateGate.release()
+            }
+        }
+        lateDeps.captureDestination = { [weak lateHarness] in
+            var dest = CapturedDictationDestination(
+                name: "Safari", bundleIdentifier: safari, activeDomain: nil, canRetry: true
+            ) { text in
+                lateHarness?.insertions.append(text)
+                return .verified
+            }
+            dest.domainTask = Task {
+                await lateGate.wait()
+                return "github.com"
+            }
+            return dest
+        }
+
+        try await dictate(lateHarness, lateDeps)
+        try await eventually { lateHarness.insertions.count == 1 }
+        #expect(lateHarness.insertions == ["check the fetchData flag"])
+
+        // Case 4: user manually switches mode before host arrives — manual mode stays,
+        // while site-level code preservation still applies once the host resolves.
+        let manualGate = PreparationGate()
+        let manualHarness = DictationControllerHarness(text: "um check the fetchData flag")
+        defer { manualHarness.controller.cancel() }
+        let polishProfiles = [
+            DictationApplicationTextProfile(bundleIdentifier: safari, mode: .literal),
+            DictationApplicationTextProfile(
+                bundleIdentifier: safari, domain: "github.com", mode: .polish, preservesCodeTokens: true)
+        ]
+        try DictationTextPreferences.storeProfiles(polishProfiles, in: manualHarness.defaults, temporary: true)
+
+        var manualDeps = manualHarness.dependencies
+        manualDeps.captureDestination = { [weak manualHarness] in
+            var dest = CapturedDictationDestination(
+                name: "Safari", bundleIdentifier: safari, activeDomain: nil, canRetry: true
+            ) { text in
+                manualHarness?.insertions.append(text)
+                return .verified
+            }
+            dest.domainTask = Task {
+                await manualGate.wait()
+                return "github.com"
+            }
+            return dest
+        }
+
+        manualHarness.controller.toggle(using: manualDeps)
+        try await eventually { manualHarness.controller.partialText == manualHarness.text }
+        manualHarness.controller.selectTextMode(.clean)
+        manualGate.release()
+        try await eventually { manualHarness.controller.textPolicy.preservesCodeTokens }
+        #expect(manualHarness.controller.textMode == .clean)
+        manualHarness.now = manualHarness.now.addingTimeInterval(1)
+        manualHarness.controller.toggle(using: manualDeps)
+        try await eventually { manualHarness.insertions.count == 1 }
+        #expect(manualHarness.insertions == ["check the fetchData flag"])
+    }
+
+    @Test
+    func startResolutionReturnsNilWithoutDomainProfilesOrForOwnProcess() {
+        let suite = ScratchDefaults("browser-start-resolution")
+        defer { suite.remove() }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        #expect(DictationBrowserURLReader.startResolution(
+            processID: ownPID, bundleIdentifier: "com.apple.Safari", defaults: suite.defaults) == nil)
+        #expect(DictationBrowserURLReader.startResolution(
+            processID: ownPID + 1, bundleIdentifier: "com.apple.Safari", defaults: suite.defaults) == nil)
+        #expect(DictationBrowserURLReader.startResolution(
+            processID: ownPID + 1, bundleIdentifier: "com.apple.dt.Xcode", defaults: suite.defaults) == nil)
+    }
+
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
         _ = await TestPolling.until(condition)
         try #require(condition(), "The real controller must reach the asserted lifecycle boundary")

@@ -10,6 +10,10 @@ struct CapturedDictationDestination {
     var processID: pid_t?
     var bundleIdentifier: String?
     var activeDomain: String?
+    /// Off-main-thread browser host lookup started at capture so microphone open never waits on AX.
+    var domainTask: Task<String?, Never>?
+    /// Updates destination-side code-preservation rules if `activeDomain` settles after capture.
+    var applyResolvedDomain: (String) -> Void = { _ in }
     let canRetry: Bool
     let insert: (String) async -> DictationDeliveryOutcome
     /// Explicit recovery paste for a clipboard that cannot be backed up; the board is cleared afterwards.
@@ -50,7 +54,7 @@ extension TextInserter {
     static func captureDestination(
         pasteboard: NSPasteboard = .general, matching expectedApplication: NSRunningApplication? = nil,
         caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false,
-        resolveDomain: @MainActor (pid_t, String?, AXUIElement?) -> String? = { _, _, _ in nil }
+        startDomainResolution: @MainActor (pid_t, String?, AXUIElement?) -> Task<String?, Never>? = { _, _, _ in nil }
     ) -> CapturedDictationDestination {
         let application = NSWorkspace.shared.frontmostApplication
         guard canInsert(promptIfNeeded: false), let application,
@@ -66,8 +70,10 @@ extension TextInserter {
                 return .unavailable(name: application.localizedName,
                                     bundleIdentifier: application.bundleIdentifier, result: .focusUnavailable)
             }
-            let activeDomain = resolveDomain(application.processIdentifier, application.bundleIdentifier, nil)
-            return sessionDestination(for: application, activeDomain: activeDomain, pasteboard: pasteboard)
+            var destination = sessionDestination(for: application, pasteboard: pasteboard)
+            destination.domainTask = startDomainResolution(
+                application.processIdentifier, application.bundleIdentifier, nil)
+            return destination
         }
         let initialSecurity = fieldSecurity(of: element)
         guard initialSecurity == .regular else {
@@ -75,32 +81,45 @@ extension TextInserter {
                                 bundleIdentifier: application.bundleIdentifier,
                                 result: initialSecurity == .secure ? .secureField : .focusUnavailable)
         }
-        let activeDomain = resolveDomain(application.processIdentifier, application.bundleIdentifier, element)
         var readback = DictationTextReadback.accessibility(element)
         let preservesCode = caretCase?.preservesCodeTokens(
-            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain) ?? false
+            bundleIdentifier: application.bundleIdentifier, activeDomain: nil) ?? false
         readback?.caretCase = preservesCode ? nil : caretCase
-        let target = pinnedTarget(for: application, element: element, readback: readback)
+        let targetBox = PinnedTargetBox(pinnedTarget(for: application, element: element, readback: readback))
         let recorded = DictationInsertionRecord()
         let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
-            guard let readback = target.readback else { return }
+            guard let readback = targetBox.value.readback else { return }
             recorded.value = DictationInsertion.accessibility(
-                element: element, readback: readback, validate: target.validate,
+                element: element, readback: readback, validate: targetBox.value.validate,
                 range: span, text: output,
                 capturesEditAnchors: capturesEditAnchors && recorded.capturesEditAnchors)
         }
         var destination = CapturedDictationDestination(
             name: application.localizedName, processID: application.processIdentifier,
-            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: true) { text in
-            await insert(text, into: target, pasteboard: pasteboard, onVerified: recordInsertion)
+            bundleIdentifier: application.bundleIdentifier, activeDomain: nil, canRetry: true) { text in
+            await insert(text, into: targetBox.value, pasteboard: pasteboard, onVerified: recordInsertion)
+        }
+        destination.domainTask = startDomainResolution(
+            application.processIdentifier, application.bundleIdentifier, element)
+        destination.applyResolvedDomain = { host in
+            let sitePreservesCode = caretCase?.preservesCodeTokens(
+                bundleIdentifier: application.bundleIdentifier, activeDomain: host) ?? false
+            targetBox.value.readback?.caretCase = sitePreservesCode ? nil : caretCase
         }
         destination.insertWithoutRestoringClipboard = { text in
             await insert(
-                text, into: target, pasteboard: pasteboard, restoresClipboard: false, onVerified: recordInsertion)
+                text, into: targetBox.value, pasteboard: pasteboard,
+                restoresClipboard: false, onVerified: recordInsertion)
         }
         destination.lastInsertion = { recorded.value }
         destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }
         return destination
+    }
+
+    @MainActor
+    private final class PinnedTargetBox {
+        var value: Target
+        init(_ value: Target) { self.value = value }
     }
 
     @MainActor
