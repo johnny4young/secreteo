@@ -191,8 +191,9 @@ struct DictationSettingsControls: View {
 
     @ViewBuilder private var modifierKeyControls: some View {
         let key = dictation.preference(ModifierKeySetting.defaultsKey, default: ModifierKeySetting.standard.rawValue)
+        let resolved = ModifierKeySetting.stored(key.wrappedValue)
         let picker = Picker(selection: Binding(
-            get: { key.wrappedValue },
+            get: { resolved.rawValue },
             set: {
                 key.wrappedValue = $0
                 dictation.triggersChanged(promptIfNeeded: true)
@@ -211,18 +212,18 @@ struct DictationSettingsControls: View {
             // The strip is the first thing to go when the label needs the room.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
-                    DictationHoldKeyStrip(key: ModifierKeySetting.stored(key.wrappedValue))
+                    DictationHoldKeyStrip(key: resolved)
                     picker
                 }
                 picker
             }
         }
-        if key.wrappedValue != ModifierKeySetting.off.rawValue, dictation.controller.modifierTrigger.unavailable {
+        if resolved != .off, dictation.controller.modifierTrigger.unavailable {
             Text("Holding a key needs Accessibility permission.")
                 .foregroundStyle(SecreteoDesign.notSent)
                 .accessibilityIdentifier("settings-dictation-modifier-unavailable")
         }
-        if key.wrappedValue == ModifierKeySetting.function.rawValue, !dictation.fnKeyIsFree {
+        if resolved == .function, !dictation.fnKeyIsFree {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("So macOS doesn't also react, set “Press 🌐 key to” to “Do Nothing”.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -281,9 +282,8 @@ struct DictationSettingsControls: View {
         .labelsHidden()
         .fixedSize()
         .accessibilityIdentifier("settings-dictation-microphone-device")
-        .task { await refreshMicrophones() }
         // The window is kept when closed, so a microphone plugged in since needs another look.
-        .onChange(of: dictation.settingsActivations) { Task { await refreshMicrophones() } }
+        .task(id: dictation.settingsActivations) { await refreshMicrophones() }
     }
 
     private func refreshMicrophones() async {

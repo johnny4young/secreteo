@@ -1558,6 +1558,22 @@
         }
       }
     },
+    "Could not open Secreteo from Applications." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not open Secreteo from Applications."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir Secreteo desde Aplicaciones."
+          }
+        }
+      }
+    },
     "Could not prepare English for Apple Speech." : {
       "localizations" : {
         "en" : {

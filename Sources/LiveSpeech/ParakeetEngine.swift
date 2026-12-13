@@ -369,12 +369,12 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
             melChunkContext: false
         )
         let manager = try await prepareBatchManager(config)
-
-        let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
-        var decoderState = try TdtDecoderState()
         let started = Date()
         let result: ASRResult
         do {
+            try Task.checkCancellation()
+            let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
+            var decoderState = try TdtDecoderState()
             result = try await manager.transcribe(url, decoderState: &decoderState, language: language)
         } catch {
             await manager.cleanup()
