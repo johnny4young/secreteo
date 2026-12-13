@@ -600,7 +600,7 @@ final class DictationControllerHarness {
                 }
             },
             copyText: { _ in false },
-            defaults: defaults, now: { [weak self] in self?.now ?? .distantPast },
+            defaults: defaults, now: { [weak self] in self?.now ?? .distantPast }, frameLag: { _ in .zero },
             waitForStopTail: { [weak self, waitForStopTail] tail in
                 self?.stopTails += 1
                 try await waitForStopTail(tail)
