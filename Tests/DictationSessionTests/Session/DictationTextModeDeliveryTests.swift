@@ -284,11 +284,11 @@ extension DictationTextModeDeliveryTests {
 
     @Test
     func settingsMutationsStayBoundedAndTemporary() throws {
-        let suite = "dictation-text-temporary-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("dictation-text-temporary")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
-        #expect(defaults.persistentDomain(forName: suite) == nil)
+        #expect(defaults.persistentDomain(forName: suite.name) == nil)
         let model = DictationTextSettingsModel(defaults: defaults, temporary: true)
         model.setGlobalMode(.clean)
         for index in 0..<DictationTextPreferences.maximumProfiles {
@@ -314,14 +314,14 @@ extension DictationTextModeDeliveryTests {
         model.finishApplicationSelection()
         model.removeProfile(bundleIdentifier: "com.johnny4young.secreteo.fixture0")
         #expect(model.profiles.count == 63)
-        #expect(defaults.persistentDomain(forName: suite) == nil)
+        #expect(defaults.persistentDomain(forName: suite.name) == nil)
     }
 
     @Test
     func fillerAndReplacementControlsFollowAnyCleanUse() throws {
-        let suite = "dictation-text-clean-use-" + UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("dictation-text-clean-use")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
         let model = DictationTextSettingsModel(defaults: defaults, temporary: true)
         #expect(model.globalMode == .literal)

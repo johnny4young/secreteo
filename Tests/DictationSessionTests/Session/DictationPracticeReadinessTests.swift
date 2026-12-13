@@ -151,9 +151,9 @@ struct DictationPracticeReadinessTests {
     }
 
     private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
-        let name = "practice-readiness-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let suite = ScratchDefaults("practice-readiness")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
         try await body(defaults)
     }

@@ -26,9 +26,9 @@ final class DeliveryFixesTests: XCTestCase {
     }
 
     func testLiveProtectsReplacementWordsWithoutTheirPunctuation() throws {
-        let suite = "com.johnny4young.secreteo.delivery-fixes.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("com.johnny4young.secreteo.delivery-fixes")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationCaretCase.defaultsKey)
         defaults.set(
             DictationTextRules.encode([
@@ -54,9 +54,9 @@ final class DeliveryFixesTests: XCTestCase {
     }
 
     func testLiveLoadsCodeProfileBundleIdentifiersForCaretCase() throws {
-        let suite = "com.johnny4young.secreteo.delivery-fixes.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("com.johnny4young.secreteo.delivery-fixes")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(true, forKey: DictationCaretCase.defaultsKey)
         let profiles = [
             DictationProfilePreset.code.makeProfile(bundleIdentifier: "com.apple.Terminal"),

@@ -400,9 +400,9 @@ struct DictationCorrectionDeliveryTests {
 
     @Test
     func featureLearnReplacementAndVocabularyDeduplicateCleanly() throws {
-        let suite = "DictationEditLearningFeatureTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("DictationEditLearningFeatureTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set("FastAPI, fastapi, Secreteo", forKey: DictationController.vocabularyKey)
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
 

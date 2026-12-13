@@ -7,10 +7,9 @@ import XCTest
 
 @MainActor
 final class DictationPreferenceStoreTests: XCTestCase {
-    private func makeDefaults() throws -> (defaults: UserDefaults, name: String) {
-        let name = "DictationPreferenceStoreTests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
-        return (try XCTUnwrap(UserDefaults(suiteName: name)), name)
+    private func makeDefaults() -> (defaults: UserDefaults, name: String) {
+        let suite = scratchSuite("DictationPreferenceStoreTests")
+        return (suite.defaults, suite.name)
     }
 
     private func makeFeature(_ defaults: UserDefaults) throws -> DictationFeature {
@@ -18,7 +17,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testADisposableLaunchNeverWritesAPreferenceFile() throws {
-        let (defaults, name) = try makeDefaults()
+        let (defaults, name) = makeDefaults()
 
         DictationFeature.store(["key": "value"], in: defaults, temporary: true)
 
@@ -27,7 +26,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testARealEditPersistsAndSupersedesAStartupOverride() throws {
-        let (defaults, name) = try makeDefaults()
+        let (defaults, name) = makeDefaults()
         defaults.setVolatileDomain(["key": "startup", "other": "kept"], forName: UserDefaults.argumentDomain)
 
         DictationFeature.store(["key": "edited"], in: defaults, temporary: false)
@@ -38,7 +37,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testABindingReadsItsDefaultThenWhatWasStored() throws {
-        let (defaults, _) = try makeDefaults()
+        let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         let binding = feature.preference("key", default: "fallback")
         XCTAssertEqual(binding.wrappedValue, "fallback")
@@ -49,7 +48,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testAMalformedStoredValueReadsAsTheDefault() throws {
-        let (defaults, _) = try makeDefaults()
+        let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         DictationFeature.store(["key": "text"], in: defaults, temporary: true)
 
@@ -57,7 +56,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testRecordingAShortcutIsWhatTheNextLoadReads() throws {
-        let (defaults, _) = try makeDefaults()
+        let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         let setting = HotkeySetting(keyCode: 38, modifiers: HotkeySetting.default.modifiers, label: "⌃⌥⌘J")
 
@@ -67,7 +66,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testAnIneligibleMouseButtonIsStoredAsOff() throws {
-        let (defaults, _) = try makeDefaults()
+        let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         feature.recordMouseButton(3)
         XCTAssertEqual(feature.mouseButton, 3)
@@ -78,7 +77,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testAWriteFromElsewhereRedrawsSettings() async throws {
-        let (defaults, _) = try makeDefaults()
+        let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         let redrawn = expectation(description: "The value's readers are told")
         withObservationTracking {
@@ -93,7 +92,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testChoosingCleanIsWhatADictationReads() throws {
-        let (defaults, _) = try makeDefaults()
+        let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         XCTAssertEqual(feature.textSettings.globalMode, .literal)
 

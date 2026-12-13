@@ -12,9 +12,9 @@ final class LiveSpeechSelectionTests: XCTestCase {
     private static let sixteenGiB: UInt64 = 16 * 1_024 * 1_024 * 1_024
 
     func testAbsentOrCorruptPreferencesDefaultDictationToUltra() async throws {
-        let suite = "live-speech-selection-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("live-speech-selection")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: Self.sixteenGiB), .parakeetUltra)
         defaults.set("unknown-engine", forKey: LiveSpeechSelection.dictationKey)
         XCTAssertEqual(LiveSpeechSelection.dictation(defaults: defaults, physicalMemory: Self.sixteenGiB), .parakeetUltra)
@@ -24,9 +24,9 @@ final class LiveSpeechSelectionTests: XCTestCase {
     }
 
     func testDefaultEngineScalesWithPhysicalMemoryWhileKeepingSavedChoice() throws {
-        let suite = "live-speech-memory-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("live-speech-memory")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let gib: UInt64 = 1_024 * 1_024 * 1_024
 
         XCTAssertEqual(LiveSpeechSelection.defaultEngine(physicalMemory: 8 * gib), .parakeet)
@@ -43,9 +43,9 @@ final class LiveSpeechSelectionTests: XCTestCase {
 
     /// Until Ultra is downloaded, its default reads v3 for readiness and for the load.
     func testTheDefaultUltraNeitherDownloadsNorBlocksDictation() async throws {
-        let suite = "live-speech-ultra-default-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("live-speech-ultra-default")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertEqual(
             LiveSpeechPurpose.dictation.selectedEngine(in: defaults, physicalMemory: Self.sixteenGiB),
             .parakeetUltra)
@@ -73,9 +73,9 @@ final class LiveSpeechSelectionTests: XCTestCase {
     }
 
     nonisolated func testALeaseThatFindsNoModelFallsBackFromUltraThenReportsMissing() async throws {
-        let suite = "live-speech-lease-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("live-speech-lease")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let removed = LocalModelStore.LocalModelStoreError.notInstalled(missing: ["model"], corrupted: [])
 
         let loaded = try await DictationFeature.loadSpeechModel(
@@ -95,9 +95,9 @@ final class LiveSpeechSelectionTests: XCTestCase {
     }
 
     func testSelectedAppleWithAutomaticLanguageNeverStartsAModelLoad() async throws {
-        let suite = "live-speech-route-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("live-speech-route")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(LiveSpeechSelection.appleSpeech.rawValue, forKey: LiveSpeechSelection.dictationKey)
         defaults.set("auto", forKey: DictationController.languageKey)
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)

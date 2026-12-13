@@ -136,9 +136,7 @@ final class DictationHistoryRecordingTests: XCTestCase {
     }
 
     private func makeFeature() throws -> (DictationController, DictationFeature) {
-        let suite = "dictation-history-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults("dictation-history")
         defaults.set(true, forKey: DictationController.defaultsKey)
         let feature = try DictationFeature(
             usesTemporaryStore: true,

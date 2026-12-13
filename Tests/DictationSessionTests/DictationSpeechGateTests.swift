@@ -90,9 +90,9 @@ final class DictationSpeechGateTests: XCTestCase {
         let key = DictationController.defaultsKey
         addTeardownBlock { Self.forget(key) }
         for gateIsOn in [false, true] {
-            let suite = "speech-gate-prepare-\(UUID().uuidString)"
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
+            let suite = ScratchDefaults("speech-gate-prepare")
+            defer { suite.remove() }
+            let defaults = suite.defaults
             defaults.set(gateIsOn, forKey: DictationSpeechGate.defaultsKey)
             let models = MissingModels()
             let feature = try DictationFeature(
@@ -112,9 +112,9 @@ final class DictationSpeechGateTests: XCTestCase {
 
     @MainActor
     func testDisposableCompositionNeverDownloadsTheDetector() async throws {
-        let suite = "speech-gate-disposable-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("speech-gate-disposable")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
         XCTAssertNil(feature.environment.models)
 
@@ -172,9 +172,9 @@ final class DictationSpeechGateSileroTests: XCTestCase {
     }
 
     func testGateIsOnUnlessTheUserTurnedItOff() async throws {
-        let suite = "speech-gate-default-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("speech-gate-default")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertTrue(DictationSpeechGate.isEnabled(in: defaults))
         defaults.set(false, forKey: DictationSpeechGate.defaultsKey)
         XCTAssertFalse(DictationSpeechGate.isEnabled(in: defaults))

@@ -178,9 +178,9 @@ final class DictationColdStartTests: XCTestCase {
     }
 
     func testSoundsAndPrewarmAreOffByDefault() async {
-        let suite = "dictation-cues-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("dictation-cues")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertFalse(defaults.bool(forKey: DictationSoundCue.defaultsKey))
         XCTAssertFalse(DictationPrewarmPolicy.shouldWarm(.init(
             dictationEnabled: true, prewarmEnabled: defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey),

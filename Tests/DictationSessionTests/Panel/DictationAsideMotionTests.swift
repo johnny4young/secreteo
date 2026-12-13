@@ -93,9 +93,9 @@ struct DictationAsideMotionTests {
             DictationPanelLayout.size(for: harness.controller, options: .init(showsBackdrop: true))
                 == NSSize(width: 38, height: 38), "the panel's view passes the values it observes")
 
-        let suite = "indicator-signal-\(UUID().uuidString)"
-        let scratch = try #require(UserDefaults(suiteName: suite))
-        defer { scratch.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("indicator-signal")
+        defer { suite.remove() }
+        let scratch = suite.defaults
         let revision = DictationPreferenceSignal.shared.revision
         DictationFeature.store([DictationCompactIndicator.backdropKey: true], in: scratch, temporary: false)
         #expect(DictationPreferenceSignal.shared.revision == revision + 1, "the open panel hears every saved value")

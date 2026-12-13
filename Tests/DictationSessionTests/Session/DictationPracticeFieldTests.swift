@@ -110,9 +110,7 @@ final class DictationPracticeFieldTests: XCTestCase {
     }
 
     private func feature(arguments: [String]) throws -> DictationFeature {
-        let suite = "dictation-practice-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults("dictation-practice")
         return try DictationFeature(
             usesTemporaryStore: true, arguments: ["-use-temp-store"] + arguments, defaults: defaults)
     }

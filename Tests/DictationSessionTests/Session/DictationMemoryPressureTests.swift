@@ -88,9 +88,7 @@ final class DictationMemoryPressureTests: XCTestCase {
     }
 
     func testMemoryPressureEvictsSemanticLibraryAndNextSearchReloadsIt() async throws {
-        let suite = "DictationMemoryPressureTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = scratchDefaults("DictationMemoryPressureTests")
         let feature = try DictationFeature(
             usesTemporaryStore: true, arguments: [], defaults: defaults,
             environment: .disposable(permissionsAreMissing: false))

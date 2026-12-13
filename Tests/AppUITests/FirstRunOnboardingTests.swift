@@ -35,23 +35,20 @@ struct FirstRunOnboardingPolicyTests {
 }
 
 struct FirstRunOnboardingRecordTests {
-    private func scratchDefaults() throws -> (UserDefaults, String) {
-        let name = "FirstRunOnboardingRecordTests.\(UUID().uuidString)"
-        return (try #require(UserDefaults(suiteName: name)), name)
-    }
-
-    @Test func finishingIsRememberedForTheNextLaunch() throws {
-        let (defaults, name) = try scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+    @Test func finishingIsRememberedForTheNextLaunch() {
+        let suite = ScratchDefaults("FirstRunOnboardingRecordTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let record = FirstRunOnboardingRecord(defaults: defaults, isDisposable: false)
         #expect(!record.hasCompleted)
         record.markCompleted()
         #expect(FirstRunOnboardingRecord(defaults: defaults, isDisposable: false).hasCompleted)
     }
 
-    @Test func aDisposableLaunchWritesNothing() throws {
-        let (defaults, name) = try scratchDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+    @Test func aDisposableLaunchWritesNothing() {
+        let suite = ScratchDefaults("FirstRunOnboardingRecordTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         FirstRunOnboardingRecord(defaults: defaults, isDisposable: true).markCompleted()
         #expect(defaults.object(forKey: FirstRunOnboardingRecord.key) == nil)
     }

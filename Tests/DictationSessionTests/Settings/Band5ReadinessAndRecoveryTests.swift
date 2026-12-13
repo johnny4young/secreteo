@@ -22,9 +22,9 @@ struct Band5ReadinessAndRecoveryTests {
 
     @Test
     func appleSpeechAssetPreparationCoversGlobalAndProfileLanguages() async throws {
-        let suite = "Band5AppleSpeechAssets.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("Band5AppleSpeechAssets")
+        defer { suite.remove() }
+        let defaults = suite.defaults
 
         defaults.set("en", forKey: DictationController.languageKey)
         let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
@@ -83,9 +83,9 @@ struct Band5ReadinessAndRecoveryTests {
 
     @Test
     func switchingAwayFromAppleSpeechClearsAssetPreparationState() async throws {
-        let suite = "Band5EngineSwitchClears.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("Band5EngineSwitchClears")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set(LiveSpeechSelection.appleSpeech.rawValue, forKey: LiveSpeechSelection.dictationKey)
         defaults.set("en", forKey: DictationController.languageKey)
 
@@ -113,9 +113,9 @@ struct Band5ReadinessAndRecoveryTests {
 
     @Test
     func postInstallRefreshKeepsPrepareLockedAndIgnoresSupersededResult() async throws {
-        let suite = "Band5AssetRefreshRace.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("Band5AssetRefreshRace")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         defaults.set("es", forKey: DictationController.languageKey)
         let prep = AppleSpeechAssetPreparation()
         await prep.refresh(defaults: defaults, assets: .missing(["es"]))

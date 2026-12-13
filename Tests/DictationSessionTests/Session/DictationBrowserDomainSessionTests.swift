@@ -44,9 +44,9 @@ struct DictationBrowserDomainSessionTests {
         #expect(DictationBrowserURLReader.activeHostInWindow(window) == "linear.app")
 
         // Refuses Secreteo's own PID even when Safari has a saved domain rule, and skips non-browsers.
-        let suiteName = "browser-domain-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let suite = ScratchDefaults("browser-domain")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         #expect(!DictationTextPreferences.hasDomainProfiles(in: defaults, for: "com.apple.Safari"))
         let encoded = try DictationTextPreferences.encodeProfiles([
             DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .clean)
@@ -62,9 +62,9 @@ struct DictationBrowserDomainSessionTests {
     @Test
     func browserDomainProfilesPersistSortUniquelyAndApplyMatchingModeAndCodePreservation() async throws {
         let safari = "com.apple.Safari"
-        let suiteName = "browser-settings-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let suite = ScratchDefaults("browser-settings")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         let model = DictationTextSettingsModel(defaults: defaults, temporary: true)
 
         model.setProfile(bundleIdentifier: safari, mode: .literal)

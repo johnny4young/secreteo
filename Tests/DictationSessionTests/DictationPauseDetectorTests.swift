@@ -148,9 +148,9 @@ final class DictationPauseDetectorTests: XCTestCase {
     }
 
     func testPauseSettingFallsBackToTheDefaultAndStaysOptIn() async throws {
-        let suite = "auto-stop-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = ScratchDefaults("auto-stop")
+        defer { suite.remove() }
+        let defaults = suite.defaults
         XCTAssertFalse(DictationAutoStop.isEnabled(in: defaults))
         XCTAssertEqual(DictationAutoStop.pause(in: defaults), 2)
         defaults.set(7.5, forKey: DictationAutoStop.pauseKey)
