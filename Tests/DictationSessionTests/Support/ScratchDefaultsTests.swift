@@ -9,6 +9,7 @@ struct ScratchDefaultsTests {
 
     @Test func aStoredValueLivesInTheScratchDirectoryAndRemovalLeavesNoFile() throws {
         let suite = ScratchDefaults("scratch-defaults-proof")
+        defer { suite.remove() }
         let unique = suite.directory.lastPathComponent
         suite.defaults.set("kept", forKey: "stored")
         suite.defaults.synchronize()

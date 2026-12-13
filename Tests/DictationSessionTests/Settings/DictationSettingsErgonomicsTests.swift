@@ -13,10 +13,15 @@ struct DictationSettingsErgonomicsTests {
         let suite = ScratchDefaults("DictationSettingsErgonomicsTests")
         let defaults = suite.defaults
         defaults.set(true, forKey: DictationController.defaultsKey)
-        let feature = try DictationFeature(
-            usesTemporaryStore: true, arguments: [], defaults: defaults,
-            environment: .disposable(permissionsAreMissing: false))
-        return (feature, defaults, suite)
+        do {
+            let feature = try DictationFeature(
+                usesTemporaryStore: true, arguments: [], defaults: defaults,
+                environment: .disposable(permissionsAreMissing: false))
+            return (feature, defaults, suite)
+        } catch {
+            suite.remove()
+            throw error
+        }
     }
 
     @Test

@@ -172,8 +172,13 @@ private final class AppleSpeechParts: Sendable {
             size: { _ in 100 }, collectUnused: {})
         var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false, models: models)
         environment.portavozPreferences = { portavoz }
-        let feature = try DictationFeature(
-            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults, environment: environment)
-        return (feature, { suite.remove() })
+        do {
+            let feature = try DictationFeature(
+                usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults, environment: environment)
+            return (feature, { suite.remove() })
+        } catch {
+            suite.remove()
+            throw error
+        }
     }
 }
