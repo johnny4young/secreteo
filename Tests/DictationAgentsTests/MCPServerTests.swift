@@ -125,5 +125,13 @@ final class MCPServerTests: XCTestCase {
                 ((response?["error"] as? [String: Any])?["code"] as? Int), -32602,
                 "non-object arguments \(badArguments) must be rejected")
         }
+
+        // A number past Double's range can parse as infinity, which JSONSerialization cannot write back.
+        let huge = await send(
+            #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"echo","arguments":{"offset":-1e400}}}"#)
+        XCTAssertEqual((huge?["error"] as? [String: Any])?["code"] as? Int, -32602)
+        let hugeID = await send(#"{"jsonrpc":"2.0","id":-1e400,"method":"ping"}"#)
+        XCTAssertEqual((hugeID?["error"] as? [String: Any])?["code"] as? Int, -32600)
+        XCTAssertTrue(hugeID?["id"] is NSNull)
     }
 }
