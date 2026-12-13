@@ -23,13 +23,16 @@ final class CaptureDeliveryBufferTests: XCTestCase {
         buffer.finish()
         var samples: [Float] = []
         var times: [Double] = []
+        var padding: [Bool] = []
         for try await chunk in buffer.stream() {
             XCTAssertLessThanOrEqual(chunk.samples.count, 3)
             times.append(chunk.timestamp)
+            padding.append(chunk.isPadding)
             samples += chunk.samples
         }
         XCTAssertEqual(samples, Array(repeating: 0, count: 13) + [1, 2, 3, 4])
         XCTAssertEqual(times, [0, 0.3, 0.6, 0.9, 1.2, 1.3, 1.6])
+        XCTAssertEqual(padding, [true, true, true, true, true, false, false], "only the gap is padding")
         XCTAssertEqual(buffer.report().acceptedFrames, 17)
         XCTAssertEqual(buffer.report().paddingFrames, 13)
     }

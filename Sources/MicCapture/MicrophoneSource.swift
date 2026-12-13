@@ -130,7 +130,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             if !engine.isRunning {
                 // Cold start; a warm engine already has device policy applied.
                 try applyPinnedDeviceIfNeeded(required: true)
-                }
+            }
 
             let format = input.outputFormat(forBus: 0)
             guard AudioInputFormatPolicy.isUsable(format) else {

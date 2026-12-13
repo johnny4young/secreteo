@@ -32,75 +32,78 @@ public struct SecreteoColor: Sendable, Equatable {
     }
 }
 
-/// The Brasa palette: copper for the product, amber for you, on warm paper or lacquer.
+/// Ink and paper for the product; amber is the only colour, and it means your voice.
 public enum SecreteoPalette {
-    /// Buttons, links and selection.
-    public static let accent = SecreteoColor(light: 0x9A4A1F, dark: 0xE8936A)
+    /// Buttons, links and selection: ink on paper, paper on ink.
+    public static let accent = SecreteoColor(light: 0x1A1714, dark: 0xF7F1E8)
+    /// What system controls take: a switch or a default button draws white on it, so dark is graphite, not paper.
+    public static let tint = SecreteoColor(light: 0x1A1714, dark: 0x7A7168)
     /// Your voice and your caret. The same values as Portavoz.
     public static let amber = SecreteoColor(light: 0xE9A318, dark: 0xF4B63C)
-    /// The voice light and the capsule rim. Never text.
+    /// The foot of the voice light. Never text.
     public static let ember = SecreteoColor(0xF0703A)
     public static let verified = SecreteoColor(light: 0x1F6F5C, dark: 0x7FD1B9)
-    public static let notSent = SecreteoColor(light: 0xB93A22, dark: 0xFF8D73)
-    public static let lacquer = SecreteoColor(0x15100D)
-    public static let window = SecreteoColor(light: 0xFBF7F2, dark: 0x1B120E)
-    public static let text = SecreteoColor(light: 0x1E1612, dark: 0xFBF1E6)
-    public static let secondaryText = SecreteoColor(light: 0x5F4F44, dark: 0xCDB9A8)
-    public static let tertiaryText = SecreteoColor(light: 0x7A685B, dark: 0xA08C7C)
+    public static let notSent = SecreteoColor(light: 0xB4233F, dark: 0xFF8FA3)
+    public static let lacquer = SecreteoColor(0x0E0C0B)
+    public static let window = SecreteoColor(light: 0xF4F2EE, dark: 0x121110)
+    public static let text = SecreteoColor(light: 0x1A1714, dark: 0xF7F1E8)
+    public static let secondaryText = SecreteoColor(light: 0x58514A, dark: 0xBFB4A8)
+    public static let tertiaryText = SecreteoColor(light: 0x6A625A, dark: 0x9E9388)
     /// A card raised from the window.
-    public static let card = SecreteoColor(light: 0xFFFFFF, dark: 0x261C17)
+    public static let card = SecreteoColor(light: 0xFFFFFF, dark: 0x1B1917)
     /// A recessed control on the window, such as the search field.
-    public static let field = SecreteoColor(light: 0xF4ECE3, dark: 0x2E2019)
+    public static let field = SecreteoColor(light: 0xE9E6E0, dark: 0x242120)
     /// Chart marks on a card, each at least 3:1 against it.
-    public static let dayBar = SecreteoColor(light: 0xB5713F, dark: 0xC27A50)
-    public static let emptyBar = SecreteoColor(light: 0x9C8B7C, dark: 0x857264)
+    public static let dayBar = SecreteoColor(light: 0x6E665E, dark: 0xA89D91)
+    public static let emptyBar = SecreteoColor(light: 0x948B82, dark: 0x6F675F)
     /// Amber deep enough to read as a mark on a white card.
-    public static let todayBar = SecreteoColor(light: 0xC27F00, dark: 0xF4B63C)
+    public static let amberMark = SecreteoColor(light: 0xC27F00, dark: 0xF4B63C)
     /// Fills for the parts of a whole, strongest first; the last is the rest.
     public static let shareRamp = [
-        accent, SecreteoColor(light: 0xD98A5C, dark: 0xB8683F), amber,
-        SecreteoColor(light: 0xE8C9A8, dark: 0x8A5A3C), SecreteoColor(light: 0xCDB9A8, dark: 0x6B584C)
+        accent, SecreteoColor(light: 0x58514A, dark: 0xBFB4A8), SecreteoColor(light: 0x8F867C, dark: 0x8F857A),
+        SecreteoColor(light: 0xBDB6AD, dark: 0x5E5650), SecreteoColor(light: 0xDDD9D2, dark: 0x3F3A35)
     ]
     /// The Settings tab bar, and the well behind a picker or a segment.
-    public static let bar = SecreteoColor(light: 0xF4ECE3, dark: 0x231A15)
-    public static let control = SecreteoColor(light: 0xF4ECE3, dark: 0x33261F)
+    public static let bar = SecreteoColor(light: 0xEBE8E2, dark: 0x181615)
+    public static let control = SecreteoColor(light: 0xE9E6E0, dark: 0x292623)
     /// The edge of the amber mark for the current step, dark enough to stand out from paper.
     public static let progressEdge = SecreteoColor(light: 0xAD7208, dark: 0xF4B63C)
-    public static let segment = SecreteoColor(light: 0xFFFFFF, dark: 0xE8936A)
-    public static let segmentText = SecreteoColor(light: 0x1E1612, dark: 0x2A1206)
+    public static let segment = SecreteoColor(light: 0xFFFFFF, dark: 0x3F3A35)
+    public static let segmentText = SecreteoColor(light: 0x1A1714, dark: 0xF7F1E8)
     public static let onAmber = SecreteoColor(0x2A1206)
-    public static let keyCap = SecreteoColor(light: 0xFFFFFF, dark: 0x33261F)
+    public static let keyCap = SecreteoColor(light: 0xFFFFFF, dark: 0x292623)
     /// Text on the always-dark capsule, whatever the system appearance.
-    public static let capsuleText = SecreteoColor(0xFBF1E6)
-    public static let capsuleSecondaryText = SecreteoColor(0xCDB9A8)
-    public static let capsuleTertiaryText = SecreteoColor(0xA08C7C)
+    public static let capsuleText = SecreteoColor(0xF7F1E8)
+    public static let capsuleSecondaryText = SecreteoColor(0xBFB4A8)
+    public static let capsuleTertiaryText = SecreteoColor(0x9E9388)
     public static let capsuleVerified = SecreteoColor(0x7FD1B9)
-    public static let capsuleNotSent = SecreteoColor(0xFF8D73)
-    public static let capsuleAccent = SecreteoColor(0xE8936A)
+    public static let capsuleNotSent = SecreteoColor(0xFF8FA3)
+    /// A chip that names where the words go, and the paper button on a dark surface.
+    public static let capsuleAccent = SecreteoColor(0xF7F1E8)
     /// The lit top of the capsule's gradient; lacquer is its foot.
-    public static let capsuleHighlight = SecreteoColor(0x34251D)
+    public static let capsuleHighlight = SecreteoColor(0x26211D)
     public static let capsuleAmber = SecreteoColor(0xF4B63C)
-    /// Text on an amber key cap or a copper button on the capsule.
+    /// Text on an amber key cap or a paper button on the capsule.
     public static let capsuleInk = SecreteoColor(0x2A1206)
     /// Text on a row filled with the accent.
-    public static let onAccent = SecreteoColor(light: 0xFFF6EC, dark: 0x2A1206)
+    public static let onAccent = SecreteoColor(light: 0xFFFFFF, dark: 0x1A1714)
     /// The crest of the voice light.
     public static let capsuleVoiceCrest = SecreteoColor(0xFFE2A8)
-    public static let capsuleCopper = SecreteoColor(0x9A4A1F)
     /// The ink edge that keeps the small indicator readable on any surface, and the foot of its bead.
-    public static let asideOutline = SecreteoColor(0x17100C)
+    public static let asideOutline = SecreteoColor(0x100E0D)
     /// The small indicator's face when nothing was heard.
-    public static let asideQuiet = SecreteoColor(0xA08C7C)
+    public static let asideQuiet = SecreteoColor(0x9E9388)
     /// The one primary button on a capsule card, lit from above.
-    public static let capsulePrimaryTop = SecreteoColor(0xF0A078)
-    public static let capsulePrimaryBottom = SecreteoColor(0xDD7F52)
-    public static let capsulePrimaryText = SecreteoColor(0x2A1206)
+    public static let capsulePrimaryTop = SecreteoColor(0xFFFBF4)
+    public static let capsulePrimaryBottom = SecreteoColor(0xE6DED2)
+    public static let capsulePrimaryText = SecreteoColor(0x1A1714)
     /// Words the engine has heard but not confirmed.
     public static let capsuleProvisionalText = SecreteoColor(0xFFD8AA)
 }
 
 public enum SecreteoDesign {
     public static let accent = SecreteoPalette.accent.color
+    public static let tint = SecreteoPalette.tint.color
     public static let amber = SecreteoPalette.amber.color
     public static let ember = SecreteoPalette.ember.color
     public static let verified = SecreteoPalette.verified.color

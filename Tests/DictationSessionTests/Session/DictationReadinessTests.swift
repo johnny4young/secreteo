@@ -571,7 +571,7 @@ private final class ReadinessHarness {
             copyText: { _ in false },
             defaults: defaults, now: { [weak self] in
                 Date(timeIntervalSince1970: self?.now ?? 0)
-            },
+            }, frameLag: { _ in .zero },
             waitForStopTail: { [weak self] tail in
                 self?.stopTails += 1
                 try await DictationUITestFixture.immediateStopTail(tail)

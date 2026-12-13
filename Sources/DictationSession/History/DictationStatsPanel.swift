@@ -64,7 +64,7 @@ struct DictationStatsPanel: View {
                     .monospacedDigit()
                 Text(DictationHistoryFormat.wordsNoun(totals.words))
                     .font(.secreteoSerif(34, italic: true))
-                    .foregroundStyle(SecreteoDesign.accent)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
@@ -190,7 +190,7 @@ private struct DictationStatsDays: View {
 
     private func fill(words: Int, isToday: Bool) -> Color {
         if words == 0 { return SecreteoPalette.emptyBar.color }
-        return isToday ? SecreteoPalette.todayBar.color : SecreteoPalette.dayBar.color
+        return isToday ? SecreteoPalette.amberMark.color : SecreteoPalette.dayBar.color
     }
 
     /// A week names each weekday; a month numbers every seventh day back from today.

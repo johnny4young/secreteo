@@ -39,7 +39,7 @@ struct OnboardingProgress: View {
     }
 }
 
-/// A serif title whose last word leans, in copper.
+/// A serif title whose last word leans.
 struct OnboardingTitle: View {
     let title: String
     let identifier: String
@@ -66,7 +66,7 @@ struct OnboardingTitle: View {
     }
 }
 
-/// Copper for the screen's one primary action, a card for the rest.
+/// Ink for the screen's one primary action, a card for the rest.
 struct OnboardingButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary }
 

@@ -119,6 +119,20 @@ final class PortavozPreferenceImportTests: XCTestCase {
         XCTAssertEqual(unreadable.changes, [])
     }
 
+    func testAnUnreadableWebsiteKeyKeepsTheApplicationProfilesFromBeingReplaced() throws {
+        let own = try DictationTextPreferences.encodeProfiles(
+            [DictationApplicationTextProfile(bundleIdentifier: "com.example.terminal", mode: .literal)])
+        let theirs = try DictationTextPreferences.encodeProfiles(
+            [DictationApplicationTextProfile(bundleIdentifier: "com.example.notes", mode: .polish)])
+        let defaults = try scratchDefaults()
+        defaults.set(own, forKey: DictationTextPreferences.profilesKey)
+        defaults.set("not json", forKey: DictationTextPreferences.websiteProfilesKey)
+
+        let found = PortavozPreferenceImport(portavoz: [DictationTextPreferences.profilesKey: theirs], current: defaults)
+
+        XCTAssertNil(found.values[DictationTextPreferences.profilesKey])
+    }
+
     func testRecipesNeverReplaceOnesWrittenInSecreteo() throws {
         let own = DictationRecipe(id: "own-1", name: "Mine", instruction: "Keep it short.")
         let theirs = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")

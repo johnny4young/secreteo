@@ -87,11 +87,12 @@ Both readers use Accessibility only, and only when the user opted in.
 
 ### Panel
 
-`DictationSession/Design` holds the Brasa palette and the serif ([D31](DECISIONS.md#d31-the-brasa-identity-replaces-the-first-icon)); `AppUI` reads the same tokens. `DictationPanelLayout` is the one authority for the panel's size. `packaging/AppIcon.svg` is the source of the icon, and `scripts/render-app-icon.swift` renders it into the asset catalog.
+`DictationSession/Design` holds the ink-and-amber palette and the serif ([D31](DECISIONS.md#d31-the-brasa-identity-replaces-the-first-icon), [D37](DECISIONS.md#d37-ink-and-paper-carry-the-product-and-amber-is-only-your-voice)); `AppUI` reads the same tokens. `DictationPanelLayout` is the one authority for the panel's size. `packaging/AppIcon.svg` is the source of the icon, and `scripts/render-app-icon.swift` renders it into the asset catalog.
 
 While a dictation runs, the panel is `DictationCapsuleView`, a 520 × 56 pt dark capsule:
 
 - `DictationLiquidLevel` draws the voice as light from below and stops redrawing at Stop.
+- `DictationCapsuleRim` lights only the leading end while you speak (`isOpen`) and both ends once an outcome closes it.
 - `DictationCapsuleTranscript` sets the engine's partial tail in italic serif until it is confirmed, and `DictationCapsuleBudget` keeps 45 % of the line for the words.
 - `DictationCapsuleMotion` turns every animation off once the microphone closes.
 - A panel under its caret grows downward (`DictationPanelAnchor.origin(resizing:)`).

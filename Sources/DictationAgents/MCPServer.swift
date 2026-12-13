@@ -68,6 +68,10 @@ public struct MCPServer: Sendable {
         }
 
         let id = message["id"]
+        // JSONSerialization raises, not throws, on an id it cannot write, such as -1e400 read as infinity.
+        if let id, !JSONSerialization.isValidJSONObject([id]) {
+            return encode(error: -32600, message: "invalid request", id: NSNull())
+        }
         guard let method = message["method"] as? String else {
             return encode(error: -32600, message: "invalid request", id: id ?? NSNull())
         }
@@ -110,7 +114,8 @@ public struct MCPServer: Sendable {
             return encode(error: -32602, message: "unknown tool", id: id)
         }
         let rawArguments = params["arguments"]
-        if let rawArguments, !(rawArguments is [String: Any]) {
+        if let rawArguments,
+           !(rawArguments is [String: Any]) || !JSONSerialization.isValidJSONObject(rawArguments) {
             return encode(error: -32602, message: "invalid arguments", id: id)
         }
         let arguments = rawArguments as? [String: Any] ?? [:]

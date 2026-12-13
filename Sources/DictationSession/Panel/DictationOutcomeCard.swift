@@ -103,7 +103,7 @@ private struct DictationOutcomeWords: View {
     }
 }
 
-/// The card's buttons: one copper primary at most, the rest quiet.
+/// The card's buttons: one paper primary at most, the rest quiet.
 struct DictationCardButtonStyle: ButtonStyle {
     enum Kind { case primary, quiet, bare }
 

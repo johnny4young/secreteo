@@ -47,7 +47,8 @@ final class DictationPauseDetector: Sendable {
                     try Task.checkCancellation()
                     guard !dropped.withLock({ $0 }), chunk.sampleRate > 0 else { return }
                     let end = chunk.timestamp + Double(chunk.samples.count) / chunk.sampleRate
-                    guard let heard = try await detect(chunk) else { continue }
+                    // Capture fills a device change with silence on a continuous clock, so the detector cannot see it.
+                    guard let heard = chunk.isPadding ? .reset : try await detect(chunk) else { continue }
                     switch heard {
                     case .speech:
                         lastSpeechEnd = end

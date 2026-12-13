@@ -71,8 +71,7 @@ final class DictationTextSettingsModel {
             hasInvalidRecipes = true
         }
         do {
-            profiles = try DictationTextPreferences.decodeProfiles(
-                defaults.string(forKey: DictationTextPreferences.profilesKey) ?? "[]")
+            profiles = try DictationTextPreferences.loadProfiles(in: defaults)
             hasInvalidProfiles = false
         } catch {
             profiles = []
@@ -314,8 +313,7 @@ final class DictationTextSettingsModel {
 
     private func save(_ updated: [DictationApplicationTextProfile]) {
         do {
-            let json = try DictationTextPreferences.encodeProfiles(updated)
-            write(json, forKey: DictationTextPreferences.profilesKey)
+            try DictationTextPreferences.storeProfiles(updated, in: defaults, temporary: temporary)
             profiles = DictationTextPreferences.sortedProfiles(updated)
             hasInvalidProfiles = false
             selectionError = nil
