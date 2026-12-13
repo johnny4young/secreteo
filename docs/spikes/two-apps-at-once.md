@@ -11,7 +11,6 @@
 - In that account, Portavoz `v1.5.1` or a later tag that ships the ownership protocol. Never the owner's Portavoz or its library.
 - Secreteo from `make install`, without `-use-temp-store`: that flag swaps in a fake microphone, a fake engine and a private ownership root, so the two apps would never meet. Release builds ignore it.
 - The public synthetic corpus from `scripts/materialize_dictation_corpus.py`, played to the input through a loopback device, or the owner's voice reading the same cells.
-- A line in `STATUS.md` before starting, removed after.
 
 ## Cells
 
@@ -72,7 +71,7 @@ In the spike account:
 3. Grant Microphone to both apps, and Accessibility to both apps and to Terminal. Accept the prompts that let Terminal quit each app.
 4. In Shortcuts, create `Spike Start Meeting` with Portavoz's Start Recording action and `Spike Stop Meeting` with Stop Recording.
 5. Render the corpus with `scripts/materialize_dictation_corpus.py` ([Fixtures/DictationValidation](../../Fixtures/DictationValidation/README.md)) into a new folder.
-6. Plug in the Mac and add the line in `STATUS.md`.
+6. Plug in the Mac.
 
 Then run, and leave the Mac alone:
 

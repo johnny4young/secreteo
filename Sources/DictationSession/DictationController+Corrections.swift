@@ -84,7 +84,7 @@ extension DictationController {
         showPanel()
         // Long enough to choose "Always write"; nothing is learned unless it is pressed.
         scheduleFeedbackDismiss(
-            after: learnableCorrection == nil ? Self.resultFeedbackDuration : .seconds(6),
+            after: learnableCorrection == nil ? Self.resultFeedbackDuration : Self.failureFeedbackDuration,
             wait: dependencies.waitForFeedbackDismissal)
         return true
     }
@@ -210,7 +210,7 @@ extension DictationController {
         correctionSummary = L10n.format("Changed “%@” to “%@”.", offer.rule.trigger, offer.rule.replacement)
         phase = .verified(0)
         showPanel()
-        scheduleFeedbackDismiss(after: .seconds(6), wait: dependencies.waitForFeedbackDismissal)
+        scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: dependencies.waitForFeedbackDismissal)
     }
 
     private var isVerifiedPhase: Bool {
@@ -244,6 +244,6 @@ extension DictationController {
         }
         DictationPreferenceSignal.shared.revision += 1
         correctionSummary = L10n.format("From now on, “%@” is written “%@”.", rule.trigger, rule.replacement)
-        scheduleFeedbackDismiss(after: .milliseconds(1600), wait: learnable.wait)
+        scheduleFeedbackDismiss(after: Self.resultFeedbackDuration, wait: learnable.wait)
     }
 }

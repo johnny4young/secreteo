@@ -415,7 +415,7 @@ SECRETEO_SPEECH_GATE_AUDIO=/absolute/scratch/new-dictation-audio \
 SECRETEO_SPEECH_GATE_MODELS=/absolute/scratch/models \
 SECRETEO_SPEECH_GATE_INSTALL=1 \
 SECRETEO_SPEECH_GATE_OUTPUT=/absolute/scratch/speech-gate.json \
-swift test -c release --filter DictationSpeechGateCorpusTests
+swift test -c release -Xswiftc -enable-testing --filter DictationSpeechGateCorpusTests
 ```
 
 Without `SECRETEO_SPEECH_GATE_AUDIO` the test skips, so the ordinary test run

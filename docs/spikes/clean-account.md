@@ -8,7 +8,6 @@
 
 - A new standard macOS user account on the release Mac, with no Secreteo preferences, permissions or models.
 - The signed and notarized `0.1.0` DMG from the draft release, or `make install` when the draft does not exist yet. Note which.
-- A line in `STATUS.md` before starting, removed after.
 
 ## Steps and thresholds
 

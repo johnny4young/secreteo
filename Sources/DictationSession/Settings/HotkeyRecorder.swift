@@ -35,6 +35,10 @@ struct HotkeyRecorder: View {
             .accessibilityIdentifier("settings-dictation-hotkey-recorder")
         }
         .onDisappear(perform: stopRecording)
+        // Leaving the window does not take the view down, and an armed recorder would keep listening.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            stopRecording()
+        }
     }
 
     private func startRecording() {

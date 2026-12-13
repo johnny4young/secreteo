@@ -707,7 +707,7 @@ struct DictationOwnershipCoordinatorTests {
         var dependencies = rewriteDependencies(admission: .open)
         dependencies.capture = {
             .success(CapturedSelection(
-                text: "so we ship it tomorrow", source: .accessibility, applicationName: "Receiver",
+                text: "so we ship it tomorrow", applicationName: "Receiver",
                 revalidate: { nil },
                 destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                     inserted.append(text)
@@ -742,7 +742,7 @@ struct DictationOwnershipCoordinatorTests {
             admission: admission,
             capture: {
                 .success(CapturedSelection(
-                    text: "so we ship it tomorrow", source: .accessibility, applicationName: "Receiver",
+                    text: "so we ship it tomorrow", applicationName: "Receiver",
                     revalidate: { nil },
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { _ in .verified }))
             },
@@ -1130,7 +1130,7 @@ struct DictationOwnershipCoordinatorTests {
             admission: admission,
             capture: {
                 .success(CapturedSelection(
-                    text: "so we ship it tomorrow", source: .accessibility, applicationName: "Receiver",
+                    text: "so we ship it tomorrow", applicationName: "Receiver",
                     revalidate: { nil },
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                         insertions(text)
@@ -1236,7 +1236,7 @@ struct DictationOwnershipCoordinatorTests {
                 acquire: { _ in .success(DictationLease(generation: generation)) }, isEligible: { true }),
             capture: {
                 .success(CapturedSelection(
-                    text: "so we ship it tomorrow", source: .accessibility, applicationName: "Receiver",
+                    text: "so we ship it tomorrow", applicationName: "Receiver",
                     revalidate: { nil },
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                         insertions.append(text)

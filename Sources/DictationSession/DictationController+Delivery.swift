@@ -94,7 +94,7 @@ extension DictationController {
             // A closed notice clears the ID, and the replay must still let go of its slot.
             if let self, !Task.isCancelled {
                 self.isRetryingDelivery = false
-                if self.deliveryID == id { self.presentDelivery(result, text: text, id: id) }
+                if self.deliveryID == id { self.presentDelivery(result, text: text, id: id, replays: true) }
                 self.retryDeliveryTask = nil
             }
             await lease.releaseAfterDelivery()
@@ -103,7 +103,7 @@ extension DictationController {
 
     func presentDelivery(
         _ result: DictationDeliveryOutcome, text: String, alternate: DictationDeliveryText? = nil,
-        id: UUID, canLearnEdits: Bool = false
+        id: UUID, canLearnEdits: Bool = false, replays: Bool = false
     ) {
         // Words kept from a handoff stay on screen even for a session that delivers internally.
         guard deliveryID == id, let dependencies,
@@ -111,7 +111,9 @@ extension DictationController {
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
         cancelFeedbackDismissal()
         copyStatus = .idle
-        if renewsPasteLast(id) {
+        if renewsPasteLast(id), replays {
+            sessionLastText.renew(text, app: destination?.name)
+        } else if renewsPasteLast(id) {
             sessionLastText.remember(
                 text, app: destination?.name, alternate: alternate?.alternate,
                 isOriginal: alternate?.alternateIsOriginal == true)
@@ -247,11 +249,6 @@ extension DictationController {
         if presentsPanel { panel.show(controller: self) }
     }
 
-    /// Words that went out leave no panel, so a failed save shows on the menu bar for a moment.
-    func showHistoryFailure() {
-        historyFailure.show(for: Self.noticeFeedbackDuration, wait: sessionFeedbackWait)
-    }
-
     static let batchFinalizeTimeout: Duration = .milliseconds(1500)
 
     func deliver(
@@ -278,6 +275,7 @@ extension DictationController {
         textPolicySealed = true
         measurement?.record(.textPrepared)
         retireStopBookkeeping()
+        // No live words: only the batch pass could find some, and it runs only with a gate to vouch for speech.
         if !hasLiveWords, !(engine.supportsBatchFinalization && analysis.gate != nil) {
             finalAudio?.clear()
             finishEmptyDelivery(sessionID: sessionID, measurement: measurement)
@@ -383,6 +381,7 @@ extension DictationController {
             finalAudio?.clear()
             return nil
         }
+        // The group ends only when the engine notices cancellation, so this bounds engines that check it.
         let timeout = Self.batchFinalizeTimeout
         let finalized: String? = try? await withThrowingTaskGroup(of: String?.self) { group in
             group.addTask { try await engine.transcribeFinalSamples(samples, hints: hints) }

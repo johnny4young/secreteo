@@ -191,6 +191,7 @@ final class SelectionRewriteController {
             switch outcome {
             case .polished(let rewritten):
                 self.result = rewritten
+                self.copied = false
                 self.phase = .preview(rewritten)
                 self.armKeys(replaces: true)
             case .kept(let skip):

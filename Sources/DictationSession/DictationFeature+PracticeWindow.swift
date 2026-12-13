@@ -17,7 +17,10 @@ extension DictationFeature {
     public func settingsWindowChanged(isKey: Bool) {
         practiceWindowChanged(settingsWindowHolder, isKey: isKey)
         // Coming back from System Settings › Keyboard is the moment the 🌐 choice may have changed.
-        if isKey { refreshFnKey() }
+        if isKey {
+            refreshFnKey()
+            settingsActivations += 1
+        }
     }
 
     public func settingsWindowClosed() {

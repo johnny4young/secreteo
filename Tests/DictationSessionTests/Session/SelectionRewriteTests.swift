@@ -33,7 +33,7 @@ struct SelectionRewriteControllerTests {
             capture: {
                 capture.map { text in
                     CapturedSelection(
-                        text: text, source: .accessibility, applicationName: "Receiver",
+                        text: text, applicationName: "Receiver",
                         revalidate: { recorder.changed ? .selectionChanged : nil },
                         destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                             recorder.insertions.append(text)
@@ -111,6 +111,26 @@ struct SelectionRewriteControllerTests {
         controller.copyResult()
         #expect(recorder.copies == ["So we ship it tomorrow."])
         #expect(controller.copied)
+    }
+
+    @Test
+    func aNewPreviewIsNotTheOneAlreadyCopied() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder) { _, recipe in
+            .polished(recipe == nil ? "So we ship it tomorrow." : "We ship it tomorrow.")
+        })
+        try await eventually { controller.phase == .choosing }
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
+        controller.copyResult()
+        #expect(controller.copied)
+        controller.chooseAgain()
+        controller.choose(DictationRecipe.builtIns[0])
+        try await eventually { controller.phase == .preview("We ship it tomorrow.") }
+        #expect(!controller.copied, "the clipboard still holds the first rewrite")
+        #expect(recorder.copies == ["So we ship it tomorrow."])
     }
 
     @Test
@@ -192,7 +212,7 @@ struct SelectionRewriteSayHowTests {
             admission: DictationAdmission.open,
             capture: {
                 .success(CapturedSelection(
-                    text: "so we ship it tomorrow", source: .accessibility, applicationName: "Receiver",
+                    text: "so we ship it tomorrow", applicationName: "Receiver",
                     revalidate: { nil },
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                         recorder.insertions.append(text)

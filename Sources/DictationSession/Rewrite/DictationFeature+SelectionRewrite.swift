@@ -130,7 +130,7 @@ struct SelectionRewriteUITestFixture {
             capture: {
                 guard !selectsNothing else { return .failure(.nothingSelected) }
                 return .success(CapturedSelection(
-                    text: Self.text, source: .accessibility, applicationName: "Rewrite test receiver",
+                    text: Self.text, applicationName: "Rewrite test receiver",
                     revalidate: { selectionChanges ? .selectionChanged : nil },
                     destination: CapturedDictationDestination(
                         name: "Rewrite test receiver", canRetry: false) { _ in .verified }))

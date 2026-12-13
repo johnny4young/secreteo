@@ -15,10 +15,7 @@ enum SelectionRewriteFailure: Error, Equatable {
 /// The text selected when a rewrite started, and the one way to replace exactly it.
 @MainActor
 struct CapturedSelection {
-    enum Source: Equatable { case accessibility, copied }
-
     let text: String
-    let source: Source
     let applicationName: String?
     /// Nil while the same field still selects the same text.
     let revalidate: () -> SelectionRewriteFailure?
@@ -47,7 +44,7 @@ extension TextInserter {
             let (range, text, readback) = selected
             guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
             return .success(CapturedSelection(
-                text: text, source: .accessibility, applicationName: application.localizedName,
+                text: text, applicationName: application.localizedName,
                 revalidate: {
                     guard focusIsUnchanged(), readback.position()?.selection == range,
                           readback.string(range) == text else { return .selectionChanged }
@@ -65,7 +62,7 @@ extension TextInserter {
         }
         guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
         return .success(CapturedSelection(
-            text: text, source: .copied, applicationName: application.localizedName,
+            text: text, applicationName: application.localizedName,
             revalidate: { focusIsUnchanged() ? nil : .selectionChanged },
             destination: destination))
     }

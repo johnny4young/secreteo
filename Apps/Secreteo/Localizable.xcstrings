@@ -51,22 +51,6 @@
         }
       }
     },
-    "%@: %d words" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: %d words"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$d palabras"
-          }
-        }
-      }
-    },
     "%d days" : {
       "localizations" : {
         "en" : {
@@ -1570,6 +1554,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo mover Secreteo."
+          }
+        }
+      }
+    },
+    "Could not open Secreteo from Applications." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not open Secreteo from Applications."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir Secreteo desde Aplicaciones."
           }
         }
       }

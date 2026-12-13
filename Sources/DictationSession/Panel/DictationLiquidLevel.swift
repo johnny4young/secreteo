@@ -69,7 +69,7 @@ struct DictationLiquidLevel: View, Equatable {
             gradient(DictationLiquidShape.highlight),
             startPoint: CGPoint(x: 0, y: crest), endPoint: CGPoint(x: 0, y: size.height))
         if !opaque { canvas.addFilter(.blur(radius: 1.5)) }
-        for (index, wave) in DictationWaveformShape.waves.prefix(2).enumerated().reversed() {
+        for (index, wave) in DictationWaveformShape.waves.enumerated().reversed() {
             var path = Path()
             path.move(to: CGPoint(x: 0, y: size.height))
             for step in stride(from: 0, through: Int(size.width), by: 2) {

@@ -7,19 +7,15 @@ import DictationKit
 import LiveSpeech
 import SpeechCore
 
-/// System-wide dictation (the MacParakeet-validated surface): press the
-/// global hotkey anywhere, speak, press it again — the transcript lands in
-/// the captured original field, or stays available for explicit recovery.
-/// Reuses the meeting pipeline as-is: Parakeet
-/// streaming on the ANE, the caption coalescer's echo/noise hygiene, and
-/// the user's custom vocabulary. Mic-only, nothing is stored: no meeting,
-/// no database row, no audio file.
+/// System-wide dictation: trigger anywhere, speak, trigger again. The transcript lands in
+/// the field captured at start, or stays available for recovery. Microphone only. Audio
+/// never reaches disk; text is kept as Paste last in memory and, with history on, as one row.
 @MainActor
 @Observable
 final class DictationController {
     static let defaultsKey = "globalDictationEnabled"
     /// "auto" (or absent) lets the multilingual engine detect; "es"/"en"
-    /// request the backend's script-aware filter without touching meeting settings.
+    /// request the backend's script-aware filter.
     static let languageKey = "dictationLanguage"
     /// Bilingual hesitation-filler removal; on by default — polished text
     /// is the point of dictation, and the filter only ever drops tokens
@@ -53,7 +49,7 @@ final class DictationController {
     private(set) var confirmedText = ""
     /// The still-changing tail of what's being said.
     private(set) var partialText = ""
-    /// Mic peak with fast attack / slow decay (same VU feel as the HUD).
+    /// Mic peak with fast attack and slow decay, like a VU meter.
     private(set) var micLevel: Float = 0
     private(set) var microphoneNotice: String?
     var loadingModelSessionID: UUID?
@@ -68,7 +64,7 @@ final class DictationController {
     @ObservationIgnored var dispatched: (id: UUID, slept: Bool)?
 
     /// The app that was frontmost when dictation started — where the text
-    /// will land. The strip shows it so you never dictate "blind" (4b).
+    /// will land. The strip shows it so you never dictate "blind".
     private(set) var targetApp: String?
     /// The caret or pointer the strip opens beside, read with the destination.
     var panelAnchor: DictationPanelAnchor?
@@ -192,19 +188,12 @@ final class DictationController {
     static let holdThreshold: TimeInterval = 0.5
     var pressedAt: Date?
 
-    /// The mic keeps capturing this long after the finish gesture so the
-    /// tail of the last word survives — stopping on the release clips it
-    /// mid-phoneme.
     var microphoneReadiness: DictationMicrophoneReadiness?
     var sessionLease: DictationLease?
     var yieldsToHandoff = false
     var handoffGrace: Task<Void, Never>?
 
     /// Hotkey press: start listening, or finish-and-insert if already on.
-    func toggle(services: AppServices) {
-        toggle(using: services.makeDictationSessionDependencies())
-    }
-
     func toggle(using dependencies: DictationSessionDependencies) {
         if holdsProtectedRecovery { showPanel(); return }
         switch phase {
@@ -250,7 +239,7 @@ final class DictationController {
                 // swiftlint:disable:next line_length
                 "Dictation needs the Accessibility permission to type into other apps — grant it in System Settings and try again."))
             showPanel()
-            scheduleFeedbackDismiss(after: .seconds(6), wait: dependencies.waitForFeedbackDismissal)
+            scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: dependencies.waitForFeedbackDismissal)
             return
         }
         dependencies.sessionAdmitted()
@@ -493,7 +482,7 @@ extension DictationController {
         keepAfterFailure(heard)
         phase = .failed(message)
         if heard != nil { showPanel() }
-        if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: .seconds(6), wait: wait) }
+        if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
     }
 
     private func systemWillSleep() {

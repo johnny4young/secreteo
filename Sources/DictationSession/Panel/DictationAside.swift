@@ -64,6 +64,7 @@ enum DictationAsideShape {
                 path: SecreteoGlyphGeometry.listeningBars(scale: pose.barScale), filled: false, ink: .voice)
         }
         let line = ink(for: face).color
+        // The outline goes down under every mark first, so no mark's edge cuts another's ink.
         let passes = pose.outlined ? [true, false] : [false]
         for outline in passes {
             for (index, mark) in marks.enumerated() {

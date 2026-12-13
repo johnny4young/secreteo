@@ -16,7 +16,7 @@ final class DictationSpeechGate: Sendable {
     /// Returns whether a chunk contained speech. Throwing means no evidence.
     typealias Detector = @Sendable (AudioChunk) async throws -> Bool
 
-    /// About 50 s of 4,096-frame chunks at 48 kHz; dropping any audio forfeits the verdict.
+    /// About 44 s of 4,096-frame chunks at 48 kHz; dropping any audio forfeits the verdict.
     static let capacity = 512
     static let verdictTimeout: Duration = .milliseconds(300)
 

@@ -176,6 +176,15 @@ final class DictationToolboxTests: XCTestCase {
         return try XCTUnwrap(newest.first).id.rawValue.uuidString
     }
 
+    func testAWronglyTypedPageArgumentIsAnErrorAndNotTheFirstPage() async throws {
+        let store = try await populatedStore(sharing: true)
+        let tools = DictationToolbox.tools(reader: .local(store: store))
+        do {
+            _ = try await call(tools, "list_dictations", #"{"offset":"2"}"#)
+            XCTFail("a string offset must not silently list from the start")
+        } catch is DecodingError {}
+    }
+
     private func call(_ tools: [MCPTool], _ name: String, _ arguments: String) async throws -> String {
         let tool = try XCTUnwrap(tools.first { $0.name == name }, name)
         return try await tool.handler(Data(arguments.utf8))

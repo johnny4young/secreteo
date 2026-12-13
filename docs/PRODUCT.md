@@ -7,7 +7,7 @@ The name comes from Spanish *secretear*, to speak quietly to someone in confiden
 ## What it does
 
 - Dictate into any app with a shortcut, Fn hold, or mouse button.
-- On-device recognition with Parakeet.
+- On-device recognition with Parakeet or Apple Speech.
 - Text modes, recipes, voice corrections, and capitalization that follows the caret.
 - Polish and Rewrite through Apple Foundation Models or Ollama.
 - Translate while pasting.

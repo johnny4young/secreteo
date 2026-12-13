@@ -1,15 +1,4 @@
-import AppKit
 import SwiftUI
-
-enum SecreteoSymbol {
-    static let success = "checkmark.circle.fill"
-    static let dictation = "text.bubble"
-    static let generate = "wand.and.stars"
-}
-
-enum UITestWindowPlacement {
-    static func floatingPanelLevel() -> NSWindow.Level { .floating }
-}
 
 private struct AppLocaleModifier: ViewModifier {
     @AppStorage(AppLanguage.storageKey) private var appLanguageRaw = AppLanguage.system.rawValue

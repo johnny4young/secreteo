@@ -161,6 +161,22 @@ struct DictationPolishDeliveryTests {
         #expect(harness.insertions.last == "so we ship it tomorrow")
     }
 
+    @Test
+    func pasteLastKeepsTheCleanTextOfTheSameWords() async throws {
+        let harness = DictationControllerHarness(text: "so we ship it tomorrow")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let recorder = Recorder()
+        let dependencies = dependencies(harness, recorder: recorder) { _ in .polished("So we ship it tomorrow.") }
+        try await dictate(harness, dependencies)
+        try await eventually { harness.insertions.count == 1 && !harness.controller.isActive }
+        harness.controller.pasteLastDictation(using: dependencies)
+        try await eventually { harness.insertions.count == 2 && harness.controller.retryDeliveryTask == nil }
+        #expect(harness.insertions.last == "So we ship it tomorrow.")
+        #expect(harness.controller.lastText.currentAlternate == "so we ship it tomorrow")
+        #expect(harness.controller.hasAlternateText, "pasting the same words again keeps Paste Without Polish")
+    }
+
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
         _ = await TestPolling.until(condition)
         try #require(condition(), "The real controller must reach the asserted lifecycle boundary")

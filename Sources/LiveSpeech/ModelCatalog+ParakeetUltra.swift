@@ -2,8 +2,8 @@ import Foundation
 import LocalModelStore
 
 extension ModelCatalog {
-    /// Opt-in dictation checkpoint with the v3 component contract. Never a
-    /// recommended default: only an explicit Settings choice installs it.
+    /// Dictation checkpoint with the v3 component contract: the default on
+    /// Macs above the lightweight memory floor, a Settings choice elsewhere.
     public static let parakeetUltra = ModelManifest(
         id: "parakeet-ultra-coreml",
         displayName: "Parakeet Ultra (CoreML)",

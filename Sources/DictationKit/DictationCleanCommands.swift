@@ -101,11 +101,13 @@ public enum DictationCleanCommands {
                 text.replaceSubrange(trimStart..<afterEnd, with: "")
                 break
             }
-            let prefix = buildReplacementPrefix(
+            let contentStart = afterEnd
+            let (prefix, leadingUTF16) = buildReplacementPrefix(
                 afterEnd: &afterEnd, in: text, hadCapitalStart: hadCapitalStart, leadingInverter: leadingInverter)
-            text.replaceSubrange(clauseStart..<afterEnd, with: prefix)
+            replace(
+                clauseStart..<afterEnd, with: prefix, in: &text, shifting: &exclusions,
+                preservingFrom: contentStart, leadingUTF16: leadingUTF16)
             // Re-scan from clauseStart so chained "scratch that, scratch that" fires cleanly.
-            exclusions = []
             repeatedAfterCollapseAt = (clauseStart, hadCapitalStart, leadingInverter)
             searchStart = clauseStart
         }
@@ -157,15 +159,7 @@ public enum DictationCleanCommands {
             if exclusions.contains(where: { $0.overlaps(range) }) { continue }
             if hasDeterminerBefore(range.lowerBound, in: output) { continue }
             let replacementRange = punctuationSpan(for: range, kind: kind, in: output)
-            let editStart = replacementRange.lowerBound.utf16Offset(in: output)
-            let editEnd = replacementRange.upperBound.utf16Offset(in: output)
-            let offsets = exclusions.map {
-                ($0.lowerBound.utf16Offset(in: output), $0.upperBound.utf16Offset(in: output))
-            }
-            output.replaceSubrange(replacementRange, with: symbol)
-            exclusions = shiftOffsets(
-                offsets, editStart: editStart, editEnd: editEnd,
-                delta: symbol.utf16.count - (editEnd - editStart), in: output)
+            replace(replacementRange, with: symbol, in: &output, shifting: &exclusions)
         }
         return output
     }
@@ -283,7 +277,7 @@ public enum DictationCleanCommands {
     private static func buildReplacementPrefix(
         afterEnd: inout String.Index, in text: String,
         hadCapitalStart: Bool, leadingInverter: Character?
-    ) -> String {
+    ) -> (prefix: String, leadingUTF16: Int) {
         var prefix = ""
         if let inverter = leadingInverter, text[afterEnd] != inverter {
             let tail = text[afterEnd...]
@@ -292,11 +286,12 @@ public enum DictationCleanCommands {
                 prefix.append(inverter)
             }
         }
+        let leadingUTF16 = prefix.utf16.count
         if hadCapitalStart, text[afterEnd].isLowercase {
             prefix.append(contentsOf: String(text[afterEnd]).uppercased())
             afterEnd = text.index(after: afterEnd)
         }
-        return prefix
+        return (prefix, leadingUTF16)
     }
 
     private static func trimmingTrailingSpaces(before index: String.Index, in text: String) -> String.Index {
@@ -364,6 +359,8 @@ public enum DictationCleanCommands {
         return token.count == 2 && token.first?.isLetter == true
     }
 
+    /// Moves ranges from the raw text onto its precomposed form. Bytes are compared, not characters:
+    /// decomposed and precomposed accents are equal as strings but not as indices.
     static func mapRanges(
         _ ranges: [Range<String.Index>], from rawText: String, to normalized: String
     ) -> [Range<String.Index>] {
@@ -380,12 +377,38 @@ public enum DictationCleanCommands {
         }
     }
 
+    /// Applies one edit and moves the exclusions with it, so a protected trigger later in the text stays protected.
+    private static func replace(
+        _ range: Range<String.Index>, with replacement: String,
+        in text: inout String, shifting exclusions: inout [Range<String.Index>],
+        preservingFrom preservedStart: String.Index? = nil, leadingUTF16: Int = 0
+    ) {
+        let editStart = range.lowerBound.utf16Offset(in: text)
+        let editEnd = range.upperBound.utf16Offset(in: text)
+        let preservedOffset = (preservedStart ?? range.upperBound).utf16Offset(in: text)
+        let offsets = exclusions.map {
+            ($0.lowerBound.utf16Offset(in: text), $0.upperBound.utf16Offset(in: text))
+        }
+        text.replaceSubrange(range, with: replacement)
+        exclusions = shiftOffsets(
+            offsets, editStart: editStart, editEnd: editEnd,
+            delta: replacement.utf16.count - (editEnd - editStart),
+            preservedStart: preservedOffset, leadingUTF16: leadingUTF16, in: text)
+    }
+
+    /// Offsets after the edit move by `delta`; an exclusion whose first character was only uppercased stays intact.
     static func shiftOffsets(
-        _ offsets: [(Int, Int)], editStart: Int, editEnd: Int, delta: Int, in text: String
+        _ offsets: [(Int, Int)], editStart: Int, editEnd: Int, delta: Int,
+        preservedStart: Int? = nil, leadingUTF16: Int = 0, in text: String
     ) -> [Range<String.Index>] {
-        offsets.compactMap { lower, upper in
+        let contentStart = preservedStart ?? editEnd
+        return offsets.compactMap { lower, upper in
             if upper <= editStart {
                 return String.Index(utf16Offset: lower, in: text)..<String.Index(utf16Offset: upper, in: text)
+            }
+            if contentStart < editEnd, lower == contentStart, upper >= editEnd {
+                return String.Index(utf16Offset: editStart + leadingUTF16, in: text)
+                    ..< String.Index(utf16Offset: upper + delta, in: text)
             }
             guard lower >= editEnd else { return nil }
             return String.Index(utf16Offset: lower + delta, in: text)

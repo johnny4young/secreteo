@@ -17,7 +17,8 @@ public struct DataEgressDestination: Equatable, Sendable {
     }
 
     /// Shared conservative host classifier for request validation.
-    /// Unknown and private-network hosts remain remote.
+    /// Unknown and private-network hosts remain remote. The host is compared
+    /// as text, so a name is never resolved before the loopback check.
     public static func scope(forHost rawHost: String) -> DataEgressDestinationScope {
         var host = rawHost.lowercased()
         if host.hasPrefix("[") && host.hasSuffix("]") {

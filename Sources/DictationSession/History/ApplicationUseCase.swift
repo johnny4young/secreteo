@@ -11,9 +11,3 @@ public protocol ApplicationUseCase<Request, Response>: Sendable {
 
     func execute(_ request: Request) async throws -> Response
 }
-
-extension ApplicationUseCase {
-    public func callAsFunction(_ request: Request) async throws -> Response {
-        try await execute(request)
-    }
-}
