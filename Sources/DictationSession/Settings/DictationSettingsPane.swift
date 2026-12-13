@@ -67,7 +67,10 @@ public struct DictationSettingsHost: ViewModifier {
         content
             .modifier(DictationModelListHost(dictation: dictation))
             .sheet(isPresented: $showsPortavozImport) {
-                PortavozImportSheet(changes: dictation.portavozImport?.changes ?? []) {
+                PortavozImportSheet(
+                    changes: dictation.portavozImport?.changes ?? [],
+                    skippedAtLimitCount: dictation.portavozImport?.skippedAtLimitCount ?? 0
+                ) {
                     showsPortavozImport = false
                     dictation.importPortavozPreferences()
                 }

@@ -24,7 +24,7 @@ A Mac with neither Apple Foundation Models nor Ollama has no Polish or Rewrite.
 
 ## G6. Things that do not transfer from Portavoz
 
-Microphone and Accessibility grants, Shortcuts, MCP client configuration, and history.
+Microphone and Accessibility grants, Shortcuts, MCP client configuration, and history. Personal Vocabulary and Text Replacements merge during the manual import from Portavoz rather than overwriting Secreteo's entries, though each app keeps its own store afterwards.
 
 ## G7. Updates during a dictation
 

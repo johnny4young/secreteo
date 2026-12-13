@@ -23,6 +23,7 @@ struct PortavozPreferenceImport {
 
     let changes: [Change]
     let values: [String: Any]
+    let skippedAtLimitCount: Int
 
     /// Applying `values` and comparing again yields no changes.
     init(
@@ -34,6 +35,7 @@ struct PortavozPreferenceImport {
         var changes: [Change] = []
         var seenChangeNames: Set<String> = []
         var values: [String: Any] = [:]
+        var skippedAtLimitCount = 0
         // Recipes and profiles replace a list, so they arrive only where Secreteo has none of its own to lose.
         var ownLists: Set<String> = []
         if !((try? DictationTextPreferences.decodeRecipes(
@@ -53,6 +55,11 @@ struct PortavozPreferenceImport {
             }
             values[entry.key] = value
         }
+        // Vocabulary and text replacements merge non-destructively so Secreteo's own terms survive import.
+        let dictionaryMerge = Self.mergeDictionaryEntries(from: source, into: defaults)
+        changes.append(contentsOf: dictionaryMerge.changes)
+        for (key, value) in dictionaryMerge.values { values[key] = value }
+        skippedAtLimitCount += dictionaryMerge.skippedAtLimitCount
         // Secreteo derives its mode from the same older keys, so compare with the mode after the import.
         let modes = DictationTextMode.allCases.map(\.rawValue)
         if let mode = source[DictationTextPreferences.modeKey] as? String, modes.contains(mode) {
@@ -66,6 +73,48 @@ struct PortavozPreferenceImport {
         }
         self.changes = changes
         self.values = values
+        self.skippedAtLimitCount = skippedAtLimitCount
+    }
+
+    private static func mergeDictionaryEntries(
+        from source: [String: Any], into defaults: UserDefaults
+    ) -> (changes: [Change], values: [String: Any], skippedAtLimitCount: Int) {
+        var changes: [Change] = []
+        var values: [String: Any] = [:]
+        var skipped = 0
+
+        if let rawReplacements = source[DictationController.replacementsKey] as? String {
+            let incoming = DictationTextRules.decode(replacements: rawReplacements)
+            let current = DictationTextRules.decode(
+                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+            let merged = DictationDictionaryMerge.merge(
+                vocabulary: [], replacements: incoming, intoVocabulary: "", replacements: current)
+            skipped += merged.skippedAtLimitCount
+            if merged.importedReplacementCount > 0 {
+                let label = merged.importedReplacementCount == 1
+                    ? L10n.text("Text Replacements (add 1 rule)")
+                    : L10n.format("Text Replacements (add %d rules)", merged.importedReplacementCount)
+                changes.append(Change(key: DictationController.replacementsKey, name: label))
+                values[DictationController.replacementsKey] = DictationTextRules.encode(merged.replacements)
+            }
+        }
+
+        if let rawVocabulary = source[DictationController.vocabularyKey] as? String {
+            let incoming = DictationVocabularyNormalizer.parse(rawVocabulary)
+            let current = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
+            let merged = DictationDictionaryMerge.merge(
+                vocabulary: incoming, replacements: [], intoVocabulary: current, replacements: [])
+            skipped += merged.skippedAtLimitCount
+            if merged.importedVocabularyCount > 0 {
+                let label = merged.importedVocabularyCount == 1
+                    ? L10n.text("Vocabulary (add 1 term)")
+                    : L10n.format("Vocabulary (add %d terms)", merged.importedVocabularyCount)
+                changes.append(Change(key: DictationController.vocabularyKey, name: label))
+                values[DictationController.vocabularyKey] = merged.vocabulary
+            }
+        }
+
+        return (changes, values, skipped)
     }
 
     private static let legacyModeKeys = [
@@ -116,8 +165,6 @@ struct PortavozPreferenceImport {
         return [
             choice(DictationController.languageKey, L10n.text("Language"), ["auto", "es", "en"], "auto"),
             flag(DictationController.fillerFilterKey, L10n.text("Filter Out Filler Words"), true),
-            text(DictationController.replacementsKey, L10n.text("Text Replacements")),
-            text(DictationController.vocabularyKey, L10n.text("Vocabulary")),
             flag(DictationSoundCue.defaultsKey, L10n.text("Play Start and Stop Sounds")),
             flag(DictationCompactIndicator.defaultsKey, L10n.text("Show Only a Small Indicator")),
             flag(DictationSpeechGate.defaultsKey, L10n.text("Skip Dictations Without Speech"),

@@ -1,3 +1,4 @@
+import DictationKit
 import Foundation
 
 extension PortavozPreferenceImport {
@@ -11,6 +12,16 @@ extension PortavozPreferenceImport {
             DictationTextPreferences.modeKey: "clean",
             "dictationHotkeyKeyCode": 2,
             "dictationLiveSpeechEngine": LiveSpeechSelection.defaultEngine().rawValue
+        ]
+    }
+
+    /// Synthetic Portavoz dictionary fixture for verifying non-destructive merge and limit notice in UI tests.
+    static var vocabularyMergeFixture: [String: Any] {
+        [
+            DictationController.vocabularyKey: "Secreteo, Portavoz, Herdr, Gancho",
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "kognosus", replacement: "Cognosos")
+            ])
         ]
     }
 }
