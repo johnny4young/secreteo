@@ -10,19 +10,8 @@ public enum ParakeetCheckpoint: String, Sendable {
     case ultra
 }
 
-/// Parakeet TDT 0.6B (FluidAudio, CoreML/ANE): the engine behind live
-/// dictation and its batch pass.
-///
-/// Live path: FluidAudio's `SlidingWindowAsrManager` with a short-chunk
-/// window layout (see `liveWindowConfig`) — its stock `.streaming` config
-/// only emits one update per 11 s chunk, far over the 2 s latency budget.
-/// Batch path: `AsrManager`'s long-form pipeline (disk-backed over ~30 s),
-/// tuned to be polite to a concurrent live job.
-///
-/// The class is stateless after init (models are immutable); every job
-/// gets its own FluidAudio manager, so concurrent jobs never share decoder
-/// state — only the loaded CoreML models (MLModel prediction is
-/// thread-safe).
+/// Parakeet TDT 0.6B through FluidAudio. Live uses a short-window layout, because the stock streaming
+/// config emits one update per 11 s chunk. Each job gets its own manager, so jobs share only the models.
 public final class ParakeetEngine: TranscriptionEngine, Sendable {
     public let descriptor: EngineDescriptor
     public let checkpoint: ParakeetCheckpoint

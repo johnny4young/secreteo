@@ -33,18 +33,8 @@ enum AudioInputTapPolicy {
     }
 }
 
-/// Captures the local microphone through AVAudioEngine at the device's
-/// native format, downmixed to mono. Capture keeps native quality;
-/// resampling for speech recognition is LiveSpeech's job.
-///
-/// **Device changes mid-capture** (plugging in headphones) stop the engine
-/// silently. We listen for `AVAudioEngineConfigurationChange`, reinstall the
-/// tap and restart; if the replacement device runs at a different rate its
-/// audio is resampled to the stream's original rate, and the gap is padded
-/// with silence so the timeline stays aligned with the host clock.
-///
-/// Capture is always raw: Apple's voice-processing IO changes the output
-/// graph too and may duck other audio.
+/// The microphone at the device's native format, downmixed to mono and never voice-processed. A device
+/// change stops the engine silently, so the tap is reinstalled and the gap padded to keep the timeline.
 ///
 /// `@unchecked Sendable`: the engine and continuation are mutated only from
 /// `start()`/`stop()` and the serial `restartQueue`; the tap block runs

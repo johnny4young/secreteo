@@ -129,16 +129,8 @@ private final class AudioConverterInputBox: @unchecked Sendable {
     }
 }
 
-/// Apple's `SpeechAnalyzer`/`SpeechTranscriber` (macOS 26) for live
-/// dictation: no download once the locale asset is installed, streaming via
-/// `volatileResults`, and custom vocabulary through
-/// `AnalysisContext.contextualStrings`.
-///
-/// Parakeet emits append-only deltas; SpeechTranscriber emits results that
-/// cover a time range, where volatile ones get replaced and finalized ones
-/// are stable. This engine forwards them as `TranscriptSegment`s with
-/// `isFinal` mapped, and leaves append-versus-replace admission to
-/// `SpeechAnalyzerLiveEngine`.
+/// Apple Speech for live dictation. Its results cover a time range, where volatile ones get replaced,
+/// so append-versus-replace admission is left to `SpeechAnalyzerLiveEngine`.
 public struct SpeechAnalyzerEngine: Sendable {
     public init() {}
 
