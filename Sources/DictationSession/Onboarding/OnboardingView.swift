@@ -71,7 +71,9 @@ public struct OnboardingView: View {
     // MARK: - Chrome
 
     private var footer: some View {
-        HStack(spacing: 10) {
+        // Off, the first step's one primary action is turning dictation on; Continue still leaves it off.
+        let offersTurnOn = step == 0 && !dictation.isEnabled
+        return HStack(spacing: 10) {
             Button("Skip") { finish() }
                 .buttonStyle(.plain)
                 .font(.system(size: 14, weight: .medium))
@@ -86,9 +88,15 @@ public struct OnboardingView: View {
             Button(step == lastStep ? L10n.text("Done") : L10n.text("Continue")) {
                 if step == lastStep { finish() } else { step += 1 }
             }
-            .buttonStyle(OnboardingButtonStyle(kind: .primary))
+            .buttonStyle(OnboardingButtonStyle(kind: offersTurnOn ? .secondary : .primary))
+            // Return keeps meaning Continue, so it never registers a global shortcut.
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("onboarding-continue")
+            if offersTurnOn {
+                Button("Turn On Dictation") { dictation.setEnabled(true) }
+                    .buttonStyle(OnboardingButtonStyle(kind: .primary))
+                    .accessibilityIdentifier("onboarding-dictation-turn-on")
+            }
         }
         .padding(.horizontal, 24)
         .frame(height: 66)

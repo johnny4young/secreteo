@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🗂️ **Settings › Text in four groups**: Text Mode and editing, Application Profiles, Vocabulary, and Text Replacements with **Learn From Your Corrections** and Dictionary Backup beside them.
+- 👋 **Clearer first run**: setup's first step ends in one **Turn On Dictation** button, the 🌐 key fix is a row beside the permissions, and the model step says **Download Speech Model** when there is something to download.
 - 🩹 **Clean mode keeps real words**: removing fillers no longer deletes `ER`, `uh-huh` or a closing `¿eh?`, and a replacement trigger stays protected after an earlier “scratch that”.
 - 📋 **Paste Last keeps Paste Without Polish**: pasting or reinserting the same dictation again no longer drops its original text.
 - ⏱️ **Auto-stop survives a device change**: switching microphone or headphones mid-dictation no longer counts the gap as the pause that ends it.

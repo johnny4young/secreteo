@@ -32,7 +32,11 @@ struct OnboardingModelStep: View {
         switch preparation.phase {
         case .idle:
             Button(action: prepare) {
-                OnboardingModelCapsule(face: .ready, fraction: 0) { Text("Prepare") }
+                OnboardingModelCapsule(face: .ready, fraction: 0) {
+                    // Names the speech download when that model is still missing.
+                    dictation.speechModelIsRequired && !dictation.speechModelIsInstalled
+                        ? Text("Download Speech Model") : Text("Prepare")
+                }
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("onboarding-model-prepare")
