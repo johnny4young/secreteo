@@ -18,22 +18,38 @@ struct DictationBrowserDomainSessionTests {
 
     @Test
     func webAreaReaderPrefersOutermostTabHostHandlesWideContainersCyclesAndSelfPid() throws {
+        let browserWindow = DictationBrowserURLReader.SyntheticNode(role: "AXWindow")
         let outerTab = DictationBrowserURLReader.SyntheticNode(
-            role: "AXWebArea", urlString: "https://github.com/org/repo?token=secret")
+            role: "AXWebArea", urlString: "https://github.com/org/repo?token=secret", parent: browserWindow)
         let crossOriginIframe = DictationBrowserURLReader.SyntheticNode(
             role: "AXWebArea", urlString: "https://embed.example.net/comment-widget", parent: outerTab)
         let input = DictationBrowserURLReader.SyntheticNode(
             role: "AXTextArea", parent: crossOriginIframe)
-        #expect(DictationBrowserURLReader.activeHostFromFocused(input) == "github.com")
+        #expect(DictationBrowserURLReader.activeHostFromFocused(input) == .host("github.com"))
 
-        // Cyclic parent/child graphs terminate cleanly without hanging.
+        // Traversal reaching AXApplication also counts as complete, and a chrome field without an AXWebArea returns .noPage.
+        let browserApp = DictationBrowserURLReader.SyntheticNode(role: "AXApplication")
+        let appScopedTab = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://linear.app/issues", parent: browserApp)
+        let appScopedInput = DictationBrowserURLReader.SyntheticNode(role: "AXTextField", parent: appScopedTab)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(appScopedInput) == .host("linear.app"))
+        let addressBar = DictationBrowserURLReader.SyntheticNode(role: "AXTextField", parent: browserWindow)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(addressBar) == .noPage)
+
+        // Cyclic parent/child graphs terminate cleanly without hanging or returning a partial host.
         let cycleA = DictationBrowserURLReader.SyntheticNode(role: "AXGroup")
         let cycleB = DictationBrowserURLReader.SyntheticNode(role: "AXGroup", parent: cycleA)
         cycleA.parent = cycleB
         cycleA.children = [cycleB]
         cycleB.children = [cycleA]
-        #expect(DictationBrowserURLReader.activeHostFromFocused(cycleA) == nil)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(cycleA) == .incomplete)
         #expect(DictationBrowserURLReader.activeHostInWindow(cycleA) == nil)
+
+        let cyclicWebA = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://embed.example.net/cycle")
+        let cyclicWebB = DictationBrowserURLReader.SyntheticNode(role: "AXGroup", parent: cyclicWebA)
+        cyclicWebA.parent = cyclicWebB
+        #expect(DictationBrowserURLReader.activeHostFromFocused(cyclicWebA) == .incomplete)
 
         // Wide browser container with >32 sibling tabs/controls still finds the active AXWebArea.
         let toolbarItems = (0..<40).map { _ in DictationBrowserURLReader.SyntheticNode(role: "AXButton") }
@@ -56,6 +72,107 @@ struct DictationBrowserDomainSessionTests {
             processID: 42, bundleIdentifier: "com.apple.Safari", defaults: defaults, ownProcessID: 42) == nil)
         #expect(DictationBrowserURLReader.activeHost(
             processID: 99, bundleIdentifier: "com.apple.dt.Xcode", defaults: defaults, ownProcessID: 42) == nil)
+    }
+
+    @Test
+    func webAreaReaderDiscardsIframeHostWhenAncestorWalkIsIncomplete() {
+        let iframe = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://embed.example.net/widget")
+        let fieldInDetachedIframe = DictationBrowserURLReader.SyntheticNode(
+            role: "AXTextArea", parent: iframe)
+        let outerTab = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://github.com/org/repo", children: [iframe])
+        let window = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWindow", children: [outerTab])
+
+        // Broken parent link stops before AXWindow, so the iframe host must be discarded
+        // and the combined walk-then-tree entry point resolves the outer tab instead.
+        let syntheticInspector = DictationBrowserURLReader.Inspector<DictationBrowserURLReader.SyntheticNode>(
+            role: \.role, urlString: \.urlString, parent: \.parent, children: \.children)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(fieldInDetachedIframe) == .incomplete)
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: fieldInDetachedIframe, window: { window }, inspector: syntheticInspector) == "github.com")
+
+        // Depth truncation before reaching AXWindow discards the partial iframe host without extra parent reads.
+        let deepWindow = DictationBrowserURLReader.SyntheticNode(role: "AXWindow")
+        let deepTab = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://github.com/org/repo", parent: deepWindow)
+        let deepIframe = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://embed.example.net/form", parent: deepTab)
+        let deepField = DictationBrowserURLReader.SyntheticNode(
+            role: "AXTextArea", parent: deepIframe)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(deepField, maximumDepth: 1) == .incomplete)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(deepField, maximumDepth: 2) == .incomplete)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(deepField, maximumDepth: 3) == .host("github.com"))
+
+        // Mid-walk deadline expiry AFTER visiting the iframe discards its host and does not fall back when expired.
+        let baseNow = ContinuousClock.now
+        var currentNow = baseNow
+        let deadline = baseNow + .milliseconds(35)
+        let tickingInspector = DictationBrowserURLReader.Inspector<DictationBrowserURLReader.SyntheticNode>(
+            role: \.role,
+            urlString: \.urlString,
+            parent: { node in
+                if node === deepIframe { currentNow = deadline }
+                return node.parent
+            },
+            children: \.children)
+        #expect(DictationBrowserURLReader.activeHostInAncestors(
+            from: deepField, inspector: tickingInspector, deadline: deadline, now: { currentNow }) == .incomplete)
+        currentNow = baseNow
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: deepField, window: { window }, inspector: tickingInspector,
+            deadline: deadline, now: { currentNow }) == nil)
+
+        // An outer AXWebArea without an HTTP(S) host (file:// or nil URL) clears any inner iframe host
+        // and prevents the window-tree fallback from descending into child iframes.
+        for outerURL in [nil, "file:///tmp/index.html"] {
+            let localWindow = DictationBrowserURLReader.SyntheticNode(role: "AXWindow")
+            let localPage = DictationBrowserURLReader.SyntheticNode(
+                role: "AXWebArea", urlString: outerURL, parent: localWindow)
+            let embeddedIframe = DictationBrowserURLReader.SyntheticNode(
+                role: "AXWebArea", urlString: "https://embed.example.net/widget", parent: localPage)
+            let embeddedField = DictationBrowserURLReader.SyntheticNode(
+                role: "AXTextArea", parent: embeddedIframe)
+            localPage.children = [embeddedIframe]
+            localWindow.children = [localPage]
+            #expect(DictationBrowserURLReader.activeHostFromFocused(embeddedField) == .unhostedPage)
+            #expect(DictationBrowserURLReader.activeHost(
+                focused: embeddedField, window: { localWindow }, inspector: syntheticInspector) == nil)
+        }
+    }
+
+    @Test
+    func anUnhostedFocusedPageDoesNotTakeTheOtherSplitPanesRule() {
+        let syntheticInspector = DictationBrowserURLReader.Inspector<DictationBrowserURLReader.SyntheticNode>(
+            role: \.role, urlString: \.urlString, parent: \.parent, children: \.children)
+        let splitWindow = DictationBrowserURLReader.SyntheticNode(role: "AXWindow")
+        let mailPane = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://mail.google.com/", parent: splitWindow)
+        let notesPane = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "file:///notes.html", parent: splitWindow)
+        let notesField = DictationBrowserURLReader.SyntheticNode(role: "AXTextArea", parent: notesPane)
+        splitWindow.children = [mailPane, notesPane]
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: notesField, window: { splitWindow }, inspector: syntheticInspector) == nil)
+    }
+
+    @Test
+    func webAreaReaderSeesThroughABrowserInterfacePage() {
+        let window = DictationBrowserURLReader.SyntheticNode(role: "AXWindow")
+        let browserUI = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "chrome-extension://mpognobbkildjkofajifpdfhcoklimli/browser.html",
+            parent: window)
+        let tab = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "https://github.com/org/repo", parent: browserUI)
+        let field = DictationBrowserURLReader.SyntheticNode(role: "AXTextArea", parent: tab)
+        browserUI.children = [tab]
+        window.children = [browserUI]
+        #expect(DictationBrowserURLReader.activeHostFromFocused(field) == .host("github.com"))
+        #expect(DictationBrowserURLReader.activeHostInWindow(window) == "github.com")
+
+        let addressBar = DictationBrowserURLReader.SyntheticNode(role: "AXTextField", parent: browserUI)
+        #expect(DictationBrowserURLReader.activeHostFromFocused(addressBar) == .noPage)
     }
 
     @Test
