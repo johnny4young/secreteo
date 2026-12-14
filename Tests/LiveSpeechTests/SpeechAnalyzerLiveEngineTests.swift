@@ -96,6 +96,24 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertThrowsError(try gate.finish())
     }
 
+    func testSilenceAroundAConfirmedPhraseIsNotUnconfirmedText() throws {
+        let meetingID = MeetingID()
+        func segment(_ text: String, start: Double, end: Double, final: Bool) -> TranscriptSegment {
+            TranscriptSegment(meetingID: meetingID, channel: .microphone,
+                              text: text, startTime: start, endTime: end, isFinal: final)
+        }
+        var gate = SpeechAnalyzerFinalResultGate()
+        XCTAssertTrue(try gate.accept(segment("Maybe we should.", start: 0, end: 3, final: true)))
+        // Ranges Apple Speech reported for a phrase between two pauses.
+        XCTAssertTrue(try gate.accept(segment("wait before merging.", start: 3, end: 6.8, final: false)))
+        XCTAssertTrue(try gate.accept(segment("Wait before merging", start: 3.48, end: 5.88, final: true)))
+        XCTAssertNoThrow(try gate.finish())
+
+        XCTAssertTrue(try gate.accept(segment("do not publish the rest", start: 6, end: 9, final: false)))
+        XCTAssertTrue(try gate.accept(segment("Do not publish", start: 6.5, end: 8, final: true)))
+        XCTAssertThrowsError(try gate.finish())
+    }
+
     func testAdjacentFinalRangesTogetherConfirmOneLongerVolatileRange() throws {
         let meetingID = MeetingID()
         var gate = SpeechAnalyzerFinalResultGate()

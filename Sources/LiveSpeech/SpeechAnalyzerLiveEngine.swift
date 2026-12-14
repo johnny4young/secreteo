@@ -133,8 +133,15 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
 /// Final SpeechTranscriber ranges must not rewrite an already emitted range.
 /// Rejecting an overlap is safer than delivering a false fact or inserting it.
 struct SpeechAnalyzerFinalResultGate {
+    /// Volatile text no final has said yet, and the audio it may still come from.
+    private struct Pending {
+        var range: Range<TimeInterval>
+        var letters: Int
+        let lastWord: String
+    }
+
     private var lastEnd: TimeInterval?
-    private var pendingVolatileRanges: [Range<TimeInterval>] = []
+    private var pending: [Pending] = []
 
     mutating func accept(_ segment: TranscriptSegment) throws -> Bool {
         guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -152,8 +159,11 @@ struct SpeechAnalyzerFinalResultGate {
             guard lastEnd.map({ segment.startTime >= $0 }) ?? true else { return false }
             // A newer volatile result can replace an earlier range rather
             // than append to it. Keep only its still-unconfirmed coverage.
-            pendingVolatileRanges.removeAll { $0.lowerBound == segment.startTime }
-            pendingVolatileRanges.append(segment.startTime..<segment.endTime)
+            pending.removeAll { $0.range.lowerBound == segment.startTime }
+            let words = Self.words(in: segment.text)
+            pending.append(Pending(
+                range: segment.startTime..<segment.endTime,
+                letters: words.joined().count, lastWord: words.last ?? ""))
             return true
         }
         guard lastEnd.map({ segment.startTime >= $0 }) ?? true else {
@@ -161,25 +171,31 @@ struct SpeechAnalyzerFinalResultGate {
                 "Apple Speech returned a non-monotonic final result")
         }
         lastEnd = segment.endTime
-        pendingVolatileRanges = pendingVolatileRanges.flatMap { pending -> [Range<TimeInterval>] in
-            guard pending.overlaps(segment.startTime..<segment.endTime) else { return [pending] }
-            var remaining: [Range<TimeInterval>] = []
-            if pending.lowerBound < segment.startTime {
-                remaining.append(pending.lowerBound..<segment.startTime)
-            }
-            if segment.endTime < pending.upperBound {
-                remaining.append(segment.endTime..<pending.upperBound)
-            }
-            return remaining
+        let words = Self.words(in: segment.text)
+        let letters = words.joined().count
+        pending = pending.compactMap { item in
+            // Finals never go back, so this one also settles any pause it skipped.
+            guard segment.endTime < item.range.upperBound else { return nil }
+            guard segment.endTime > item.range.lowerBound else { return item }
+            // A volatile range is rounded up into the silence after it; its words decide.
+            guard words.last != item.lastWord, letters < item.letters else { return nil }
+            var rest = item
+            rest.range = segment.endTime..<item.range.upperBound
+            rest.letters -= letters
+            return rest
         }
         return true
     }
 
     func finish() throws {
-        guard pendingVolatileRanges.isEmpty else {
+        guard pending.isEmpty else {
             throw TranscriptionError.engineUnavailable(
                 "Apple Speech ended with unconfirmed live text")
         }
+    }
+
+    private static func words(in text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 }
 #endif
