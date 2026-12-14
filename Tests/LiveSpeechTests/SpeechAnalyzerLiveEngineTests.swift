@@ -96,6 +96,58 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertThrowsError(try gate.finish())
     }
 
+    func testSilenceAroundAConfirmedPhraseIsNotUnconfirmedText() throws {
+        let meetingID = MeetingID()
+        func segment(_ text: String, start: Double, end: Double, final: Bool) -> TranscriptSegment {
+            TranscriptSegment(meetingID: meetingID, channel: .microphone,
+                              text: text, startTime: start, endTime: end, isFinal: final)
+        }
+        var gate = SpeechAnalyzerFinalResultGate()
+        XCTAssertTrue(try gate.accept(segment("Maybe we should.", start: 0, end: 3, final: true)))
+        // Ranges Apple Speech reported for a phrase between two pauses.
+        XCTAssertTrue(try gate.accept(segment("wait before merging.", start: 3, end: 6.8, final: false)))
+        XCTAssertTrue(try gate.accept(segment("Wait before merging", start: 3.48, end: 5.88, final: true)))
+        XCTAssertNoThrow(try gate.finish())
+
+        XCTAssertTrue(try gate.accept(segment("do not publish the rest", start: 6, end: 9, final: false)))
+        XCTAssertTrue(try gate.accept(segment("Do not publish", start: 6.5, end: 8, final: true)))
+        XCTAssertThrowsError(try gate.finish())
+    }
+
+    func testWordsNoFinalSaidStayUnconfirmed() throws {
+        typealias Piece = (text: String, start: Double, end: Double)
+        func confirms(_ volatiles: [Piece], _ finals: [Piece]) throws -> Bool {
+            var gate = SpeechAnalyzerFinalResultGate()
+            for (pieces, isFinal) in [(volatiles, false), (finals, true)] {
+                for piece in pieces {
+                    _ = try gate.accept(TranscriptSegment(
+                        meetingID: MeetingID(), channel: .microphone, text: piece.text,
+                        startTime: piece.start, endTime: piece.end, isFinal: isFinal))
+                }
+            }
+            return (try? gate.finish()) != nil
+        }
+        // A repeated last word, a neighbour's final, and words lost before or between finals.
+        XCTAssertFalse(try confirms(
+            [("Send it to Ana but do not publish it", 0, 6)], [("Send it", 0, 1.5)]))
+        XCTAssertFalse(try confirms([("no no no", 0, 3)], [("no", 0, 2)]))
+        XCTAssertFalse(try confirms(
+            [("Please review the document", 0, 4), ("do not send", 4, 7)], [("Please review the document", 0, 4.2)]))
+        XCTAssertFalse(try confirms([("send it", 0, 4), ("send it", 4, 7)], [("Send it", 0, 4.2)]))
+        XCTAssertFalse(try confirms([("23 no", 0, 3)], [("twenty three", 0, 1)]))
+        XCTAssertFalse(try confirms([("Do not publish the rest", 0, 4)], [("publish the rest", 1, 4)]))
+        XCTAssertFalse(try confirms([("Do not send", 0, 2)], [("the invoice", 3, 4)]))
+        // Once its own final confirmed a phrase, the next one's final cannot reopen it.
+        XCTAssertTrue(try confirms(
+            [("Actually, no.", 5.88, 9.7)], [("Actually, no.", 7.92, 8.94), ("merge it now.", 8.94, 10.02)]))
+        // Silence around a phrase, also split over two finals or reworded.
+        XCTAssertTrue(try confirms([("wait", 0, 6)], [("Wait.", 2, 2.5)]))
+        XCTAssertTrue(try confirms([("wait before merging", 0, 4)], [("Wait", 0.2, 1), ("before merging.", 1.5, 3.5)]))
+        XCTAssertTrue(try confirms([("wait before merging", 3, 6.8)], [("Wait before merge", 3.48, 5.88)]))
+        XCTAssertTrue(try confirms([("check the superupase law", 5, 8.2)], [("Check the superbase law.", 6.7, 8.1)]))
+        XCTAssertTrue(try confirms([("the cuban needs cluster", 0, 4)], [("The Kubernetes cluster", 0.2, 3.5)]))
+    }
+
     func testAdjacentFinalRangesTogetherConfirmOneLongerVolatileRange() throws {
         let meetingID = MeetingID()
         var gate = SpeechAnalyzerFinalResultGate()

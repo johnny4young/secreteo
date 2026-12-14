@@ -160,8 +160,28 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
 /// Final SpeechTranscriber ranges must not rewrite an already emitted range.
 /// Rejecting an overlap is safer than delivering a false fact or inserting it.
 struct SpeechAnalyzerFinalResultGate {
+    /// A volatile result, the audio no final has covered yet, and what finals said within it.
+    private struct Pending {
+        let range: Range<TimeInterval>
+        let words: [String]
+        var uncovered: [Range<TimeInterval>]
+        var finalWords: [String] = []
+        var finalDuration: TimeInterval = 0
+        var firstFinalStart: TimeInterval?
+
+        /// Ranges are rounded into the silence around a phrase, so the words decide what is left.
+        var isConfirmed: Bool {
+            if uncovered.isEmpty { return true }
+            guard let firstFinalStart else { return false }
+            if words == finalWords { return true }
+            // Only finals over most of what follows their start can be a rewording and not a fragment.
+            return finalDuration * 2 >= range.upperBound - firstFinalStart
+                && SpeechAnalyzerWordAlignment.keepsEveryWord(of: words, in: finalWords)
+        }
+    }
+
     private var lastEnd: TimeInterval?
-    private var pendingVolatileRanges: [Range<TimeInterval>] = []
+    private var pending: [Pending] = []
 
     mutating func accept(_ segment: TranscriptSegment) throws -> Bool {
         guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -179,8 +199,9 @@ struct SpeechAnalyzerFinalResultGate {
             guard lastEnd.map({ segment.startTime >= $0 }) ?? true else { return false }
             // A newer volatile result can replace an earlier range rather
             // than append to it. Keep only its still-unconfirmed coverage.
-            pendingVolatileRanges.removeAll { $0.lowerBound == segment.startTime }
-            pendingVolatileRanges.append(segment.startTime..<segment.endTime)
+            pending.removeAll { $0.range.lowerBound == segment.startTime }
+            let range = segment.startTime..<segment.endTime
+            pending.append(Pending(range: range, words: Self.words(in: segment.text), uncovered: [range]))
             return true
         }
         guard lastEnd.map({ segment.startTime >= $0 }) ?? true else {
@@ -188,25 +209,87 @@ struct SpeechAnalyzerFinalResultGate {
                 "Apple Speech returned a non-monotonic final result")
         }
         lastEnd = segment.endTime
-        pendingVolatileRanges = pendingVolatileRanges.flatMap { pending -> [Range<TimeInterval>] in
-            guard pending.overlaps(segment.startTime..<segment.endTime) else { return [pending] }
-            var remaining: [Range<TimeInterval>] = []
-            if pending.lowerBound < segment.startTime {
-                remaining.append(pending.lowerBound..<segment.startTime)
+        let final = segment.startTime..<segment.endTime
+        let words = Self.words(in: segment.text)
+        pending = pending.compactMap { item in
+            var item = item
+            item.uncovered = item.uncovered.flatMap { Self.subtract(final, from: $0) }
+            let overlap = min(final.upperBound, item.range.upperBound)
+                - max(final.lowerBound, item.range.lowerBound)
+            // A final that only grazes the range speaks for its neighbour.
+            if overlap > 0, overlap * 2 >= final.upperBound - final.lowerBound {
+                item.finalWords += words
+                item.finalDuration += overlap
+                item.firstFinalStart = item.firstFinalStart ?? max(final.lowerBound, item.range.lowerBound)
             }
-            if segment.endTime < pending.upperBound {
-                remaining.append(segment.endTime..<pending.upperBound)
-            }
-            return remaining
+            return item.isConfirmed ? nil : item
         }
         return true
     }
 
     func finish() throws {
-        guard pendingVolatileRanges.isEmpty else {
+        guard pending.isEmpty else {
             throw TranscriptionError.engineUnavailable(
                 "Apple Speech ended with unconfirmed live text")
         }
+    }
+
+    private static func subtract(
+        _ final: Range<TimeInterval>, from range: Range<TimeInterval>
+    ) -> [Range<TimeInterval>] {
+        guard range.overlaps(final) else { return [range] }
+        return [
+            range.lowerBound..<max(range.lowerBound, final.lowerBound),
+            min(range.upperBound, final.upperBound)..<range.upperBound
+        ].filter { !$0.isEmpty }
+    }
+
+    private static func words(in text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+}
+
+enum SpeechAnalyzerWordAlignment {
+    /// True when every spoken word is in the final text or was reworded there. Between the words
+    /// both share, a stretch that ends up with fewer words and fewer letters lost something.
+    static func keepsEveryWord(of spoken: [String], in final: [String]) -> Bool {
+        var spokenStart = 0
+        var finalStart = 0
+        for (spokenIndex, finalIndex) in commonWords(spoken, final) + [(spoken.count, final.count)] {
+            let heard = spoken[spokenStart..<spokenIndex]
+            let written = final[finalStart..<finalIndex]
+            guard written.count >= heard.count || written.joined().count >= heard.joined().count
+            else { return false }
+            spokenStart = spokenIndex + 1
+            finalStart = finalIndex + 1
+        }
+        return true
+    }
+
+    /// Index pairs of the longest common subsequence.
+    private static func commonWords(_ left: [String], _ right: [String]) -> [(Int, Int)] {
+        var lengths = Array(repeating: Array(repeating: 0, count: right.count + 1), count: left.count + 1)
+        for row in left.indices.reversed() {
+            for column in right.indices.reversed() {
+                lengths[row][column] = left[row] == right[column]
+                    ? lengths[row + 1][column + 1] + 1
+                    : max(lengths[row + 1][column], lengths[row][column + 1])
+            }
+        }
+        var pairs: [(Int, Int)] = []
+        var (row, column) = (0, 0)
+        while row < left.count, column < right.count {
+            if left[row] == right[column] {
+                pairs.append((row, column))
+                row += 1
+                column += 1
+            } else if lengths[row + 1][column] >= lengths[row][column + 1] {
+                row += 1
+            } else {
+                column += 1
+            }
+        }
+        return pairs
     }
 }
 #endif
