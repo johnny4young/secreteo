@@ -211,6 +211,14 @@ struct DictationSettingsErgonomicsTests {
             DictationVocabularyEditor.merging("FastAPI, Secreteo\nKubernetes", into: "secreteo")
                 == "Secreteo, FastAPI, Kubernetes")
         #expect(DictationVocabularyEditor.merging("   ", into: "Secreteo") == "Secreteo")
+
+        // A full list takes corrections but no new term; an older longer list can still change in place.
+        let full = (1...100).map { "term\($0)" }.joined(separator: ", ")
+        #expect(DictationVocabularyEditor.canAdd("term100", to: (1...99).map { "term\($0)" }.joined(separator: ", ")))
+        #expect(!DictationVocabularyEditor.canAdd("one more", to: full))
+        #expect(DictationVocabularyEditor.canAdd("Term7", to: full))
+        #expect(DictationVocabularyEditor.canAdd("Term7", to: full + ", older"))
+        #expect(!DictationVocabularyEditor.canAdd("one more", to: full + ", older"))
     }
 
     @Test

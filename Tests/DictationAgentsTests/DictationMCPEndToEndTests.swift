@@ -53,6 +53,20 @@ final class DictationMCPEndToEndTests: XCTestCase {
         XCTAssertEqual(dictation["id"] as? String, record.id.rawValue.uuidString)
         XCTAssertEqual(dictation["text"] as? String, record.text)
         XCTAssertEqual(dictation["originalText"] as? String, record.originalText)
+        let content = try XCTUnwrap(callResult["content"] as? [[String: String]])
+        XCTAssertEqual(content.count, 1)
+        let decoded = try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(content.first?["text"]).utf8))
+        XCTAssertEqual(decoded as? NSDictionary, structured as NSDictionary)
+    }
+
+    func testStructuredAnswersStillSayHowToTurnAccessOn() async throws {
+        let server = makeServer(try await populatedStore(sharing: false))
+        _ = try await result(server, id: 1, method: "initialize", params: ["protocolVersion": "2025-11-25"])
+        let answer = try await result(
+            server, id: 2, method: "tools/call",
+            params: ["name": "list_dictations", "arguments": [String: Any]()])
+        let content = try XCTUnwrap(answer["content"] as? [[String: String]])
+        XCTAssertEqual(content.map { $0["text"] }, [DictationToolbox.notAllowed, #"{"allowed":false}"#])
     }
 
     func testListAndSearchAnswerWithTheSavedDictations() async throws {

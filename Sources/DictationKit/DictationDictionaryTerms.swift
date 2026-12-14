@@ -45,7 +45,14 @@ public extension DictationTextRules {
             rule.trigger.compare(trigger, options: .caseInsensitive) == .orderedSame
         }
         guard !current.contains(where: { isSameTrigger($0) && $0.replacement == spelling }) else { return nil }
-        return current.filter { !isSameTrigger($0) } + [DictationReplacement(trigger: trigger, replacement: spelling)]
+        let updated = current.filter { !isSameTrigger($0) }
+            + [DictationReplacement(trigger: trigger, replacement: spelling)]
+        return fits(updated.count, replacing: current.count) ? updated : nil
+    }
+
+    /// A list already over the limit can still shrink or change in place.
+    static func fits(_ count: Int, replacing current: Int) -> Bool {
+        count <= max(DictationDictionaryBackup.maximumReplacements, current)
     }
 
     /// Splits a batch "Heard" input (semicolon, newline, or comma-separated) into clean

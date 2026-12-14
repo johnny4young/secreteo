@@ -5,7 +5,7 @@ import Foundation
 /// (which does not accept a vocabulary prompt), while protecting URLs, emails,
 /// paths, explicit replacement triggers, and real English/Spanish dictionary words.
 public enum DictationVocabularyNormalizer {
-    static let maximumTerms = 100
+    static let maximumTerms = DictationDictionaryBackup.maximumVocabularyTerms
     private static let minimumCompoundLength = 5
     private static let minimumFuzzyLength = 6
     private static let minimumJoinedPunctuatedLength = 4

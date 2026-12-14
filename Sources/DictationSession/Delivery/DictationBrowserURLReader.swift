@@ -8,6 +8,10 @@ import Foundation
 enum DictationBrowserURLReader {
     static let maximumNodes = 400
     static let maximumDepth = 40
+    /// Climbing reads one parent per hop, so nested pages can go far deeper than the tree search.
+    static let maximumAncestors = 200
+    /// A climb past `maximumDepth` leaves this much of the budget to search the window instead.
+    static let treeSearchReserve: Duration = .milliseconds(15)
     static let timeBudget: Duration = .milliseconds(35)
     /// Maximum wait on delivery if the off-main-thread host lookup is still running.
     static let deliveryAwaitBudget: Duration = .milliseconds(75)
@@ -161,7 +165,7 @@ enum DictationBrowserURLReader {
 
     static func activeHostFromFocused(
         _ focused: SyntheticNode,
-        maximumDepth depthLimit: Int = maximumDepth,
+        maximumDepth depthLimit: Int = maximumAncestors,
         deadline: ContinuousClock.Instant = .now + timeBudget,
         now: () -> ContinuousClock.Instant = { .now }
     ) -> AncestorWalk {
@@ -179,14 +183,12 @@ enum DictationBrowserURLReader {
         window resolveWindow: () -> Node?,
         inspector: Inspector<Node>,
         maximumNodes nodeLimit: Int = maximumNodes,
-        maximumDepth depthLimit: Int = maximumDepth,
         deadline: ContinuousClock.Instant = .now + timeBudget,
         now: () -> ContinuousClock.Instant = { .now }
     ) -> String? {
         if let focused {
             switch activeHostInAncestors(
-                from: focused, inspector: inspector,
-                maximumDepth: depthLimit, deadline: deadline, now: now
+                from: focused, inspector: inspector, deadline: deadline, now: now
             ) {
             case let .host(host): return host
             case .unhostedPage: return nil
@@ -196,7 +198,7 @@ enum DictationBrowserURLReader {
         guard now() < deadline, let window = resolveWindow() else { return nil }
         return activeHostInTree(
             root: window, inspector: inspector,
-            maximumNodes: nodeLimit, maximumDepth: depthLimit,
+            maximumNodes: nodeLimit,
             deadline: deadline, now: now)
     }
 
@@ -207,7 +209,7 @@ enum DictationBrowserURLReader {
     static func activeHostInAncestors<Node: Hashable>(
         from start: Node,
         inspector: Inspector<Node>,
-        maximumDepth depthLimit: Int = maximumDepth,
+        maximumDepth depthLimit: Int = maximumAncestors,
         deadline: ContinuousClock.Instant = .now + timeBudget,
         now: () -> ContinuousClock.Instant = { .now }
     ) -> AncestorWalk {
@@ -230,7 +232,9 @@ enum DictationBrowserURLReader {
                 case .browserInterface, nil: return .noPage
                 }
             }
-            guard hops < depthLimit else { return .incomplete }
+            guard hops < depthLimit,
+                  hops < maximumDepth || now() < deadline - treeSearchReserve
+            else { return .incomplete }
             current = inspector.parent(node)
             hops += 1
         }

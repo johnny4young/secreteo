@@ -47,10 +47,13 @@ public struct MCPToolResult: Sendable, Equatable {
     public let text: String
     /// Raw JSON object data for `structuredContent` (must decode to a JSON object).
     public let structuredContentJSON: Data?
+    /// Guidance the structured content cannot carry, sent as its own block beside the JSON.
+    public let notice: String?
 
-    public init(text: String, structuredContentJSON: Data? = nil) {
+    public init(text: String, structuredContentJSON: Data? = nil, notice: String? = nil) {
         self.text = text
         self.structuredContentJSON = structuredContentJSON
+        self.notice = notice
     }
 }
 
@@ -347,6 +350,9 @@ public final class MCPServer: Sendable {
                         return toolErrorResult("invalid structured content", version: protocolVersion, id: id)
                     }
                     payload["structuredContent"] = structured
+                    // Clients that read only text get the same JSON, as the spec recommends.
+                    payload["content"] = [toolResult.notice, String(bytes: structuredData, encoding: .utf8)]
+                        .compactMap { $0 }.map { ["type": "text", "text": $0] }
                 } else if tool.outputSchema != nil {
                     return toolErrorResult("missing structured content", version: protocolVersion, id: id)
                 }

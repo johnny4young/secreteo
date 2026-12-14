@@ -627,7 +627,9 @@ private extension DictationController {
             let source = microphone
             Task { await source?.stop() }
             // The relay only overflows while nothing drains it: the model is still loading.
-            let message = failure == .interrupted && isLoadingModel
+            // A source that reports its own failure lost the microphone instead.
+            let lostMicrophone = (source as? any CaptureReportingSource)?.captureReport.failure != nil
+            let message = failure == .interrupted && isLoadingModel && !lostMicrophone
                 ? L10n.text("The speech model took too long to load. Nothing was inserted. Try again in a moment.")
                 : failure.message
             failSession(id: id, message: message, autoDismiss: false, keepsWords: true)
