@@ -333,8 +333,9 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
         }
         if let existing = activeRecovery {
             let elapsed = existing.startedAt.duration(to: monotonicNow())
+            // A rebuild that just started may still be waiting for its first buffer, so it gets one more try.
             if existing.attempts >= restartPolicy.maximumRetries
-                || elapsed >= restartPolicy.maximumRecoveryWindow {
+                || (elapsed >= restartPolicy.maximumRecoveryWindow && !existing.recoveredWithoutAudio) {
                 failRouteRecovery()
                 return
             }
@@ -382,6 +383,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             if recovered {
                 // Keep activeRecovery armed until real audio arrives so a flapping device cannot reset its budget.
                 self.activeRecovery?.recoveredWithoutAudio = true
+                self.failIfNoAudioArrives(ticket: ticket)
                 return
             }
 
@@ -406,6 +408,21 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             } else {
                 self.failRouteRecovery()
             }
+        }
+    }
+
+    /// A rebuild that starts but delivers nothing for a whole recovery window fails like one that never started.
+    private func failIfNoAudioArrives(ticket: AudioRouteTransitionGate.Ticket) {
+        let framesAtRebuild = delivery.acceptedFrameCount
+        let window = restartPolicy.maximumRecoveryWindow.components
+        let seconds = Double(window.seconds) + Double(window.attoseconds) * 1e-18
+        restartQueue.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self,
+                  self.continuation != nil,
+                  self.routeTransitions.admits(ticket),
+                  self.delivery.acceptedFrameCount == framesAtRebuild
+            else { return }
+            self.failRouteRecovery()
         }
     }
 

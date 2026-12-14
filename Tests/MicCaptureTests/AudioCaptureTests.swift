@@ -94,6 +94,7 @@ final class AudioRouteTransitionGateTests: XCTestCase {
         XCTAssertNotNil(gate.request())
     }
 
+    #if DEBUG
     func testRouteRestartExhaustingMaxRetriesFailsOnceAndIgnoresLaterRoutes() async {
         let attempts = OSAllocatedUnfairLock(initialState: 0)
         let failures = OSAllocatedUnfairLock(initialState: 0)
@@ -253,10 +254,15 @@ final class AudioRouteTransitionGateTests: XCTestCase {
             retryDelay: 0.002,
             maximumRetries: 2,
             maximumRecoveryWindow: .seconds(5))
+        let rebuilt = (0..<3).map { expectation(description: "rebuild \($0 + 1)") }
         let source = MicrophoneSource(
             restartPolicy: policy,
             rebuildEngine: {
-                attempts.withLock { $0 += 1 }
+                let count = attempts.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                if count <= rebuilt.count { rebuilt[count - 1].fulfill() }
                 return true
             })
         source.setCaptureFailureHandler {
@@ -267,10 +273,12 @@ final class AudioRouteTransitionGateTests: XCTestCase {
             if count == 1 { failedExpectation.fulfill() }
         }
         source.beginSyntheticRouteRecoveryForTesting()
-        for _ in 0..<4 {
+        // Each trigger waits for its rebuild, so the next one always sees a started engine.
+        for expected in rebuilt {
             source.triggerRouteChangeForTesting()
-            try? await Task.sleep(for: .milliseconds(15))
+            await fulfillment(of: [expected], timeout: 2)
         }
+        source.triggerRouteChangeForTesting()
 
         await fulfillment(of: [failedExpectation], timeout: 2)
         XCTAssertEqual(attempts.withLock { $0 }, 3)
@@ -279,6 +287,64 @@ final class AudioRouteTransitionGateTests: XCTestCase {
         XCTAssertEqual(source.captureReport.restartRetries, 2)
         await source.stop()
     }
+
+    func testRebuildThatStartsButNeverDeliversAudioFailsAfterTheWindow() async {
+        let failedExpectation = expectation(description: "a silent rebuild fails")
+        let policy = MicrophoneSource.RestartPolicy(
+            settleDelay: 0.002,
+            retryDelay: 0.002,
+            maximumRetries: 8,
+            maximumRecoveryWindow: .milliseconds(50))
+        let source = MicrophoneSource(restartPolicy: policy, rebuildEngine: { true })
+        source.setCaptureFailureHandler { failedExpectation.fulfill() }
+        source.beginSyntheticRouteRecoveryForTesting()
+        source.triggerRouteChangeForTesting()
+
+        await fulfillment(of: [failedExpectation], timeout: 2)
+        XCTAssertEqual(source.captureReport.failure, .routeUnavailable)
+        XCTAssertNil(source.captureReport.restartRetries)
+        await source.stop()
+    }
+
+    func testARouteChangeAfterTheWindowStillRebuildsWhenTheLastRebuildStarted() async {
+        let baseInstant = ContinuousClock.now
+        let nowState = OSAllocatedUnfairLock(initialState: baseInstant)
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let failures = OSAllocatedUnfairLock(initialState: 0)
+        let started = expectation(description: "second rebuild starts the engine")
+        let rebuiltAgain = expectation(description: "a later route change rebuilds again")
+        let policy = MicrophoneSource.RestartPolicy(
+            settleDelay: 0.002,
+            retryDelay: 0.002,
+            maximumRetries: 8,
+            maximumRecoveryWindow: .seconds(5))
+        let source = MicrophoneSource(
+            restartPolicy: policy,
+            now: { nowState.withLock { $0 } },
+            rebuildEngine: {
+                let count = attempts.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                if count == 2 { started.fulfill() }
+                if count == 3 { rebuiltAgain.fulfill() }
+                return count >= 2
+            })
+        source.setCaptureFailureHandler { failures.withLock { $0 += 1 } }
+        source.beginSyntheticRouteRecoveryForTesting()
+        source.triggerRouteChangeForTesting()
+        await fulfillment(of: [started], timeout: 2)
+
+        // The device opens, then switches profile once more after the window has passed.
+        nowState.withLock { $0 = baseInstant + .seconds(5) }
+        source.triggerRouteChangeForTesting()
+        await fulfillment(of: [rebuiltAgain], timeout: 2)
+
+        XCTAssertEqual(failures.withLock { $0 }, 0)
+        XCTAssertNil(source.captureReport.failure)
+        await source.stop()
+    }
+    #endif
 }
 
 

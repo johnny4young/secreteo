@@ -68,7 +68,7 @@ struct DictationSessionDiagnostics: Codable, Equatable, Sendable {
 
 /// One line of the timing log: times, counts and an outcome, never audio or text.
 struct DictationSessionTimingRecord: Codable, Equatable, Sendable {
-    static let currentSchemaVersion = 2
+    static let currentSchemaVersion = 3
 
     let schemaVersion: Int
     /// Wall clock at the start, so an outside observer can line sessions up with its own events.
