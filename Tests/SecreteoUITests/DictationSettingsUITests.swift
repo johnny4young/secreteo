@@ -450,7 +450,11 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         let app = try launchEnabled(defaults: #""customVocabulary":"\#(terms)""#)
         defer { finishUITestApplication(app) }
         let field = app.control(withIdentifier: "settings-dictation-vocabulary-field")
-        XCTAssertTrue(app.revealInSettings(field, tab: .text))
+        app.openSettingsTab(.text)
+        try requireForeground(app)
+        // A hundred rows are taller than the usual search.
+        app.control(withIdentifier: "settings-root").scroll(byDeltaX: 0, deltaY: -2_400)
+        XCTAssertTrue(app.revealInSettings(field))
         XCTAssertTrue(app.staticTexts["settings-dictation-vocabulary-limit"].exists)
         XCTAssertFalse(app.staticTexts["settings-dictation-dict-limit"].exists)
 
