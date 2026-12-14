@@ -289,28 +289,8 @@ extension DictationController {
     }
 
     private static func awaitBoundedScreenVocabulary(_ readerTask: Task<[String], Never>) async -> [String] {
-        final class RaceGate {
-            var continuation: CheckedContinuation<[String]?, Never>?
-            func finish(_ value: [String]?) {
-                guard let continuation else { return }
-                self.continuation = nil
-                continuation.resume(returning: value)
-            }
-        }
-        let gate = RaceGate()
-        let result = await withCheckedContinuation { continuation in
-            gate.continuation = continuation
-            Task { @MainActor in
-                let terms = await readerTask.value
-                gate.finish(terms)
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: DictationScreenVocabularyReader.deliveryAwaitBudget)
-                gate.finish(nil)
-            }
-        }
-        if result == nil { readerTask.cancel() }
-        return result ?? []
+        await DictationBoundedRace.awaitValue(
+            readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
     }
 
     func abandonPolish() {

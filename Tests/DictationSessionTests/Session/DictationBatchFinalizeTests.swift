@@ -213,6 +213,192 @@ final class DictationBatchFinalizeTests: XCTestCase {
         XCTAssertEqual(secondHarness.controller.phase, .listening)
         XCTAssertEqual(secondHarness.controller.partialText, "New session stays alive")
     }
+
+    func testBatchTimeoutDeliversLiveTextWithoutWaitingForUninterruptibleInference() async throws {
+        struct BatchMetrics: Sendable {
+            var calls = 0
+            var active = 0
+            var maxConcurrent = 0
+            var sawCancellation = false
+            var finished = false
+        }
+        let metrics = Mutex(BatchMetrics())
+        let releaseBatch = PreparationGate()
+        defer { releaseBatch.release() }
+        let fixture = BatchFinalizeFixture(
+            batchResult: .success("Late batch result"),
+            onBatch: { _ in
+                metrics.withLock {
+                    $0.calls += 1
+                    $0.active += 1
+                    $0.maxConcurrent = max($0.maxConcurrent, $0.active)
+                }
+            },
+            waitBeforeBatch: {
+                await releaseBatch.wait()
+                let cancelled = Task.isCancelled
+                metrics.withLock {
+                    $0.sawCancellation = cancelled
+                    $0.active -= 1
+                    $0.finished = true
+                }
+            })
+        defer { fixture.cancel() }
+
+        fixture.start(speechDetected: true)
+        try await fixture.waitForEngine()
+        await fixture.harness.microphone.send(AudioChunk(
+            channel: .microphone, samples: [Float](repeating: 0.15, count: 7_999),
+            sampleRate: 16_000, timestamp: 0.01))
+        fixture.emit("Live fallback text", at: 0, isFinal: true)
+        try await fixture.expect(confirmed: "", partial: "Live fallback text")
+
+        let started = ContinuousClock.now
+        try await fixture.finish()
+        let elapsed = started.duration(to: .now)
+        XCTAssertEqual(metrics.withLock { $0.calls }, 1)
+        XCTAssertLessThan(elapsed, .seconds(4))
+        XCTAssertEqual(fixture.harness.insertions, ["Live fallback text"])
+
+        // While the abandoned batch pass is still stuck, a second session skips batch instead of overlapping it.
+        let second = BatchFinalizeFixture(
+            batchResult: .success("Overlapping batch result"),
+            controller: fixture.harness.controller,
+            onBatch: { _ in
+                metrics.withLock {
+                    $0.calls += 1
+                    $0.active += 1
+                    $0.maxConcurrent = max($0.maxConcurrent, $0.active)
+                }
+            })
+        defer { second.cancel() }
+        second.start(speechDetected: true)
+        try await second.waitForEngine()
+        await second.harness.microphone.send(AudioChunk(
+            channel: .microphone, samples: [Float](repeating: 0.15, count: 7_999),
+            sampleRate: 16_000, timestamp: 0.01))
+        second.emit("Second session live text", at: 0, isFinal: true)
+        try await second.expect(confirmed: "", partial: "Second session live text")
+        try await second.finish()
+        XCTAssertEqual(second.harness.insertions, ["Second session live text"])
+        XCTAssertEqual(metrics.withLock { $0.calls }, 1)
+        XCTAssertEqual(metrics.withLock { $0.maxConcurrent }, 1)
+
+        // Release the stuck batch pass and wait deterministically for it to finish.
+        releaseBatch.release()
+        try await fixture.waitUntil { metrics.withLock { $0.finished } }
+        XCTAssertTrue(metrics.withLock { $0.sawCancellation })
+        XCTAssertEqual(fixture.harness.insertions, ["Live fallback text"])
+        XCTAssertEqual(second.harness.insertions, ["Second session live text"])
+    }
+
+    func testAStuckPassHoldsBackOnlyLiveSessionsAndOnlyUntilItEndsOrStalls() async throws {
+        let calls = Mutex(0)
+        let stuckFinished = Mutex(false)
+        let releaseBatch = PreparationGate()
+        defer { releaseBatch.release() }
+        let stuck = BatchFinalizeFixture(
+            batchResult: .success("Late batch result"),
+            onBatch: { _ in calls.withLock { $0 += 1 } },
+            waitBeforeBatch: {
+                await releaseBatch.wait()
+                stuckFinished.withLock { $0 = true }
+            })
+        defer { stuck.cancel() }
+        let controller = stuck.harness.controller
+        try await deliverLive("Live fallback text", with: stuck)
+        XCTAssertEqual(stuck.harness.insertions, ["Live fallback text"])
+
+        // Batch-only speech still runs its own pass while the first one is stuck.
+        let batchOnly = BatchFinalizeFixture(batchResult: .success("Sí."), controller: controller) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { batchOnly.cancel() }
+        batchOnly.start(speechDetected: true)
+        try await batchOnly.waitForEngine()
+        try await batchOnly.finish()
+        XCTAssertEqual(batchOnly.harness.insertions, ["Sí."])
+        XCTAssertEqual(calls.withLock { $0 }, 2)
+
+        // Once the stuck pass ends, a live session gets its batch pass again.
+        releaseBatch.release()
+        try await stuck.waitUntil { stuckFinished.withLock { $0 } && controller.batchFinalizationInFlight == nil }
+        let afterRelease = BatchFinalizeFixture(batchResult: .success("Settled words"), controller: controller) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { afterRelease.cancel() }
+        try await deliverLive("Live words", with: afterRelease)
+        XCTAssertEqual(afterRelease.harness.insertions, ["Settled words"])
+
+        // A pass older than the ceiling no longer holds anything back.
+        controller.batchFinalizationInFlight = (UUID(), .now - DictationController.batchFinalizationStallCeiling)
+        let afterStall = BatchFinalizeFixture(batchResult: .success("Settled again"), controller: controller) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { afterStall.cancel() }
+        try await deliverLive("More live words", with: afterStall)
+        XCTAssertEqual(afterStall.harness.insertions, ["Settled again"])
+        XCTAssertEqual(calls.withLock { $0 }, 4)
+    }
+
+    private func deliverLive(_ text: String, with fixture: BatchFinalizeFixture) async throws {
+        fixture.start(speechDetected: true)
+        try await fixture.waitForEngine()
+        await fixture.harness.microphone.send(AudioChunk(
+            channel: .microphone, samples: [Float](repeating: 0.15, count: 7_999),
+            sampleRate: 16_000, timestamp: 0.01))
+        fixture.emit(text, at: 0, isFinal: true)
+        try await fixture.expect(confirmed: "", partial: text)
+        try await fixture.finish()
+    }
+
+    func testBoundedRaceEnforcesBudgetAndPropagatesCancellation() async {
+        let fast = Task<String, Error> {
+            try await Task.sleep(for: .milliseconds(10))
+            return "fast"
+        }
+        let fastResult = await DictationBoundedRace.awaitValue(fast, budget: .milliseconds(500))
+        XCTAssertEqual(fastResult, "fast")
+
+        // Throwing task returns nil promptly without waiting for the full budget.
+        struct Boom: Error {}
+        let failing = Task<String, Error> { throw Boom() }
+        let failStarted = ContinuousClock.now
+        let failResult = await DictationBoundedRace.awaitValue(failing, budget: .seconds(5))
+        XCTAssertNil(failResult)
+        XCTAssertLessThan(failStarted.duration(to: .now), .seconds(1))
+
+        let releaseSlow = PreparationGate()
+        defer { releaseSlow.release() }
+        let slow = Task<String, Error> {
+            await releaseSlow.wait()
+            return "slow"
+        }
+        let started = ContinuousClock.now
+        let timedOut = await DictationBoundedRace.awaitValue(slow, budget: .milliseconds(60))
+        let elapsed = started.duration(to: .now)
+        XCTAssertNil(timedOut)
+        XCTAssertTrue(slow.isCancelled)
+        XCTAssertLessThan(elapsed, .seconds(1))
+
+        // Mid-flight cancellation returns promptly well before the 5 s budget and cancels the inner task.
+        let outerGate = PreparationGate()
+        defer { outerGate.release() }
+        let inner = Task<String, Never> {
+            await outerGate.wait()
+            return "never"
+        }
+        let outer = Task { @MainActor in
+            await DictationBoundedRace.awaitValue(inner, budget: .seconds(5))
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        let cancelStarted = ContinuousClock.now
+        outer.cancel()
+        let cancelledResult = await outer.value
+        XCTAssertNil(cancelledResult)
+        XCTAssertTrue(inner.isCancelled)
+        XCTAssertLessThan(cancelStarted.duration(to: .now), .seconds(1))
+    }
 }
 
 @MainActor

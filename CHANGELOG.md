@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ⏱️ **Faster fallback when the final accuracy pass stalls**: releasing dictation now enforces the 1.5-second limit even when on-device batch inference ignores cancellation, delivering your live transcript on time.
 - ⌨️ **Paste and copy on custom keyboard layouts**: `⌘V` and `⌘C` now read the active keyboard layout's Command modifier table directly instead of a hardcoded layout list, fixing delivery on custom layouts that keep shortcuts on QWERTY positions (such as Command-QWERTY and Ukelele bundles).
 - 🌐 **Website rules skip embedded iframes**: a field inside a cross-origin iframe, or on a local page, no longer takes the embedded site's rule or another split-view pane's.
 - 🗂️ **Settings › Text in four groups**: Text Mode and editing, Application Profiles, Vocabulary, and Text Replacements with **Learn From Your Corrections** and Dictionary Backup beside them.
