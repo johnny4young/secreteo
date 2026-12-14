@@ -16,7 +16,7 @@ final class DictationMCPEndToEndTests: XCTestCase {
         let server = makeServer(try await populatedStore(sharing: true))
 
         let hello = try await result(server, id: 1, method: "initialize", params: ["capabilities": [String: Any]()])
-        XCTAssertEqual(hello["protocolVersion"] as? String, MCPServer.protocolVersion)
+        XCTAssertEqual(hello["protocolVersion"] as? String, "2025-11-25", "a handshake selects a legacy version")
         XCTAssertEqual(hello["instructions"] as? String, DictationToolbox.serverInstructions)
         XCTAssertNotNil((hello["capabilities"] as? [String: Any])?["tools"])
 

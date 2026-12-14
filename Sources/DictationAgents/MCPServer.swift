@@ -132,17 +132,23 @@ public struct MCPTool: Sendable {
 /// `tools/call`. Local by construction — it only ever talks through the
 /// pipes of the process that spawned it.
 public final class MCPServer: Sendable {
-    /// Supported protocol versions, newest first.
+    /// Supported protocol versions, newest first. 2025-03-26 is left out because it requires JSON-RPC batches.
     public static let supportedProtocolVersions = [
         "2026-07-28",
         "2025-11-25",
         "2025-06-18",
-        "2025-03-26",
         "2024-11-05"
     ]
+    /// The stateless revision: no `initialize`, and every request names its version and capabilities in `_meta`.
     public static let protocolVersion = supportedProtocolVersions[0]
+    /// Versions an `initialize` handshake can select.
+    static let legacyProtocolVersions = Array(supportedProtocolVersions.dropFirst())
     static let protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
+    static let clientCapabilitiesMetaKey = "io.modelcontextprotocol/clientCapabilities"
+    static let serverInfoMetaKey = "io.modelcontextprotocol/serverInfo"
     static let unsupportedProtocolVersionErrorCode = -32022
+    /// The tool list never changes while the process runs, but it describes this user's own server.
+    static func cacheableFields() -> [String: Any] { ["ttlMs": 3_600_000, "cacheScope": "private"] }
 
     private let serverName: String
     private let serverVersion: String
@@ -191,21 +197,30 @@ public final class MCPServer: Sendable {
         guard let id else { return nil }
 
         let params = message["params"] as? [String: Any] ?? [:]
-        // Discovery and negotiation must remain reachable even if a newer client attaches an unknown _meta version.
-        if method == "initialize" || method == "server/discover" {
-            let version = negotiatedVersion.withLock { $0 } ?? Self.protocolVersion
-            return await dispatch(method: method, params: params, requestVersion: version, id: id)
+        // The handshake selects a legacy version whatever _meta says.
+        if method == "initialize" {
+            return await dispatch(method: method, params: params, requestVersion: "", id: id)
         }
         switch resolveMetaProtocolVersion(from: params) {
-        case .supported(let explicitVersion):
-            let version = explicitVersion ?? negotiatedVersion.withLock { $0 } ?? Self.protocolVersion
-            return await dispatch(method: method, params: params, requestVersion: version, id: id)
         case .unsupported(let rawVersion):
             return encode(
                 error: Self.unsupportedProtocolVersionErrorCode,
-                message: "unsupported protocol version: \(rawVersion)",
+                message: "Unsupported protocol version",
                 data: ["supported": Self.supportedProtocolVersions, "requested": rawVersion],
                 id: id)
+        case .supported(let version?):
+            let meta = params["_meta"] as? [String: Any]
+            if version == Self.protocolVersion, !(meta?[Self.clientCapabilitiesMetaKey] is [String: Any]) {
+                return encode(error: -32602, message: "missing \(Self.clientCapabilitiesMetaKey)", id: id)
+            }
+            return await dispatch(method: method, params: params, requestVersion: version, id: id)
+        case .supported(nil):
+            if method == "server/discover" {
+                return encode(error: -32602, message: "missing \(Self.protocolVersionMetaKey)", id: id)
+            }
+            // Without _meta the request is a legacy one: the handshake's version, or the oldest.
+            let version = negotiatedVersion.withLock { $0 } ?? Self.legacyProtocolVersions.last ?? Self.protocolVersion
+            return await dispatch(method: method, params: params, requestVersion: version, id: id)
         }
     }
 
@@ -222,13 +237,13 @@ public final class MCPServer: Sendable {
             return encode(result: initializeResult(protocolVersion: chosen), id: id)
 
         case "server/discover":
-            return encode(result: discoverResult(), id: id)
+            return encode(result: discoverResult(), version: requestVersion, id: id)
 
         case "ping":
-            return encode(result: [String: Any](), id: id)
+            return encode(result: [String: Any](), version: requestVersion, id: id)
 
         case "tools/list":
-            return encode(result: toolsListResult(protocolVersion: requestVersion), id: id)
+            return encode(result: toolsListResult(protocolVersion: requestVersion), version: requestVersion, id: id)
 
         case "tools/call":
             return await callTool(params: params, protocolVersion: requestVersion, id: id)
@@ -258,14 +273,10 @@ public final class MCPServer: Sendable {
     }
 
     private func negotiateVersion(requested: String?) -> String {
-        guard let requested else { return Self.protocolVersion }
-        if Self.supportedProtocolVersions.contains(requested) {
-            return requested
-        }
-        if let compatible = Self.supportedProtocolVersions.first(where: { $0 <= requested }) {
-            return compatible
-        }
-        return Self.supportedProtocolVersions.last ?? Self.protocolVersion
+        let legacy = Self.legacyProtocolVersions
+        let newest = legacy.first ?? Self.protocolVersion
+        guard let requested else { return newest }
+        return legacy.first { $0 <= requested } ?? legacy.last ?? newest
     }
 
     private static func supportsToolAnnotations(_ version: String) -> Bool {
@@ -303,7 +314,9 @@ public final class MCPServer: Sendable {
             }
             return entry
         }
-        return ["tools": list]
+        var result: [String: Any] = ["tools": list]
+        if protocolVersion == Self.protocolVersion { result.merge(Self.cacheableFields()) { $1 } }
+        return result
     }
 
     private func callTool(params: [String: Any], protocolVersion: String, id: Any) async -> String {
@@ -331,24 +344,24 @@ public final class MCPServer: Sendable {
                 if let structuredData = toolResult.structuredContentJSON {
                     guard let structured = (try? JSONSerialization.jsonObject(with: structuredData))
                         as? [String: Any] else {
-                        return toolErrorResult("invalid structured content", id: id)
+                        return toolErrorResult("invalid structured content", version: protocolVersion, id: id)
                     }
                     payload["structuredContent"] = structured
                 } else if tool.outputSchema != nil {
-                    return toolErrorResult("missing structured content", id: id)
+                    return toolErrorResult("missing structured content", version: protocolVersion, id: id)
                 }
             }
-            return encode(result: payload, id: id)
+            return encode(result: payload, version: protocolVersion, id: id)
         } catch {
-            return toolErrorResult("error: \(error.localizedDescription)", id: id)
+            return toolErrorResult("error: \(error.localizedDescription)", version: protocolVersion, id: id)
         }
     }
 
-    private func toolErrorResult(_ message: String, id: Any) -> String {
+    private func toolErrorResult(_ message: String, version: String, id: Any) -> String {
         encode(result: [
             "content": [["type": "text", "text": message]],
             "isError": true
-        ], id: id)
+        ], version: version, id: id)
     }
 
     // MARK: - JSON-RPC envelopes
@@ -367,10 +380,11 @@ public final class MCPServer: Sendable {
 
     private func discoverResult() -> [String: Any] {
         var result: [String: Any] = [
-            "protocolVersions": Self.supportedProtocolVersions,
+            "supportedVersions": Self.supportedProtocolVersions,
             "capabilities": ["tools": [String: Any]()],
-            "serverInfo": ["name": serverName, "version": serverVersion]
+            "_meta": [Self.serverInfoMetaKey: ["name": serverName, "version": serverVersion]]
         ]
+        result.merge(Self.cacheableFields()) { $1 }
         if let instructions {
             result["instructions"] = instructions
         }
@@ -379,6 +393,13 @@ public final class MCPServer: Sendable {
 
     private func encode(result: [String: Any], id: Any) -> String {
         encodeEnvelope(["jsonrpc": "2.0", "id": id, "result": result])
+    }
+
+    /// Results served on the stateless revision must say they are complete.
+    private func encode(result: [String: Any], version: String, id: Any) -> String {
+        var result = result
+        if version == Self.protocolVersion { result["resultType"] = "complete" }
+        return encode(result: result, id: id)
     }
 
     private func encode(error code: Int, message: String, data: [String: Any]? = nil, id: Any) -> String {
