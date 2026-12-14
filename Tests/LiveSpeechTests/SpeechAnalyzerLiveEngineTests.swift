@@ -175,14 +175,16 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
             Model.resolve(supported: enUS, installed: [enAU, Locale(identifier: "en-US")]), .installed(enUS))
     }
 
-    func testRequestedLocaleKeepsTheMacsRegionOnlyForItsOwnLanguage() {
-        func requested(_ language: String, on current: String) -> String {
+    func testRequestedLocaleNeverLandsOnAnUnrelatedRegion() {
+        let supported = ["en_AU", "en_GB", "en_NZ", "en_US", "es_ES", "es_MX"].map { Locale(identifier: $0) }
+        func requested(_ language: String, on current: String, from locales: [Locale]) -> String {
             SpeechAnalyzerLiveReadiness.requestedLocale(
-                language: language, current: Locale(identifier: current)).identifier
+                language: language, supported: locales, current: Locale(identifier: current)).identifier
         }
-        XCTAssertEqual(requested("en", on: "en_US"), "en_US")
-        XCTAssertEqual(requested("es", on: "es_CO"), "es_CO")
-        XCTAssertEqual(requested("en", on: "es_CO"), "en")
-        XCTAssertEqual(requested("en", on: "en"), "en")
+        XCTAssertEqual(requested("en", on: "en_GB", from: supported), "en_GB")
+        XCTAssertEqual(requested("en", on: "en_CO", from: supported), "en_US")
+        XCTAssertEqual(requested("es", on: "en_CO", from: supported), "es_MX")
+        XCTAssertEqual(requested("es", on: "es_ES", from: supported), "es_ES")
+        XCTAssertEqual(requested("en", on: "en_CO", from: []), "en")
     }
 }

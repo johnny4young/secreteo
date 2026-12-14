@@ -19,11 +19,17 @@ public enum SpeechAnalyzerLiveReadiness: Equatable, Error, Sendable {
         return language
     }
 
-    /// A bare language lets the system pick any region, such as en_AU on a Mac set to en_US.
-    static func requestedLocale(language: String, current: Locale = .current) -> Locale {
-        guard current.language.languageCode?.identifier == language, let region = current.region
-        else { return Locale(identifier: language) }
-        return Locale(identifier: "\(language)_\(region.identifier)")
+    /// Asked for a region it lacks, the system answers with an unrelated one, such as en_NZ for
+    /// en_CO. The Mac's own region wins, then the one most people of that language expect.
+    static func requestedLocale(
+        language: String, supported: [Locale], current: Locale = .current
+    ) -> Locale {
+        let fallback = language == "es" ? "MX" : "US"
+        return [current.region?.identifier, fallback].compactMap { region in
+            supported.first {
+                $0.language.languageCode?.identifier == language && $0.region?.identifier == region
+            }
+        }.first ?? Locale(identifier: language)
     }
 
     static func resolve(
@@ -78,7 +84,8 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
         }
         guard SpeechTranscriber.isAvailable else { return .unavailable }
         try Task.checkCancellation()
-        let requested = SpeechAnalyzerLiveReadiness.requestedLocale(language: language)
+        let requested = SpeechAnalyzerLiveReadiness.requestedLocale(
+            language: language, supported: await SpeechTranscriber.supportedLocales)
         let supported = await SpeechTranscriber.supportedLocale(equivalentTo: requested)
         try Task.checkCancellation()
         let installed = await SpeechTranscriber.installedLocales
