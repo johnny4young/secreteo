@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎙️ **Reports lost microphone instead of listening forever**: if a microphone disappears mid-dictation and no usable input returns after bounded retries, Secreteo stops retrying and surfaces recovery with any words already heard.
 - 🖱️ **Responsive mouse clicks while dictating**: the push-to-talk mouse button listener now runs on its own background thread so main-thread work never delays auxiliary clicks in other apps, and global shortcut hold detection uses a monotonic clock.
 - ⏱️ **Faster fallback when the final accuracy pass stalls**: releasing dictation now enforces the 1.5-second limit even when on-device batch inference ignores cancellation, delivering your live transcript on time.
 - ⌨️ **Paste and copy on custom keyboard layouts**: `⌘V` and `⌘C` now read the active keyboard layout's Command modifier table directly instead of a hardcoded layout list, fixing delivery on custom layouts that keep shortcuts on QWERTY positions (such as Command-QWERTY and Ukelele bundles).
