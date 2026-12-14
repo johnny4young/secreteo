@@ -60,10 +60,6 @@ final class MouseButtonTapRouter: Sendable {
         self.onRelease = onRelease
     }
 
-    private var isInvalidated: Bool {
-        state.withLock(\.invalidated)
-    }
-
     func invalidate() {
         let shouldRelease = state.withLock { current -> Bool in
             current.invalidated = true
@@ -106,9 +102,10 @@ final class MouseButtonTapRouter: Sendable {
         _ callback: @escaping @MainActor @Sendable () -> Void,
         allowAfterInvalidation: Bool
     ) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if !allowAfterInvalidation, self.isInvalidated { return }
+        // Holds the state, not the router, so a queued release outlives a router dropped right after invalidate().
+        let state = self.state
+        DispatchQueue.main.async {
+            if !allowAfterInvalidation, state.withLock(\.invalidated) { return }
             MainActor.assumeIsolated { callback() }
         }
     }
@@ -116,6 +113,7 @@ final class MouseButtonTapRouter: Sendable {
 
 /// Core Foundation handles handed once to the dedicated tap thread and stopped via
 /// thread-safe `CGEvent.tapEnable` and `CFRunLoopStop`; released after `CFRunLoopRun` exits.
+/// Unchecked because every mutable field is read and written only under `lock`.
 final class MouseTapHandles: @unchecked Sendable {
     let router: MouseButtonTapRouter
     private let lock = NSLock()

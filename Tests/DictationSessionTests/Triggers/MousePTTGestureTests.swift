@@ -164,18 +164,24 @@ final class MousePTTGestureTests: XCTestCase {
         // A release already queued before invalidate() must still reach the controller.
         let queuedEvents = OSAllocatedUnfairLock<[String]>(initialState: [])
         let queuedRelease = expectation(description: "queued release still runs after invalidate")
-        let queuedRouter = MouseButtonTapRouter(
-            button: 3,
-            onPress: { queuedEvents.withLock { $0.append("press") } },
-            onRelease: {
-                queuedEvents.withLock { $0.append("release") }
-                queuedRelease.fulfill()
-            })
-        DispatchQueue.global(qos: .userInteractive).sync {
-            _ = queuedRouter.handleEvent(type: .otherMouseDown, button: 3)
-            _ = queuedRouter.handleEvent(type: .otherMouseUp, button: 3)
+        weak var weakProbe: MouseButtonTapRouter?
+        // The router is dropped before main drains, as when the controller lets go of it.
+        autoreleasepool {
+            let queuedRouter = MouseButtonTapRouter(
+                button: 3,
+                onPress: { queuedEvents.withLock { $0.append("press") } },
+                onRelease: {
+                    queuedEvents.withLock { $0.append("release") }
+                    queuedRelease.fulfill()
+                })
+            DispatchQueue.global(qos: .userInteractive).sync {
+                _ = queuedRouter.handleEvent(type: .otherMouseDown, button: 3)
+                _ = queuedRouter.handleEvent(type: .otherMouseUp, button: 3)
+            }
+            queuedRouter.invalidate()
+            weakProbe = queuedRouter
         }
-        queuedRouter.invalidate()
+        XCTAssertNil(weakProbe, "router still alive")
         wait(for: [queuedRelease], timeout: 2)
         XCTAssertEqual(queuedEvents.withLock { $0 }, ["release"])
     }
