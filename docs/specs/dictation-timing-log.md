@@ -20,7 +20,7 @@ One JSON object per line, one line per dictation session, written when the sessi
 
 | Key | Meaning |
 |---|---|
-| `schemaVersion` | `2`. A new or changed key needs a new version. Version 1 had no `diagnostics` |
+| `schemaVersion` | `3`. A new or changed key needs a new version. Version 1 had no `diagnostics`, version 2 no `audio.restartRetries` |
 | `startedAt` | Wall clock when the trigger was accepted, in seconds since 1970 |
 | `admission` | `global` or `practice` |
 | `engine` | The lane that transcribed it (`parakeet`, `parakeetUltra`, `appleSpeech`), or `null` if no model became ready |
@@ -38,7 +38,8 @@ One JSON object per line, one line per dictation session, written when the sessi
 | `paddingFrames` | Silence inserted over a gap in the device's timeline: audio that never arrived |
 | `rejectedFrames` | Frames refused at admission |
 | `relayDroppedChunks`, `relayDroppedFrames` | Audio the relay to the model could not hold. Any drop also fails the session, so nothing partial is typed |
-| `captureFailure` | The capture's failure, if any |
+| `captureFailure` | The capture's failure, if any; `routeUnavailable` when the microphone did not come back after a route change |
+| `restartRetries` | Route-change rebuilds retried after the first, absent when none were |
 
 A session lost audio when `paddingFrames + rejectedFrames + relayDroppedFrames` is above zero.
 

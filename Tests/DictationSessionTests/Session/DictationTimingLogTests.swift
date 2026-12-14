@@ -52,7 +52,7 @@ final class DictationTimingLogTests: XCTestCase {
         let lines = data.split(separator: 0x0A)
         XCTAssertEqual(lines.count, 2)
         let record = try JSONDecoder().decode(DictationSessionTimingRecord.self, from: Data(lines[0]))
-        XCTAssertEqual(record.schemaVersion, 2)
+        XCTAssertEqual(record.schemaVersion, 3)
         XCTAssertEqual(record.startedAt, 1_000)
         XCTAssertEqual(record.admission, "global")
         XCTAssertEqual(record.engine, "parakeetUltra")

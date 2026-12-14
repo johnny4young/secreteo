@@ -39,7 +39,7 @@ enum MousePTTGesture {
 }
 
 /// Tracks the button so a release lost with a disabled tap still ends the hold.
-struct MousePTTHold {
+struct MousePTTHold: Sendable {
     private var isHeld = false
 
     mutating func press() { isHeld = true }

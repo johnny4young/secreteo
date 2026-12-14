@@ -9,6 +9,15 @@ enum DictationBrowserURLReader {
     static let maximumNodes = 400
     static let maximumDepth = 40
     static let timeBudget: Duration = .milliseconds(35)
+    /// Maximum wait on delivery if the off-main-thread host lookup is still running.
+    static let deliveryAwaitBudget: Duration = .milliseconds(75)
+
+    /// `AXUIElement` is a thread-safe Core Foundation IPC handle; boxing it transfers a captured
+    /// focused element to the detached reader task. The reader never mutates the passed-in
+    /// focused element's messaging timeout so delivery-time AX calls keep their own timeout.
+    struct AXElementBox: @unchecked Sendable {
+        let element: AXUIElement
+    }
 
     final class SyntheticNode: Hashable {
         let role: String?
@@ -30,11 +39,55 @@ enum DictationBrowserURLReader {
         func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
     }
 
+    enum AncestorWalk: Equatable, Sendable {
+        case host(String)
+        /// The focused page has no web host, so no other page's rule applies.
+        case unhostedPage
+        case noPage
+        case incomplete
+    }
+
+    enum WebAreaPage: Equatable, Sendable {
+        case hosted(String)
+        case unhosted
+        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one; see through it.
+        case browserInterface
+    }
+
+    static func page(urlString raw: String?) -> WebAreaPage {
+        guard let raw else { return .unhosted }
+        if let host = DictationBrowserDomain.extractHost(fromURLString: raw) { return .hosted(host) }
+        return raw.lowercased().hasPrefix("chrome-extension://") ? .browserInterface : .unhosted
+    }
+
     struct Inspector<Node: Hashable> {
         let role: (Node) -> String?
         let urlString: (Node) -> String?
         let parent: (Node) -> Node?
         let children: (Node) -> [Node]
+    }
+
+    @MainActor
+    static func startResolution(
+        processID: pid_t,
+        bundleIdentifier: String?,
+        focusedElement: AXUIElement? = nil,
+        defaults: UserDefaults,
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> Task<String?, Never>? {
+        guard processID > 0, processID != ownProcessID,
+              DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier),
+              DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier)
+        else { return nil }
+        let boxedFocus = focusedElement.map(AXElementBox.init(element:))
+        return Task.detached(priority: .userInitiated) {
+            activeHost(
+                processID: processID,
+                bundleIdentifier: bundleIdentifier,
+                focusedElement: boxedFocus?.element,
+                hasDomainProfiles: true,
+                ownProcessID: ownProcessID)
+        }
     }
 
     @MainActor
@@ -45,42 +98,106 @@ enum DictationBrowserURLReader {
         defaults: UserDefaults,
         ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
     ) -> String? {
+        let hasProfiles = DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier)
+        return activeHost(
+            processID: processID,
+            bundleIdentifier: bundleIdentifier,
+            focusedElement: focusedElement,
+            hasDomainProfiles: hasProfiles,
+            ownProcessID: ownProcessID)
+    }
+
+    static func activeHost(
+        processID: pid_t,
+        bundleIdentifier: String?,
+        focusedElement: AXUIElement? = nil,
+        hasDomainProfiles: Bool,
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> String? {
         guard processID > 0, processID != ownProcessID,
+              !Task.isCancelled,
+              hasDomainProfiles,
               DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier),
-              DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier),
               AXIsProcessTrusted() else { return nil }
 
         let deadline = ContinuousClock.now + timeBudget
         // Safari/WebKit host AXWebArea nodes in out-of-process WebContent helpers, so once the
         // window or focused element is pinned to the browser, descendants only guard against ownProcessID.
-        let inspector = Inspector<AXUIElement>(
-            role: { stringAttribute(kAXRoleAttribute, of: $0) },
-            urlString: { urlAttribute(of: $0) },
-            parent: { parentElement(of: $0, ownProcessID: ownProcessID) },
-            children: { childElements(of: $0, ownProcessID: ownProcessID) })
-
-        if let focusedElement {
-            _ = AXUIElementSetMessagingTimeout(focusedElement, 0.05)
-            if let host = activeHostInAncestors(
-                from: focusedElement, inspector: inspector, deadline: deadline
-            ) {
-                return host
-            }
+        let isSharedFocus: (AXUIElement) -> Bool = { element in
+            guard let focusedElement else { return false }
+            return CFEqual(element, focusedElement)
         }
-        guard ContinuousClock.now < deadline else { return nil }
-        let appElement = AXUIElementCreateApplication(processID)
-        guard AXUIElementSetMessagingTimeout(appElement, 0.05) == .success,
-              let window = focusedOrMainWindow(in: appElement, expectedPID: processID, deadline: deadline)
-        else { return nil }
-        return activeHostInTree(root: window, inspector: inspector, deadline: deadline)
+        let inspector = Inspector<AXUIElement>(
+            role: {
+                stringAttribute(
+                    kAXRoleAttribute, of: $0, deadline: deadline,
+                    updatesTimeout: !isSharedFocus($0))
+            },
+            urlString: {
+                urlAttribute(of: $0, deadline: deadline, updatesTimeout: !isSharedFocus($0))
+            },
+            parent: {
+                parentElement(
+                    of: $0, ownProcessID: ownProcessID, deadline: deadline,
+                    updatesTimeout: !isSharedFocus($0))
+            },
+            children: {
+                childElements(
+                    of: $0, ownProcessID: ownProcessID, deadline: deadline,
+                    updatesTimeout: !isSharedFocus($0))
+            })
+
+        return activeHost(
+            focused: focusedElement,
+            window: {
+                guard !Task.isCancelled, let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+                let appElement = AXUIElementCreateApplication(processID)
+                guard AXUIElementSetMessagingTimeout(appElement, timeout) == .success else { return nil }
+                return focusedOrMainWindow(in: appElement, expectedPID: processID, deadline: deadline)
+            },
+            inspector: inspector,
+            deadline: deadline)
     }
 
-    static func activeHostFromFocused(_ focused: SyntheticNode) -> String? {
-        activeHostInAncestors(from: focused, inspector: syntheticInspector)
+    static func activeHostFromFocused(
+        _ focused: SyntheticNode,
+        maximumDepth depthLimit: Int = maximumDepth,
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> AncestorWalk {
+        activeHostInAncestors(
+            from: focused, inspector: syntheticInspector,
+            maximumDepth: depthLimit, deadline: deadline, now: now)
     }
 
     static func activeHostInWindow(_ window: SyntheticNode) -> String? {
         activeHostInTree(root: window, inspector: syntheticInspector)
+    }
+
+    static func activeHost<Node: Hashable>(
+        focused: Node?,
+        window resolveWindow: () -> Node?,
+        inspector: Inspector<Node>,
+        maximumNodes nodeLimit: Int = maximumNodes,
+        maximumDepth depthLimit: Int = maximumDepth,
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> String? {
+        if let focused {
+            switch activeHostInAncestors(
+                from: focused, inspector: inspector,
+                maximumDepth: depthLimit, deadline: deadline, now: now
+            ) {
+            case let .host(host): return host
+            case .unhostedPage: return nil
+            case .noPage, .incomplete: break
+            }
+        }
+        guard now() < deadline, let window = resolveWindow() else { return nil }
+        return activeHostInTree(
+            root: window, inspector: inspector,
+            maximumNodes: nodeLimit, maximumDepth: depthLimit,
+            deadline: deadline, now: now)
     }
 
     private static var syntheticInspector: Inspector<SyntheticNode> {
@@ -91,27 +208,33 @@ enum DictationBrowserURLReader {
         from start: Node,
         inspector: Inspector<Node>,
         maximumDepth depthLimit: Int = maximumDepth,
-        deadline: ContinuousClock.Instant = .now + timeBudget
-    ) -> String? {
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> AncestorWalk {
         var current: Node? = start
         var seen: Set<Node> = []
         var hops = 0
-        var outermostHost: String?
-        while let node = current, hops <= depthLimit, ContinuousClock.now < deadline {
-            guard seen.insert(node).inserted else { break }
+        var outermostPage: WebAreaPage?
+        while let node = current, hops <= depthLimit, !Task.isCancelled, now() < deadline {
+            guard seen.insert(node).inserted else { return .incomplete }
             let role = inspector.role(node)
-            if role == "AXWebArea",
-               let rawURL = inspector.urlString(node),
-               let host = DictationBrowserDomain.extractHost(fromURLString: rawURL) {
-                outermostHost = host
+            if role == "AXWebArea" {
+                // An unhosted outer page overwrites too, so an inner iframe host never leaks.
+                let page = page(urlString: inspector.urlString(node))
+                if page != .browserInterface { outermostPage = page }
             }
             if role == kAXWindowRole as String || role == kAXApplicationRole as String {
-                break
+                switch outermostPage {
+                case let .hosted(host): return .host(host)
+                case .unhosted: return .unhostedPage
+                case .browserInterface, nil: return .noPage
+                }
             }
+            guard hops < depthLimit else { return .incomplete }
             current = inspector.parent(node)
             hops += 1
         }
-        return outermostHost
+        return .incomplete
     }
 
     static func activeHostInTree<Node: Hashable>(
@@ -119,24 +242,28 @@ enum DictationBrowserURLReader {
         inspector: Inspector<Node>,
         maximumNodes nodeLimit: Int = maximumNodes,
         maximumDepth depthLimit: Int = maximumDepth,
-        deadline: ContinuousClock.Instant = .now + timeBudget
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
     ) -> String? {
         var queue: [(node: Node, depth: Int)] = [(root, 0)]
         var seen: Set<Node> = [root]
         var head = 0
         var visited = 0
 
-        while head < queue.count, visited < nodeLimit, ContinuousClock.now < deadline {
+        while head < queue.count, visited < nodeLimit, !Task.isCancelled, now() < deadline {
             let (current, depth) = queue[head]
             head += 1
             visited += 1
 
-            if inspector.role(current) == "AXWebArea",
-               let rawURL = inspector.urlString(current),
-               let host = DictationBrowserDomain.extractHost(fromURLString: rawURL) {
-                return host
+            if inspector.role(current) == "AXWebArea" {
+                switch page(urlString: inspector.urlString(current)) {
+                case let .hosted(host): return host
+                // Do not descend into child iframes of an unhosted outer page (e.g. file:// or about:blank).
+                case .unhosted: continue
+                case .browserInterface: break
+                }
             }
-            guard depth < depthLimit, ContinuousClock.now < deadline else { continue }
+            guard depth < depthLimit, !Task.isCancelled, now() < deadline else { continue }
             for child in inspector.children(current) where seen.insert(child).inserted {
                 queue.append((child, depth + 1))
                 if queue.count >= nodeLimit { break }
@@ -145,24 +272,43 @@ enum DictationBrowserURLReader {
         return nil
     }
 
+    private static func remainingMessagingTimeout(until deadline: ContinuousClock.Instant) -> Float? {
+        guard !Task.isCancelled else { return nil }
+        let remaining = ContinuousClock.now.duration(to: deadline)
+        guard remaining > .zero else { return nil }
+        let seconds = Double(remaining.components.seconds)
+            + Double(remaining.components.attoseconds) / 1e18
+        return Float(max(0.005, min(0.05, seconds)))
+    }
+
     private static func focusedOrMainWindow(
         in appElement: AXUIElement, expectedPID: pid_t, deadline: ContinuousClock.Instant
     ) -> AXUIElement? {
         for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-            guard ContinuousClock.now < deadline else { return nil }
+            guard let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+            _ = AXUIElementSetMessagingTimeout(appElement, timeout)
             var value: CFTypeRef?
             let status = AXUIElementCopyAttributeValue(appElement, attribute as CFString, &value)
             guard status == .success, let value,
                   let window = TextInserter.checkedCFValue(value, as: .accessibilityElement) else { continue }
             var winPID: pid_t = 0
             guard AXUIElementGetPid(window, &winPID) == .success, winPID == expectedPID else { continue }
-            _ = AXUIElementSetMessagingTimeout(window, 0.05)
+            if let windowTimeout = remainingMessagingTimeout(until: deadline) {
+                _ = AXUIElementSetMessagingTimeout(window, windowTimeout)
+            }
             return window
         }
         return nil
     }
 
-    private static func parentElement(of element: AXUIElement, ownProcessID: pid_t) -> AXUIElement? {
+    private static func parentElement(
+        of element: AXUIElement,
+        ownProcessID: pid_t,
+        deadline: ContinuousClock.Instant,
+        updatesTimeout: Bool
+    ) -> AXUIElement? {
+        guard let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+        if updatesTimeout { _ = AXUIElementSetMessagingTimeout(element, timeout) }
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &value)
         guard status == .success, let value,
@@ -170,12 +316,21 @@ enum DictationBrowserURLReader {
         var parentPID: pid_t = 0
         guard AXUIElementGetPid(parent, &parentPID) == .success,
               parentPID > 0, parentPID != ownProcessID else { return nil }
-        _ = AXUIElementSetMessagingTimeout(parent, 0.05)
+        if let parentTimeout = remainingMessagingTimeout(until: deadline) {
+            _ = AXUIElementSetMessagingTimeout(parent, parentTimeout)
+        }
         return parent
     }
 
-    private static func childElements(of element: AXUIElement, ownProcessID: pid_t) -> [AXUIElement] {
+    private static func childElements(
+        of element: AXUIElement,
+        ownProcessID: pid_t,
+        deadline: ContinuousClock.Instant,
+        updatesTimeout: Bool
+    ) -> [AXUIElement] {
         for attribute in [kAXVisibleChildrenAttribute, kAXChildrenAttribute] {
+            guard let timeout = remainingMessagingTimeout(until: deadline) else { return [] }
+            if updatesTimeout { _ = AXUIElementSetMessagingTimeout(element, timeout) }
             var value: CFTypeRef?
             let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
             guard status == .success, let array = value as? [AnyObject], !array.isEmpty else { continue }
@@ -186,7 +341,9 @@ enum DictationBrowserURLReader {
                 var childPID: pid_t = 0
                 guard AXUIElementGetPid(child, &childPID) == .success,
                       childPID > 0, childPID != ownProcessID else { continue }
-                _ = AXUIElementSetMessagingTimeout(child, 0.05)
+                if let childTimeout = remainingMessagingTimeout(until: deadline) {
+                    _ = AXUIElementSetMessagingTimeout(child, childTimeout)
+                }
                 result.append(child)
             }
             if !result.isEmpty { return result }
@@ -194,7 +351,14 @@ enum DictationBrowserURLReader {
         return []
     }
 
-    private static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
+    private static func stringAttribute(
+        _ attribute: String,
+        of element: AXUIElement,
+        deadline: ContinuousClock.Instant,
+        updatesTimeout: Bool
+    ) -> String? {
+        guard let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+        if updatesTimeout { _ = AXUIElementSetMessagingTimeout(element, timeout) }
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
         guard status == .success, let value,
@@ -202,7 +366,13 @@ enum DictationBrowserURLReader {
         return cfString as String
     }
 
-    private static func urlAttribute(of element: AXUIElement) -> String? {
+    private static func urlAttribute(
+        of element: AXUIElement,
+        deadline: ContinuousClock.Instant,
+        updatesTimeout: Bool
+    ) -> String? {
+        guard let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+        if updatesTimeout { _ = AXUIElementSetMessagingTimeout(element, timeout) }
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, kAXURLAttribute as CFString, &value)
         guard status == .success, let value else { return nil }

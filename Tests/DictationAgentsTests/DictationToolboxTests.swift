@@ -185,6 +185,93 @@ final class DictationToolboxTests: XCTestCase {
         } catch is DecodingError {}
     }
 
+    func testStructuredPayloadsMatchOutputSchemasAcrossAllToolsAndBranches() async throws {
+        let store = try await populatedStore(sharing: true)
+        let embedding = KeywordEmbedding()
+        for record in try await store.dictationRecords(limit: 10) {
+            _ = try await store.saveDictationEmbedding(
+                .init(recordID: record.id, vector: try await embedding.embed(record.text)), profile: embedding.profile)
+        }
+        let tools = DictationToolbox.tools(reader: .local(store: store, embedding: embedding))
+        let listTool = try XCTUnwrap(tools.first { $0.name == "list_dictations" })
+        let searchTool = try XCTUnwrap(tools.first { $0.name == "search_dictations" })
+        let getTool = try XCTUnwrap(tools.first { $0.name == "get_dictation" })
+
+        let pagedList = try await structuredJSON(listTool, #"{"limit":2,"offset":0}"#)
+        try assertMatchesSchema(pagedList, schemaJSON: try XCTUnwrap(listTool.outputSchema))
+        XCTAssertEqual(pagedList["allowed"] as? Bool, true)
+        XCTAssertEqual(pagedList["total"] as? Int, 3)
+        XCTAssertEqual(pagedList["nextOffset"] as? Int, 2)
+        XCTAssertEqual((pagedList["items"] as? [[String: Any]])?.count, 2)
+
+        let searchResult = try await structuredJSON(searchTool, #"{"query":"pendiente"}"#)
+        try assertMatchesSchema(searchResult, schemaJSON: try XCTUnwrap(searchTool.outputSchema))
+        XCTAssertEqual(searchResult["allowed"] as? Bool, true)
+        XCTAssertEqual(searchResult["byMeaning"] as? Int, 1)
+        let searchItems = try XCTUnwrap(searchResult["items"] as? [[String: Any]])
+        XCTAssertTrue(searchItems.contains { ($0["matchedByMeaning"] as? Bool) == true })
+
+        let id = try await anyID(store)
+        let foundGet = try await structuredJSON(getTool, #"{"id":"\#(id)"}"#)
+        try assertMatchesSchema(foundGet, schemaJSON: try XCTUnwrap(getTool.outputSchema))
+        XCTAssertEqual(foundGet["allowed"] as? Bool, true)
+        XCTAssertEqual(foundGet["found"] as? Bool, true)
+        XCTAssertNotNil(foundGet["dictation"])
+
+        let missingGet = try await structuredJSON(getTool, #"{"id":"\#(UUID().uuidString)"}"#)
+        try assertMatchesSchema(missingGet, schemaJSON: try XCTUnwrap(getTool.outputSchema))
+        XCTAssertEqual(missingGet["allowed"] as? Bool, true)
+        XCTAssertEqual(missingGet["found"] as? Bool, false)
+        XCTAssertNil(missingGet["dictation"])
+
+        let deniedStore = try await populatedStore(sharing: false)
+        let deniedTools = DictationToolbox.tools(reader: .local(store: deniedStore))
+        for (name, args) in [
+            ("list_dictations", "{}"),
+            ("search_dictations", #"{"query":"notas"}"#),
+            ("get_dictation", #"{"id":"\#(UUID().uuidString)"}"#)
+        ] {
+            let tool = try XCTUnwrap(deniedTools.first { $0.name == name })
+            let payload = try await structuredJSON(tool, args)
+            try assertMatchesSchema(payload, schemaJSON: try XCTUnwrap(tool.outputSchema))
+            XCTAssertEqual(payload["allowed"] as? Bool, false)
+        }
+    }
+
+    private func structuredJSON(_ tool: MCPTool, _ arguments: String) async throws -> [String: Any] {
+        let result = try await tool.resultHandler(Data(arguments.utf8))
+        let data = try XCTUnwrap(result.structuredContentJSON)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func assertMatchesSchema(_ object: [String: Any], schemaJSON: String) throws {
+        let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(schemaJSON.utf8)) as? [String: Any])
+        let properties = try XCTUnwrap(schema["properties"] as? [String: [String: Any]])
+        let required = schema["required"] as? [String] ?? []
+        for key in required {
+            XCTAssertNotNil(object[key], "missing required key \(key)")
+        }
+        for (key, value) in object {
+            let propSchema = try XCTUnwrap(properties[key], "unexpected key \(key)")
+            switch propSchema["type"] as? String {
+            case "boolean": XCTAssertTrue(value is Bool, "\(key) must be boolean")
+            case "integer": XCTAssertTrue(value is Int, "\(key) must be integer")
+            case "string": XCTAssertTrue(value is String, "\(key) must be string")
+            case "object":
+                let nested = try XCTUnwrap(value as? [String: Any], "\(key) must be object")
+                let nestedData = try JSONSerialization.data(withJSONObject: propSchema)
+                try assertMatchesSchema(nested, schemaJSON: String(decoding: nestedData, as: UTF8.self))
+            case "array":
+                let array = try XCTUnwrap(value as? [[String: Any]], "\(key) must be object array")
+                let itemSchema = try XCTUnwrap(propSchema["items"] as? [String: Any])
+                let itemData = try JSONSerialization.data(withJSONObject: itemSchema)
+                let itemSchemaJSON = String(decoding: itemData, as: UTF8.self)
+                for element in array { try assertMatchesSchema(element, schemaJSON: itemSchemaJSON) }
+            default: XCTFail("unsupported schema type for \(key)")
+            }
+        }
+    }
+
     private func call(_ tools: [MCPTool], _ name: String, _ arguments: String) async throws -> String {
         let tool = try XCTUnwrap(tools.first { $0.name == name }, name)
         return try await tool.handler(Data(arguments.utf8))

@@ -343,6 +343,7 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
             let result = try await manager.transcribe(
                 samples16kHz, decoderState: &decoderState, language: language)
             await manager.cleanup()
+            try Task.checkCancellation()
             let cleaned = TranscriptionTextFilter.strippingCaptionMarkers(result.text)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard TranscriptionTextFilter.hasLexicalContent(cleaned),

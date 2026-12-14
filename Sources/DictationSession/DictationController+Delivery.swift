@@ -90,6 +90,7 @@ extension DictationController {
         isRetryingDelivery = true
         let insert = perform ?? destination.insert
         retryDeliveryTask = Task { [weak self] in
+            await Self.applyBrowserDomain(of: destination)
             let result = lease.revalidate() ? await insert(text) : .refused(.ownershipChanged)
             // A closed notice clears the ID, and the replay must still let go of its slot.
             if let self, !Task.isCancelled {
@@ -99,6 +100,15 @@ extension DictationController {
             }
             await lease.releaseAfterDelivery()
         }
+    }
+
+    /// Paste Last captures a fresh destination, whose website rule may still turn off caret recasing.
+    private static func applyBrowserDomain(of destination: CapturedDictationDestination) async {
+        guard let task = destination.domainTask,
+              let host = (await DictationBoundedRace.awaitValue(
+                  task, budget: DictationBrowserURLReader.deliveryAwaitBudget)).flatMap({ $0 })
+        else { return }
+        destination.applyResolvedDomain(host)
     }
 
     func presentDelivery(
@@ -250,12 +260,19 @@ extension DictationController {
     }
 
     static let batchFinalizeTimeout: Duration = .milliseconds(1500)
+    /// A pass older than this no longer holds later sessions back, so a hung pass cannot switch batch off.
+    static let batchFinalizationStallCeiling: Duration = .seconds(30)
 
     func deliver(
         sessionID: UUID, dependencies: DictationSessionDependencies, capture: DictationCaptureOwnership,
         engine: any TranscriptionEngine, hints: TranscriptionHints, finalAudio: DictationFinalAudioBuffer?
     ) async {
         guard activeSessionID == sessionID, let destination else {
+            finalAudio?.clear()
+            return
+        }
+        await settleBrowserDomain(sessionID: sessionID, dependencies: dependencies)
+        guard activeSessionID == sessionID else {
             finalAudio?.clear()
             return
         }
@@ -289,7 +306,8 @@ extension DictationController {
             finalAudio: finalAudio) else { return }
         if !hasLiveWords { showPanel() }
         if let finalized = await finalizeBatchTranscriptIfAvailable(
-            using: engine, hints: hints, sessionID: sessionID, finalAudio: finalAudio) {
+            using: engine, hints: hints, sessionID: sessionID, finalAudio: finalAudio,
+            mayOverlap: !hasLiveWords) {
             original = finalized
             text = textPolicy.applying(to: original)
             prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
@@ -372,27 +390,32 @@ extension DictationController {
         using engine: any TranscriptionEngine,
         hints: TranscriptionHints,
         sessionID: UUID,
-        finalAudio: DictationFinalAudioBuffer?
+        finalAudio: DictationFinalAudioBuffer?,
+        mayOverlap: Bool
     ) async -> String? {
+        // With no live words the pass is the only text there is, and each pass owns its own decoder.
+        let held = batchFinalizationInFlight.map { $0.since.duration(to: .now) < Self.batchFinalizationStallCeiling }
         guard engine.supportsBatchFinalization,
+              mayOverlap || held != true,
               activeSessionID == sessionID,
               let samples = finalAudio?.takeSamples()
         else {
             finalAudio?.clear()
             return nil
         }
-        // The group ends only when the engine notices cancellation, so this bounds engines that check it.
-        let timeout = Self.batchFinalizeTimeout
-        let finalized: String? = try? await withThrowingTaskGroup(of: String?.self) { group in
-            group.addTask { try await engine.transcribeFinalSamples(samples, hints: hints) }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                return nil
+        // Run off @MainActor and decouple delivery from inference so an uninterruptible pass cannot exceed the budget.
+        let passID = UUID()
+        batchFinalizationInFlight = (passID, .now)
+        let job = Task.detached(priority: .userInitiated) { [weak self] () async throws -> String? in
+            defer {
+                Task { @MainActor [weak self] in
+                    if self?.batchFinalizationInFlight?.id == passID { self?.batchFinalizationInFlight = nil }
+                }
             }
-            defer { group.cancelAll() }
-            guard let first = try await group.next() else { return nil }
-            return first
+            return try await engine.transcribeFinalSamples(samples, hints: hints)
         }
+        let finalized = (await DictationBoundedRace.awaitValue(
+            job, budget: Self.batchFinalizeTimeout)).flatMap { $0 }
         guard let finalized,
               activeSessionID == sessionID,
               !Task.isCancelled,
