@@ -32,24 +32,28 @@ public enum SpeechAnalyzerLiveReadiness: Equatable, Error, Sendable {
         }.first ?? Locale(identifier: language)
     }
 
+    /// Settings needs the exact region so it can offer it; with `acceptsOtherRegion`, dictation
+    /// keeps working on another installed one meanwhile.
     static func resolve(
         requested: String?,
         available: Bool,
         supported: String?,
-        installed: [String]
+        installed: [String],
+        acceptsOtherRegion: Bool = false,
+        current: Locale = .current
     ) -> Self {
         guard let requested = admittedLanguage(requested) else { return .languageRequired }
         guard available else { return .unavailable }
         guard let supported,
               Locale(identifier: supported).language.languageCode?.identifier == requested
         else { return .unsupported(requested) }
-        if installed.contains(supported) { return .ready(supported) }
-        if let installedEquivalent = installed.sorted().first(where: {
-            Locale(identifier: $0).language.languageCode?.identifier == requested
-        }) {
-            return .ready(installedEquivalent)
-        }
-        return .needsDownload(supported)
+        let locales = installed.sorted().map(Locale.init(identifier:))
+            .filter { $0.language.languageCode?.identifier == requested }
+        let wanted = Locale(identifier: supported).identifier(.bcp47)
+        if locales.contains(where: { $0.identifier(.bcp47) == wanted }) { return .ready(supported) }
+        guard acceptsOtherRegion, let first = locales.first else { return .needsDownload(supported) }
+        let preferred = requestedLocale(language: requested, supported: locales, current: current)
+        return .ready((locales.contains(preferred) ? preferred : first).identifier)
     }
 }
 
@@ -78,7 +82,9 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
         return .needsDownload(locale.identifier)
     }
 
-    static func readiness(language: String?) async throws -> SpeechAnalyzerLiveReadiness {
+    static func readiness(
+        language: String?, acceptsOtherRegion: Bool = false
+    ) async throws -> SpeechAnalyzerLiveReadiness {
         guard let language = SpeechAnalyzerLiveReadiness.admittedLanguage(language) else {
             return .languageRequired
         }
@@ -94,7 +100,8 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
             requested: language,
             available: true,
             supported: supported?.identifier,
-            installed: installed.map(\.identifier))
+            installed: installed.map(\.identifier),
+            acceptsOtherRegion: acceptsOtherRegion)
     }
 
     /// The serving constructor never prepares assets implicitly. A caller
@@ -104,7 +111,7 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
     public static func acquireInstalled(
         language: String?, prefersVocabulary: Bool = false
     ) async throws -> Self {
-        let state = try await readiness(language: language)
+        let state = try await readiness(language: language, acceptsOtherRegion: true)
         guard case .ready(let localeID) = state else { throw state }
         let locale = Locale(identifier: localeID)
         guard prefersVocabulary,

@@ -5,7 +5,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🗣️ **Apple Speech can listen for your vocabulary**: "Prioritize Vocabulary Over Punctuation" makes Apple Speech recognize your Personal Vocabulary as you speak, with less punctuation. It is off by default and may ask to download a second Apple model.
-- 🌎 **Apple Speech uses your region**: it prefers your Mac's regional model, or US English and Mexican Spanish when Apple has none for it, over an unrelated one such as New Zealand.
+- 🌎 **Apple Speech uses your region**: it prefers your Mac's regional model, or US English and Mexican Spanish when Apple has none for it, over an unrelated one such as New Zealand. If only another region is installed, dictation keeps working with it and Settings offers yours.
 - 📖 **Dictionary limits you can see**: Personal Vocabulary shows when it reaches the 100 terms dictation can use, and Text Replacements when it reaches 500, instead of taking entries that never applied or could not be backed up.
 - 🎙️ **The right message for a lost microphone**: losing the microphone while the speech model loads no longer blames the model.
 - 🌐 **Website rules on deeply nested pages**: in split view, a field far down a complex page keeps its own site's rule.

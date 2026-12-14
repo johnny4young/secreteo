@@ -174,4 +174,4 @@ Apple's `SpeechTranscriber` ignores `AnalysisContext.contextualStrings`: with an
 
 So the choice belongs to the person: "Prioritize Vocabulary Over Punctuation" is off by default and shown only with Apple Speech. Turning it on makes the existing Prepare row offer the missing model, for people who already had Apple Speech too, and a failed download shows there. Nothing downloads without that click. Only the same region as the speech model counts as installed. Until the model is there, and whenever the vocabulary is empty, dictation uses `SpeechTranscriber` and corrects terms after recognition, as before.
 
-Both models use one region: the Mac's when Apple has it, otherwise `en_US` or `es_MX`. Asking the system for the closest match is not an option, because it answered `en_CO` with `en_NZ`.
+Both models use one region: the Mac's when Apple has it, otherwise `en_US` or `es_MX`. Asking the system for the closest match is not an option, because it answered `en_CO` with `en_NZ`. If only another region of the language is installed, dictation uses it and the Prepare row offers the right one.
