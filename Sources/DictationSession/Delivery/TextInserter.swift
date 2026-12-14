@@ -317,8 +317,7 @@ enum TextInserter {
     /// Copies the target's selection; the caller owns the clipboard around it.
     @MainActor
     static func postCommandC(to processID: pid_t) -> Bool {
-        let qwertyC = CGKeyCode(kVK_ANSI_C)
-        let keyCode = currentLayoutUsesQwertyCommandPositions() ? qwertyC : (keyCode(for: "c") ?? qwertyC)
+        let keyCode = commandKeyCode(for: "c", fallback: CGKeyCode(kVK_ANSI_C))
         guard let (keyDown, keyUp) = commandEvents(keyCode: keyCode) else { return false }
         keyDown.postToPid(processID)
         keyUp.postToPid(processID)
@@ -342,67 +341,49 @@ enum TextInserter {
         return (keyDown, keyUp)
     }
 
-    /// The key that produces "v" in the CURRENT layout. Hardcoding the QWERTY
-    /// position pastes garbage on layouts where shortcuts follow the letters
-    /// (Dvorak Left/Right Hand); resolving blindly breaks "Dvorak - QWERTY ⌘",
-    /// which keeps shortcuts on QWERTY positions. Non-Latin layouts fall back
-    /// to the QWERTY position, which macOS maps for shortcuts.
+    /// Resolves the virtual keycode for `⌘V` from the current layout's Command
+    /// modifier table so QWERTY, pure Dvorak, Dvorak-QWERTY ⌘, and custom
+    /// Command-QWERTY layouts resolve from one source. Non-Latin layouts without
+    /// a Latin Command layer fall back to the QWERTY position.
     private static func pasteKeyCode() -> CGKeyCode {
-        let qwertyV = CGKeyCode(kVK_ANSI_V)
-        if currentLayoutUsesQwertyCommandPositions() { return qwertyV }
-        return keyCode(for: "v") ?? qwertyV
+        commandKeyCode(for: "v", fallback: CGKeyCode(kVK_ANSI_V))
     }
 
-    private static func currentLayoutUsesQwertyCommandPositions() -> Bool {
-        guard let sourceID: CFString = currentInputSourceProperty(
-            kTISPropertyInputSourceID,
-            as: .string)
-        else { return true }
-        return usesQwertyCommandPositions(sourceID: sourceID as String)
-    }
-
-    /// Exact layout names, because `US` also appears inside `Russian` and `USDvorak`.
-    /// Any other layout resolves its keys by letter, with the same result on QWERTY.
-    static func usesQwertyCommandPositions(sourceID: String) -> Bool {
-        let name = (sourceID.split(separator: ".").last.map(String.init) ?? sourceID).uppercased()
-        if name.hasPrefix("DVORAK-QWERTY") { return true }
-        return ["US", "USINTERNATIONAL", "ABC", "AUSTRALIAN", "BRITISH", "CANADIAN"].contains { layout in
-            name == layout || name.hasPrefix(layout + "-")
-        }
-    }
-
-    private static func keyCode(for character: Character) -> CGKeyCode? {
-        guard let layoutData: CFData = currentInputSourceProperty(
-            kTISPropertyUnicodeKeyLayoutData,
-            as: .data)
-        else { return nil }
-        return keyCode(for: character, in: layoutData)
-    }
-
-    static func keyCode(
+    private static func commandKeyCode(
         for character: Character,
-        in layoutData: CFData
+        fallback: CGKeyCode
+    ) -> CGKeyCode {
+        guard let layoutData = currentKeyboardLayoutData() else { return fallback }
+        return commandKeyCode(for: character, in: layoutData) ?? fallback
+    }
+
+    static func commandKeyCode(
+        for character: Character,
+        in layoutData: CFData,
+        keyboardType: UInt32 = UInt32(LMGetKbdType())
     ) -> CGKeyCode? {
         guard CFDataGetLength(layoutData) >= MemoryLayout<UCKeyboardLayout>.size,
-            let bytes = CFDataGetBytePtr(layoutData)
+              let bytes = CFDataGetBytePtr(layoutData),
+              character.unicodeScalars.count == 1,
+              let targetScalar = character.unicodeScalars.first
         else { return nil }
+        let targetASCII = lowercaseASCII(targetScalar.value)
         let layout = UnsafeRawPointer(bytes)
             .assumingMemoryBound(to: UCKeyboardLayout.self)
-        let target = character.lowercased()
-        // Letter keys all live in the 0...50 virtual-keycode range.
+        let commandModifierState = UInt32(cmdKey >> 8)
         return withExtendedLifetime(layoutData) {
-            for candidate: UInt16 in 0...50 {
+            for candidate: UInt16 in 0..<128 {
                 var deadKeyState: UInt32 = 0
                 var chars = [UniChar](repeating: 0, count: 4)
                 var length = 0
                 let status = UCKeyTranslate(
-                    layout, candidate, UInt16(kUCKeyActionDisplay), 0,
-                    UInt32(LMGetKbdType()), UInt32(kUCKeyTranslateNoDeadKeysMask),
+                    layout, candidate, UInt16(kUCKeyActionDisplay), commandModifierState,
+                    keyboardType, UInt32(kUCKeyTranslateNoDeadKeysMask),
                     &deadKeyState, chars.count, &length, &chars)
-                guard status == noErr, length > 0,
-                    let scalar = UnicodeScalar(chars[0])
+                guard status == noErr, length == 1,
+                      let scalar = UnicodeScalar(chars[0])
                 else { continue }
-                if Character(scalar).lowercased() == target {
+                if lowercaseASCII(scalar.value) == targetASCII {
                     return CGKeyCode(candidate)
                 }
             }
@@ -410,20 +391,21 @@ enum TextInserter {
         }
     }
 
+    private static func lowercaseASCII(_ value: UInt32) -> UInt32 {
+        (0x41...0x5A).contains(value) ? value + 0x20 : value
+    }
+
     /// TIS properties are borrowed, untyped C pointers. Promote the value to
     /// a strong Swift reference while the retained input source is alive, and
     /// reject a wrong-typed third-party property before any typed CF operation.
-    private static func currentInputSourceProperty<Property: AnyObject>(
-        _ key: CFString,
-        as propertyType: BorrowedCFPropertyType<Property>
-    ) -> Property? {
-        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else {
+    private static func currentKeyboardLayoutData() -> CFData? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else {
             return nil
         }
         return withExtendedLifetime(source) {
             typedUnretainedCFProperty(
-                TISGetInputSourceProperty(source, key),
-                as: propertyType)
+                TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData),
+                as: .data)
         }
     }
 
