@@ -151,6 +151,13 @@ enum DictationTextPreferences {
         return profiles(in: defaults).contains { $0.bundleIdentifier == bundleIdentifier && $0.domain != nil }
     }
 
+    static func domainProfilesSetLanguage(in defaults: UserDefaults, for bundleIdentifier: String?) -> Bool {
+        guard let bundleIdentifier else { return false }
+        return profiles(in: defaults).contains {
+            $0.bundleIdentifier == bundleIdentifier && $0.domain != nil && $0.language != nil
+        }
+    }
+
     /// The one read every picker and validator shares. Website rules have their own key, so
     /// the application list keeps the shape a build without them reads.
     static func loadProfiles(in defaults: UserDefaults) throws -> [DictationApplicationTextProfile] {

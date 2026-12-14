@@ -90,6 +90,7 @@ extension DictationController {
         isRetryingDelivery = true
         let insert = perform ?? destination.insert
         retryDeliveryTask = Task { [weak self] in
+            await Self.applyBrowserDomain(of: destination)
             let result = lease.revalidate() ? await insert(text) : .refused(.ownershipChanged)
             // A closed notice clears the ID, and the replay must still let go of its slot.
             if let self, !Task.isCancelled {
@@ -99,6 +100,15 @@ extension DictationController {
             }
             await lease.releaseAfterDelivery()
         }
+    }
+
+    /// Paste Last captures a fresh destination, whose website rule may still turn off caret recasing.
+    private static func applyBrowserDomain(of destination: CapturedDictationDestination) async {
+        guard let task = destination.domainTask,
+              let host = (await DictationBoundedRace.awaitValue(
+                  task, budget: DictationBrowserURLReader.deliveryAwaitBudget)).flatMap({ $0 })
+        else { return }
+        destination.applyResolvedDomain(host)
     }
 
     func presentDelivery(
@@ -258,6 +268,11 @@ extension DictationController {
         engine: any TranscriptionEngine, hints: TranscriptionHints, finalAudio: DictationFinalAudioBuffer?
     ) async {
         guard activeSessionID == sessionID, let destination else {
+            finalAudio?.clear()
+            return
+        }
+        await settleBrowserDomain(sessionID: sessionID, dependencies: dependencies)
+        guard activeSessionID == sessionID else {
             finalAudio?.clear()
             return
         }
