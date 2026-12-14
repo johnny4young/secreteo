@@ -30,6 +30,27 @@ enum DictationBrowserURLReader {
         func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
     }
 
+    enum AncestorWalk: Equatable, Sendable {
+        case host(String)
+        /// The focused page has no web host, so no other page's rule applies.
+        case unhostedPage
+        case noPage
+        case incomplete
+    }
+
+    enum WebAreaPage: Equatable, Sendable {
+        case hosted(String)
+        case unhosted
+        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one; see through it.
+        case browserInterface
+    }
+
+    static func page(urlString raw: String?) -> WebAreaPage {
+        guard let raw else { return .unhosted }
+        if let host = DictationBrowserDomain.extractHost(fromURLString: raw) { return .hosted(host) }
+        return raw.lowercased().hasPrefix("chrome-extension://") ? .browserInterface : .unhosted
+    }
+
     struct Inspector<Node: Hashable> {
         let role: (Node) -> String?
         let urlString: (Node) -> String?
@@ -61,26 +82,57 @@ enum DictationBrowserURLReader {
 
         if let focusedElement {
             _ = AXUIElementSetMessagingTimeout(focusedElement, 0.05)
-            if let host = activeHostInAncestors(
-                from: focusedElement, inspector: inspector, deadline: deadline
-            ) {
-                return host
-            }
         }
-        guard ContinuousClock.now < deadline else { return nil }
-        let appElement = AXUIElementCreateApplication(processID)
-        guard AXUIElementSetMessagingTimeout(appElement, 0.05) == .success,
-              let window = focusedOrMainWindow(in: appElement, expectedPID: processID, deadline: deadline)
-        else { return nil }
-        return activeHostInTree(root: window, inspector: inspector, deadline: deadline)
+        return activeHost(
+            focused: focusedElement,
+            window: {
+                let appElement = AXUIElementCreateApplication(processID)
+                guard AXUIElementSetMessagingTimeout(appElement, 0.05) == .success else { return nil }
+                return focusedOrMainWindow(in: appElement, expectedPID: processID, deadline: deadline)
+            },
+            inspector: inspector,
+            deadline: deadline)
     }
 
-    static func activeHostFromFocused(_ focused: SyntheticNode) -> String? {
-        activeHostInAncestors(from: focused, inspector: syntheticInspector)
+    static func activeHostFromFocused(
+        _ focused: SyntheticNode,
+        maximumDepth depthLimit: Int = maximumDepth,
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> AncestorWalk {
+        activeHostInAncestors(
+            from: focused, inspector: syntheticInspector,
+            maximumDepth: depthLimit, deadline: deadline, now: now)
     }
 
     static func activeHostInWindow(_ window: SyntheticNode) -> String? {
         activeHostInTree(root: window, inspector: syntheticInspector)
+    }
+
+    static func activeHost<Node: Hashable>(
+        focused: Node?,
+        window resolveWindow: () -> Node?,
+        inspector: Inspector<Node>,
+        maximumNodes nodeLimit: Int = maximumNodes,
+        maximumDepth depthLimit: Int = maximumDepth,
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> String? {
+        if let focused {
+            switch activeHostInAncestors(
+                from: focused, inspector: inspector,
+                maximumDepth: depthLimit, deadline: deadline, now: now
+            ) {
+            case let .host(host): return host
+            case .unhostedPage: return nil
+            case .noPage, .incomplete: break
+            }
+        }
+        guard now() < deadline, let window = resolveWindow() else { return nil }
+        return activeHostInTree(
+            root: window, inspector: inspector,
+            maximumNodes: nodeLimit, maximumDepth: depthLimit,
+            deadline: deadline, now: now)
     }
 
     private static var syntheticInspector: Inspector<SyntheticNode> {
@@ -91,27 +143,33 @@ enum DictationBrowserURLReader {
         from start: Node,
         inspector: Inspector<Node>,
         maximumDepth depthLimit: Int = maximumDepth,
-        deadline: ContinuousClock.Instant = .now + timeBudget
-    ) -> String? {
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> AncestorWalk {
         var current: Node? = start
         var seen: Set<Node> = []
         var hops = 0
-        var outermostHost: String?
-        while let node = current, hops <= depthLimit, ContinuousClock.now < deadline {
-            guard seen.insert(node).inserted else { break }
+        var outermostPage: WebAreaPage?
+        while let node = current, hops <= depthLimit, now() < deadline {
+            guard seen.insert(node).inserted else { return .incomplete }
             let role = inspector.role(node)
-            if role == "AXWebArea",
-               let rawURL = inspector.urlString(node),
-               let host = DictationBrowserDomain.extractHost(fromURLString: rawURL) {
-                outermostHost = host
+            if role == "AXWebArea" {
+                // An unhosted outer page overwrites too, so an inner iframe host never leaks.
+                let page = page(urlString: inspector.urlString(node))
+                if page != .browserInterface { outermostPage = page }
             }
             if role == kAXWindowRole as String || role == kAXApplicationRole as String {
-                break
+                switch outermostPage {
+                case let .hosted(host): return .host(host)
+                case .unhosted: return .unhostedPage
+                case .browserInterface, nil: return .noPage
+                }
             }
+            guard hops < depthLimit else { return .incomplete }
             current = inspector.parent(node)
             hops += 1
         }
-        return outermostHost
+        return .incomplete
     }
 
     static func activeHostInTree<Node: Hashable>(
@@ -119,24 +177,28 @@ enum DictationBrowserURLReader {
         inspector: Inspector<Node>,
         maximumNodes nodeLimit: Int = maximumNodes,
         maximumDepth depthLimit: Int = maximumDepth,
-        deadline: ContinuousClock.Instant = .now + timeBudget
+        deadline: ContinuousClock.Instant = .now + timeBudget,
+        now: () -> ContinuousClock.Instant = { .now }
     ) -> String? {
         var queue: [(node: Node, depth: Int)] = [(root, 0)]
         var seen: Set<Node> = [root]
         var head = 0
         var visited = 0
 
-        while head < queue.count, visited < nodeLimit, ContinuousClock.now < deadline {
+        while head < queue.count, visited < nodeLimit, now() < deadline {
             let (current, depth) = queue[head]
             head += 1
             visited += 1
 
-            if inspector.role(current) == "AXWebArea",
-               let rawURL = inspector.urlString(current),
-               let host = DictationBrowserDomain.extractHost(fromURLString: rawURL) {
-                return host
+            if inspector.role(current) == "AXWebArea" {
+                switch page(urlString: inspector.urlString(current)) {
+                case let .hosted(host): return host
+                // Do not descend into child iframes of an unhosted outer page (e.g. file:// or about:blank).
+                case .unhosted: continue
+                case .browserInterface: break
+                }
             }
-            guard depth < depthLimit, ContinuousClock.now < deadline else { continue }
+            guard depth < depthLimit, now() < deadline else { continue }
             for child in inspector.children(current) where seen.insert(child).inserted {
                 queue.append((child, depth + 1))
                 if queue.count >= nodeLimit { break }

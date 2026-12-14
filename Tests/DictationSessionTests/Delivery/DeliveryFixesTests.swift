@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import DictationKit
 import XCTest
 @testable import DictationSession
@@ -180,15 +181,129 @@ final class DeliveryFixesTests: XCTestCase {
         }
     }
 
-    func testOnlyExactLayoutNamesKeepTheQwertyShortcutPositions() {
-        for sourceID in ["com.apple.keylayout.US", "com.apple.keylayout.ABC", "com.apple.keylayout.ABC-India",
-                         "com.apple.keylayout.British-PC", "com.apple.keylayout.DVORAK-QWERTYCMD"] {
-            XCTAssertTrue(TextInserter.usesQwertyCommandPositions(sourceID: sourceID), sourceID)
+    func testCommandKeyCodeResolvesShortcutsViaCommandModifierTable() throws {
+        // Synthetic uchr fixture: plain layer puts 'v' at 0x2F, Command layer puts 'v' at kVK_ANSI_V (0x09).
+        let syntheticCommandQwerty = makeSyntheticCommandQwertyLayout(
+            plainVKey: UInt16(kVK_ANSI_Period), commandVKey: UInt16(kVK_ANSI_V))
+        XCTAssertEqual(
+            TextInserter.commandKeyCode(for: "v", in: syntheticCommandQwerty),
+            CGKeyCode(kVK_ANSI_V))
+        XCTAssertEqual(
+            TextInserter.commandKeyCode(for: "V", in: syntheticCommandQwerty),
+            CGKeyCode(kVK_ANSI_V))
+
+        // Empty, truncated, zeroed, and multi-scalar inputs return nil so callers fall back safely.
+        XCTAssertNil(TextInserter.commandKeyCode(for: "v", in: Data() as CFData))
+        XCTAssertNil(TextInserter.commandKeyCode(for: "v", in: Data([0x01, 0x02]) as CFData))
+        XCTAssertNil(TextInserter.commandKeyCode(
+            for: "v", in: Data(count: MemoryLayout<UCKeyboardLayout>.size) as CFData))
+        XCTAssertNil(TextInserter.commandKeyCode(for: "\r\n", in: syntheticCommandQwerty))
+
+        let layouts = installedKeyboardLayouts()
+        guard !layouts.isEmpty else {
+            throw XCTSkip("No system keyboard layouts exposed in this environment")
         }
-        for sourceID in ["com.apple.keylayout.Russian", "com.apple.keylayout.Austrian", "org.example.keylayout.USDvorak",
-                         "com.apple.keylayout.Dvorak"] {
-            XCTAssertFalse(TextInserter.usesQwertyCommandPositions(sourceID: sourceID), sourceID)
+        let required: [(id: String, vKey: CGKeyCode, cKey: CGKeyCode)] = [
+            ("com.apple.keylayout.US", CGKeyCode(kVK_ANSI_V), CGKeyCode(kVK_ANSI_C)),
+            ("com.apple.keylayout.Dvorak", CGKeyCode(kVK_ANSI_Period), CGKeyCode(kVK_ANSI_I)),
+            ("com.apple.keylayout.DVORAK-QWERTYCMD", CGKeyCode(kVK_ANSI_V), CGKeyCode(kVK_ANSI_C)),
+            ("com.apple.keylayout.Russian", CGKeyCode(kVK_ANSI_V), CGKeyCode(kVK_ANSI_C)),
+        ]
+        for expected in required {
+            let data = try XCTUnwrap(layouts[expected.id], "Missing system layout \(expected.id)")
+            XCTAssertEqual(TextInserter.commandKeyCode(for: "v", in: data), expected.vKey, expected.id)
+            XCTAssertEqual(TextInserter.commandKeyCode(for: "V", in: data), expected.vKey, expected.id)
+            XCTAssertEqual(TextInserter.commandKeyCode(for: "c", in: data), expected.cKey, expected.id)
+            XCTAssertEqual(TextInserter.commandKeyCode(for: "C", in: data), expected.cKey, expected.id)
         }
+        for optionalID in ["com.apple.keylayout.Spanish-ISO", "com.apple.keylayout.LatinAmerican"] {
+            guard let data = layouts[optionalID] else { continue }
+            XCTAssertEqual(TextInserter.commandKeyCode(for: "v", in: data), CGKeyCode(kVK_ANSI_V), optionalID)
+            XCTAssertEqual(TextInserter.commandKeyCode(for: "c", in: data), CGKeyCode(kVK_ANSI_C), optionalID)
+        }
+    }
+
+    /// Minimal valid `UCKeyboardLayout` (`uchr`) blob with two key-to-char tables:
+    /// table 0 (unmodified) maps `plainVKey` -> `'v'`; table 1 (Command held) maps `commandVKey` -> `'v'`.
+    private func makeSyntheticCommandQwertyLayout(plainVKey: UInt16, commandVKey: UInt16) -> CFData {
+        let cmdBit = Int(cmdKey >> 8)
+        let tableEntryCount = 128
+        let headerSize = MemoryLayout<UCKeyboardLayout>.size
+        let modHeaderSize = MemoryLayout<UCKeyModifiersToTableNum>.size
+        let modTableCount = cmdBit + 1
+        let modBlockSize = modHeaderSize + modTableCount
+        let modOffset = UInt32(headerSize)
+        let alignedCharOffset = UInt32((headerSize + modBlockSize + 3) & ~3)
+        let charHeaderSize = MemoryLayout<UCKeyToCharTableIndex>.size
+        let table0Offset = alignedCharOffset + UInt32(charHeaderSize + MemoryLayout<UInt32>.size)
+        let table1Offset = table0Offset + UInt32(tableEntryCount * MemoryLayout<UCKeyOutput>.size)
+        let totalSize = Int(table1Offset) + tableEntryCount * MemoryLayout<UCKeyOutput>.size
+
+        var bytes = Data(count: totalSize)
+        bytes.withUnsafeMutableBytes { raw in
+            let header = raw.baseAddress!.assumingMemoryBound(to: UCKeyboardLayout.self)
+            header.pointee.keyLayoutHeaderFormat = UInt16(kUCKeyLayoutHeaderFormat)
+            header.pointee.keyLayoutDataVersion = 0
+            header.pointee.keyLayoutFeatureInfoOffset = 0
+            header.pointee.keyboardTypeCount = 1
+            header.pointee.keyboardTypeList = UCKeyboardTypeHeader(
+                keyboardTypeFirst: 0,
+                keyboardTypeLast: 255,
+                keyModifiersToTableNumOffset: modOffset,
+                keyToCharTableIndexOffset: alignedCharOffset,
+                keyStateRecordsIndexOffset: 0,
+                keyStateTerminatorsOffset: 0,
+                keySequenceDataIndexOffset: 0)
+
+            let modPtr = raw.baseAddress!.advanced(by: Int(modOffset))
+                .assumingMemoryBound(to: UCKeyModifiersToTableNum.self)
+            modPtr.pointee.keyModifiersToTableNumFormat = UInt16(kUCKeyModifiersToTableNumFormat)
+            modPtr.pointee.defaultTableNum = 0
+            modPtr.pointee.modifiersCount = UInt32(modTableCount)
+            raw.storeBytes(of: UInt8(1), toByteOffset: Int(modOffset) + 8 + cmdBit, as: UInt8.self)
+
+            let charIdxOffset = Int(alignedCharOffset)
+            raw.storeBytes(of: UInt16(kUCKeyToCharTableIndexFormat), toByteOffset: charIdxOffset, as: UInt16.self)
+            raw.storeBytes(of: UInt16(tableEntryCount), toByteOffset: charIdxOffset + 2, as: UInt16.self)
+            raw.storeBytes(of: UInt32(2), toByteOffset: charIdxOffset + 4, as: UInt32.self)
+            raw.storeBytes(of: table0Offset, toByteOffset: charIdxOffset + 8, as: UInt32.self)
+            raw.storeBytes(of: table1Offset, toByteOffset: charIdxOffset + 12, as: UInt32.self)
+
+            for idx in 0..<tableEntryCount {
+                raw.storeBytes(
+                    of: UInt16(0xFFFF),
+                    toByteOffset: Int(table0Offset) + idx * 2, as: UInt16.self)
+                raw.storeBytes(
+                    of: UInt16(0xFFFF),
+                    toByteOffset: Int(table1Offset) + idx * 2, as: UInt16.self)
+            }
+            raw.storeBytes(
+                of: UInt16(0x0076),
+                toByteOffset: Int(table0Offset) + Int(plainVKey) * 2, as: UInt16.self)
+            raw.storeBytes(
+                of: UInt16(0x0076),
+                toByteOffset: Int(table1Offset) + Int(commandVKey) * 2, as: UInt16.self)
+        }
+        return bytes as CFData
+    }
+
+    private func installedKeyboardLayouts() -> [String: CFData] {
+        let filter = [
+            kTISPropertyInputSourceCategory as String: kTISCategoryKeyboardInputSource as String
+        ] as CFDictionary
+        guard let rawList = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] else {
+            return [:]
+        }
+        var layouts: [String: CFData] = [:]
+        for source in rawList {
+            guard let id = TextInserter.typedUnretainedCFProperty(
+                TISGetInputSourceProperty(source, kTISPropertyInputSourceID), as: .string),
+                  let data = TextInserter.typedUnretainedCFProperty(
+                TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData), as: .data)
+            else { continue }
+            layouts[id as String] = data
+        }
+        return layouts
     }
 }
 
