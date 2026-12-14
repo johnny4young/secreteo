@@ -16,7 +16,7 @@ final class DictationMCPEndToEndTests: XCTestCase {
         let server = makeServer(try await populatedStore(sharing: true))
 
         let hello = try await result(server, id: 1, method: "initialize", params: ["capabilities": [String: Any]()])
-        XCTAssertEqual(hello["protocolVersion"] as? String, MCPServer.protocolVersion)
+        XCTAssertEqual(hello["protocolVersion"] as? String, "2025-11-25", "a handshake selects a legacy version")
         XCTAssertEqual(hello["instructions"] as? String, DictationToolbox.serverInstructions)
         XCTAssertNotNil((hello["capabilities"] as? [String: Any])?["tools"])
 
@@ -28,7 +28,31 @@ final class DictationMCPEndToEndTests: XCTestCase {
             XCTAssertEqual(schema["type"] as? String, "object")
             XCTAssertNotNil(schema["properties"] as? [String: Any])
             XCTAssertFalse((tool["description"] as? String ?? "").isEmpty)
+            let annotations = try XCTUnwrap(tool["annotations"] as? [String: Any])
+            XCTAssertEqual(annotations["readOnlyHint"] as? Bool, true)
+            XCTAssertEqual(annotations["destructiveHint"] as? Bool, false)
+            XCTAssertNotNil(tool["outputSchema"] as? [String: Any])
         }
+    }
+
+    func testGetDictationReturnsStructuredContentAlongsideText() async throws {
+        let store = try await populatedStore(sharing: true)
+        let server = makeServer(store)
+        _ = try await result(
+            server, id: 1, method: "initialize", params: ["protocolVersion": "2025-11-25"])
+        let notes = try await store.dictationRecords(matching: .init(query: "notas"), limit: 1)
+        let record = try XCTUnwrap(notes.first)
+
+        let callResult = try await result(
+            server, id: 2, method: "tools/call",
+            params: ["name": "get_dictation", "arguments": ["id": record.id.rawValue.uuidString]])
+        let structured = try XCTUnwrap(callResult["structuredContent"] as? [String: Any])
+        XCTAssertEqual(structured["allowed"] as? Bool, true)
+        XCTAssertEqual(structured["found"] as? Bool, true)
+        let dictation = try XCTUnwrap(structured["dictation"] as? [String: Any])
+        XCTAssertEqual(dictation["id"] as? String, record.id.rawValue.uuidString)
+        XCTAssertEqual(dictation["text"] as? String, record.text)
+        XCTAssertEqual(dictation["originalText"] as? String, record.originalText)
     }
 
     func testListAndSearchAnswerWithTheSavedDictations() async throws {
