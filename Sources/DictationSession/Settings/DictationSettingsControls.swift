@@ -70,6 +70,10 @@ struct DictationSettingsControls: View {
             }
             .task(id: dictation.preferenceRevision) { await dictation.refreshAppleSpeechAssets() }
             if dictation.speechEngine == .appleSpeech {
+                SettingsSwitch(
+                    Text("Prioritize Vocabulary Over Punctuation"),
+                    identifier: "settings-dictation-apple-speech-vocabulary",
+                    isOn: dictation.preference(LiveSpeechSelection.appleVocabularyKey, default: false))
                 appleSpeechAssetRows
             }
             SettingsRow(Text("Microphone")) {

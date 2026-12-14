@@ -12,6 +12,9 @@ enum LiveSpeechSelection: String, CaseIterable {
     /// Every engine must keep dictation within these, Auto included.
     static let dictationLanguages: Set<String> = ["es", "en"]
 
+    /// Off by default: Apple's vocabulary model writes fewer commas, periods and capitals.
+    static let appleVocabularyKey = "dictationAppleSpeechVocabulary"
+
     static func defaultEngine(
         physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) -> Self {

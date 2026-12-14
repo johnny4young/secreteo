@@ -129,79 +129,30 @@ private final class AudioConverterInputBox: @unchecked Sendable {
     }
 }
 
-enum SpeechAnalyzerTranscriberSelection: Equatable, Sendable {
-    case speechTranscriber(Locale)
-    case dictationTranscriber(Locale)
-}
+/// `SpeechTranscriber` ignores `AnalysisContext.contextualStrings`, so personal vocabulary
+/// needs `DictationTranscriber`, whose model is a separate download per locale.
+enum SpeechAnalyzerVocabularyModel: Equatable, Sendable {
+    case unsupported
+    case needsDownload(Locale)
+    case installed(Locale)
 
-enum SpeechAnalyzerTranscriberSelector {
-    struct Probe: Sendable {
-        let supportedDictationLocale: @Sendable (Locale) async -> Locale?
-        let installedDictationLocales: @Sendable () async -> [Locale]
-
-        static let live = Self(
-            supportedDictationLocale: { await DictationTranscriber.supportedLocale(equivalentTo: $0) },
-            installedDictationLocales: { await DictationTranscriber.installedLocales }
-        )
+    /// Only the same region counts: another one would change spelling and accent silently.
+    static func resolve(supported: Locale?, installed: [Locale]) -> Self {
+        guard let supported else { return .unsupported }
+        let identifier = supported.identifier(.bcp47)
+        let isInstalled = installed.contains { $0.identifier(.bcp47) == identifier }
+        return isInstalled ? .installed(supported) : .needsDownload(supported)
     }
 
-    /// Trims and removes blank entries so whitespace-only hints never force `DictationTranscriber`.
-    static func normalizedVocabulary(_ vocabulary: [String]) -> [String] {
-        vocabulary
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Selects `DictationTranscriber` when personal vocabulary is present and an installed
-    /// equivalent locale exists, because `SpeechTranscriber` ignores `AnalysisContext.contextualStrings`.
-    /// Falls back to `SpeechTranscriber` without blocking dictation when the asset is absent.
-    static func select(
-        locale: Locale,
-        vocabulary: [String],
-        probe: Probe = .live
-    ) async -> SpeechAnalyzerTranscriberSelection {
-        guard !normalizedVocabulary(vocabulary).isEmpty else { return .speechTranscriber(locale) }
-        guard let supported = await probe.supportedDictationLocale(locale) else {
-            return .speechTranscriber(locale)
-        }
-        let installed = await probe.installedDictationLocales()
-        let supportedBCP47 = supported.identifier(.bcp47)
-        if let exact = installed.first(where: {
-            $0.identifier(.bcp47).caseInsensitiveCompare(supportedBCP47) == .orderedSame
-        }) {
-            return .dictationTranscriber(exact)
-        }
-        if let equivalent = compatibleVariant(for: supported, in: installed) {
-            return .dictationTranscriber(equivalent)
-        }
-        return .speechTranscriber(locale)
-    }
-
-    private static func compatibleVariant(for target: Locale, in installed: [Locale]) -> Locale? {
-        guard let targetLanguage = target.language.languageCode?.identifier else { return nil }
-        let targetScript = Locale.Language(identifier: target.language.maximalIdentifier).script
-        let targetRegion = target.region?.identifier.uppercased()
-        let targetIsCantonese = targetLanguage == "zh" && (targetRegion == "HK" || targetRegion == "MO")
-
-        return installed
-            .sorted(by: { $0.identifier < $1.identifier })
-            .first { candidate in
-                guard candidate.language.languageCode?.identifier == targetLanguage else { return false }
-                let candidateScript = Locale.Language(identifier: candidate.language.maximalIdentifier).script
-                guard candidateScript == targetScript else { return false }
-                if targetLanguage == "zh" {
-                    let candidateRegion = candidate.region?.identifier.uppercased()
-                    let candidateIsCantonese = candidateRegion == "HK" || candidateRegion == "MO"
-                    guard candidateIsCantonese == targetIsCantonese else { return false }
-                }
-                return true
-            }
+    static func current(for speechLocale: Locale) async -> Self {
+        guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: speechLocale)
+        else { return .unsupported }
+        return resolve(supported: supported, installed: await DictationTranscriber.installedLocales)
     }
 }
 
-/// Apple Speech for live dictation. Uses `DictationTranscriber` when personal vocabulary is present
-/// (and its locale asset is installed) so `AnalysisContext.contextualStrings` takes effect; otherwise
-/// uses `SpeechTranscriber`. Append-versus-replace admission is left to `SpeechAnalyzerLiveEngine`.
+/// Apple Speech for live dictation: `SpeechTranscriber`, or `DictationTranscriber` when the caller
+/// passes its locale and vocabulary. Append-versus-replace admission is left to `SpeechAnalyzerLiveEngine`.
 public struct SpeechAnalyzerEngine: Sendable {
     public init() {}
 
@@ -222,32 +173,27 @@ public struct SpeechAnalyzerEngine: Sendable {
             attributeOptions: [.audioTimeRange])
     }
 
-    /// Resolves the closest supported locale and downloads its model asset
-    /// if missing (one-time, Apple-hosted — the "zero download" claim only
-    /// holds once the OS has the locale installed).
-    public static func ensureAssets(
-        language: String?,
-        progress: (@Sendable (String) -> Void)? = nil
-    ) async throws -> Locale {
-        let requested = Locale(identifier: language ?? Locale.current.identifier)
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested)
-        else {
-            throw TranscriptionError.engineUnavailable(
-                "Apple Speech does not support the language '\(requested.identifier)'")
+    /// Downloads whatever `readiness` reports missing for the language (one-time, Apple-hosted):
+    /// the speech model, and the vocabulary model only when the person asked for it.
+    public static func installAssets(language: String, includesVocabulary: Bool) async throws {
+        let speechLocale: Locale
+        switch try await SpeechAnalyzerLiveEngine.readiness(language: language) {
+        case .ready(let identifier):
+            speechLocale = Locale(identifier: identifier)
+        case .needsDownload(let identifier):
+            speechLocale = Locale(identifier: identifier)
+            try await install(SpeechTranscriber(locale: speechLocale, preset: .progressiveTranscription))
+        case let state:
+            throw state
         }
-        let speechModule = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [speechModule]) {
-            progress?("Downloading macOS speech model for \(locale.identifier)…")
-            try await request.downloadAndInstall()
-        }
-        // Best-effort prefetch for DictationTranscriber so vocabulary bias works without blocking core setup.
-        if let dictationLocale = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
-            let dictationModule = makeDictationTranscriber(locale: dictationLocale)
-            if let request = try? await AssetInventory.assetInstallationRequest(supporting: [dictationModule]) {
-                try? await request.downloadAndInstall()
-            }
-        }
-        return locale
+        guard includesVocabulary,
+              case .needsDownload(let locale) = await SpeechAnalyzerVocabularyModel.current(for: speechLocale)
+        else { return }
+        try await install(makeDictationTranscriber(locale: locale))
+    }
+
+    private static func install(_ module: any SpeechModule) async throws {
+        try await AssetInventory.assetInstallationRequest(supporting: [module])?.downloadAndInstall()
     }
 
     // Live transcription loop (analyzer setup + stream consumption + result
@@ -257,19 +203,18 @@ public struct SpeechAnalyzerEngine: Sendable {
     public func transcribe( // swiftlint:disable:this function_body_length
         _ audio: AsyncStream<AudioChunk>,
         hints: TranscriptionHints,
-        locale: Locale
+        locale: Locale,
+        vocabularyLocale: Locale? = nil
     ) -> AsyncThrowingStream<TranscriptSegment, Error> {
         let meetingID = hints.meetingID ?? MeetingID()
-        let vocabulary = SpeechAnalyzerTranscriberSelector.normalizedVocabulary(hints.vocabulary)
+        let vocabulary = hints.vocabulary
         let language = hints.language
 
         return AsyncThrowingStream { continuation in
             let job = Task {
                 do {
-                    let selection = await SpeechAnalyzerTranscriberSelector.select(
-                        locale: locale, vocabulary: vocabulary)
                     let (activeTranscriber, context, analyzerFormat) = try await Self.prepareActiveTranscriber(
-                        selection: selection, fallbackLocale: locale, vocabulary: vocabulary)
+                        locale: locale, vocabularyLocale: vocabularyLocale, vocabulary: vocabulary)
 
                     // Bridge AudioChunk → AnalyzerInput, converting to the
                     // analyzer's format (typically ≠ the capture rate).
@@ -343,24 +288,17 @@ public struct SpeechAnalyzerEngine: Sendable {
     }
 
     private static func prepareActiveTranscriber(
-        selection: SpeechAnalyzerTranscriberSelection,
-        fallbackLocale: Locale,
-        vocabulary: [String]
+        locale: Locale, vocabularyLocale: Locale?, vocabulary: [String]
     ) async throws -> (ActiveTranscriber, AnalysisContext, AVAudioFormat) {
-        if case .dictationTranscriber(let dictationLocale) = selection {
-            let dictation = makeDictationTranscriber(locale: dictationLocale)
+        if let vocabularyLocale, !vocabulary.isEmpty {
+            let dictation = makeDictationTranscriber(locale: vocabularyLocale)
             if let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [dictation]) {
                 let context = AnalysisContext()
                 context.contextualStrings[.general] = vocabulary
                 return (.dictation(dictation), context, format)
             }
         }
-        let speechLocale: Locale = if case .speechTranscriber(let selectedLocale) = selection {
-            selectedLocale
-        } else {
-            fallbackLocale
-        }
-        let speech = makeSpeechTranscriber(locale: speechLocale)
+        let speech = makeSpeechTranscriber(locale: locale)
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [speech]) else {
             throw TranscriptionError.engineUnavailable("Apple Speech offered no compatible audio format")
         }

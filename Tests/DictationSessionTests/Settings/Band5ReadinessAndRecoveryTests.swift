@@ -49,8 +49,8 @@ struct Band5ReadinessAndRecoveryTests {
         #expect(prep.failedLanguage == nil)
 
         let failing = AppleSpeechAssets(
-            readiness: { .needsDownload($0) },
-            install: { _ in throw StubError.failed })
+            readiness: { language, _ in .needsDownload(language) },
+            install: { _, _ in throw StubError.failed })
         await prep.refresh(defaults: defaults, assets: failing)
         #expect(prep.missingLanguages == ["en", "es"])
         prep.prepare("en", defaults: defaults, assets: failing)
@@ -61,7 +61,7 @@ struct Band5ReadinessAndRecoveryTests {
         #expect(prep.missingLanguages.contains("en"))
 
         // Silent no-op install where readiness still reports needsDownload marks failure.
-        let silentNoOp = AppleSpeechAssets(readiness: { .needsDownload($0) }, install: { _ in })
+        let silentNoOp = AppleSpeechAssets(readiness: { language, _ in .needsDownload(language) }, install: { _, _ in })
         prep.clear()
         await prep.refresh(defaults: defaults, assets: silentNoOp)
         prep.prepare("es", defaults: defaults, assets: silentNoOp)
@@ -82,6 +82,61 @@ struct Band5ReadinessAndRecoveryTests {
     }
 
     @Test
+    func theVocabularyModelIsOfferedOnlyOnceAskedForAndItsFailureShows() async throws {
+        let suite = ScratchDefaults("Band5VocabularyModel")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set("en", forKey: DictationController.languageKey)
+        let prep = AppleSpeechAssetPreparation()
+        let assets = AppleSpeechAssets.missing(["en"], onlyVocabulary: true)
+
+        await prep.refresh(defaults: defaults, assets: assets)
+        #expect(prep.missingLanguages.isEmpty, "Apple Speech itself is ready")
+
+        defaults.set(true, forKey: LiveSpeechSelection.appleVocabularyKey)
+        await prep.refresh(defaults: defaults, assets: assets)
+        #expect(prep.missingLanguages == ["en"])
+
+        let asked = Mutex<[Bool]>([])
+        let failing = AppleSpeechAssets(readiness: assets.readiness, install: { _, includesVocabulary in
+            asked.withLock { $0.append(includesVocabulary) }
+            throw StubError.failed
+        })
+        prep.prepare("en", defaults: defaults, assets: failing)
+        #expect(await TestPolling.until { prep.preparingLanguage == nil })
+        #expect(asked.withLock { $0 } == [true])
+        #expect(prep.failedLanguage == "en")
+
+        defaults.set(false, forKey: LiveSpeechSelection.appleVocabularyKey)
+        await prep.refresh(defaults: defaults, assets: assets)
+        #expect(prep.missingLanguages.isEmpty)
+        #expect(prep.failedLanguage == nil, "The failure belonged to a model nobody wants now")
+    }
+
+    @Test
+    func askingForVocabularyDuringAnInstallIsNotReportedAsAFailure() async throws {
+        let suite = ScratchDefaults("Band5VocabularyMidInstall")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set("en", forKey: DictationController.languageKey)
+        let released = Mutex(false)
+        let prep = AppleSpeechAssetPreparation()
+        let assets = AppleSpeechAssets(
+            readiness: { language, includesVocabulary in
+                includesVocabulary ? .needsDownload(language) : .ready(language)
+            },
+            install: { _, _ in
+                while !released.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+            })
+        prep.prepare("en", defaults: defaults, assets: assets)
+        defaults.set(true, forKey: LiveSpeechSelection.appleVocabularyKey)
+        released.withLock { $0 = true }
+        #expect(await TestPolling.until { prep.preparingLanguage == nil })
+        #expect(prep.missingLanguages == ["en"], "The vocabulary model is now offered")
+        #expect(prep.failedLanguage == nil)
+    }
+
+    @Test
     func switchingAwayFromAppleSpeechClearsAssetPreparationState() async throws {
         let suite = ScratchDefaults("Band5EngineSwitchClears")
         defer { suite.remove() }
@@ -91,8 +146,8 @@ struct Band5ReadinessAndRecoveryTests {
 
         let released = Mutex(false)
         let held = AppleSpeechAssets(
-            readiness: { .needsDownload($0) },
-            install: { _ in
+            readiness: { language, _ in .needsDownload(language) },
+            install: { _, _ in
                 while !released.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
             })
         let feature = try DictationFeature(
@@ -126,17 +181,17 @@ struct Band5ReadinessAndRecoveryTests {
         let observed = Mutex("unset")
         let superseded = Mutex(false)
         let slow = AppleSpeechAssets(
-            readiness: { language in
+            readiness: { language, _ in
                 superseding.withLock { $0 = true }
                 while !released.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
                 return .ready(language)
             },
-            install: { _ in })
+            install: { _, _ in })
         let supersede: @MainActor @Sendable () -> Void = {
             Task { await prep.refresh(defaults: defaults, assets: slow) }
         }
         let installed = AppleSpeechAssets(
-            readiness: { language in
+            readiness: { language, _ in
                 let preparing = await prep.preparingLanguage
                 observed.withLock { $0 = preparing ?? "nil" }
                 await supersede()
@@ -144,7 +199,7 @@ struct Band5ReadinessAndRecoveryTests {
                 superseded.withLock { $0 = true }
                 return .ready(language)
             },
-            install: { _ in })
+            install: { _, _ in })
 
         prep.prepare("es", defaults: defaults, assets: installed)
         for _ in 0..<200 where !superseded.withLock({ $0 }) || prep.preparingLanguage != nil {

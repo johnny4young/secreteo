@@ -112,7 +112,8 @@ extension DictationFeature {
     ) async throws -> LiveTranscriptionRuntime {
         if purpose.selectedEngine(in: defaults) == .appleSpeech {
             let language = languageOverride ?? purpose.language(in: defaults)
-            let engine = try await SpeechAnalyzerLiveEngine.acquireInstalled(language: language)
+            let engine = try await SpeechAnalyzerLiveEngine.acquireInstalled(
+                language: language, prefersVocabulary: defaults.bool(forKey: LiveSpeechSelection.appleVocabularyKey))
             return LiveTranscriptionRuntime(engine: engine, lane: .appleSpeech) {}
         }
         let engine = try await warmEngine.acquire()

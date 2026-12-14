@@ -19,6 +19,13 @@ public enum SpeechAnalyzerLiveReadiness: Equatable, Error, Sendable {
         return language
     }
 
+    /// A bare language lets the system pick any region, such as en_AU on a Mac set to en_US.
+    static func requestedLocale(language: String, current: Locale = .current) -> Locale {
+        guard current.language.languageCode?.identifier == language, let region = current.region
+        else { return Locale(identifier: language) }
+        return Locale(identifier: "\(language)_\(region.identifier)")
+    }
+
     static func resolve(
         requested: String?,
         available: Bool,
@@ -53,13 +60,25 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
 
     /// Read-only capability probe. It never calls AssetInventory or starts a
     /// download; the app runs it in a bundle with Speech authorization.
-    public static func readiness(language: String?) async throws -> SpeechAnalyzerLiveReadiness {
+    /// With `includesVocabulary`, a missing vocabulary model also counts as a needed download.
+    public static func readiness(
+        language: String?, includesVocabulary: Bool
+    ) async throws -> SpeechAnalyzerLiveReadiness {
+        let state = try await readiness(language: language)
+        guard includesVocabulary, case .ready(let localeID) = state,
+              case .needsDownload(let locale) = await SpeechAnalyzerVocabularyModel
+                  .current(for: Locale(identifier: localeID))
+        else { return state }
+        return .needsDownload(locale.identifier)
+    }
+
+    static func readiness(language: String?) async throws -> SpeechAnalyzerLiveReadiness {
         guard let language = SpeechAnalyzerLiveReadiness.admittedLanguage(language) else {
             return .languageRequired
         }
         guard SpeechTranscriber.isAvailable else { return .unavailable }
         try Task.checkCancellation()
-        let requested = Locale(identifier: language)
+        let requested = SpeechAnalyzerLiveReadiness.requestedLocale(language: language)
         let supported = await SpeechTranscriber.supportedLocale(equivalentTo: requested)
         try Task.checkCancellation()
         let installed = await SpeechTranscriber.installedLocales
@@ -74,15 +93,23 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
     /// The serving constructor never prepares assets implicitly. A caller
     /// may offer the explicit Settings preparation action after this typed
     /// readiness failure, but must not start capture as if Apple Speech worked.
-    public static func acquireInstalled(language: String?) async throws -> Self {
+    /// A missing vocabulary model never blocks dictation: the session runs without the bias.
+    public static func acquireInstalled(
+        language: String?, prefersVocabulary: Bool = false
+    ) async throws -> Self {
         let state = try await readiness(language: language)
         guard case .ready(let localeID) = state else { throw state }
-        return Self(installedLocale: Locale(identifier: localeID))
+        let locale = Locale(identifier: localeID)
+        guard prefersVocabulary,
+              case .installed(let vocabularyLocale) = await SpeechAnalyzerVocabularyModel.current(for: locale)
+        else { return Self(installedLocale: locale) }
+        return Self(installedLocale: locale, vocabularyLocale: vocabularyLocale)
     }
 
-    init(installedLocale locale: Locale) {
+    init(installedLocale locale: Locale, vocabularyLocale: Locale? = nil) {
         self.init(locale: locale) { audio, hints in
-            SpeechAnalyzerEngine().transcribe(audio, hints: hints, locale: locale)
+            SpeechAnalyzerEngine().transcribe(
+                audio, hints: hints, locale: locale, vocabularyLocale: vocabularyLocale)
         }
     }
 

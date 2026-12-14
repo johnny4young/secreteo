@@ -167,4 +167,12 @@ struct DictationVocabularyNormalizerTests {
             accentCorrections: [DictationReplacement(trigger: "no JS", replacement: "Node.js")])
         #expect(accentOutcome == .polished("Vamos a usar Node.js hoy."))
     }
+
+    @Test
+    func recognitionTermsAreDistinctAndWithinTheLimit() {
+        let many = (1...120).map { "term\($0)" }.joined(separator: ", ")
+        let terms = DictationVocabularyNormalizer.recognitionTerms("Grafana, grafana, " + many)
+        #expect(terms.count == 100)
+        #expect(terms.prefix(2) == ["Grafana", "term1"])
+    }
 }

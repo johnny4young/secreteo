@@ -148,7 +148,7 @@ struct DictationSessionDependencies {
     func transcriptionHints(language: String?) -> TranscriptionHints {
         TranscriptionHints(
             language: language,
-            vocabulary: DictationVocabularyNormalizer.parse(
+            vocabulary: DictationVocabularyNormalizer.recognitionTerms(
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             meetingID: MeetingID(),
             allowedLanguages: LiveSpeechSelection.dictationLanguages)
