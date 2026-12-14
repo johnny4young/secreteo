@@ -78,6 +78,7 @@ enum SpeechAnalyzerAudioFeed {
         _ audio: AsyncStream<AudioChunk>,
         convert: (AudioChunk) -> Converted?,
         yield: (Converted) -> Void,
+        endInput: () -> Void,
         finalize: () async throws -> Void,
         abort: () async -> Void
     ) async -> SpeechAnalyzerAudioFeedOutcome {
@@ -91,6 +92,8 @@ enum SpeechAnalyzerAudioFeed {
             yield(converted)
         }
         guard !Task.isCancelled else { return .cancelled }
+        // The analyzer's finish waits for its input sequence to end.
+        endInput()
         do {
             try await finalize()
             return .completed
@@ -277,6 +280,7 @@ public struct SpeechAnalyzerEngine: Sendable {
                 pcmBuffer(from: chunk, to: format, converter: &converter)
             },
             yield: { buffer in continuation.yield(AnalyzerInput(buffer: buffer)) },
+            endInput: { continuation.finish() },
             finalize: {
                 // The result stream resumes from this same analyzer finish.
                 try await analyzer.finalizeAndFinishThroughEndOfInput()
