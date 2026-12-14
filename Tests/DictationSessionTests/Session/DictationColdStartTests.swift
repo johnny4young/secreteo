@@ -96,6 +96,21 @@ final class DictationColdStartTests: XCTestCase {
         XCTAssertTrue(delivered)
     }
 
+    func testAMicrophoneLostDuringTheLoadIsNotBlamedOnTheModel() async {
+        let cold = ColdHarness(text: "Never inserted")
+        defer { cold.harness.controller.cancel() }
+        cold.harness.controller.toggle(using: cold.dependencies)
+        let listening = await eventually { cold.harness.controller.phase == .listening }
+        XCTAssertTrue(listening)
+        XCTAssertTrue(cold.harness.controller.isLoadingModel)
+        await cold.harness.microphone.signalFailure(.routeUnavailable)
+        let failed = await eventually {
+            cold.harness.controller.phase == .failed(DictationMicrophoneReadiness.Failure.interrupted.message)
+        }
+        XCTAssertTrue(failed)
+        cold.gate.release()
+    }
+
     func testBacklogLimitBoundsAudioHeldForTheModel() async {
         let limit = Int(DictationRelayPolicy.backlogLimit)
         for (pendingSeconds, delivers) in [(limit - 2, true), (limit + 1, false)] {

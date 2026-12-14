@@ -52,6 +52,7 @@ Dictation on, Secreteo the owner: if the menu offers Use Secreteo for Dictation,
 | Revoke Accessibility in System Settings while Secreteo runs, then dictate | Secreteo says what is missing; granting it again works without a relaunch | Permissions revoked |
 | Dictate into TextEdit with the panel, then with the compact indicator | Each appears next to the caret, not at a screen corner | Panel, compact indicator and waveform |
 | Unplug a USB microphone mid-dictation | The words so far stay in the panel to copy | Microphone capture, G10 |
+| With the [timing log](specs/dictation-timing-log.md) on, switch to a Bluetooth headset mid-dictation, five times | Dictation continues, and `audio.restartRetries` stays well under 8 | Microphone capture |
 | Open the menu from another app and choose Dictate | Focus returns to that app and the words land there | G11 |
 
 ## 5. Ownership

@@ -50,4 +50,12 @@ struct DictationDictionaryTermsTests {
         #expect(DictationTextRules.learning("FRIDAY", as: "Monday", into: [rule("friday", "Monday")]) == nil)
         #expect(DictationTextRules.learning("friday", as: "Friday", into: []) != nil)
     }
+
+    @Test
+    func aFullRuleListLearnsNothingNewButStillCorrectsARule() {
+        let full = (1...500).map { DictationReplacement(trigger: "heard \($0)", replacement: "typed \($0)") }
+        #expect(DictationTextRules.learning("brand new", as: "Brand", into: full) == nil)
+        #expect(DictationTextRules.learning("heard 7", as: "Seven", into: full)?.count == 500)
+        #expect(DictationTextRules.learning("brand new", as: "Brand", into: Array(full.dropLast()))?.count == 500)
+    }
 }

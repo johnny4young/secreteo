@@ -37,10 +37,11 @@ enum DictationToolbox {
         Secreteo is a read-only window into the user's saved dictations on this Mac. \
         Nothing here can create, change or delete them, and nothing leaves the machine. \
         `list_dictations`, `search_dictations`, and `get_dictation` read them only while \
-        the user allows it in Secreteo; their responses open with a content-free \
-        `secreteo-dictations/1` header. In `search_dictations`, `by_meaning=<n>` counts the \
-        matches found by meaning rather than by the words, and each of them is marked \
-        `matched by meaning`.
+        the user allows it in Secreteo. Answers are JSON, or on older protocol versions text \
+        under a `secreteo-dictations/1` header with the names in parentheses. `nextOffset` \
+        (`next_offset=`) is the offset of the next page. In `search_dictations`, `byMeaning` \
+        (`by_meaning=`) counts the matches found by meaning rather than by the words, and each \
+        of them is marked `matchedByMeaning` (`matched by meaning`).
         """
     static let notAllowed = """
         Dictation history is not shared with agents. The user can turn on \
@@ -74,7 +75,7 @@ enum DictationToolbox {
         MCPTool.structured(
             name: "list_dictations",
             title: "List Dictations",
-            description: "The user's saved dictations, newest first, with where each went and whether it reached its app. Paginated; the header says how to continue.",
+            description: "The user's saved dictations, newest first, with where each went and whether it reached its app. Paginated; the answer gives the next offset.",
             inputSchema: """
                 {"type":"object","properties":{"offset":{"type":"integer","description":"Dictations to skip (default 0)"},"limit":{"type":"integer","description":"Max dictations to return (default 20, max 100)"}}}
                 """,
@@ -86,7 +87,8 @@ enum DictationToolbox {
                 let read = try await reader.page(.all, args.offset ?? 0, limit)
                 return MCPToolResult(
                     text: render(read),
-                    structuredContentJSON: try encodeStructured(structuredList(read)))
+                    structuredContentJSON: try encodeStructured(structuredList(read)),
+                    notice: notice(read))
             })
     }
 
@@ -109,7 +111,8 @@ enum DictationToolbox {
                 let read = try await reader.search(filter, args.offset ?? 0, limit)
                 return MCPToolResult(
                     text: render(read),
-                    structuredContentJSON: try encodeStructured(structuredSearch(read)))
+                    structuredContentJSON: try encodeStructured(structuredSearch(read)),
+                    notice: notice(read))
             })
     }
 
@@ -138,7 +141,8 @@ enum DictationToolbox {
                 }
                 return MCPToolResult(
                     text: text,
-                    structuredContentJSON: try encodeStructured(structuredGet(read, id: uuid.uuidString)))
+                    structuredContentJSON: try encodeStructured(structuredGet(read, id: uuid.uuidString)),
+                    notice: notice(read))
             })
     }
     // swiftlint:enable line_length
@@ -232,7 +236,13 @@ enum DictationToolbox {
     // MARK: - Structured payloads
 
     private static func encodeStructured<Payload: Encodable>(_ payload: Payload) throws -> Data {
-        try JSONEncoder().encode(payload)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(payload)
+    }
+
+    private static func notice<Value>(_ read: DictationAgentRead<Value>) -> String? {
+        if case .notAllowed = read { notAllowed } else { nil }
     }
 
     private static func structuredList(_ read: DictationAgentRead<DictationRecordPage>) -> StructuredListPayload {

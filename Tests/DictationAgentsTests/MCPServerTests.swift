@@ -188,6 +188,8 @@ final class MCPServerTests: XCTestCase {
         XCTAssertNotNil(modernTools?.first?["outputSchema"])
         let modernCall = (await send(#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hi"}}}"#, to: server))?["result"] as? [String: Any]
         XCTAssertEqual((modernCall?["structuredContent"] as? [String: Any])?["echoed"] as? String, "hi")
+        XCTAssertEqual((modernCall?["content"] as? [[String: String]])?.map { $0["text"] }, [#"{"echoed":"hi"}"#])
+        XCTAssertEqual((legacyCall?["content"] as? [[String: String]])?.map { $0["text"] }, ["echo: hi"])
 
         // A tool declaring outputSchema that fails to return structuredContent surfaces isError on >= 2025-06-18.
         let brokenCall = (await send(#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"broken_structured","arguments":{}}}"#, to: server))?["result"] as? [String: Any]

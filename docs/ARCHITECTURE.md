@@ -81,7 +81,7 @@ Both readers use Accessibility only, and only when the user opted in.
 | Reader | Reads | Limits |
 |---|---|---|
 | `DictationScreenVocabularyReader` | Up to 24 terms from the active window, held in RAM for that session only ([CTC spike](spikes/ctc-vocabulary-boosting.md)) | Up to 100 nodes, off the main thread; skips secure fields and editable bodies |
-| `DictationBrowserURLReader` | The active browser tab's hostname, from `AXWebArea`'s `AXURL` | 400 nodes and 40 hops, off the main thread beside capture; delivery waits at most 75 ms for it; no Apple Events permission; runs only when the application has saved domain profiles |
+| `DictationBrowserURLReader` | The active browser tab's hostname, from `AXWebArea`'s `AXURL` | 200 ancestors, then 400 nodes and 40 levels, off the main thread beside capture; delivery waits at most 75 ms for it; no Apple Events permission; runs only when the application has saved domain profiles |
 
 `DictationKit` holds the pure halves: `DictationScreenVocabulary`, and `DictationBrowserDomain` for hostname normalization and specificity matching.
 
