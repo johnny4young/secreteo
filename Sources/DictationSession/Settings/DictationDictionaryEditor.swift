@@ -40,7 +40,7 @@ struct DictationDictionaryEditor: View {
                         .frame(minWidth: 112, maxWidth: 138)
                         .focused($focusedField, equals: .replacement)
                         .onSubmit {
-                            guard !parsedTriggers.isEmpty, !trimmedReplacement.isEmpty else { return }
+                            guard canAdd else { return }
                             add()
                             focusedField = .trigger
                         }
@@ -53,9 +53,14 @@ struct DictationDictionaryEditor: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 3)
-                    .disabled(parsedTriggers.isEmpty || trimmedReplacement.isEmpty)
+                    .disabled(!canAdd)
                     .accessibilityLabel(L10n.text("Add Replacement"))
                     .accessibilityIdentifier("settings-dictation-dict-add")
+                }
+                if rules.count >= DictationDictionaryBackup.maximumReplacements {
+                    DictionaryLimitLabel(
+                        count: rules.count, limit: DictationDictionaryBackup.maximumReplacements,
+                        identifier: "settings-dictation-dict-limit")
                 }
                 // Replacements group the heard forms, and each heard form is
                 // unique, so both are stable identities across deletes.
@@ -148,9 +153,18 @@ struct DictationDictionaryEditor: View {
         newReplacement.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var updatedRules: [DictationReplacement] {
+        DictationTextRules.adding(heardInput: newTrigger, as: trimmedReplacement, into: rules)
+    }
+
+    private var canAdd: Bool {
+        !parsedTriggers.isEmpty && !trimmedReplacement.isEmpty
+            && DictationTextRules.fits(updatedRules.count, replacing: rules.count)
+    }
+
     private func add() {
-        guard !parsedTriggers.isEmpty, !trimmedReplacement.isEmpty else { return }
-        persist(DictationTextRules.adding(heardInput: newTrigger, as: trimmedReplacement, into: rules))
+        guard canAdd else { return }
+        persist(updatedRules)
         newTrigger = ""
         newReplacement = ""
     }

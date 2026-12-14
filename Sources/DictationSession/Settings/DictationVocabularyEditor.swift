@@ -32,8 +32,13 @@ struct DictationVocabularyEditor: View {
                 TextField("Add Term", text: $newTerm)
                     .onSubmit(add)
                     .accessibilityIdentifier("settings-dictation-vocabulary-field")
+                if terms.count >= DictationDictionaryBackup.maximumVocabularyTerms {
+                    DictionaryLimitLabel(
+                        count: terms.count, limit: DictationDictionaryBackup.maximumVocabularyTerms,
+                        identifier: "settings-dictation-vocabulary-limit")
+                }
                 Button("Add", action: add)
-                    .disabled(trimmedTerm.isEmpty)
+                    .disabled(trimmedTerm.isEmpty || !Self.canAdd(newTerm, to: stored))
                     .accessibilityIdentifier("settings-dictation-vocabulary-add")
             }
         }
@@ -44,9 +49,17 @@ struct DictationVocabularyEditor: View {
     }
 
     private func add() {
+        guard Self.canAdd(newTerm, to: stored) else { return }
         let updated = Self.merging(newTerm, into: stored)
         if updated != stored { stored = updated }
         newTerm = ""
+    }
+
+    /// Recognition reads only the first terms up to the limit, so more would be silently ignored.
+    static func canAdd(_ input: String, to stored: String) -> Bool {
+        let current = DictationVocabularyNormalizer.parse(merging("", into: stored)).count
+        let updated = DictationVocabularyNormalizer.parse(merging(input, into: stored)).count
+        return updated <= max(DictationDictionaryBackup.maximumVocabularyTerms, current)
     }
 
     /// Parses comma/newline-separated terms, updating casing of existing entries in place.
@@ -70,5 +83,20 @@ struct DictationVocabularyEditor: View {
             }
         }
         return result.joined(separator: ", ")
+    }
+}
+
+/// How full a capped list is, shown only once it is.
+struct DictionaryLimitLabel: View {
+    let count: Int
+    let limit: Int
+    let identifier: String
+
+    var body: some View {
+        Text(L10n.format("%d of %d", count, limit))
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier(identifier)
     }
 }

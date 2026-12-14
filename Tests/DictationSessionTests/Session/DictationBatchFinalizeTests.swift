@@ -131,23 +131,23 @@ final class DictationBatchFinalizeTests: XCTestCase {
     }
 
     func testBatchPassTimeNeverCountsAsSpokenTime() async throws {
-        let batchStarted = Mutex(false)
         let releaseBatch = PreparationGate()
         let samples = Mutex<[DictationStatsSample]>([])
         let fixture = BatchFinalizeFixture(
             batchResult: .success("Settled words"),
-            onBatch: { _ in batchStarted.withLock { $0 = true } },
+            onBatch: { _ in },
             waitBeforeBatch: { await releaseBatch.wait() })
         defer { fixture.cancel() }
         fixture.start(speechDetected: true, recordStats: { sample in samples.withLock { $0.append(sample) } })
         try await fixture.waitForEngine()
+        try await fixture.waitUntil { fixture.harness.controller.phase == .listening }
         await fixture.harness.microphone.holdStop { [weak fixture] in
             try? await fixture?.waitUntil { fixture?.inputEnded == true }
             fixture?.continuation.finish()
         }
         fixture.harness.now = fixture.harness.now.addingTimeInterval(1)
         fixture.harness.controller.toggle(using: fixture.harness.dependencies)
-        try await fixture.waitUntil { batchStarted.withLock { $0 } }
+        try await fixture.waitUntil { releaseBatch.started }
         fixture.harness.now = fixture.harness.now.addingTimeInterval(30)
         releaseBatch.release()
         try await fixture.waitUntil { samples.withLock { !$0.isEmpty } }
@@ -496,12 +496,14 @@ private final class BatchFinalizeFixture {
         continuation.finish()
     }
 
-    fileprivate func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+    fileprivate func waitUntil(
+        _ condition: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(2))
         }
-        _ = try XCTUnwrap(condition() ? true : nil)
+        _ = try XCTUnwrap(condition() ? true : nil, file: file, line: line)
     }
 }
 

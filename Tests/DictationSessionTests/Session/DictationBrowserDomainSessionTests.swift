@@ -143,6 +143,20 @@ struct DictationBrowserDomainSessionTests {
     }
 
     @Test
+    func aDeeplyNestedFieldKeepsItsOwnPagesRuleInSplitView() {
+        typealias Node = DictationBrowserURLReader.SyntheticNode
+        let window = Node(role: "AXWindow")
+        let left = Node(role: "AXWebArea", urlString: "https://example.org", parent: window)
+        let right = Node(role: "AXWebArea", urlString: "https://github.com/org/repo", parent: window)
+        window.children = [left, right]
+        let field = (0..<120).reduce(right) { parent, _ in Node(role: "AXGroup", parent: parent) }
+        let inspector = DictationBrowserURLReader.Inspector<Node>(
+            role: \.role, urlString: \.urlString, parent: \.parent, children: \.children)
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: field, window: { window }, inspector: inspector) == "github.com")
+    }
+
+    @Test
     func anUnhostedFocusedPageDoesNotTakeTheOtherSplitPanesRule() {
         let syntheticInspector = DictationBrowserURLReader.Inspector<DictationBrowserURLReader.SyntheticNode>(
             role: \.role, urlString: \.urlString, parent: \.parent, children: \.children)

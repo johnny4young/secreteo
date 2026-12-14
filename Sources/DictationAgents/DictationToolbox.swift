@@ -86,7 +86,8 @@ enum DictationToolbox {
                 let read = try await reader.page(.all, args.offset ?? 0, limit)
                 return MCPToolResult(
                     text: render(read),
-                    structuredContentJSON: try encodeStructured(structuredList(read)))
+                    structuredContentJSON: try encodeStructured(structuredList(read)),
+                    notice: notice(read))
             })
     }
 
@@ -109,7 +110,8 @@ enum DictationToolbox {
                 let read = try await reader.search(filter, args.offset ?? 0, limit)
                 return MCPToolResult(
                     text: render(read),
-                    structuredContentJSON: try encodeStructured(structuredSearch(read)))
+                    structuredContentJSON: try encodeStructured(structuredSearch(read)),
+                    notice: notice(read))
             })
     }
 
@@ -138,7 +140,8 @@ enum DictationToolbox {
                 }
                 return MCPToolResult(
                     text: text,
-                    structuredContentJSON: try encodeStructured(structuredGet(read, id: uuid.uuidString)))
+                    structuredContentJSON: try encodeStructured(structuredGet(read, id: uuid.uuidString)),
+                    notice: notice(read))
             })
     }
     // swiftlint:enable line_length
@@ -232,7 +235,13 @@ enum DictationToolbox {
     // MARK: - Structured payloads
 
     private static func encodeStructured<Payload: Encodable>(_ payload: Payload) throws -> Data {
-        try JSONEncoder().encode(payload)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(payload)
+    }
+
+    private static func notice<Value>(_ read: DictationAgentRead<Value>) -> String? {
+        if case .notAllowed = read { notAllowed } else { nil }
     }
 
     private static func structuredList(_ read: DictationAgentRead<DictationRecordPage>) -> StructuredListPayload {

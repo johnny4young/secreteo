@@ -81,7 +81,7 @@ Shortcuts and the MCP server find by meaning only dictations the app has already
 
 These are ported, and tests cover their logic. None has been checked on a real Mac. [D29](DECISIONS.md#d29-manual-gates-do-not-block-a-release-yet) keeps that check optional until Secreteo has customers, and the [runbook](RUNBOOK.md) has the steps.
 
-- Microphone capture: engine start and route changes on a real device.
+- Microphone capture: engine start and route changes on a real device. The recovery limits, 8 retries within 5 s, are estimates: no slow Bluetooth headset has been timed against them.
 - The global shortcut, pressed in another app.
 - Push to talk with Fn, a modifier or a mouse button, held in another app.
 - Selection Rewrite on a real selection in another app.
