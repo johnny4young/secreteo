@@ -53,6 +53,8 @@ final class AppleSpeechAssetPreparation {
     @ObservationIgnored private var generation = 0
     /// Only drops an older readiness read.
     @ObservationIgnored private var refreshToken = 0
+    /// Equal to `refreshToken` while `missingLanguages` reflects the latest refresh.
+    @ObservationIgnored private var appliedToken = 0
     @ObservationIgnored private var installTask: Task<Void, Never>?
 
     /// Global concrete language first, followed by any other concrete language used in an Application Profile.
@@ -102,6 +104,7 @@ final class AppleSpeechAssetPreparation {
         }
         guard !Task.isCancelled, token == refreshToken else { return false }
         missingLanguages = missing
+        appliedToken = token
         if let failedLanguage, !missing.contains(failedLanguage) {
             self.failedLanguage = nil
         }
@@ -125,17 +128,19 @@ final class AppleSpeechAssetPreparation {
             }
             guard let self, self.generation == current, !Task.isCancelled else { return }
             // Stay locked until readiness is re-read, so the stale row cannot start a second install.
-            let applied = await self.refresh(defaults: defaults, assets: assets)
+            await self.refresh(defaults: defaults, assets: assets)
             guard self.generation == current else { return }
             self.preparingLanguage = nil
             self.installTask = nil
             // Asking for vocabulary during the install leaves a model missing that nobody tried to get.
             let asksForTheSame = Self.includesVocabulary(in: defaults) == includesVocabulary
             let isMissing = self.missingLanguages.contains(language)
-            if applied, isMissing, installFailed || asksForTheSame {
+            // A newer refresh may have replaced this one, and may or may not be done.
+            let isCurrent = self.appliedToken == self.refreshToken
+            if isCurrent, isMissing, installFailed || asksForTheSame {
                 self.failedLanguage = language
-            } else if installFailed, !applied, Self.requiredLanguages(in: defaults).contains(language) {
-                // A newer refresh is still reading, and drops this if the language turns out ready.
+            } else if installFailed, !isCurrent, Self.requiredLanguages(in: defaults).contains(language) {
+                // The refresh still reading drops this if the language turns out ready.
                 self.failedLanguage = language
             }
         }

@@ -114,6 +114,36 @@ struct Band5ReadinessAndRecoveryTests {
     }
 
     @Test
+    func aFailureOutlivedByANewerRefreshIsNotShown() async throws {
+        let suite = ScratchDefaults("Band5VocabularyStaleFailure")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set("en", forKey: DictationController.languageKey)
+        defaults.set(true, forKey: LiveSpeechSelection.appleVocabularyKey)
+        let reading = Mutex(false)
+        let released = Mutex(false)
+        let prep = AppleSpeechAssetPreparation()
+        let assets = AppleSpeechAssets(
+            readiness: { language, includesVocabulary in
+                guard includesVocabulary else { return .ready(language) }
+                reading.withLock { $0 = true }
+                while !released.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+                return .needsDownload(language)
+            },
+            install: { _, _ in throw StubError.failed })
+        prep.prepare("en", defaults: defaults, assets: assets)
+        #expect(await TestPolling.until { reading.withLock { $0 } })
+
+        defaults.set(false, forKey: LiveSpeechSelection.appleVocabularyKey)
+        await prep.refresh(defaults: defaults, assets: assets)
+        released.withLock { $0 = true }
+
+        #expect(await TestPolling.until { prep.preparingLanguage == nil })
+        #expect(prep.missingLanguages.isEmpty)
+        #expect(prep.failedLanguage == nil)
+    }
+
+    @Test
     func askingForVocabularyDuringAnInstallIsNotReportedAsAFailure() async throws {
         let suite = ScratchDefaults("Band5VocabularyMidInstall")
         defer { suite.remove() }

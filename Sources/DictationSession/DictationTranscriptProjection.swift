@@ -42,6 +42,10 @@ struct DictationTranscriptProjection {
                 volatilePreview = nil
             }
         }
+        var segment = segment
+        if segment.liveUpdateMode == .rangeRevision {
+            segment.text = closingLastRow(with: segment.text)
+        }
         guard let invalidated = coalescer.apply(segment, to: &captions) else { return false }
         let nextClosedCount = max(0, captions.count - 1)
         if invalidated < closedCount || nextClosedCount < closedCount {
@@ -58,5 +62,15 @@ struct DictationTranscriptProjection {
         }
         closedCount = nextClosedCount
         return true
+    }
+
+    /// Apple's vocabulary model opens a final with the punctuation that closes the previous one.
+    /// It belongs to the open row even when that row is full or a pause came between.
+    private mutating func closingLastRow(with text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let closing = DictationAssembler.leadingClosure(of: trimmed)
+        guard !closing.isEmpty, let last = captions.last?.text.last else { return text }
+        if last.isLetter || last.isNumber { captions[captions.count - 1].text += closing }
+        return String(trimmed.dropFirst(closing.count))
     }
 }

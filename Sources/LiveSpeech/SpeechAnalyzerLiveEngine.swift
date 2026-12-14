@@ -208,7 +208,9 @@ struct SpeechAnalyzerFinalResultGate {
             // than append to it. Keep only its still-unconfirmed coverage.
             pending.removeAll { $0.range.lowerBound == segment.startTime }
             let range = segment.startTime..<segment.endTime
-            pending.append(Pending(range: range, words: Self.words(in: segment.text), uncovered: [range]))
+            let words = Self.words(in: segment.text)
+            // Late punctuation has no words a final could still lose.
+            if !words.isEmpty { pending.append(Pending(range: range, words: words, uncovered: [range])) }
             return true
         }
         guard lastEnd.map({ segment.startTime >= $0 }) ?? true else {
@@ -223,6 +225,10 @@ struct SpeechAnalyzerFinalResultGate {
             item.uncovered = item.uncovered.flatMap { Self.subtract(final, from: $0) }
             let overlap = min(final.upperBound, item.range.upperBound)
                 - max(final.lowerBound, item.range.lowerBound)
+            // `DictationTranscriber` stretches a short final far into the silence after it.
+            if overlap > 0, final.lowerBound >= item.range.lowerBound, item.finalWords + words == item.words {
+                return nil
+            }
             // A final that only grazes the range speaks for its neighbour.
             if overlap > 0, overlap * 2 >= final.upperBound - final.lowerBound {
                 item.finalWords += words
