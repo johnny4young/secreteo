@@ -38,7 +38,7 @@ extension DictationController {
 
     func selectTextMode(_ mode: DictationTextMode) {
         guard canChangeTextMode else { return }
-        textPolicyManuallyChosen = true
+        textModeManuallyChosen = true
         textPolicy.mode = mode
         if mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
             beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
@@ -50,7 +50,7 @@ extension DictationController {
 
     func selectTranslationTarget(_ target: DictationTranslationTarget) {
         guard canChangeTextMode else { return }
-        textPolicyManuallyChosen = true
+        translationManuallyChosen = true
         textPolicy.translationTarget = target
     }
 
@@ -59,7 +59,7 @@ extension DictationController {
 
     func selectTextChoice(_ choice: DictationTextChoice) {
         guard canChangeTextMode else { return }
-        textPolicyManuallyChosen = true
+        textModeManuallyChosen = true
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
         if choice.mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
@@ -266,7 +266,9 @@ extension DictationController {
 
     func resetPolicyForNewSession() {
         textPolicySealed = false
-        textPolicyManuallyChosen = false
+        textModeManuallyChosen = false
+        translationManuallyChosen = false
+        recognizerLanguageBound = false
     }
 
     func beginSessionReaders(
@@ -296,7 +298,7 @@ extension DictationController {
             self.browserDomainTask = nil
             self.browserDomainWatcher = nil
             guard let host else { return }
-            self.applyResolvedBrowserDomain(host, sessionID: sessionID, dependencies: dependencies)
+            self.applyResolvedBrowserDomain(host, sessionID: sessionID, atDelivery: false, dependencies: dependencies)
         }
     }
 
@@ -307,7 +309,17 @@ extension DictationController {
         browserDomainTask = nil
     }
 
-    func settleBrowserDomain(sessionID: UUID, dependencies: DictationSessionDependencies) async {
+    func settleBrowserLanguage(sessionID: UUID, dependencies: DictationSessionDependencies) async {
+        guard browserDomainTask != nil,
+              DictationTextPreferences.domainProfilesSetLanguage(
+                  in: dependencies.defaults, for: destination?.bundleIdentifier) else { return }
+        await settleBrowserDomain(sessionID: sessionID, dependencies: dependencies, atDelivery: false)
+    }
+
+    func settleBrowserDomain(
+        sessionID: UUID, dependencies: DictationSessionDependencies,
+        atDelivery: Bool = true
+    ) async {
         guard let task = browserDomainTask else { return }
         browserDomainWatcher?.cancel()
         browserDomainWatcher = nil
@@ -316,18 +328,14 @@ extension DictationController {
         }
         let host = (await DictationBoundedRace.awaitValue(task, budget: browserDomainAwaitBudget)).flatMap { $0 }
         guard !Task.isCancelled, activeSessionID == sessionID, let host else { return }
-        applyResolvedBrowserDomain(host, sessionID: sessionID, dependencies: dependencies, ignoreSeal: true)
+        applyResolvedBrowserDomain(host, sessionID: sessionID, atDelivery: atDelivery, dependencies: dependencies)
     }
 
     private func applyResolvedBrowserDomain(
-        _ host: String,
-        sessionID: UUID,
-        dependencies: DictationSessionDependencies,
-        ignoreSeal: Bool = false
+        _ host: String, sessionID: UUID, atDelivery: Bool,
+        dependencies: DictationSessionDependencies
     ) {
-        guard activeSessionID == sessionID,
-              ignoreSeal || !textPolicySealed,
-              var current = destination else { return }
+        guard activeSessionID == sessionID, !textPolicySealed, var current = destination else { return }
         current.activeDomain = host
         current.applyResolvedDomain(host)
         destination = current
@@ -335,15 +343,19 @@ extension DictationController {
         let existingLanguage = textPolicy.languageOverride
         var updated = Self.textPolicy(for: dependencies, destination: current)
         updated.ephemeralVocabulary = existingEphemeral
-        // Keep languageOverride aligned with the sessionLanguage already bound to the running recognizer.
-        updated.languageOverride = existingLanguage
-        if textPolicyManuallyChosen {
+        if recognizerLanguageBound {
+            updated.languageOverride = existingLanguage
+        } else {
+            sessionLanguage = dependencies.resolvedLanguage(languageOverride: updated.languageOverride)
+        }
+        if textModeManuallyChosen {
             updated.mode = textPolicy.mode
             updated.recipeID = textPolicy.recipeID
-            updated.translationTarget = textPolicy.translationTarget
         }
+        if translationManuallyChosen { updated.translationTarget = textPolicy.translationTarget }
         textPolicy = updated
-        if updated.mode.appliesCleanRules, screenVocabularyTask == nil {
+        // At delivery a fresh read would only add its own wait to the domain's.
+        if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil {
             beginScreenVocabularyRead(dependencies: dependencies, processID: current.processID)
         }
     }

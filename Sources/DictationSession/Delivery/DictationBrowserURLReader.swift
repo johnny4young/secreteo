@@ -67,12 +67,6 @@ enum DictationBrowserURLReader {
         let children: (Node) -> [Node]
     }
 
-    /// Runs the Accessibility walk off the main actor while forwarding caller cancellation.
-    static func detached(_ walk: @escaping @Sendable () -> String?) async -> String? {
-        let task = Task.detached(priority: .userInitiated, operation: walk)
-        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-    }
-
     @MainActor
     static func startResolution(
         processID: pid_t,

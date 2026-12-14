@@ -324,7 +324,7 @@ struct DictationBrowserDomainSessionTests {
         #expect(timeoutHarness.insertions == ["um keep browser fallback"])
 
         // Case 3: domain resolves AFTER stop is triggered, within deliveryAwaitBudget —
-        // settleBrowserDomain still applies the website rule even though the policy was sealed on stop.
+        // settleBrowserDomain still applies the website rule before the policy is sealed.
         let lateGate = PreparationGate()
         let lateHarness = DictationControllerHarness(text: "um check the fetchData flag")
         defer { lateHarness.controller.cancel() }
@@ -396,6 +396,145 @@ struct DictationBrowserDomainSessionTests {
         manualHarness.controller.toggle(using: manualDeps)
         try await eventually { manualHarness.insertions.count == 1 }
         #expect(manualHarness.insertions == ["check the fetchData flag"])
+    }
+
+    @Test
+    func aWebsiteRulesLanguageReachesTheRecognizerWithoutHoldingTheMicrophone() async throws {
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", mode: .literal, language: .spanish),
+            DictationApplicationTextProfile(
+                bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .literal, language: .english)
+        ], in: harness.defaults, temporary: true)
+        let gate = PreparationGate()
+        var acquired: [String?] = []
+        var deps = harness.dependencies
+        let acquire = deps.acquireRuntime
+        deps.acquireRuntimeForLanguage = { language in
+            acquired.append(language)
+            return try await acquire()
+        }
+        deps.captureDestination = { [weak harness] in
+            Self.safari(harness, domain: Task {
+                await gate.wait()
+                return "github.com"
+            })
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.microphone != nil }
+        try await eventually { gate.started }
+        #expect(acquired.isEmpty)
+        gate.release()
+        try await eventually { harness.controller.partialText == harness.text }
+        #expect(harness.controller.textPolicy.languageOverride == .english)
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(acquired == ["en"])
+    }
+
+    @Test
+    func choosingOnlyATranslationTargetStillTakesTheWebsitesMode() async throws {
+        let harness = DictationControllerHarness(text: "um check the build")
+        defer { harness.controller.cancel() }
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", mode: .literal),
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .clean)
+        ], in: harness.defaults, temporary: true)
+        let gate = PreparationGate()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            Self.safari(harness, domain: Task {
+                await gate.wait()
+                return "github.com"
+            })
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        harness.controller.selectTranslationTarget(.english)
+        try await eventually { gate.started }
+        gate.release()
+        try await eventually { harness.controller.destination?.activeDomain == "github.com" }
+        #expect(harness.controller.textMode == .clean)
+        #expect(harness.controller.translationTarget == .english)
+    }
+
+    @Test
+    func pasteLastAppliesTheWebsiteRuleBeforeInserting() async throws {
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        try await dictate(harness, harness.dependencies)
+        try await eventually { harness.insertions.count == 1 && !harness.controller.isActive }
+
+        var events: [String] = []
+        var deps = harness.dependencies
+        deps.captureDestination = {
+            var destination = CapturedDictationDestination(
+                name: "Safari", bundleIdentifier: "com.apple.Safari", canRetry: true
+            ) { text in
+                events.append("insert \(text)")
+                return .verified
+            }
+            destination.domainTask = Task {
+                try? await Task.sleep(for: .milliseconds(10))
+                return "github.com"
+            }
+            destination.applyResolvedDomain = { events.append("domain \($0)") }
+            return destination
+        }
+
+        #expect(harness.controller.pasteLastDictation(using: deps))
+        try await eventually { events.count == 2 }
+        #expect(events == ["domain github.com", "insert check the build"])
+    }
+
+    @Test
+    func aHostThatArrivesAtDeliveryStartsNoScreenRead() async throws {
+        let harness = DictationControllerHarness(text: "um check the build")
+        defer { harness.controller.cancel() }
+        harness.controller.browserDomainAwaitBudget = .seconds(1)
+        harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", mode: .literal),
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .clean)
+        ], in: harness.defaults, temporary: true)
+        let gate = PreparationGate()
+        var reads = 0
+        var deps = harness.dependencies
+        deps.readScreenVocabulary = { _ in
+            await MainActor.run { reads += 1 }
+            return []
+        }
+        deps.captureDestination = { [weak harness] in
+            Self.safari(harness, domain: Task {
+                await gate.wait()
+                return "github.com"
+            })
+        }
+
+        try await dictate(harness, deps)
+        // The delivery wait retires the watcher, so from here only it can apply the host.
+        try await eventually { gate.started && harness.controller.browserDomainWatcher == nil }
+        gate.release()
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["check the build"])
+        #expect(reads == 0)
+    }
+
+    private static func safari(
+        _ harness: DictationControllerHarness?, domain: Task<String?, Never>
+    ) -> CapturedDictationDestination {
+        var destination = CapturedDictationDestination(
+            name: "Safari", processID: 4242, bundleIdentifier: "com.apple.Safari", canRetry: true
+        ) { text in
+            harness?.insertions.append(text)
+            return .verified
+        }
+        destination.domainTask = domain
+        return destination
     }
 
     @Test
