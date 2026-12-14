@@ -292,6 +292,66 @@ final class DictationBatchFinalizeTests: XCTestCase {
         XCTAssertEqual(second.harness.insertions, ["Second session live text"])
     }
 
+    func testAStuckPassHoldsBackOnlyLiveSessionsAndOnlyUntilItEndsOrStalls() async throws {
+        let calls = Mutex(0)
+        let stuckFinished = Mutex(false)
+        let releaseBatch = PreparationGate()
+        defer { releaseBatch.release() }
+        let stuck = BatchFinalizeFixture(
+            batchResult: .success("Late batch result"),
+            onBatch: { _ in calls.withLock { $0 += 1 } },
+            waitBeforeBatch: {
+                await releaseBatch.wait()
+                stuckFinished.withLock { $0 = true }
+            })
+        defer { stuck.cancel() }
+        let controller = stuck.harness.controller
+        try await deliverLive("Live fallback text", with: stuck)
+        XCTAssertEqual(stuck.harness.insertions, ["Live fallback text"])
+
+        // Batch-only speech still runs its own pass while the first one is stuck.
+        let batchOnly = BatchFinalizeFixture(batchResult: .success("Sí."), controller: controller) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { batchOnly.cancel() }
+        batchOnly.start(speechDetected: true)
+        try await batchOnly.waitForEngine()
+        try await batchOnly.finish()
+        XCTAssertEqual(batchOnly.harness.insertions, ["Sí."])
+        XCTAssertEqual(calls.withLock { $0 }, 2)
+
+        // Once the stuck pass ends, a live session gets its batch pass again.
+        releaseBatch.release()
+        try await stuck.waitUntil { stuckFinished.withLock { $0 } && controller.batchFinalizationInFlight == nil }
+        let afterRelease = BatchFinalizeFixture(batchResult: .success("Settled words"), controller: controller) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { afterRelease.cancel() }
+        try await deliverLive("Live words", with: afterRelease)
+        XCTAssertEqual(afterRelease.harness.insertions, ["Settled words"])
+
+        // A pass older than the ceiling no longer holds anything back.
+        controller.batchFinalizationInFlight = (UUID(), .now - DictationController.batchFinalizationStallCeiling)
+        let afterStall = BatchFinalizeFixture(batchResult: .success("Settled again"), controller: controller) { _ in
+            calls.withLock { $0 += 1 }
+        }
+        defer { afterStall.cancel() }
+        try await deliverLive("More live words", with: afterStall)
+        XCTAssertEqual(afterStall.harness.insertions, ["Settled again"])
+        XCTAssertEqual(calls.withLock { $0 }, 4)
+    }
+
+    private func deliverLive(_ text: String, with fixture: BatchFinalizeFixture) async throws {
+        fixture.start(speechDetected: true)
+        try await fixture.waitForEngine()
+        await fixture.harness.microphone.send(AudioChunk(
+            channel: .microphone, samples: [Float](repeating: 0.15, count: 7_999),
+            sampleRate: 16_000, timestamp: 0.01))
+        fixture.emit(text, at: 0, isFinal: true)
+        try await fixture.expect(confirmed: "", partial: text)
+        try await fixture.finish()
+    }
+
     func testBoundedRaceEnforcesBudgetAndPropagatesCancellation() async {
         let fast = Task<String, Error> {
             try await Task.sleep(for: .milliseconds(10))

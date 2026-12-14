@@ -250,6 +250,8 @@ extension DictationController {
     }
 
     static let batchFinalizeTimeout: Duration = .milliseconds(1500)
+    /// A pass older than this no longer holds later sessions back, so a hung pass cannot switch batch off.
+    static let batchFinalizationStallCeiling: Duration = .seconds(30)
 
     func deliver(
         sessionID: UUID, dependencies: DictationSessionDependencies, capture: DictationCaptureOwnership,
@@ -289,7 +291,8 @@ extension DictationController {
             finalAudio: finalAudio) else { return }
         if !hasLiveWords { showPanel() }
         if let finalized = await finalizeBatchTranscriptIfAvailable(
-            using: engine, hints: hints, sessionID: sessionID, finalAudio: finalAudio) {
+            using: engine, hints: hints, sessionID: sessionID, finalAudio: finalAudio,
+            mayOverlap: !hasLiveWords) {
             original = finalized
             text = textPolicy.applying(to: original)
             prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
@@ -372,10 +375,13 @@ extension DictationController {
         using engine: any TranscriptionEngine,
         hints: TranscriptionHints,
         sessionID: UUID,
-        finalAudio: DictationFinalAudioBuffer?
+        finalAudio: DictationFinalAudioBuffer?,
+        mayOverlap: Bool
     ) async -> String? {
+        // With no live words the pass is the only text there is, and each pass owns its own decoder.
+        let held = batchFinalizationInFlight.map { $0.since.duration(to: .now) < Self.batchFinalizationStallCeiling }
         guard engine.supportsBatchFinalization,
-              !batchFinalizationInFlight,
+              mayOverlap || held != true,
               activeSessionID == sessionID,
               let samples = finalAudio?.takeSamples()
         else {
@@ -383,11 +389,12 @@ extension DictationController {
             return nil
         }
         // Run off @MainActor and decouple delivery from inference so an uninterruptible pass cannot exceed the budget.
-        batchFinalizationInFlight = true
+        let passID = UUID()
+        batchFinalizationInFlight = (passID, .now)
         let job = Task.detached(priority: .userInitiated) { [weak self] () async throws -> String? in
             defer {
                 Task { @MainActor [weak self] in
-                    self?.batchFinalizationInFlight = false
+                    if self?.batchFinalizationInFlight?.id == passID { self?.batchFinalizationInFlight = nil }
                 }
             }
             return try await engine.transcribeFinalSamples(samples, hints: hints)
