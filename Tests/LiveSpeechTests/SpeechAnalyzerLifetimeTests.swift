@@ -21,11 +21,12 @@ final class SpeechAnalyzerLifetimeTests: XCTestCase {
                 chunk.samples.first == 2 ? nil : Int(chunk.samples[0])
             },
             yield: { evidence.yield($0) },
+            endInput: { evidence.endInput() },
             finalize: { evidence.finalize() },
             abort: { evidence.abort() })
 
         XCTAssertEqual(outcome, .invalidInput)
-        XCTAssertEqual(evidence.snapshot, .init(yielded: [1], finalized: false, aborted: true))
+        XCTAssertEqual(evidence.snapshot, .init(yielded: [1], inputEnded: false, finalized: false, aborted: true))
     }
 
     func testAudioFeederAcceptsEmptyControlChunkAndFinalizesCompleteInput() async {
@@ -41,11 +42,12 @@ final class SpeechAnalyzerLifetimeTests: XCTestCase {
             audio,
             convert: { Int($0.samples[0]) },
             yield: { evidence.yield($0) },
+            endInput: { evidence.endInput() },
             finalize: { evidence.finalize() },
             abort: { evidence.abort() })
 
         XCTAssertEqual(outcome, .completed)
-        XCTAssertEqual(evidence.snapshot, .init(yielded: [1], finalized: true, aborted: false))
+        XCTAssertEqual(evidence.snapshot, .init(yielded: [1], inputEnded: true, finalized: true, aborted: false))
     }
 
     func testConcurrentCancellationCallersAwaitOneCompletedOperation() async {
@@ -148,6 +150,7 @@ final class SpeechAnalyzerLifetimeTests: XCTestCase {
 private final class SpeechAnalyzerFeedEvidence: @unchecked Sendable {
     struct Snapshot: Equatable {
         var yielded: [Int] = []
+        var inputEnded = false
         var finalized = false
         var aborted = false
     }
@@ -157,7 +160,9 @@ private final class SpeechAnalyzerFeedEvidence: @unchecked Sendable {
 
     var snapshot: Snapshot { lock.withLock { value } }
     func yield(_ value: Int) { lock.withLock { self.value.yielded.append(value) } }
-    func finalize() { lock.withLock { value.finalized = true } }
+    func endInput() { lock.withLock { value.inputEnded = true } }
+    /// Counts only after the input ended, as the analyzer's own finish does.
+    func finalize() { lock.withLock { value.finalized = value.inputEnded } }
     func abort() { lock.withLock { value.aborted = true } }
 }
 

@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🍎 **Apple Speech finishes after you stop**: on recent macOS versions a dictation with Apple Speech could stay open after you stopped, and one with a pause or a silent end could fail with “unconfirmed live text”.
 - ⚡ **Faster microphone start in browsers with website rules**: browser domain detection now runs off the main thread in parallel with starting capture, with per-call Accessibility timeouts bounded to the remaining budget so slow pages cannot delay recording.
 - 🔌 **Modernized MCP server**: `secreteo-mcp` now negotiates protocol versions through `2026-07-28`, advertises `readOnlyHint` annotations, titles and output schemas, returns `structuredContent` alongside text results, and responds to `server/discover`.
 - 📚 **Portavoz import merges your dictionary**: importing settings from Portavoz now merges Personal Vocabulary and Text Replacements into Secreteo instead of overwriting existing terms and rules, and shows how many entries will be added or skipped at the limit.
