@@ -1,6 +1,5 @@
 {
   "sourceLanguage" : "en",
-  "version" : "1.0",
   "strings" : {
     "%.1f seconds" : {
       "localizations" : {
@@ -79,6 +78,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%d dictados · ~%d min ahorrados"
+          }
+        }
+      }
+    },
+    "%d dictionary entries skipped at the limit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d dictionary entries skipped at the limit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se omitieron %d entradas del diccionario por el límite."
           }
         }
       }
@@ -223,6 +239,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 dictado · ~%d min ahorrados"
+          }
+        }
+      }
+    },
+    "1 dictionary entry skipped at the limit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 dictionary entry skipped at the limit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se omitió 1 entrada del diccionario por el límite."
           }
         }
       }
@@ -6168,6 +6201,40 @@
         }
       }
     },
+    "Text Replacements (add %d rules)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text Replacements (add %d rules)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazos de texto (agregar %d reglas)"
+          }
+        }
+      }
+    },
+    "Text Replacements (add 1 rule)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text Replacements (add 1 rule)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazos de texto (agregar 1 regla)"
+          }
+        }
+      }
+    },
     "Text mode" : {
       "localizations" : {
         "en" : {
@@ -7080,6 +7147,40 @@
         }
       }
     },
+    "Vocabulary (add %d terms)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulary (add %d terms)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulario (agregar %d términos)"
+          }
+        }
+      }
+    },
+    "Vocabulary (add 1 term)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulary (add 1 term)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulario (agregar 1 término)"
+          }
+        }
+      }
+    },
     "Voice Detection" : {
       "localizations" : {
         "en" : {
@@ -7592,5 +7693,6 @@
         }
       }
     }
-  }
+  },
+  "version" : "1.0"
 }

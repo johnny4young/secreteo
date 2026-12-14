@@ -258,6 +258,31 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(sounds.value as? Int == 1 || sounds.value as? String == "1")
     }
 
+    func testPortavozImportMergesVocabularyAndShowsSkippedAtLimit() throws {
+        let existingTerms = (1...99).map { "Existing\($0)" }.joined(separator: ", ")
+        let app = try launchEnabled(
+            defaults: #""customVocabulary":"\#(existingTerms)""#,
+            arguments: ["-seed-portavoz-vocabulary"])
+        defer { finishUITestApplication(app) }
+        let importRow = app.control(withIdentifier: "settings-portavoz-import")
+        let confirm = app.control(withIdentifier: "settings-portavoz-import-confirm")
+        XCTAssertTrue(app.revealInSettings(importRow, tab: .general))
+
+        importRow.click()
+
+        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
+        let items = app.staticTexts.matching(identifier: "settings-portavoz-import-item")
+        XCTAssertEqual(items.count, 2)
+        let skipped = app.control(withIdentifier: "settings-portavoz-import-skipped")
+        XCTAssertTrue(skipped.waitForExistence(timeout: 5))
+        XCTAssertEqual(renderedText(of: skipped), "3 dictionary entries skipped at the limit.")
+        attachScreenshot(named: "pr-settings-portavoz-import-merge")
+
+        confirm.click()
+
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !importRow.exists }, "Nothing is left to import")
+    }
+
     func testADownloadShowsHowFarItGot() throws {
         let app = try launch("-seed-model-download-held")
         defer { finishUITestApplication(app) }

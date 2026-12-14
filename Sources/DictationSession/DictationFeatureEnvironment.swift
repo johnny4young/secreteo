@@ -49,9 +49,17 @@ struct DictationFeatureEnvironment {
 
     /// A disposable launch reads its fixtures from its arguments.
     static func disposable(arguments: [String], shelf: () -> DictationModels) -> Self {
-        disposable(
+        let seedsPreferences = arguments.contains("-seed-portavoz-preferences")
+        let seedsVocabulary = arguments.contains("-seed-portavoz-vocabulary")
+        return disposable(
             permissionsAreMissing: arguments.contains("-seed-dictation-permissions-missing"),
-            seedsPortavozPreferences: arguments.contains("-seed-portavoz-preferences"),
+            portavozPreferences: {
+                var fixture: [String: Any] = seedsPreferences ? PortavozPreferenceImport.fixture : [:]
+                if seedsVocabulary {
+                    fixture.merge(PortavozPreferenceImport.vocabularyMergeFixture) { _, newer in newer }
+                }
+                return fixture
+            },
             fnKeyIsFree: arguments.contains("-seed-fn-key-free"),
             models: arguments.contains("-seed-model-download-held") ? .heldDownload
                 : arguments.contains("-seed-model-shelf") ? shelf() : nil,
@@ -63,6 +71,18 @@ struct DictationFeatureEnvironment {
     static func disposable(
         permissionsAreMissing: Bool, seedsPortavozPreferences: Bool = false, fnKeyIsFree: Bool = false,
         models: DictationModels? = nil, appleSpeechAssets: AppleSpeechAssets = .ready
+    ) -> Self {
+        disposable(
+            permissionsAreMissing: permissionsAreMissing,
+            portavozPreferences: { seedsPortavozPreferences ? PortavozPreferenceImport.fixture : [:] },
+            fnKeyIsFree: fnKeyIsFree,
+            models: models,
+            appleSpeechAssets: appleSpeechAssets)
+    }
+
+    private static func disposable(
+        permissionsAreMissing: Bool, portavozPreferences: @escaping @MainActor () -> [String: Any],
+        fnKeyIsFree: Bool, models: DictationModels?, appleSpeechAssets: AppleSpeechAssets
     ) -> Self {
         Self(
             microphoneState: { permissionsAreMissing ? .notDetermined : .authorized },
@@ -77,7 +97,7 @@ struct DictationFeatureEnvironment {
             fnKeyUsage: { fnKeyIsFree ? 0 : nil },
             models: models,
             appleSpeechAssets: appleSpeechAssets,
-            portavozPreferences: { seedsPortavozPreferences ? PortavozPreferenceImport.fixture : [:] })
+            portavozPreferences: portavozPreferences)
     }
 }
 
