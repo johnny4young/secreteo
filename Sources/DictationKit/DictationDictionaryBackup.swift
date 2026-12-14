@@ -143,9 +143,32 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
 /// Shared non-destructive merge for Personal Vocabulary and Text Replacements,
 /// enforcing the backup limits and Unicode canonical case-insensitive deduplication.
 public enum DictationDictionaryMerge {
-    private static func normalizedKey(_ value: String) -> String {
+    /// The vocabulary editor's own key, so "Masse" and "Maße" stay two words.
+    private static func vocabularyKey(_ value: String) -> String {
+        value.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    /// The same fold `DictationTextRules.canonical` uses for triggers.
+    private static func triggerKey(_ value: String) -> String {
         value.precomposedStringWithCanonicalMapping
             .folding(options: [.caseInsensitive], locale: nil)
+    }
+
+    /// Entries longer than a backup may hold, counted so an import never drops them silently.
+    private static func overlongCount(
+        vocabulary: [String], replacements: [DictationReplacement]
+    ) -> Int {
+        let terms = vocabulary.count {
+            $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).count
+                > DictationDictionaryBackup.maximumVocabularyTermCharacters
+        }
+        let rules = replacements.count {
+            $0.trigger.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).count
+                > DictationDictionaryBackup.maximumTriggerCharacters
+                || $0.replacement.precomposedStringWithCanonicalMapping.count
+                > DictationDictionaryBackup.maximumReplacementCharacters
+        }
+        return terms + rules
     }
 
     public static func merge(
@@ -157,13 +180,13 @@ public enum DictationDictionaryMerge {
         var vocabList: [String] = []
         var seenVocab = Set<String>()
         for term in DictationVocabularyNormalizer.parse(storedVocabulary)
-        where seenVocab.insert(normalizedKey(term)).inserted {
+        where seenVocab.insert(vocabularyKey(term)).inserted {
             vocabList.append(term)
         }
         var importedVocab = 0
-        var skipped = 0
+        var skipped = overlongCount(vocabulary: incomingVocabulary, replacements: incomingReplacements)
         for term in DictationDictionaryBackup.canonicalVocabulary(incomingVocabulary, enforceLimit: false) {
-            let key = normalizedKey(term)
+            let key = vocabularyKey(term)
             guard !seenVocab.contains(key) else { continue }
             if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
                 seenVocab.insert(key)
@@ -175,10 +198,10 @@ public enum DictationDictionaryMerge {
         }
 
         var mergedRules = DictationTextRules.canonical(storedReplacements)
-        var seenTriggers = Set(mergedRules.map { normalizedKey($0.trigger) })
+        var seenTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
         var importedRules = 0
         for rule in DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false) {
-            let key = normalizedKey(rule.trigger)
+            let key = triggerKey(rule.trigger)
             guard !seenTriggers.contains(key) else { continue }
             if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
                 seenTriggers.insert(key)

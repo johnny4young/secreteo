@@ -1,5 +1,6 @@
 import DictationKit
 import Foundation
+import Synchronization
 import Testing
 import XCTest
 
@@ -205,6 +206,32 @@ final class PortavozPreferenceImportTests: XCTestCase {
         XCTAssertTrue(second.values.isEmpty)
     }
 
+    func testVocabularyMergeKeepsWordsThatDifferOnlyUnderFullCaseFolding() throws {
+        let defaults = scratchDefaults()
+        defaults.set("Masse, Maße", forKey: DictationController.vocabularyKey)
+        let portavoz: [String: Any] = [DictationController.vocabularyKey: "Herdr, MASSE"]
+
+        let found = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
+
+        XCTAssertEqual(found.values[DictationController.vocabularyKey] as? String, "Masse, Maße, Herdr")
+    }
+
+    func testEntriesLongerThanABackupHoldsAreCountedAsSkipped() throws {
+        let defaults = scratchDefaults()
+        let portavoz: [String: Any] = [
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "sig", replacement: String(repeating: "a", count: 2_001))
+            ]),
+            DictationController.vocabularyKey: String(repeating: "b", count: 65)
+        ]
+
+        let found = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
+
+        XCTAssertNil(found.values[DictationController.replacementsKey])
+        XCTAssertNil(found.values[DictationController.vocabularyKey])
+        XCTAssertEqual(found.skippedAtLimitCount, 2)
+    }
+
     func testReplacementsImportMergesCaseInsensitivelyWithoutOverwritingExistingTriggers() throws {
         let defaults = scratchDefaults()
         let existing = [DictationReplacement(trigger: "secreteo", replacement: "Secreteo")]
@@ -343,5 +370,25 @@ struct PortavozImportIntoOpenSettingsTests {
         let merged = DictationVocabularyNormalizer.parse(
             defaults.string(forKey: DictationController.vocabularyKey) ?? "")
         #expect(merged == ["Secreteo", "AddedWhileOpen", "Portavoz"])
+    }
+
+    @Test
+    func importWritesOnlyTheSettingsTheSheetListed() throws {
+        let suite = ScratchDefaults("PortavozImportListedOnlyTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let portavoz = Mutex<[String: Any]>([DictationController.vocabularyKey: "Portavoz"])
+        var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
+        environment.portavozPreferences = { portavoz.withLock { $0 } }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: [], defaults: defaults, environment: environment)
+        feature.refreshPortavozImport()
+
+        // Portavoz changes a setting the open sheet never showed.
+        portavoz.withLock { $0[DictationTextPreferences.translationKey] = "en" }
+        feature.importPortavozPreferences()
+
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == "Portavoz")
+        #expect(feature.textSettings.globalTranslationTarget == .off)
     }
 }
