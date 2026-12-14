@@ -66,6 +66,12 @@ public enum DictationVocabularyNormalizer {
             .filter { !$0.isEmpty }
     }
 
+    /// The distinct terms a recognizer can be given, in order and within the limit.
+    public static func recognitionTerms(_ raw: String) -> [String] {
+        var seen = Set<String>()
+        return Array(parse(raw).filter { seen.insert($0.lowercased()).inserted }.prefix(maximumTerms))
+    }
+
     public static func applying(
         _ vocabulary: [String],
         to rawText: String,

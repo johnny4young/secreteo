@@ -52,6 +52,27 @@ final class DictationTranscriptProjectionTests: XCTestCase {
         }
     }
 
+    func testClosingPunctuationOfALaterFinalJoinsTheRowItCloses() {
+        func final(_ text: String, _ start: Double, _ end: Double, isFinal: Bool = true) -> TranscriptSegment {
+            var segment = TranscriptSegment(
+                meetingID: meetingID, channel: .microphone, text: text,
+                startTime: start, endTime: end, isFinal: isFinal)
+            segment.liveUpdateMode = .rangeRevision
+            return segment
+        }
+        let long = Array(repeating: "palabra", count: 40).joined(separator: " ")
+        var projection = DictationTranscriptProjection()
+        _ = projection.apply(final(long, 0, 20))
+        _ = projection.apply(final(". Después el informe", 20, 22, isFinal: false))
+        XCTAssertEqual(projection.partialText, long + ". Después el informe")
+        _ = projection.apply(final(". Después el informe", 20, 22))
+        XCTAssertEqual(projection.finalText, long + ". Después el informe")
+        // Alone in its final, and after a pause.
+        _ = projection.apply(final(".", 30, 30))
+        _ = projection.apply(final("Usamos .NET", 31, 32))
+        XCTAssertEqual(projection.finalText, long + ". Después el informe. Usamos .NET")
+    }
+
     func testPartialNoiseAndSameCountReplacementDoNotRepublishClosedText() {
         var projection = DictationTranscriptProjection()
         XCTAssertFalse(projection.apply(segment("Original words", .microphone, 0)))

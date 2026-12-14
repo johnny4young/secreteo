@@ -668,6 +668,25 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-apple-speech-failed").exists)
     }
 
+    func testAskingForVocabularyOffersItsModel() throws {
+        let app = try launchEnabled(
+            defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en""#,
+            arguments: ["-seed-apple-speech-vocabulary-missing"])
+        defer { finishUITestApplication(app) }
+        let vocabulary = app.control(withIdentifier: "settings-dictation-apple-speech-vocabulary")
+        let prepare = app.buttons["settings-dictation-apple-speech-prepare-en"]
+        XCTAssertTrue(app.revealInSettings(vocabulary))
+        XCTAssertFalse(prepare.exists)
+
+        vocabulary.click()
+
+        XCTAssertTrue(prepare.waitForExistence(timeout: 5))
+        attachScreenshot(named: "pr-settings-apple-speech-vocabulary")
+        prepare.click()
+        XCTAssertTrue(prepare.waitForDisappearance(timeout: 5))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-apple-speech-failed").exists)
+    }
+
     func testAppleSpeechAssetPreparationShowsProgressThenFailure() throws {
         let app = try launchEnabled(
             defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en""#,

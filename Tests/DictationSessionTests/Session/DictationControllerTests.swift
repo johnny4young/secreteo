@@ -397,7 +397,7 @@ final class DictationControllerTests: XCTestCase {
     func testFinalTextRunsThroughRealRulesAndSuppliesHintsToEngine() async {
         let harness = DictationControllerHarness(text: "eh Café C++")
         harness.set("es", forKey: DictationController.languageKey)
-        harness.set("Kubernetes, Café", forKey: "customVocabulary")
+        harness.set("Kubernetes, Café, kubernetes", forKey: "customVocabulary")
         harness.set(
             #"[{"trigger":"C++","replacement":"Swift $5\\path"}]"#,
             forKey: DictationController.replacementsKey)

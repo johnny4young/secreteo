@@ -65,8 +65,9 @@ public struct EngineDescriptor: Codable, Sendable {
 public struct TranscriptionHints: Codable, Sendable {
     /// Expected language, if known ("en", "es"); nil = auto-detect.
     public var language: String?
-    /// Domain vocabulary injected as an initial prompt so "Kubernetes"
-    /// never becomes "communities": service names, teammate names, acronyms.
+    /// Domain and personal vocabulary terms (service names, teammate names, acronyms).
+    /// Apple Speech hears them only when the person puts vocabulary over punctuation;
+    /// otherwise they correct the text after recognition.
     public var vocabulary: [String]
     /// Meeting the emitted segments belong to; a fresh ID is generated per
     /// job when nil (dev CLI, ad-hoc file transcription).

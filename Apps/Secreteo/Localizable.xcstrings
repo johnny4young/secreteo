@@ -4937,6 +4937,22 @@
         }
       }
     },
+    "Prioritize Vocabulary Over Punctuation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prioritize Vocabulary Over Punctuation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priorizar el vocabulario sobre la puntuación"
+          }
+        }
+      }
+    },
     "Push-to-Talk Mouse Button" : {
       "localizations" : {
         "en" : {

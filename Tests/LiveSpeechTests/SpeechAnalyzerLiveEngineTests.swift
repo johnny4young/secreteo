@@ -137,6 +137,9 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertFalse(try confirms([("23 no", 0, 3)], [("twenty three", 0, 1)]))
         XCTAssertFalse(try confirms([("Do not publish the rest", 0, 4)], [("publish the rest", 1, 4)]))
         XCTAssertFalse(try confirms([("Do not send", 0, 2)], [("the invoice", 3, 4)]))
+        XCTAssertFalse(try confirms([("Do not send", 0, 2)], [("the invoice", 1.9, 4)]))
+        // The vocabulary model stretches a last word into the silence after it.
+        XCTAssertTrue(try confirms([("thanks", 4.32, 6.24)], [("thanks", 5.52, 7.92)]))
         // Once its own final confirmed a phrase, the next one's final cannot reopen it.
         XCTAssertTrue(try confirms(
             [("Actually, no.", 5.88, 9.7)], [("Actually, no.", 7.92, 8.94), ("merge it now.", 8.94, 10.02)]))
@@ -146,6 +149,16 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertTrue(try confirms([("wait before merging", 3, 6.8)], [("Wait before merge", 3.48, 5.88)]))
         XCTAssertTrue(try confirms([("check the superupase law", 5, 8.2)], [("Check the superbase law.", 6.7, 8.1)]))
         XCTAssertTrue(try confirms([("the cuban needs cluster", 0, 4)], [("The Kubernetes cluster", 0.2, 3.5)]))
+    }
+
+    func testLatePunctuationWithoutAFinalIsNotLostText() throws {
+        var gate = SpeechAnalyzerFinalResultGate()
+        for (text, start, end, isFinal) in [("Listo", 3.0, 4.0, true), (".", 4.0, 6.0, false)] {
+            _ = try gate.accept(TranscriptSegment(
+                meetingID: MeetingID(), channel: .microphone, text: text,
+                startTime: start, endTime: end, isFinal: isFinal))
+        }
+        XCTAssertNoThrow(try gate.finish())
     }
 
     func testAdjacentFinalRangesTogetherConfirmOneLongerVolatileRange() throws {
@@ -161,5 +174,30 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertThrowsError(try gate.finish(), "the second half is not confirmed yet")
         XCTAssertTrue(try gate.accept(segment("two", start: 1, end: 2, final: true)))
         XCTAssertNoThrow(try gate.finish())
+    }
+
+    func testVocabularyModelAcceptsOnlyTheSameRegion() {
+        let enUS = Locale(identifier: "en_US")
+        let enAU = Locale(identifier: "en_AU")
+        typealias Model = SpeechAnalyzerVocabularyModel
+
+        XCTAssertEqual(Model.resolve(supported: nil, installed: [enUS]), .unsupported)
+        XCTAssertEqual(Model.resolve(supported: enUS, installed: []), .needsDownload(enUS))
+        XCTAssertEqual(Model.resolve(supported: enUS, installed: [enAU]), .needsDownload(enUS))
+        XCTAssertEqual(
+            Model.resolve(supported: enUS, installed: [enAU, Locale(identifier: "en-US")]), .installed(enUS))
+    }
+
+    func testRequestedLocaleNeverLandsOnAnUnrelatedRegion() {
+        let supported = ["en_AU", "en_GB", "en_NZ", "en_US", "es_ES", "es_MX"].map { Locale(identifier: $0) }
+        func requested(_ language: String, on current: String, from locales: [Locale]) -> String {
+            SpeechAnalyzerLiveReadiness.requestedLocale(
+                language: language, supported: locales, current: Locale(identifier: current)).identifier
+        }
+        XCTAssertEqual(requested("en", on: "en_GB", from: supported), "en_GB")
+        XCTAssertEqual(requested("en", on: "en_CO", from: supported), "en_US")
+        XCTAssertEqual(requested("es", on: "en_CO", from: supported), "es_MX")
+        XCTAssertEqual(requested("es", on: "es_ES", from: supported), "es_ES")
+        XCTAssertEqual(requested("en", on: "en_CO", from: []), "en")
     }
 }

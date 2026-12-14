@@ -19,6 +19,19 @@ public enum SpeechAnalyzerLiveReadiness: Equatable, Error, Sendable {
         return language
     }
 
+    /// Asked for a region it lacks, the system answers with an unrelated one, such as en_NZ for
+    /// en_CO. The Mac's own region wins, then the one most people of that language expect.
+    static func requestedLocale(
+        language: String, supported: [Locale], current: Locale = .current
+    ) -> Locale {
+        let fallback = language == "es" ? "MX" : "US"
+        return [current.region?.identifier, fallback].compactMap { region in
+            supported.first {
+                $0.language.languageCode?.identifier == language && $0.region?.identifier == region
+            }
+        }.first ?? Locale(identifier: language)
+    }
+
     static func resolve(
         requested: String?,
         available: Bool,
@@ -53,13 +66,26 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
 
     /// Read-only capability probe. It never calls AssetInventory or starts a
     /// download; the app runs it in a bundle with Speech authorization.
-    public static func readiness(language: String?) async throws -> SpeechAnalyzerLiveReadiness {
+    /// With `includesVocabulary`, a missing vocabulary model also counts as a needed download.
+    public static func readiness(
+        language: String?, includesVocabulary: Bool
+    ) async throws -> SpeechAnalyzerLiveReadiness {
+        let state = try await readiness(language: language)
+        guard includesVocabulary, case .ready(let localeID) = state,
+              case .needsDownload(let locale) = await SpeechAnalyzerVocabularyModel
+                  .current(for: Locale(identifier: localeID))
+        else { return state }
+        return .needsDownload(locale.identifier)
+    }
+
+    static func readiness(language: String?) async throws -> SpeechAnalyzerLiveReadiness {
         guard let language = SpeechAnalyzerLiveReadiness.admittedLanguage(language) else {
             return .languageRequired
         }
         guard SpeechTranscriber.isAvailable else { return .unavailable }
         try Task.checkCancellation()
-        let requested = Locale(identifier: language)
+        let requested = SpeechAnalyzerLiveReadiness.requestedLocale(
+            language: language, supported: await SpeechTranscriber.supportedLocales)
         let supported = await SpeechTranscriber.supportedLocale(equivalentTo: requested)
         try Task.checkCancellation()
         let installed = await SpeechTranscriber.installedLocales
@@ -74,15 +100,23 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
     /// The serving constructor never prepares assets implicitly. A caller
     /// may offer the explicit Settings preparation action after this typed
     /// readiness failure, but must not start capture as if Apple Speech worked.
-    public static func acquireInstalled(language: String?) async throws -> Self {
+    /// A missing vocabulary model never blocks dictation: the session runs without the bias.
+    public static func acquireInstalled(
+        language: String?, prefersVocabulary: Bool = false
+    ) async throws -> Self {
         let state = try await readiness(language: language)
         guard case .ready(let localeID) = state else { throw state }
-        return Self(installedLocale: Locale(identifier: localeID))
+        let locale = Locale(identifier: localeID)
+        guard prefersVocabulary,
+              case .installed(let vocabularyLocale) = await SpeechAnalyzerVocabularyModel.current(for: locale)
+        else { return Self(installedLocale: locale) }
+        return Self(installedLocale: locale, vocabularyLocale: vocabularyLocale)
     }
 
-    init(installedLocale locale: Locale) {
+    init(installedLocale locale: Locale, vocabularyLocale: Locale? = nil) {
         self.init(locale: locale) { audio, hints in
-            SpeechAnalyzerEngine().transcribe(audio, hints: hints, locale: locale)
+            SpeechAnalyzerEngine().transcribe(
+                audio, hints: hints, locale: locale, vocabularyLocale: vocabularyLocale)
         }
     }
 
@@ -174,7 +208,9 @@ struct SpeechAnalyzerFinalResultGate {
             // than append to it. Keep only its still-unconfirmed coverage.
             pending.removeAll { $0.range.lowerBound == segment.startTime }
             let range = segment.startTime..<segment.endTime
-            pending.append(Pending(range: range, words: Self.words(in: segment.text), uncovered: [range]))
+            let words = Self.words(in: segment.text)
+            // Late punctuation has no words a final could still lose.
+            if !words.isEmpty { pending.append(Pending(range: range, words: words, uncovered: [range])) }
             return true
         }
         guard lastEnd.map({ segment.startTime >= $0 }) ?? true else {
@@ -189,6 +225,10 @@ struct SpeechAnalyzerFinalResultGate {
             item.uncovered = item.uncovered.flatMap { Self.subtract(final, from: $0) }
             let overlap = min(final.upperBound, item.range.upperBound)
                 - max(final.lowerBound, item.range.lowerBound)
+            // `DictationTranscriber` stretches a short final far into the silence after it.
+            if overlap > 0, final.lowerBound >= item.range.lowerBound, item.finalWords + words == item.words {
+                return nil
+            }
             // A final that only grazes the range speaks for its neighbour.
             if overlap > 0, overlap * 2 >= final.upperBound - final.lowerBound {
                 item.finalWords += words
