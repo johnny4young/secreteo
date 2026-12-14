@@ -31,8 +31,24 @@ enum DictationBrowserURLReader {
     }
 
     enum AncestorWalk: Equatable, Sendable {
-        case complete(String?)
+        case host(String)
+        /// The focused page has no web host, so no other page's rule applies.
+        case unhostedPage
+        case noPage
         case incomplete
+    }
+
+    enum WebAreaPage: Equatable, Sendable {
+        case hosted(String)
+        case unhosted
+        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one; see through it.
+        case browserInterface
+    }
+
+    static func page(urlString raw: String?) -> WebAreaPage {
+        guard let raw else { return .unhosted }
+        if let host = DictationBrowserDomain.extractHost(fromURLString: raw) { return .hosted(host) }
+        return raw.lowercased().hasPrefix("chrome-extension://") ? .browserInterface : .unhosted
     }
 
     struct Inspector<Node: Hashable> {
@@ -103,11 +119,13 @@ enum DictationBrowserURLReader {
         now: () -> ContinuousClock.Instant = { .now }
     ) -> String? {
         if let focused {
-            if case let .complete(host?) = activeHostInAncestors(
+            switch activeHostInAncestors(
                 from: focused, inspector: inspector,
                 maximumDepth: depthLimit, deadline: deadline, now: now
             ) {
-                return host
+            case let .host(host): return host
+            case .unhostedPage: return nil
+            case .noPage, .incomplete: break
             }
         }
         guard now() < deadline, let window = resolveWindow() else { return nil }
@@ -131,17 +149,21 @@ enum DictationBrowserURLReader {
         var current: Node? = start
         var seen: Set<Node> = []
         var hops = 0
-        var outermostHost: String?
+        var outermostPage: WebAreaPage?
         while let node = current, hops <= depthLimit, now() < deadline {
             guard seen.insert(node).inserted else { return .incomplete }
             let role = inspector.role(node)
             if role == "AXWebArea" {
-                // Overwrite even when the outer page has no HTTP(S) URL so an inner iframe host never leaks.
-                outermostHost = inspector.urlString(node)
-                    .flatMap(DictationBrowserDomain.extractHost(fromURLString:))
+                // An unhosted outer page overwrites too, so an inner iframe host never leaks.
+                let page = page(urlString: inspector.urlString(node))
+                if page != .browserInterface { outermostPage = page }
             }
             if role == kAXWindowRole as String || role == kAXApplicationRole as String {
-                return .complete(outermostHost)
+                switch outermostPage {
+                case let .hosted(host): return .host(host)
+                case .unhosted: return .unhostedPage
+                case .browserInterface, nil: return .noPage
+                }
             }
             guard hops < depthLimit else { return .incomplete }
             current = inspector.parent(node)
@@ -169,12 +191,12 @@ enum DictationBrowserURLReader {
             visited += 1
 
             if inspector.role(current) == "AXWebArea" {
-                if let rawURL = inspector.urlString(current),
-                   let host = DictationBrowserDomain.extractHost(fromURLString: rawURL) {
-                    return host
+                switch page(urlString: inspector.urlString(current)) {
+                case let .hosted(host): return host
+                // Do not descend into child iframes of an unhosted outer page (e.g. file:// or about:blank).
+                case .unhosted: continue
+                case .browserInterface: break
                 }
-                // Do not descend into child iframes of an un-hosted outer page (e.g. file:// or about:blank).
-                continue
             }
             guard depth < depthLimit, now() < deadline else { continue }
             for child in inspector.children(current) where seen.insert(child).inserted {
