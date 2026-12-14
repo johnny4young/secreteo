@@ -24,11 +24,21 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
             .unsupported("es"))
     }
 
-    func testReadinessPrefersAnAlreadyInstalledEquivalentLanguage() {
-        XCTAssertEqual(
+    func testAnotherInstalledRegionServesDictationButStillNeedsTheRightOne() {
+        func resolve(_ installed: [String], acceptsOtherRegion: Bool) -> SpeechAnalyzerLiveReadiness {
             SpeechAnalyzerLiveReadiness.resolve(
-                requested: "es", available: true, supported: "es_CL", installed: ["es_ES"]),
-            .ready("es_ES"))
+                requested: "en", available: true, supported: "en_GB", installed: installed,
+                acceptsOtherRegion: acceptsOtherRegion, current: Locale(identifier: "en_GB"))
+        }
+        XCTAssertEqual(resolve(["en_AU"], acceptsOtherRegion: false), .needsDownload("en_GB"))
+        XCTAssertEqual(resolve(["en_AU"], acceptsOtherRegion: true), .ready("en_AU"))
+        XCTAssertEqual(resolve(["en_AU", "en_US"], acceptsOtherRegion: true), .ready("en_US"))
+        XCTAssertEqual(resolve(["en_AU", "en_GB", "en_US"], acceptsOtherRegion: true), .ready("en_GB"))
+        XCTAssertEqual(resolve(["en-GB"], acceptsOtherRegion: false), .ready("en_GB"))
+        XCTAssertEqual(resolve(["es_ES"], acceptsOtherRegion: true), .needsDownload("en_GB"))
+    }
+
+    func testReadinessRequiresTheSupportedLanguage() {
         XCTAssertEqual(
             SpeechAnalyzerLiveReadiness.resolve(
                 requested: "es", available: true, supported: "es_CL", installed: ["es_CL"]),
