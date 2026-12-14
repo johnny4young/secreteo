@@ -84,46 +84,11 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         intoVocabulary storedVocabulary: String,
         replacements storedReplacements: [DictationReplacement]
     ) -> MergeResult {
-        var vocabList: [String] = []
-        var seenVocab = Set<String>()
-        for term in DictationVocabularyNormalizer.parse(storedVocabulary) {
-            let key = term.precomposedStringWithCanonicalMapping.lowercased()
-            if seenVocab.insert(key).inserted { vocabList.append(term) }
-        }
-        var importedVocab = 0
-        var skipped = 0
-        for term in vocabulary {
-            let key = term.lowercased()
-            guard !seenVocab.contains(key) else { continue }
-            if vocabList.count < Self.maximumVocabularyTerms {
-                seenVocab.insert(key)
-                vocabList.append(term)
-                importedVocab += 1
-            } else {
-                skipped += 1
-            }
-        }
-
-        var mergedRules = DictationTextRules.canonical(storedReplacements)
-        var importedRules = 0
-        for rule in replacements {
-            let exists = mergedRules.contains {
-                $0.trigger.compare(rule.trigger, options: [.caseInsensitive]) == .orderedSame
-            }
-            guard !exists else { continue }
-            if mergedRules.count < Self.maximumReplacements {
-                mergedRules.append(rule)
-                importedRules += 1
-            } else {
-                skipped += 1
-            }
-        }
-        return MergeResult(
-            vocabulary: vocabList.joined(separator: ", "),
-            replacements: DictationTextRules.canonical(mergedRules),
-            importedVocabularyCount: importedVocab,
-            importedReplacementCount: importedRules,
-            skippedAtLimitCount: skipped)
+        DictationDictionaryMerge.merge(
+            vocabulary: vocabulary,
+            replacements: replacements,
+            intoVocabulary: storedVocabulary,
+            replacements: storedReplacements)
     }
 
     private struct RawPayload: Decodable {
@@ -132,7 +97,7 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         let replacements: [DictationReplacement]?
     }
 
-    private static func canonicalVocabulary(_ raw: [String]) -> [String] {
+    fileprivate static func canonicalVocabulary(_ raw: [String], enforceLimit: Bool = true) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
         for term in raw {
@@ -145,12 +110,14 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
                   isAllowedVocabularyTerm(cleaned),
                   seen.insert(cleaned.lowercased()).inserted else { continue }
             result.append(cleaned)
-            if result.count >= maximumVocabularyTerms { break }
+            if enforceLimit, result.count >= maximumVocabularyTerms { break }
         }
         return result
     }
 
-    private static func canonicalReplacements(_ raw: [DictationReplacement]) -> [DictationReplacement] {
+    fileprivate static func canonicalReplacements(
+        _ raw: [DictationReplacement], enforceLimit: Bool = true
+    ) -> [DictationReplacement] {
         let filtered = raw.compactMap { rule -> DictationReplacement? in
             let trigger = rule.trigger.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -162,12 +129,93 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
                   replacement.count <= maximumReplacementCharacters else { return nil }
             return DictationReplacement(trigger: trigger, replacement: replacement)
         }
-        return Array(DictationTextRules.canonical(filtered).prefix(maximumReplacements))
+        let canonical = DictationTextRules.canonical(filtered)
+        return enforceLimit ? Array(canonical.prefix(maximumReplacements)) : canonical
     }
 
     private static func isAllowedVocabularyTerm(_ term: String) -> Bool {
         let hasAlphanumeric = term.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
         let hasControl = term.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
         return hasAlphanumeric && !hasControl
+    }
+}
+
+/// Shared non-destructive merge for Personal Vocabulary and Text Replacements,
+/// enforcing the backup limits and Unicode canonical case-insensitive deduplication.
+public enum DictationDictionaryMerge {
+    /// The vocabulary editor's own key, so "Masse" and "Maße" stay two words.
+    private static func vocabularyKey(_ value: String) -> String {
+        value.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    /// The same fold `DictationTextRules.canonical` uses for triggers.
+    private static func triggerKey(_ value: String) -> String {
+        value.precomposedStringWithCanonicalMapping
+            .folding(options: [.caseInsensitive], locale: nil)
+    }
+
+    /// Entries longer than a backup may hold, counted so an import never drops them silently.
+    private static func overlongCount(
+        vocabulary: [String], replacements: [DictationReplacement]
+    ) -> Int {
+        let terms = vocabulary.count {
+            $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).count
+                > DictationDictionaryBackup.maximumVocabularyTermCharacters
+        }
+        let rules = replacements.count {
+            $0.trigger.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).count
+                > DictationDictionaryBackup.maximumTriggerCharacters
+                || $0.replacement.precomposedStringWithCanonicalMapping.count
+                > DictationDictionaryBackup.maximumReplacementCharacters
+        }
+        return terms + rules
+    }
+
+    public static func merge(
+        vocabulary incomingVocabulary: [String],
+        replacements incomingReplacements: [DictationReplacement],
+        intoVocabulary storedVocabulary: String,
+        replacements storedReplacements: [DictationReplacement]
+    ) -> DictationDictionaryBackup.MergeResult {
+        var vocabList: [String] = []
+        var seenVocab = Set<String>()
+        for term in DictationVocabularyNormalizer.parse(storedVocabulary)
+        where seenVocab.insert(vocabularyKey(term)).inserted {
+            vocabList.append(term)
+        }
+        var importedVocab = 0
+        var skipped = overlongCount(vocabulary: incomingVocabulary, replacements: incomingReplacements)
+        for term in DictationDictionaryBackup.canonicalVocabulary(incomingVocabulary, enforceLimit: false) {
+            let key = vocabularyKey(term)
+            guard !seenVocab.contains(key) else { continue }
+            if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
+                seenVocab.insert(key)
+                vocabList.append(term)
+                importedVocab += 1
+            } else {
+                skipped += 1
+            }
+        }
+
+        var mergedRules = DictationTextRules.canonical(storedReplacements)
+        var seenTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        var importedRules = 0
+        for rule in DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false) {
+            let key = triggerKey(rule.trigger)
+            guard !seenTriggers.contains(key) else { continue }
+            if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
+                seenTriggers.insert(key)
+                mergedRules.append(rule)
+                importedRules += 1
+            } else {
+                skipped += 1
+            }
+        }
+        return DictationDictionaryBackup.MergeResult(
+            vocabulary: vocabList.joined(separator: ", "),
+            replacements: DictationTextRules.canonical(mergedRules),
+            importedVocabularyCount: importedVocab,
+            importedReplacementCount: importedRules,
+            skippedAtLimitCount: skipped)
     }
 }

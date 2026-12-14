@@ -117,6 +117,8 @@ final class DictationController {
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
     @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
+    /// The detached batch pass still unwinding, so repeated timeouts never pile up.
+    @ObservationIgnored var batchFinalizationInFlight: (id: UUID, since: ContinuousClock.Instant)?
 
     let lastText: DictationLastText
     /// Practice words are not the user's last dictation, so they must not replace it.
@@ -165,18 +167,14 @@ final class DictationController {
         }
         guard let ptt = MouseButtonPTT(
             button: desiredButton,
-            // Admission does file I/O, so it leaves the event tap callback.
+            // Delivered FIFO onto the main queue from the background tap thread.
             onPress: { [weak self, weak services] in
-                DispatchQueue.main.async {
-                    guard let self, let services else { return }
-                    self.handleMouse(.press) { self.start(services: services) }
-                }
+                guard let self, let services else { return }
+                self.handleMouse(.press) { self.start(services: services) }
             },
             onRelease: { [weak self, weak services] in
-                DispatchQueue.main.async {
-                    guard let self, let services else { return }
-                    self.handleMouse(.release) { self.start(services: services) }
-                }
+                guard let self, let services else { return }
+                self.handleMouse(.release) { self.start(services: services) }
             })
         else { return }
         mousePTT = ptt
@@ -186,7 +184,7 @@ final class DictationController {
     /// Press-to-release lapse that separates a toggle TAP from a
     /// hold-to-talk gesture.
     static let holdThreshold: TimeInterval = 0.5
-    var pressedAt: Date?
+    var pressedAtUptime: TimeInterval?
 
     var microphoneReadiness: DictationMicrophoneReadiness?
     var sessionLease: DictationLease?
@@ -225,7 +223,7 @@ final class DictationController {
         self.dependencies = dependencies
         sessionFeedbackWait = dependencies.waitForFeedbackDismissal
         measurement = DictationSessionMeasurementRecorder.make(for: dependencies)
-        pressedAt = nil
+        pressedAtUptime = nil
         pressedSessionID = nil
         cancelFeedbackDismissal()
         // The paste needs Accessibility; ask BEFORE recording so the user
@@ -413,7 +411,7 @@ final class DictationController {
         modifierTrigger.ownsSession = false
         stopTask?.cancel()
         stopTask = nil
-        pressedAt = nil
+        pressedAtUptime = nil
         pressedSessionID = nil
         cancelFeedbackDismissal()
         session?.cancel()
@@ -449,7 +447,7 @@ extension DictationController {
         activeSessionID = nil
         textPolicy = .inert
         sessionClock = nil
-        pressedAt = nil
+        pressedAtUptime = nil
         pressedSessionID = nil
         sessionFeedbackWait = nil
         session = nil
