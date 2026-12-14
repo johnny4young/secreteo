@@ -465,6 +465,25 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         attachScreenshot(named: "pr-settings-vocabulary-limit")
     }
 
+    func testAVocabularyPasteThatWouldNotFitShowsTheLimit() throws {
+        let terms = (1...99).map { "term\($0)" }.joined(separator: ", ")
+        let app = try launchEnabled(defaults: #""customVocabulary":"\#(terms)""#)
+        defer { finishUITestApplication(app) }
+        let field = app.control(withIdentifier: "settings-dictation-vocabulary-field")
+        let limit = app.staticTexts["settings-dictation-vocabulary-limit"]
+        app.openSettingsTab(.text)
+        try requireForeground(app)
+        app.control(withIdentifier: "settings-root").scroll(byDeltaX: 0, deltaY: -2_400)
+        XCTAssertTrue(app.revealInSettings(field))
+        XCTAssertFalse(limit.exists)
+
+        field.click()
+        field.typeText("Kubernetes, Grafana")
+
+        XCTAssertTrue(limit.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["settings-dictation-vocabulary-add"].isEnabled)
+    }
+
     func testAVocabularyTermCanBeRemoved() throws {
         let app = try launchEnabled(defaults: #""customVocabulary":"Secreteo""#)
         defer { finishUITestApplication(app) }

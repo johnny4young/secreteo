@@ -32,13 +32,14 @@ struct DictationVocabularyEditor: View {
                 TextField("Add Term", text: $newTerm)
                     .onSubmit(add)
                     .accessibilityIdentifier("settings-dictation-vocabulary-field")
-                if terms.count >= DictationDictionaryBackup.maximumVocabularyTerms {
+                let fits = Self.canAdd(newTerm, to: stored)
+                if !fits || terms.count >= DictationDictionaryBackup.maximumVocabularyTerms {
                     DictionaryLimitLabel(
                         count: terms.count, limit: DictationDictionaryBackup.maximumVocabularyTerms,
                         identifier: "settings-dictation-vocabulary-limit")
                 }
                 Button("Add", action: add)
-                    .disabled(trimmedTerm.isEmpty || !Self.canAdd(newTerm, to: stored))
+                    .disabled(trimmedTerm.isEmpty || !fits)
                     .accessibilityIdentifier("settings-dictation-vocabulary-add")
             }
         }
@@ -86,7 +87,7 @@ struct DictationVocabularyEditor: View {
     }
 }
 
-/// How full a capped list is, shown only once it is.
+/// How full a capped list is, shown once it is or when what is typed would not fit.
 struct DictionaryLimitLabel: View {
     let count: Int
     let limit: Int

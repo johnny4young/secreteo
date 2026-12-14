@@ -20,7 +20,7 @@ final class DictationToolboxTests: XCTestCase {
             XCTAssertEqual(schema["type"] as? String, "object", tool.name)
         }
         XCTAssertTrue(DictationToolbox.serverInstructions.contains("only while the user allows it"))
-        for field in ["by_meaning=", "matched by meaning"] {
+        for field in ["nextOffset", "next_offset=", "byMeaning", "by_meaning=", "matchedByMeaning", "matched by meaning"] {
             XCTAssertTrue(DictationToolbox.serverInstructions.contains(field), "agents are told what \(field) means")
         }
     }

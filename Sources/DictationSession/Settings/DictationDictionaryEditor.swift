@@ -57,7 +57,7 @@ struct DictationDictionaryEditor: View {
                     .accessibilityLabel(L10n.text("Add Replacement"))
                     .accessibilityIdentifier("settings-dictation-dict-add")
                 }
-                if rules.count >= DictationDictionaryBackup.maximumReplacements {
+                if rules.count >= DictationDictionaryBackup.maximumReplacements || (hasInput && !canAdd) {
                     DictionaryLimitLabel(
                         count: rules.count, limit: DictationDictionaryBackup.maximumReplacements,
                         identifier: "settings-dictation-dict-limit")
@@ -157,9 +157,10 @@ struct DictationDictionaryEditor: View {
         DictationTextRules.adding(heardInput: newTrigger, as: trimmedReplacement, into: rules)
     }
 
+    private var hasInput: Bool { !parsedTriggers.isEmpty && !trimmedReplacement.isEmpty }
+
     private var canAdd: Bool {
-        !parsedTriggers.isEmpty && !trimmedReplacement.isEmpty
-            && DictationTextRules.fits(updatedRules.count, replacing: rules.count)
+        hasInput && DictationTextRules.fits(updatedRules.count, replacing: rules.count)
     }
 
     private func add() {

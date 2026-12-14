@@ -10,6 +10,8 @@ enum DictationBrowserURLReader {
     static let maximumDepth = 40
     /// Climbing reads one parent per hop, so nested pages can go far deeper than the tree search.
     static let maximumAncestors = 200
+    /// A climb past `maximumDepth` leaves this much of the budget to search the window instead.
+    static let treeSearchReserve: Duration = .milliseconds(15)
     static let timeBudget: Duration = .milliseconds(35)
     /// Maximum wait on delivery if the off-main-thread host lookup is still running.
     static let deliveryAwaitBudget: Duration = .milliseconds(75)
@@ -230,7 +232,9 @@ enum DictationBrowserURLReader {
                 case .browserInterface, nil: return .noPage
                 }
             }
-            guard hops < depthLimit else { return .incomplete }
+            guard hops < depthLimit,
+                  hops < maximumDepth || now() < deadline - treeSearchReserve
+            else { return .incomplete }
             current = inspector.parent(node)
             hops += 1
         }

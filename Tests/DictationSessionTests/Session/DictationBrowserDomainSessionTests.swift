@@ -157,6 +157,28 @@ struct DictationBrowserDomainSessionTests {
     }
 
     @Test
+    func aSlowDeepClimbLeavesTimeToSearchTheWindow() {
+        typealias Node = DictationBrowserURLReader.SyntheticNode
+        let window = Node(role: "AXWindow")
+        let page = Node(role: "AXWebArea", urlString: "https://github.com/org/repo", parent: window)
+        window.children = [page]
+        let field = (0..<100).reduce(page) { parent, _ in Node(role: "AXGroup", parent: parent) }
+        let start = ContinuousClock.now
+        var now = start
+        func slow<Value>(_ read: @escaping (Node) -> Value) -> (Node) -> Value {
+            { node in
+                now += .microseconds(200)
+                return read(node)
+            }
+        }
+        let inspector = DictationBrowserURLReader.Inspector<Node>(
+            role: slow(\.role), urlString: slow(\.urlString), parent: slow(\.parent), children: slow(\.children))
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: field, window: { window }, inspector: inspector,
+            deadline: start + DictationBrowserURLReader.timeBudget, now: { now }) == "github.com")
+    }
+
+    @Test
     func anUnhostedFocusedPageDoesNotTakeTheOtherSplitPanesRule() {
         let syntheticInspector = DictationBrowserURLReader.Inspector<DictationBrowserURLReader.SyntheticNode>(
             role: \.role, urlString: \.urlString, parent: \.parent, children: \.children)
