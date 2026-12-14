@@ -706,6 +706,12 @@ struct ObserverTests {
         return (OwnershipObserver(ownership: ownership) { recorder.add($0) }, recorder)
     }
 
+    /// Its timers never fire, so after the first read only a notification can wake it.
+    private func observerWithoutTimers(for ownership: DictationOwnership) -> (OwnershipObserver, Recorder) {
+        let recorder = Recorder()
+        return (OwnershipObserver(ownership: ownership, sleep: ManualSleeps().sleep) { recorder.add($0) }, recorder)
+    }
+
     @Test func thePriorOwnerRecoversOnItsOwnTimerWithNoOtherEvent() async throws {
         let scratch = try Scratch()
         defer { scratch.cleanUp() }
@@ -759,10 +765,11 @@ struct ObserverTests {
         let scratch = try Scratch()
         defer { scratch.cleanUp() }
         try scratch.seedOwner()
-        let (watch, recorder) = observer(for: scratch.live(ownerID))
+        let (watch, recorder) = observerWithoutTimers(for: scratch.live(ownerID))
         await watch.start()
         #expect(await scratch.live(otherID).takeOwnership(userConfirmed: true, triggers: FakeTriggers()) == .completed(generation: 2))
-        try await waitUntil(seconds: 3) { recorder.latest?.state == .available }
+        await hold { recorder.latest?.state == .available }
+        #expect(recorder.latest?.state == .available)
         await watch.stop()
     }
 
@@ -770,13 +777,14 @@ struct ObserverTests {
         let scratch = try Scratch()
         defer { scratch.cleanUp() }
         try scratch.seedOwner()
-        let (watch, recorder) = observer(for: scratch.live(ownerID))
+        let (watch, recorder) = observerWithoutTimers(for: scratch.live(ownerID))
         await watch.start()
         let slow = OwnershipTimings(changeDeadline: .seconds(1), capturePoll: .milliseconds(2), armRetry: .milliseconds(5))
         let target = RefusingTriggers { recorder.history.contains { $0.state == .transferring } }
         let outcome = await scratch.live(otherID, timings: slow).takeOwnership(userConfirmed: true, triggers: target)
         #expect(outcome == .triggerConflict)
-        try await waitUntil(seconds: 3) { recorder.latest?.state == .owned && recorder.latest?.intent == nil }
+        await hold { recorder.latest == .init(state: .owned, intent: nil) }
+        #expect(recorder.latest == .init(state: .owned, intent: nil))
         #expect(recorder.history.contains { $0.state == .transferring }, "It has to have seen the intent to prove recovery")
         await watch.stop()
     }

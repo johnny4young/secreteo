@@ -2,38 +2,6 @@ import DictationKit
 import Foundation
 import LiveSpeech
 
-/// One-shot `@MainActor` continuation gate used by `DictationController.awaitBounded`.
-@MainActor
-private final class BoundedAwaitGate<Value: Sendable> {
-    private var continuation: CheckedContinuation<Value?, Never>?
-    private var timer: Task<Void, Never>?
-    private var settled = false
-    private var pending: Value?
-
-    func arm(_ continuation: CheckedContinuation<Value?, Never>, timer: Task<Void, Never>) {
-        if settled {
-            timer.cancel()
-            continuation.resume(returning: pending)
-            return
-        }
-        self.continuation = continuation
-        self.timer = timer
-    }
-
-    func finish(_ value: Value?) {
-        guard !settled else { return }
-        settled = true
-        timer?.cancel()
-        timer = nil
-        if let continuation {
-            self.continuation = nil
-            continuation.resume(returning: value)
-        } else {
-            pending = value
-        }
-    }
-}
-
 /// The post-recognition steps that run between the speech gate and the paste.
 enum DictationTransformKind: Equatable { case polish, translate }
 
@@ -346,7 +314,7 @@ extension DictationController {
         defer {
             if browserDomainTask == task { browserDomainTask = nil }
         }
-        let host = (await Self.awaitBounded(task, budget: browserDomainAwaitBudget)).flatMap { $0 }
+        let host = (await DictationBoundedRace.awaitValue(task, budget: browserDomainAwaitBudget)).flatMap { $0 }
         guard !Task.isCancelled, activeSessionID == sessionID, let host else { return }
         applyResolvedBrowserDomain(host, sessionID: sessionID, dependencies: dependencies, ignoreSeal: true)
     }
@@ -402,43 +370,10 @@ extension DictationController {
             readerTask.cancel()
             return
         }
-        let terms = await Self.awaitBounded(
+        let terms = await DictationBoundedRace.awaitValue(
             readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
         guard !Task.isCancelled, activeSessionID == sessionID else { return }
         textPolicy.ephemeralVocabulary = terms
-    }
-
-    private static func awaitBounded<Value: Sendable>(
-        _ readerTask: Task<Value, Never>,
-        budget: Duration
-    ) async -> Value? {
-        guard !Task.isCancelled else {
-            readerTask.cancel()
-            return nil
-        }
-        let gate = BoundedAwaitGate<Value>()
-        let result = await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let timer = Task.detached {
-                    try? await Task.sleep(for: budget)
-                    await gate.finish(nil)
-                }
-                gate.arm(continuation, timer: timer)
-                Task.detached {
-                    let value = await readerTask.value
-                    await gate.finish(value)
-                }
-            }
-        } onCancel: {
-            readerTask.cancel()
-            Task { @MainActor in gate.finish(nil) }
-        }
-        guard !Task.isCancelled else {
-            readerTask.cancel()
-            return nil
-        }
-        if result == nil { readerTask.cancel() }
-        return result
     }
 
     func abandonPolish() {

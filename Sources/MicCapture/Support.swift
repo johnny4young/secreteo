@@ -16,6 +16,12 @@ enum AudioRouteTransitionTiming {
     /// Keeps the capture stream alive while a transient route has no usable
     /// input/output yet, without spinning on the graph queue.
     static let retryDelay: TimeInterval = 0.5
+
+    /// Caps consecutive restart retries when no usable input route comes back.
+    static let maximumRetries = 8
+
+    /// Upper monotonic-clock bound for a single route-recovery burst.
+    static let maximumRecoveryWindow: Duration = .seconds(5)
 }
 
 /// Invalidates stale audio-graph work when route notifications arrive in
@@ -31,20 +37,30 @@ struct AudioRouteTransitionGate: Sendable {
 
     private var generation: UInt64 = 0
     private(set) var isActive = false
+    private(set) var hasFailed = false
 
     mutating func activate() {
         generation &+= 1
         isActive = true
+        hasFailed = false
     }
 
     mutating func request() -> Ticket? {
-        guard isActive else { return nil }
+        guard isActive, !hasFailed else { return nil }
         generation &+= 1
         return Ticket(generation: generation)
     }
 
     func admits(_ ticket: Ticket) -> Bool {
-        isActive && ticket.generation == generation
+        isActive && !hasFailed && ticket.generation == generation
+    }
+
+    /// Permanently closes route recovery for the current capture generation after
+    /// retries are exhausted so a later route change never resumes a failed session.
+    mutating func markFailed() {
+        generation &+= 1
+        isActive = false
+        hasFailed = true
     }
 
     mutating func deactivate() {

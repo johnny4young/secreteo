@@ -5,6 +5,11 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - ⚡ **Faster microphone start in browsers with website rules**: browser domain detection now runs off the main thread in parallel with starting capture, with per-call Accessibility timeouts bounded to the remaining budget so slow pages cannot delay recording.
+- 🎙️ **Reports lost microphone instead of listening forever**: if a microphone disappears mid-dictation and no usable input returns after bounded retries, Secreteo stops retrying and surfaces recovery with any words already heard.
+- 🖱️ **Responsive mouse clicks while dictating**: the push-to-talk mouse button listener now runs on its own background thread so main-thread work never delays auxiliary clicks in other apps, and global shortcut hold detection uses a monotonic clock.
+- ⏱️ **Faster fallback when the final accuracy pass stalls**: releasing dictation now enforces the 1.5-second limit even when on-device batch inference ignores cancellation, delivering your live transcript on time.
+- ⌨️ **Paste and copy on custom keyboard layouts**: `⌘V` and `⌘C` now read the active keyboard layout's Command modifier table directly instead of a hardcoded layout list, fixing delivery on custom layouts that keep shortcuts on QWERTY positions (such as Command-QWERTY and Ukelele bundles).
+- 🌐 **Website rules skip embedded iframes**: a field inside a cross-origin iframe, or on a local page, no longer takes the embedded site's rule or another split-view pane's.
 - 🗂️ **Settings › Text in four groups**: Text Mode and editing, Application Profiles, Vocabulary, and Text Replacements with **Learn From Your Corrections** and Dictionary Backup beside them.
 - 👋 **Clearer first run**: setup's first step ends in one **Turn On Dictation** button, the 🌐 key fix is a row beside the permissions, and the model step says **Download Speech Model** when there is something to download.
 - 🩹 **Clean mode keeps real words**: removing fillers no longer deletes `ER`, `uh-huh` or a closing `¿eh?`, and a replacement trigger stays protected after an earlier “scratch that”.

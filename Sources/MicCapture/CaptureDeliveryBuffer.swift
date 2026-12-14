@@ -38,6 +38,7 @@ final class CaptureDeliveryBuffer: Sendable {
         var finished = false
         var nextInProgress = false
         var failure: CaptureFailure?
+        var restartRetries = 0
         var waiter: CheckedContinuation<Void, Never>?
         var onFailure: (@Sendable () -> Void)?
     }
@@ -90,7 +91,12 @@ final class CaptureDeliveryBuffer: Sendable {
     }
 
     var isAccepting: Bool { state.withLock { !$0.finished } }
+    var acceptedFrameCount: Int64 { state.withLock(\.accepted) }
     var highWater: (frames: Int, packets: Int) { state.withLock { ($0.peakFrames, $0.peakPackets) } }
+
+    func recordRestartRetry() {
+        state.withLock { $0.restartRetries += 1 }
+    }
 
     func setFailureHandler(_ handler: @escaping @Sendable () -> Void) {
         let failed = state.withLock { state in
@@ -100,12 +106,16 @@ final class CaptureDeliveryBuffer: Sendable {
         if failed { handler() }
     }
 
-    func report(writtenFrames: Int64? = nil, publicationFailed: Bool = false) -> CaptureChannelReport {
+    func report(
+        writtenFrames: Int64? = nil,
+        publicationFailed: Bool = false
+    ) -> CaptureChannelReport {
         state.withLock {
             CaptureChannelReport(
                 channel: channel, acceptedFrames: $0.accepted, paddingFrames: $0.padding,
                 rejectedFrames: $0.rejected, writtenFrames: writtenFrames,
-                failure: $0.failure, publicationFailed: publicationFailed)
+                failure: $0.failure, publicationFailed: publicationFailed,
+                restartRetries: $0.restartRetries > 0 ? $0.restartRetries : nil)
         }
     }
 

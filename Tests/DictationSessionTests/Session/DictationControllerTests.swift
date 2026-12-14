@@ -244,7 +244,7 @@ final class DictationControllerTests: XCTestCase {
 
     func testProducerFailureSignalRetiresCaptureWithoutWaitingForBufferedEOF() async {
         for text in ["No borres estas notas", "Don’t delete these notes"] {
-            for failure in [SpeechCore.CaptureFailure.overloaded, .sourceFailed] {
+            for failure in [SpeechCore.CaptureFailure.overloaded, .sourceFailed, .routeUnavailable] {
                 let harness = DictationControllerHarness(text: text)
                 defer { harness.controller.cancel() }
                 harness.controller.toggle(using: harness.dependencies)
