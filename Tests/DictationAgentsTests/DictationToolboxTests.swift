@@ -126,7 +126,7 @@ final class DictationToolboxTests: XCTestCase {
         let detail = try await call(tools, "get_dictation", #"{"id":"\#(id)"}"#)
         XCTAssertTrue(detail.hasPrefix("secreteo-dictations/1 id=\(id)"))
         XCTAssertTrue(detail.contains("Text:\n  No borres estas notas."))
-        XCTAssertTrue(detail.contains("Before Clean mode:\n  eh no borres estas notas"))
+        XCTAssertTrue(detail.contains("Before Clean or Polish mode:\n  eh no borres estas notas"))
 
         let unknown = try await call(tools, "get_dictation", #"{"id":"\#(UUID().uuidString)"}"#)
         XCTAssertTrue(unknown.hasSuffix("No such dictation."))

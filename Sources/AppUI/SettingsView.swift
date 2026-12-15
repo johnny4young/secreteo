@@ -7,21 +7,24 @@ public struct SettingsView: View {
 
     private let model: AppModel
     private let heightChanged: (CGFloat) -> Void
-    @State private var chosenTab: SettingsTab
+    private let practiceShown: (Bool) -> Void
     @State private var contentHeight: CGFloat = 480
     @State private var showsPortavozImport = false
 
     public init(
-        model: AppModel, tab: SettingsTab = .dictation, heightChanged: @escaping (CGFloat) -> Void = { _ in }
+        model: AppModel, tab: SettingsTab? = nil,
+        heightChanged: @escaping (CGFloat) -> Void = { _ in },
+        practiceShown: @escaping (Bool) -> Void = { _ in }
     ) {
         self.model = model
-        _chosenTab = State(initialValue: tab)
+        if let tab { model.selectedSettingsTab = tab }
         self.heightChanged = heightChanged
+        self.practiceShown = practiceShown
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            SettingsTabBar(tabs: tabs, selection: $chosenTab)
+            SettingsTabBar(tabs: tabs, selection: tabBinding)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if model.dictationFailedToStart {
@@ -45,6 +48,14 @@ public struct SettingsView: View {
         .background(SecreteoDesign.windowBackground)
         .ignoresSafeArea()
         .onChange(of: height, initial: true) { heightChanged(height) }
+        .onChange(of: tabs, initial: true) {
+            if !tabs.contains(model.selectedSettingsTab) {
+                model.selectedSettingsTab = tabs[0]
+            }
+        }
+        .onChange(of: tab, initial: true) { _, active in
+            practiceShown(active == .dictation)
+        }
         .modifier(DictationHost(dictation: model.dictation, showsPortavozImport: $showsPortavozImport))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-root")
@@ -57,7 +68,11 @@ public struct SettingsView: View {
 
     /// A tab that went away with dictation falls back to the first one.
     private var tab: SettingsTab {
-        tabs.contains(chosenTab) ? chosenTab : tabs[0]
+        tabs.contains(model.selectedSettingsTab) ? model.selectedSettingsTab : tabs[0]
+    }
+
+    private var tabBinding: Binding<SettingsTab> {
+        Binding(get: { tab }, set: { model.selectedSettingsTab = $0 })
     }
 
     private var height: CGFloat {

@@ -34,9 +34,10 @@ final class SelectionRewriteController {
         var registerKey: (_ keyCode: UInt32, _ onPress: @escaping () -> Void) -> (any GlobalHotkeyRegistration)?
             = { _, _ in nil }
         var wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-        /// "Say how": start and finish the dictation session that captures the instruction.
+        /// "Say how": start, finish and cancel the dictation session that captures the instruction.
         var startDictation: () -> Void = {}
         var finishDictation: () -> Void = {}
+        var cancelDictation: () -> Void = {}
         var isDictating: () -> Bool = { false }
         /// The dictation's own panel, error included, which the card keeps clear of.
         var capsuleIsShown: () -> Bool = { false }
@@ -89,7 +90,7 @@ final class SelectionRewriteController {
         show()
         task = Task { [weak self] in
             let captured = await dependencies.capture()
-            lease.release()
+            await lease.releaseAfterDelivery()
             guard let self, self.generation == id else { return }
             switch captured {
             case .success(let selection):
@@ -265,6 +266,8 @@ final class SelectionRewriteController {
     }
 
     func cancel() {
+        let shouldCancelDictation = phase == .listening
+        let cancelDictation = dependencies?.cancelDictation
         generation = UUID()
         task?.cancel()
         task = nil
@@ -284,6 +287,7 @@ final class SelectionRewriteController {
         staysAboveCapsule = false
         phase = .idle
         panel?.close()
+        if shouldCancelDictation { cancelDictation?() }
     }
 
     private func fail(_ message: String, closingAfter delay: Duration? = nil) {

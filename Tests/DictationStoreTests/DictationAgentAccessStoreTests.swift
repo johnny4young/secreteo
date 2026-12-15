@@ -69,6 +69,34 @@ final class DictationAgentAccessStoreTests: XCTestCase {
         XCTAssertEqual(missing, .allowed(nil))
     }
 
+    func testAgentReadsOmitDictationsPastRetentionEvenWithoutPurging() async throws {
+        let store = try DictationStore.inMemory()
+        let generation = try await store.setDictationHistoryPolicy(
+            isEnabled: true, keepsOriginal: false, retentionDays: 7, exposesToAgents: true, at: now).generation
+        let expired = record(text: "Dictado expirado de hace diez días.", createdAt: now.addingTimeInterval(-10 * 86_400))
+        let fresh = record(text: "Dictado vigente de ayer.", createdAt: now.addingTimeInterval(-86_400))
+        _ = try await store.recordDictation(expired, admittedGeneration: generation, at: now.addingTimeInterval(-10 * 86_400))
+        _ = try await store.recordDictation(fresh, admittedGeneration: generation, at: now)
+        _ = try await store.saveDictationEmbedding(
+            DictationEmbedding(recordID: expired.id, vector: [1, 0]), profile: "test")
+        _ = try await store.saveDictationEmbedding(
+            DictationEmbedding(recordID: fresh.id, vector: [0, 1]), profile: "test")
+
+        let directExpired = try await store.dictationRecordForAgents(expired.id, now: now)
+        let directFresh = try await store.dictationRecordForAgents(fresh.id, now: now)
+        let search = try await store.searchDictationsForAgents(
+            matching: DictationRecordFilter(query: "expirado"),
+            meaning: DictationMeaningQuery(profile: "test", vector: [1, 0]),
+            offset: 0, limit: 10, now: now)
+
+        XCTAssertEqual(directExpired, .allowed(nil))
+        XCTAssertEqual(directFresh, .allowed(fresh))
+        guard case .allowed(let page) = search else { return XCTFail("sharing is on") }
+        XCTAssertTrue(page.page.records.isEmpty)
+        XCTAssertEqual(page.page.total, 0)
+        XCTAssertEqual(page.meaningMatches, 0)
+    }
+
     @discardableResult
     private func enableSharing(_ store: DictationStore) async throws -> DictationHistoryPolicy {
         try await store.setDictationHistoryPolicy(

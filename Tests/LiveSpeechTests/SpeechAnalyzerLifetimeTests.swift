@@ -145,6 +145,18 @@ final class SpeechAnalyzerLifetimeTests: XCTestCase {
             wasCancelled,
             "the cancelled parent must not leave an unstructured feeder behind")
     }
+
+    func testNormalFinalizationAfterEndOfInputIsNotCancelledWhenResultsCloseFirst() async throws {
+        let outcome = try await SpeechAnalyzerFeedScope.run(
+            feeder: {
+                try? await Task.sleep(for: .milliseconds(30))
+                return Task.isCancelled
+            },
+            isFinalizing: { true },
+            consuming: {})
+
+        XCTAssertEqual(outcome, false)
+    }
 }
 
 private final class SpeechAnalyzerFeedEvidence: @unchecked Sendable {

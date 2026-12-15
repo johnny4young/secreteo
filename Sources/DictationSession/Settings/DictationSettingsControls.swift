@@ -30,7 +30,8 @@ struct DictationSettingsControls: View {
                 }
                 MouseButtonRecorder(
                     button: dictation.mouseButton,
-                    onRecord: { dictation.recordMouseButton($0) })
+                    onRecord: { dictation.recordMouseButton($0) },
+                    onRecordingChange: { dictation.shortcutRecording($0) })
                 autoStopControls
             }
         }
@@ -68,7 +69,9 @@ struct DictationSettingsControls: View {
                 .fixedSize()
                 .accessibilityIdentifier("settings-dictation-language")
             }
-            .task(id: dictation.preferenceRevision) { await dictation.refreshAppleSpeechAssets() }
+            .task(id: "\(dictation.preferenceRevision)-\(dictation.settingsActivations)") {
+                await dictation.refreshAppleSpeechAssets()
+            }
             if dictation.speechEngine == .appleSpeech {
                 SettingsSwitch(
                     Text("Prioritize Vocabulary Over Punctuation"),
@@ -284,7 +287,7 @@ struct DictationSettingsControls: View {
             Text("Microphone")
         }
         .labelsHidden()
-        .fixedSize()
+        .frame(maxWidth: 250, alignment: .trailing)
         .accessibilityIdentifier("settings-dictation-microphone-device")
         // The window is kept when closed, so a microphone plugged in since needs another look.
         .task(id: dictation.settingsActivations) { await refreshMicrophones() }

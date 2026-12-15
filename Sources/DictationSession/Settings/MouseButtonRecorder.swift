@@ -7,10 +7,12 @@ struct MouseButtonRecorder: View {
     @State private var monitors: [Any] = []
     let button: Int
     let onRecord: (Int) -> Void
+    var onRecordingChange: (Bool) -> Void = { _ in }
 
     var body: some View {
         HStack {
             Text("Push-to-Talk Mouse Button")
+                .accessibilityHidden(true)
             Spacer()
             Image(systemName: "computermouse")
                 .foregroundStyle(SecreteoDesign.tertiaryText)
@@ -22,6 +24,8 @@ struct MouseButtonRecorder: View {
                     .font(.body.monospaced())
                     .frame(minWidth: 90)
             }
+            .accessibilityLabel(Text("Push-to-Talk Mouse Button"))
+            .accessibilityValue(Text(currentLabel))
             .accessibilityIdentifier("settings-dictation-mouse-recorder")
             if button != MouseButtonSetting.off, !recording {
                 Button {
@@ -50,6 +54,7 @@ struct MouseButtonRecorder: View {
 
     private func startRecording() {
         recording = true
+        onRecordingChange(true)
         let mouse = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { event in
             defer { stopRecording() }
             let candidate = event.buttonNumber
@@ -69,10 +74,12 @@ struct MouseButtonRecorder: View {
     }
 
     private func stopRecording() {
+        let wasRecording = recording
         recording = false
         for monitor in monitors {
             NSEvent.removeMonitor(monitor)
         }
         monitors = []
+        if wasRecording { onRecordingChange(false) }
     }
 }

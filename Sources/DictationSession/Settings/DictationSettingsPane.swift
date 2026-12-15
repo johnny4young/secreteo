@@ -214,7 +214,7 @@ struct DictationPolishTab: View {
             .accessibilityIdentifier("settings-dictation-recipes")
         SettingsEyebrow(Text("Translate and Rewrite"))
         SettingsCard {
-            DictationTranslationSettings(model: text)
+            DictationTranslationSettings(model: text, activations: dictation.settingsActivations)
             SettingsSwitch(
                 Text("Rewrite the Selection"), identifier: "settings-dictation-rewrite-hotkey",
                 shortcut: "⌃⌥⌘R", isOn: dictation.rewriteSelectionShortcutBinding)

@@ -39,14 +39,10 @@ struct DictationVocabularyEditor: View {
                         identifier: "settings-dictation-vocabulary-limit")
                 }
                 Button("Add", action: add)
-                    .disabled(trimmedTerm.isEmpty || !fits)
+                    .disabled(DictationVocabularyNormalizer.parse(newTerm).isEmpty || !fits)
                     .accessibilityIdentifier("settings-dictation-vocabulary-add")
             }
         }
-    }
-
-    private var trimmedTerm: String {
-        newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func add() {

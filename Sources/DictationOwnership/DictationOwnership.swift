@@ -104,6 +104,11 @@ public final class DictationOwnership: Sendable {
         evaluate().state
     }
 
+    public func statusSnapshot() -> (state: ParticipantState, owner: String?) {
+        let evaluated = evaluate()
+        return (evaluated.state, evaluated.file?.owner)
+    }
+
     /// One read and one time, so the state and the intent it reports can never disagree.
     func evaluate() -> (state: ParticipantState, file: OwnershipState?, time: Date) {
         let time = now()

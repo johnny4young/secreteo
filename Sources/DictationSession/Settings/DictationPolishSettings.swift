@@ -8,6 +8,7 @@ struct DictationPolishSettings: View {
     /// Nil while checking or when Ollama does not answer.
     @State private var ollamaModels: [OllamaService.Model]?
     @State private var checkedOllama = false
+    @State private var isCheckingOllama = false
 
     var body: some View {
         let capability = dictation.foundationModelsCapability
@@ -41,32 +42,36 @@ struct DictationPolishSettings: View {
 
     @ViewBuilder private var ollamaRows: some View {
         let model = dictation.polishOllamaModelBinding
-        if ollamaModels?.isEmpty == true, model.wrappedValue.isEmpty {
-            Text(L10n.format(
-                "Ollama has no models yet. Pull one with “ollama pull %@”.",
-                Self.recommendedOllamaModel()))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
-            checkAgain
-        } else if let ollamaModels {
-            SettingsRow(Text("Ollama Model")) {
-                Picker(selection: model) {
-                    if model.wrappedValue.isEmpty {
-                        Text("None").tag("")
+        if let ollamaModels {
+            if !ollamaModels.isEmpty || !model.wrappedValue.isEmpty {
+                SettingsRow(Text("Ollama Model")) {
+                    Picker(selection: model) {
+                        if model.wrappedValue.isEmpty {
+                            Text("None").tag("")
+                        }
+                        ForEach(ollamaModels) { entry in
+                            Text(verbatim: entry.name).tag(entry.name)
+                        }
+                        if !model.wrappedValue.isEmpty,
+                           !ollamaModels.contains(where: { $0.name == model.wrappedValue }) {
+                            Text(L10n.format("%@ (Not Installed)", model.wrappedValue)).tag(model.wrappedValue)
+                        }
+                    } label: {
+                        Text("Ollama Model")
                     }
-                    ForEach(ollamaModels) { entry in
-                        Text(verbatim: entry.name).tag(entry.name)
-                    }
-                    if !model.wrappedValue.isEmpty, !ollamaModels.contains(where: { $0.name == model.wrappedValue }) {
-                        Text(L10n.format("%@ (Not Installed)", model.wrappedValue)).tag(model.wrappedValue)
-                    }
-                } label: {
-                    Text("Ollama Model")
+                    .labelsHidden()
+                    .frame(maxWidth: 250, alignment: .trailing)
+                    .accessibilityIdentifier("settings-dictation-polish-ollama-model")
                 }
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("settings-dictation-polish-ollama-model")
+            }
+            if ollamaModels.isEmpty {
+                Text(L10n.format(
+                    "Ollama has no models yet. Pull one with “ollama pull %@”.",
+                    Self.recommendedOllamaModel()))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
+                checkAgain
             }
         } else if checkedOllama {
             Text("Ollama is not running on this Mac.")
@@ -76,17 +81,29 @@ struct DictationPolishSettings: View {
         } else {
             ProgressView()
                 .controlSize(.small)
+                .accessibilityLabel(Text("Ollama"))
                 .accessibilityIdentifier("settings-dictation-polish-ollama-checking")
                 .task { await refresh() }
         }
     }
 
     private var checkAgain: some View {
-        Button("Check Again") { Task { await refresh() } }
-            .accessibilityIdentifier("settings-dictation-polish-ollama-retry")
+        HStack(spacing: 8) {
+            Button("Check Again") { Task { await refresh() } }
+                .disabled(isCheckingOllama)
+                .accessibilityIdentifier("settings-dictation-polish-ollama-retry")
+            if isCheckingOllama {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private func refresh() async {
+        guard !isCheckingOllama else { return }
+        isCheckingOllama = true
+        defer { isCheckingOllama = false }
         ollamaModels = await dictation.ollamaModels()
         checkedOllama = true
     }

@@ -27,7 +27,9 @@ public final class AppModel {
 
     public let versionDescription: String
     public static let sourceCode = URL(string: "https://github.com/johnny4young/secreteo")!
+    public var selectedSettingsTab: SettingsTab = .dictation
     public var openSettings: () -> Void = {}
+    public var openDictationSettings: (() -> Void)?
     public var openHistory: () -> Void = {}
 
     private let launchController: any LaunchAtLoginControlling
@@ -36,6 +38,10 @@ public final class AppModel {
         self.launchController = launchController
         self.launchAtLogin = launchController.isEnabled
         self.versionDescription = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+
+    public func refreshLaunchAtLogin() {
+        launchAtLogin = launchController.isEnabled
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {

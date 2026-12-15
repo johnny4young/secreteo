@@ -9,7 +9,7 @@ struct DictationRecoveryView: View {
 
     var body: some View {
         DictationOutcomeCard(
-            face: .notSent, title: L10n.text("Text wasn't sent"), reason: message, words: controller.recoveryText,
+            face: .notSent, title: L10n.text("Text wasn’t sent"), reason: message, words: controller.recoveryText,
             titleIdentifier: "dictation-recovery-title", reasonIdentifier: "dictation-recovery-reason",
             textIdentifier: "dictation-recovery-text"
         ) {
@@ -122,7 +122,7 @@ struct DictationFailureRecoveryView: View {
 
     var body: some View {
         DictationOutcomeCard(
-            face: .notSent, title: L10n.text("Text wasn't sent"), reason: message, words: controller.recoveryText,
+            face: .notSent, title: L10n.text("Text wasn’t sent"), reason: message, words: controller.recoveryText,
             titleIdentifier: "dictation-recovery-title", reasonIdentifier: "dictation-recovery-reason",
             textIdentifier: "dictation-recovery-text"
         ) {

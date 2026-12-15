@@ -57,8 +57,10 @@ struct DictationRecipeSettings: View {
                 Button("Edit") { draft = recipe }
                     .buttonStyle(SettingsLinkStyle())
                     .accessibilityIdentifier("settings-dictation-recipe-edit-" + recipe.id)
-                Button("Delete") { model.deleteRecipe(id: recipe.id) }
-                    .buttonStyle(SettingsLinkStyle())
+                Button("Delete", role: .destructive) { model.deleteRecipe(id: recipe.id) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityIdentifier("settings-dictation-recipe-delete-" + recipe.id)
             }
         }
@@ -83,6 +85,12 @@ private struct DictationRecipeEditor: View {
             TextField("Name", text: $recipe.name, prompt: Text("Status update"))
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("dictation-recipe-name")
+            if trimmed.name.count > DictationRecipe.maximumNameLength {
+                Text(L10n.format(
+                    "%d of %d characters", trimmed.name.count, DictationRecipe.maximumNameLength))
+                    .font(.caption2)
+                    .foregroundStyle(SecreteoDesign.notSent)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Instruction")
                 TextEditor(text: $recipe.instruction)
@@ -92,15 +100,17 @@ private struct DictationRecipeEditor: View {
                     .accessibilityLabel(Text("Instruction"))
                     .accessibilityIdentifier("dictation-recipe-instruction")
                 Text(L10n.format(
-                    "%d of %d characters", recipe.instruction.count, DictationRecipe.maximumInstructionLength))
+                    "%d of %d characters", trimmed.instruction.count, DictationRecipe.maximumInstructionLength))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(
+                        trimmed.instruction.count > DictationRecipe.maximumInstructionLength
+                            ? AnyShapeStyle(SecreteoDesign.notSent) : AnyShapeStyle(.secondary))
                     .accessibilityIdentifier("dictation-recipe-instruction-count")
             }
             if failed {
                 Text("This recipe could not be saved.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityIdentifier("dictation-recipe-error")
             }
             HStack {

@@ -42,7 +42,8 @@ struct OnboardingDictationStep: View {
             } status: {
                 permission(
                     isGranted: dictation.microphoneIsAuthorized,
-                    allowed: "onboarding-microphone-allowed", allow: "onboarding-microphone-allow"
+                    allowed: "onboarding-microphone-allowed", allow: "onboarding-microphone-allow",
+                    allowLabel: L10n.text("Allow Microphone")
                 ) { dictation.requestMicrophone() }
             }
             Rectangle().fill(SecreteoDesign.hairline).frame(height: 1)
@@ -51,7 +52,8 @@ struct OnboardingDictationStep: View {
             } status: {
                 permission(
                     isGranted: dictation.accessibilityIsGranted,
-                    allowed: "onboarding-accessibility-allowed", allow: "onboarding-accessibility-allow"
+                    allowed: "onboarding-accessibility-allowed", allow: "onboarding-accessibility-allow",
+                    allowLabel: L10n.text("Allow Accessibility")
                 ) { dictation.requestAccessibility() }
             }
             // Held Fn also runs the system's own action for the key until that is set to Do Nothing.
@@ -62,6 +64,7 @@ struct OnboardingDictationStep: View {
                 } status: {
                     Button("Set to Do Nothing…") { dictation.openKeyboardSettings() }
                         .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                        .accessibilityLabel(L10n.text("Set 🌐 Key to Do Nothing…"))
                         .accessibilityIdentifier("onboarding-dictation-modifier-fn-settings")
                 }
             }
@@ -71,7 +74,7 @@ struct OnboardingDictationStep: View {
 
     @ViewBuilder
     private func permission(
-        isGranted: Bool, allowed: String, allow: String, request: @escaping () -> Void
+        isGranted: Bool, allowed: String, allow: String, allowLabel: String, request: @escaping () -> Void
     ) -> some View {
         if isGranted {
             Label("Allowed", systemImage: "checkmark")
@@ -81,6 +84,7 @@ struct OnboardingDictationStep: View {
         } else {
             Button("Allow", action: request)
                 .buttonStyle(OnboardingButtonStyle(kind: .primary, isCompact: true))
+                .accessibilityLabel(allowLabel)
                 .accessibilityIdentifier(allow)
         }
     }

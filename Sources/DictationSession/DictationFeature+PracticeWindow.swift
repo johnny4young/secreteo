@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 extension DictationFeature {
@@ -14,8 +15,16 @@ extension DictationFeature {
         practice.hide(holder)
     }
 
-    public func settingsWindowChanged(isKey: Bool) {
-        practiceWindowChanged(settingsWindowHolder, isKey: isKey)
+    public func settingsPracticeChanged(isKey: Bool, showsPractice: Bool) {
+        if showsPractice {
+            practiceWindowChanged(settingsWindowHolder, isKey: isKey)
+        } else {
+            practiceWindowClosed(settingsWindowHolder)
+        }
+    }
+
+    public func settingsWindowChanged(isKey: Bool, showsPractice: Bool = true) {
+        settingsPracticeChanged(isKey: isKey, showsPractice: showsPractice)
         // Coming back from System Settings › Keyboard is the moment the 🌐 choice may have changed.
         if isKey {
             refreshFnKey()
@@ -25,5 +34,19 @@ extension DictationFeature {
 
     public func settingsWindowClosed() {
         practiceWindowClosed(settingsWindowHolder)
+    }
+
+    /// Starts or finishes a hold-to-talk practice dictation when global triggers are not yet armed.
+    func handlePracticeHold(_ event: MousePTTGesture.Event) {
+        guard practiceIsShown else { return }
+        controller.handleModifier(event) { [weak self] in
+            guard let self else { return }
+            self.controller.start(services: self)
+        }
+    }
+
+    func cancelPracticeHoldIfOwned() {
+        guard controller.modifierTrigger.ownsSession, controller.isActive else { return }
+        controller.cancel()
     }
 }

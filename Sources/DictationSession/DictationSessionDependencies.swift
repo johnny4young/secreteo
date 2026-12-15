@@ -51,6 +51,8 @@ struct DictationSessionDependencies {
     var handoffGrace: Duration = .seconds(5)
     /// A refused start must not reach this, so nothing downstream moves on a refusal.
     var sessionAdmitted: () -> Void = {}
+    /// Triggered when admission refuses because a permission or readiness gap just appeared.
+    var onReadinessRefusal: (String) -> Void = { _ in }
     /// Capture admission is independent of the model's active-use lease.
     /// Its completion belongs to this session, never the controller's next one.
     var beginCapture: () -> () -> Void

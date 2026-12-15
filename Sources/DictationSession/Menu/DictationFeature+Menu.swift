@@ -42,12 +42,26 @@ extension DictationFeature {
         }
     }
 
+    /// Engine actually used for recognition: Ultra falls back to Parakeet v3 until downloaded.
+    var effectiveSpeechEngine: LiveSpeechSelection {
+        if speechEngine == .parakeetUltra, environment.models != nil, ultra.state != .ready {
+            return .parakeet
+        }
+        return speechEngine
+    }
+
     /// What hears dictation, or why it cannot start; nil when there is nothing true to say.
     var menuDetail: String? {
         switch menuState {
-        case .ready, .live: L10n.format("%@ · On this Mac", speechEngine.displayName)
-        case .standingBy: L10n.text("Another app handles dictation on this Mac")
-        case .setUp, .notReady: unavailableMessage
+        case .ready, .live:
+            return L10n.format("%@ · On this Mac", effectiveSpeechEngine.displayName)
+        case .standingBy:
+            if hasOtherOwner {
+                return L10n.text("Another app handles dictation on this Mac")
+            }
+            return L10n.text("Dictation is ready to turn on here")
+        case .setUp, .notReady:
+            return unavailableMessage ?? (modelState == .failed ? L10n.text("The download failed.") : nil)
         }
     }
 

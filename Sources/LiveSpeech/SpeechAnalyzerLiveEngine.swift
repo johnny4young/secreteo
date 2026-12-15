@@ -236,8 +236,13 @@ struct SpeechAnalyzerFinalResultGate {
             if overlap > 0, final.lowerBound >= item.range.lowerBound, item.finalWords + words == item.words {
                 return nil
             }
-            // A final that only grazes the range speaks for its neighbour.
-            if overlap > 0, overlap * 2 >= final.upperBound - final.lowerBound {
+            // A final that only grazes the range speaks for its neighbour; allow a final stretched
+            // into trailing silence after `item.range` when it covers at least half of `item.range`.
+            let itemDuration = item.range.upperBound - item.range.lowerBound
+            let stretchesIntoSilence = final.lowerBound >= item.range.lowerBound
+                && final.upperBound >= item.range.upperBound
+                && overlap * 2 >= itemDuration
+            if overlap > 0, overlap * 2 >= final.upperBound - final.lowerBound || stretchesIntoSilence {
                 item.finalWords += words
                 item.finalDuration += overlap
                 item.firstFinalStart = item.firstFinalStart ?? max(final.lowerBound, item.range.lowerBound)
@@ -278,7 +283,8 @@ enum SpeechAnalyzerWordAlignment {
         for (spokenIndex, finalIndex) in commonWords(spoken, final) + [(spoken.count, final.count)] {
             let heard = spoken[spokenStart..<spokenIndex]
             let written = final[finalStart..<finalIndex]
-            guard written.count >= heard.count || written.joined().count >= heard.joined().count
+            let digitCompression = !written.isEmpty && written.contains { $0.contains(where: \.isNumber) }
+            guard written.count >= heard.count || written.joined().count >= heard.joined().count || digitCompression
             else { return false }
             spokenStart = spokenIndex + 1
             finalStart = finalIndex + 1

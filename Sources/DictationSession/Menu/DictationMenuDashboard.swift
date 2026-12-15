@@ -147,8 +147,14 @@ public struct DictationMenuDashboard: View {
             }
             .buttonStyle(DictationMenuPressStyle())
             .disabled(step == .downloadingModel)
+            .accessibilityValue(downloadProgressAnnouncement(step: step))
             .accessibilityIdentifier("menu-bar-set-up-dictation")
         }
+    }
+
+    private func downloadProgressAnnouncement(step: DictationSetupStep?) -> String {
+        guard step == .downloadingModel, let fraction = dictation.modelDownloadFraction else { return "" }
+        return fraction.formatted(.percent.precision(.fractionLength(0)))
     }
 }
 

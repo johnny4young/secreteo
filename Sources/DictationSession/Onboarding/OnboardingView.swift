@@ -36,6 +36,9 @@ public struct OnboardingView: View {
         .onChange(of: step) { _, shown in
             AccessibilityNotification.Announcement(Self.announcement(step: shown, count: lastStep + 1)).post()
         }
+        .onChange(of: dictation.speechEngine) { syncModelPreparation() }
+        .onChange(of: dictation.speechModelIsInstalled) { syncModelPreparation() }
+        .onChange(of: dictation.detectorIsInstalled) { syncModelPreparation() }
         .background(SecreteoDesign.windowBackground)
     }
 
@@ -122,7 +125,15 @@ public struct OnboardingView: View {
         }
     }
 
+    private func syncModelPreparation() {
+        modelPreparation.syncWithInstallState(
+            speechRequired: dictation.speechModelIsRequired,
+            speechInstalled: dictation.speechModelIsInstalled,
+            detectorInstalled: dictation.detectorIsInstalled)
+    }
+
     private func finish() {
+        if step == lastStep { dictation.claimOwnershipIfUnowned() }
         onFinish()
     }
 }

@@ -20,7 +20,10 @@ public struct MenuContentView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let dictation = model.dictation {
-                DictationMenuDashboard(dictation: dictation, openSettings: model.openSettings, inTargetApp: inTargetApp)
+                DictationMenuDashboard(
+                    dictation: dictation,
+                    openSettings: { (model.openDictationSettings ?? model.openSettings)() },
+                    inTargetApp: inTargetApp)
                 Divider()
                     .padding(.horizontal, 4)
                     .padding(.top, 12)

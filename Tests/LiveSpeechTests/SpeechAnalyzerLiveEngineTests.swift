@@ -210,4 +210,20 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertEqual(requested("es", on: "es_ES", from: supported), "es_ES")
         XCTAssertEqual(requested("en", on: "en_CO", from: []), "en")
     }
+
+    func testFinalResultGateAcceptsStretchedVocabularyRewriteAndNumericNormalization() throws {
+        var gate = SpeechAnalyzerFinalResultGate()
+        let meetingID = MeetingID()
+
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "cuban needs", startTime: 4.32, endTime: 6.24, isFinal: false)))
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "Kubernetes", startTime: 5.0, endTime: 7.92, isFinal: true)))
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "twenty five dollars", startTime: 8.0, endTime: 10.0, isFinal: false)))
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "$25", startTime: 8.0, endTime: 9.6, isFinal: true)))
+
+        try gate.finish()
+    }
 }

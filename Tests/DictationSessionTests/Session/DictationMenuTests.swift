@@ -39,7 +39,7 @@ final class DictationMenuTests: XCTestCase {
         let standsBy = await TestPolling.until { other.menuState == .standingBy }
         XCTAssertTrue(standsBy)
         XCTAssertEqual(other.menuTitle, "Standing by")
-        XCTAssertEqual(other.menuDetail, "Another app handles dictation on this Mac")
+        XCTAssertEqual(other.menuDetail, "Dictation is ready to turn on here")
     }
 
     func testTheLastDictationLeavesTheMenuWithPasteLast() throws {
