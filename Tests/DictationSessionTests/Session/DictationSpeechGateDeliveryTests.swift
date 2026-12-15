@@ -30,6 +30,27 @@ extension DictationControllerTests {
         }
     }
 
+    func testARefusedStartKeepsTheWordsStillOffered() async {
+        let harness = DictationControllerHarness(text: "No borres estas notas.")
+        defer { harness.controller.cancel() }
+        var dependencies = harness.dependencies
+        dependencies.makeSpeechGate = { DictationSpeechGate { { _ in false } } }
+        await dictateAndStop(harness, using: dependencies)
+        let offered = await awaitEventually { harness.controller.phase == .noSpeech }
+        XCTAssertTrue(offered)
+
+        var refusals: [String] = []
+        dependencies.onReadinessRefusal = { refusals.append($0) }
+        dependencies.admission = DictationAdmission(
+            acquire: { _ in .failure(.unavailable(.notReady("accessibility"))) }, isEligible: { false })
+        dependencies.waitForFeedbackDismissal = { _ in }
+        harness.controller.toggle(using: dependencies)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(refusals, ["accessibility"])
+        XCTAssertEqual(harness.controller.phase, .noSpeech)
+        XCTAssertEqual(harness.controller.recoveryText, harness.text)
+    }
+
     func testSpeechOrAnUndecidedGateKeepsTheOriginalDelivery() async {
         struct Unavailable: Error {}
         let gates: [() -> DictationSpeechGate?] = [

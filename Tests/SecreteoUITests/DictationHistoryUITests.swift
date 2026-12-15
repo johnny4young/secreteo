@@ -99,6 +99,23 @@ final class DictationHistoryUITests: SecreteoUITestCase {
         XCTAssertFalse(app.buttons["dictation-history-delete-all"].exists)
     }
 
+    func testAFullReplacementListShowsItsLimitWhenTeaching() throws {
+        let rules = (1...500).map { ["trigger": "heard \($0)", "replacement": "Typed \($0)"] }
+        let encoded = try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: rules), encoding: .utf8))
+        let defaults = try XCTUnwrap(String(
+            bytes: JSONSerialization.data(withJSONObject: ["dictationReplacements": encoded]), encoding: .utf8))
+        let app = try launchHistory(
+            "-seed-dictation-history", "-seed-dictation-history-records", defaultsJSON: defaults)
+        defer { finishUITestApplication(app) }
+        let teachButton = app.buttons[teach(0)]
+        XCTAssertTrue(teachButton.waitForExistence(timeout: 5))
+        teachButton.click()
+        let limit = app.staticTexts["dictation-history-teach-limit"]
+        XCTAssertTrue(limit.waitForExistence(timeout: 5))
+        XCTAssertTrue(renderedText(of: limit).hasPrefix("500"))
+        XCTAssertFalse(app.buttons["dictation-history-teach-save"].isEnabled)
+    }
+
     func testSearchFindsADictationByMeaning() throws {
         let app = try launchHistory("-seed-dictation-history", "-seed-dictation-history-records")
         defer { finishUITestApplication(app) }

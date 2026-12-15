@@ -308,11 +308,6 @@ private struct DictationHistoryTeachPopover: View {
 
     private var words: [String] { DictationHistoryQuickPick.words(in: sourceText) }
 
-    private var hasInput: Bool {
-        !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     private var canSave: Bool {
         canSaveRule(heard, replacement)
     }
@@ -358,7 +353,7 @@ private struct DictationHistoryTeachPopover: View {
                 }
             }
             HStack {
-                if replacementCount >= DictationDictionaryBackup.maximumReplacements || (hasInput && !canSave) {
+                if replacementCount >= DictationDictionaryBackup.maximumReplacements {
                     DictionaryLimitLabel(
                         count: replacementCount, limit: DictationDictionaryBackup.maximumReplacements,
                         identifier: "dictation-history-teach-limit")

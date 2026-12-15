@@ -8,7 +8,7 @@ import Testing
 
 @testable import DictationSession
 
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
 @MainActor
 struct QAPrereleaseRegressionTests {
     private func makeDefaults(enabled: Bool = true) -> ScratchDefaults {
@@ -69,14 +69,64 @@ struct QAPrereleaseRegressionTests {
     }
 
     @Test
+    func anOwnerThatAppearsWithoutAStateChangeIsStillNoticed() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("qa-ownership-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = "com.johnny4young.secreteo.qa.\(UUID().uuidString)"
+        func participant(_ identifier: String) -> DictationOwnership {
+            DictationOwnership(
+                participant: identifier, root: root,
+                conditions: {
+                    ParticipantConditions(preferenceIsOn: true, missingForReadiness: nil, legacyPeerIsActive: false)
+                },
+                notificationName: name)
+        }
+        let coordinator = DictationOwnershipCoordinator(ownership: participant("com.johnny4young.secreteo")) {}
+        var observerHasReported = false
+        coordinator.onIntentChange = { _ in observerHasReported = true }
+        coordinator.start()
+        #expect(await TestPolling.until { observerHasReported })
+        #expect(coordinator.state == .available)
+        #expect(!coordinator.hasOtherOwner)
+
+        #expect(participant("com.example.portavoz").claimAtFirstRun() == .changed(generation: 1))
+        #expect(await TestPolling.until { coordinator.hasOtherOwner })
+        #expect(coordinator.state == .available)
+    }
+
+    @Test
     func onboardingModelPreparationResetsWhenSwitchingToUninstalledEngine() async {
         let prep = OnboardingModelPreparation()
         await prep.prepare {}
         #expect(prep.phase == .ready)
-        #expect(prep.speechStatus(isInstalled: false) == .missing)
+        #expect(prep.speechStatus(isInstalled: false) == .ready(copied: false), "Files are checked after the load")
 
-        prep.syncWithInstallState(speechRequired: true, speechInstalled: false, detectorInstalled: true)
+        prep.modelWentMissing()
         #expect(prep.phase == .idle)
+        #expect(prep.speechStatus(isInstalled: false) == .missing)
+    }
+
+    @Test(arguments: [true, false])
+    func aHeldPracticeEndsWhenItsWindowStopsSeeingTheKey(closes: Bool) async throws {
+        let suite = makeDefaults(enabled: true)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-seed-dictation", "-seed-dictation-delivery"],
+            defaults: suite.defaults)
+        feature.start()
+        defer { feature.controller.cancel() }
+        let holder = UUID()
+        feature.practiceWindowChanged(holder, isKey: true)
+        feature.handlePracticeHold(.press)
+        #expect(await TestPolling.until { feature.controller.phase == .listening })
+
+        if closes {
+            feature.practiceWindowClosed(holder)
+        } else {
+            feature.practiceWindowChanged(holder, isKey: false)
+        }
+        #expect(!feature.controller.microphoneIsOpen)
+        #expect(!feature.controller.modifierTrigger.ownsSession)
     }
 
     @Test

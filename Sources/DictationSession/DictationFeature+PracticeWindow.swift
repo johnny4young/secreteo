@@ -9,10 +9,13 @@ extension DictationFeature {
     /// The window holds the practice field, because the form's rows come and go as it scrolls.
     public func practiceWindowChanged(_ holder: UUID, isKey: Bool) {
         practice.show(holder, isKey: isKey)
+        // Another window gets the key's release, so the hold ends with the words it has.
+        if !practice.isArmed, ownsPracticeHold { handlePracticeHold(.release) }
     }
 
     public func practiceWindowClosed(_ holder: UUID) {
         practice.hide(holder)
+        if !practice.isArmed { cancelPracticeHold() }
     }
 
     public func settingsPracticeChanged(isKey: Bool, showsPractice: Bool) {
@@ -45,8 +48,12 @@ extension DictationFeature {
         }
     }
 
-    func cancelPracticeHoldIfOwned() {
-        guard controller.modifierTrigger.ownsSession, controller.isActive else { return }
-        controller.cancel()
+    func cancelPracticeHold() {
+        if ownsPracticeHold { controller.cancel() }
+    }
+
+    /// A hold from the global tap belongs to whichever app is in front, not to a practice window.
+    private var ownsPracticeHold: Bool {
+        controller.modifierTrigger.ownsSession && controller.modifierTrigger.ptt == nil && controller.isActive
     }
 }

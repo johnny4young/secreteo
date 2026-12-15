@@ -50,7 +50,13 @@ final class DictationPolishUITests: SecreteoUITestCase {
         XCTAssertTrue(name.waitForHittable(timeout: 5))
         XCTAssertFalse(app.buttons["dictation-recipe-save"].isEnabled, "A recipe needs a name and an instruction")
         name.click()
+        let nameCount = app.staticTexts["dictation-recipe-name-count"]
+        XCTAssertFalse(nameCount.exists)
+        name.typeText(String(repeating: "x", count: 61))
+        XCTAssertTrue(nameCount.waitForExistence(timeout: 5))
+        name.typeKey("a", modifierFlags: .command)
         name.typeText("Standup")
+        XCTAssertTrue(nameCount.waitForDisappearance(timeout: 5))
         let instruction = app.textViews["dictation-recipe-instruction"]
         instruction.click()
         instruction.typeText("Write it as a standup note.")

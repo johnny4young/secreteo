@@ -118,19 +118,17 @@ final class OnboardingModelPreparation {
     /// while warming up, which has no measure: no made-up number.
     var fraction: Double? { isWarming ? nil : downloaded }
 
-    /// Resets a prior ready state when the user switches engine or removes a required model.
-    func syncWithInstallState(speechRequired: Bool, speechInstalled: Bool, detectorInstalled: Bool) {
+    /// A model the engine needs went missing after it was ready, so it is prepared again.
+    func modelWentMissing() {
         guard phase == .ready else { return }
-        if (speechRequired && !speechInstalled) || !detectorInstalled {
-            phase = .idle
-            stage = .installing(copying: false)
-            downloaded = nil
-        }
+        phase = .idle
+        stage = .installing(copying: false)
+        downloaded = nil
     }
 
     func speechStatus(isInstalled: Bool) -> PartStatus {
         switch phase {
-        case .ready: isInstalled ? .ready(copied: speechWasCopied) : .missing
+        case .ready: .ready(copied: speechWasCopied)
         case .preparing where isWarming: .installed(copied: speechWasCopied)
         case .preparing where isInstalled: .installed(copied: false)
         case .preparing: stage == .installing(copying: true) ? .copying : .downloading

@@ -9,7 +9,7 @@ enum StandardMenu {
             title: "Secreteo",
             items: [item(String(localized: "Quit Secreteo"), #selector(NSApplication.terminate(_:)), "q")]))
         menu.addItem(submenu(
-            title: "Edit",
+            title: String(localized: "Edit"),
             items: [
                 item(String(localized: "Undo"), Selector(("undo:")), "z"),
                 item(String(localized: "Cut"), #selector(NSText.cut(_:)), "x"),

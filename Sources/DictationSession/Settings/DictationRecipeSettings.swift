@@ -90,6 +90,7 @@ private struct DictationRecipeEditor: View {
                     "%d of %d characters", trimmed.name.count, DictationRecipe.maximumNameLength))
                     .font(.caption2)
                     .foregroundStyle(SecreteoDesign.notSent)
+                    .accessibilityIdentifier("dictation-recipe-name-count")
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Instruction")

@@ -187,15 +187,11 @@ final class DictationOwnershipCoordinator {
     func preferenceChanged(
         isOn: Bool, arm: @escaping @MainActor () -> Bool, disarm: @escaping @MainActor () -> Void
     ) async -> HandoffOutcome? {
-        var outcome: HandoffOutcome?
-        if isOn {
-            outcome = await ownership.preferenceTurnedOn(triggers: handoffTriggers(arm: arm, disarm: disarm))
-        } else {
-            let change = await ownership.turnOff()
-            turnOffIsPending = change == .busy || change == .failed
-        }
+        if isOn { return await claimIfUnowned(arm: arm, disarm: disarm) }
+        let change = await ownership.turnOff()
+        turnOffIsPending = change == .busy || change == .failed
         await settleAfterChange()
-        return outcome
+        return nil
     }
 
     /// Claims ownership only when no other app holds it (e.g. completing first-run setup).
@@ -296,7 +292,7 @@ final class DictationOwnershipCoordinator {
 
     private func apply(_ snapshot: OwnershipObserver.Snapshot) {
         onIntentChange(snapshot.intent != nil)
-        publish((snapshot.state, ownership.statusSnapshot().owner))
+        publish((snapshot.state, snapshot.owner))
     }
 
     private func publish(_ snapshot: (state: ParticipantState, owner: String?)) {

@@ -511,6 +511,8 @@ extension DictationController {
 
     private func handleReadinessRefusal(_ missing: String, dependencies: DictationSessionDependencies) {
         dependencies.onReadinessRefusal(missing)
+        // Words still offered for Copy outrank the notice, which would dismiss them with it.
+        guard recoveryText.isEmpty else { showPanel(); return }
         if missing == "accessibility" {
             _ = dependencies.canInsert()
             presentPermissionFailure(Self.accessibilityRequiredMessage, dependencies: dependencies)

@@ -227,6 +227,7 @@ struct SpeechAnalyzerFinalResultGate {
         lastEnd = segment.endTime
         let final = segment.startTime..<segment.endTime
         let words = Self.words(in: segment.text)
+        let overlapped = pending.map(\.range).filter { $0.overlaps(final) }
         pending = pending.compactMap { item in
             var item = item
             item.uncovered = item.uncovered.flatMap { Self.subtract(final, from: $0) }
@@ -236,12 +237,14 @@ struct SpeechAnalyzerFinalResultGate {
             if overlap > 0, final.lowerBound >= item.range.lowerBound, item.finalWords + words == item.words {
                 return nil
             }
-            // A final that only grazes the range speaks for its neighbour; allow a final stretched
-            // into trailing silence after `item.range` when it covers at least half of `item.range`.
+            // A final that only grazes the range speaks for its neighbour. One stretched into the
+            // silence after it covers half the range, meets no later phrase and adds no words.
             let itemDuration = item.range.upperBound - item.range.lowerBound
             let stretchesIntoSilence = final.lowerBound >= item.range.lowerBound
                 && final.upperBound >= item.range.upperBound
                 && overlap * 2 >= itemDuration
+                && words.count <= item.words.count
+                && !overlapped.contains { $0.lowerBound > item.range.lowerBound }
             if overlap > 0, overlap * 2 >= final.upperBound - final.lowerBound || stretchesIntoSilence {
                 item.finalWords += words
                 item.finalDuration += overlap
@@ -283,14 +286,40 @@ enum SpeechAnalyzerWordAlignment {
         for (spokenIndex, finalIndex) in commonWords(spoken, final) + [(spoken.count, final.count)] {
             let heard = spoken[spokenStart..<spokenIndex]
             let written = final[finalStart..<finalIndex]
-            let digitCompression = !written.isEmpty && written.contains { $0.contains(where: \.isNumber) }
-            guard written.count >= heard.count || written.joined().count >= heard.joined().count || digitCompression
-            else { return false }
+            guard covers(Array(heard), with: Array(written)) else { return false }
             spokenStart = spokenIndex + 1
             finalStart = finalIndex + 1
         }
         return true
     }
+
+    private static func covers(_ heard: [String], with written: [String]) -> Bool {
+        if written.count >= heard.count || written.joined().count >= heard.joined().count { return true }
+        // "$25" is shorter than "twenty five dollars", but digits stand only for the words of a number.
+        let digitless = written.filter { !$0.contains(where: \.isNumber) }
+        guard digitless.count < written.count else { return false }
+        let others = heard.filter { !numberWords.contains($0) }
+        return digitless.count >= others.count || digitless.joined().count >= others.joined().count
+    }
+
+    /// Spelled numbers in English and Spanish, and the units a symbol replaces.
+    private static let numberWords: Set<String> = {
+        var words: Set = [
+            "percent", "por", "dollar", "dollars", "cent", "cents", "euro", "euros", "pound", "pounds",
+            "dólar", "dólares", "peso", "pesos", "centavo", "centavos", "un", "una", "point", "punto", "coma"
+        ]
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .spellOut
+        for identifier in ["en_US", "es_MX"] {
+            formatter.locale = Locale(identifier: identifier)
+            let hundreds = Array(stride(from: 101, through: 901, by: 100))
+            for number in Array(0...100) + hundreds + [1_000, 1_000_000, 2_000_000] {
+                let spelled = formatter.string(from: NSNumber(value: number)) ?? ""
+                words.formUnion(spelled.lowercased().split { !$0.isLetter }.map(String.init))
+            }
+        }
+        return words
+    }()
 
     /// Index pairs of the longest common subsequence.
     private static func commonWords(_ left: [String], _ right: [String]) -> [(Int, Int)] {

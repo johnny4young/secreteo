@@ -190,4 +190,25 @@ final class OnboardingUITests: SecreteoUITestCase {
         app.buttons["onboarding-dictation-practice-clear"].click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { field.value as? String != expected })
     }
+
+    func testTheShortcutPracticesBeforeAnyAppOwnsDictation() throws {
+        var arguments = [
+            "-seed-dictation", "-seed-dictation-delivery", "-seed-dictation-verified", "-seed-dictation-no-owner"
+        ]
+        if UITestLocale.environmentLocale == "en" { arguments.append("-seed-dictation-english") }
+        let app = try launch(arguments, defaults: #"{"globalDictationEnabled":true}"#)
+        defer { finishUITestApplication(app) }
+        try requireForeground(app)
+        app.control(withIdentifier: "onboarding-continue").click()
+        app.control(withIdentifier: "onboarding-continue").click()
+        let field = app.control(withIdentifier: "onboarding-dictation-practice-field")
+        XCTAssertTrue(field.waitForStableFrame(timeout: 5))
+
+        let expected = UITestLocale.environmentLocale == "en" ? "Don't delete these notes." : "No borres estas notas."
+        app.typeKey("d", modifierFlags: [.control, .option, .command])
+        let transcript = app.staticTexts["dictation-panel-transcript"]
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: transcript).contains(expected) })
+        app.typeKey("d", modifierFlags: [.control, .option, .command])
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { field.value as? String == expected })
+    }
 }
