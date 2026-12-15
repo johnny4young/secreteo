@@ -12,15 +12,22 @@ const job = (source, name) => {
   return lines.slice(start, end < 0 ? undefined : end).join('\n');
 };
 const unit = job(workflow('ci.yml'), 'unit');
-const seam = job(workflow('ci.yml'), 'update-seam');
 const cache = job(workflow('build-cache.yml'), 'swift-build');
+
+function runnerImage(source) {
+  const line = /^\s*runs-on:\s*(.+)$/m.exec(source)?.[1]?.trim();
+  if (!line) return undefined;
+  const fallback = /\|\|\s*'([^']+)'/.exec(line)?.[1];
+  return fallback ?? line;
+}
 
 function validate(unitJob, cacheJob, expected = [
   'build -Xswiftc -warnings-as-errors',
   'test --parallel -Xswiftc -warnings-as-errors',
+  'build --target DictationSession --traits UpdateDryRun -Xswiftc -warnings-as-errors',
 ]) {
   const prefix = source => {
-    const image = /runs-on: (\S+)/.exec(source)?.[1];
+    const image = runnerImage(source);
     const xcode = /Xcode_([\d.]+)\.app/.exec(source)?.[1];
     assert.ok(image && xcode, 'Both jobs must declare their toolchain');
     return `swiftpm-build-${image}-xcode-${xcode}-`;
@@ -39,16 +46,12 @@ function validate(unitJob, cacheJob, expected = [
   assert.deepEqual(commands(cacheJob), ['build --build-tests -Xswiftc -warnings-as-errors']);
 }
 
-test('cache keys, toolchains and compiler flags agree with unit, including all test bundles', () => {
+test('cache keys, toolchains and compiler flags agree with unit, including all test bundles and update seam', () => {
   validate(unit, cache);
 });
 
-test('the update seam restores the same cache with strict diagnostics', () => {
-  validate(seam, cache, ['build --target DictationSession --traits UpdateDryRun -Xswiftc -warnings-as-errors']);
-});
-
 for (const [name, changeUnit, changeCache] of [
-  ['different runner', value => value, value => value.replace(/runs-on: \S+/, 'runs-on: incompatible-runner')],
+  ['different runner', value => value, value => value.replace(/runs-on: [^\n]+/, 'runs-on: incompatible-runner')],
   ['different Xcode', value => value, value => value.replace(/Xcode_[\d.]+\.app/, 'Xcode_0.0.app')],
   ['missing test products', value => value, value => value.replace(' --build-tests', '')],
   ['weakened compiler diagnostics', value => value, value => value.replace(' -warnings-as-errors', '')],
@@ -69,7 +72,7 @@ const releaseCache = job(workflow('build-cache.yml'), 'release-build');
 
 function validateRelease(dryrunJob, cacheJob) {
   const prefix = source => {
-    const image = /runs-on: (\S+)/.exec(source)?.[1];
+    const image = runnerImage(source);
     const xcode = /Xcode_([\d.]+)\.app/.exec(source)?.[1];
     assert.ok(image && xcode, 'Both jobs must declare their toolchain');
     return `release-derived-${image}-xcode-${xcode}-`;
