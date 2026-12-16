@@ -51,8 +51,10 @@ function validate(sources, script) {
   for (const name of ['hygiene', 'legacy-tooling']) {
     assert.ok(needs?.split(',').map(name => name.trim()).includes(name), `gate must require ${name}`);
   }
+  const verifyUI = job(sources['release.yml'], 'verify-ui');
+  assert.doesNotMatch(verifyUI, /^    (?:if|continue-on-error):/m, 'UI verification must be unconditional');
   const packaging = job(sources['release.yml'], 'package');
-  assert.match(packaging, /^    needs: verify$/m);
+  assert.match(packaging, /^    needs: \[verify, verify-ui\]$/m);
   assert.doesNotMatch(packaging, /^    if:/m, 'Packaging cannot run after a failed verification');
   assert.doesNotMatch(script, /\bpython[\d.]*\b/, 'Repository hygiene must not invoke Python');
   assert.ok(script.includes('  bash Tests/Tooling/test_repository_hygiene.sh\n'));
@@ -81,10 +83,12 @@ for (const [name, file, mutate] of [
   ['serial CI legacy job', 'ci.yml', source => source.replace('  legacy-tooling:\n', '  legacy-tooling:\n    needs: hygiene\n')],
   ['serial CI hygiene job', 'ci.yml', source => source.replace('  hygiene:\n', '  hygiene:\n    needs: legacy-tooling\n')],
   ['allowed verification failure', 'release.yml', source => source.replace('  verify:\n', '  verify:\n    continue-on-error: true\n')],
+  ['allowed UI verification failure', 'release.yml', source => source.replace('  verify-ui:\n', '  verify-ui:\n    continue-on-error: true\n')],
   ['missing required hygiene dependency', 'ci.yml', source => source.replace('needs: [hygiene, ', 'needs: [')],
   ['missing required legacy dependency', 'ci.yml', source => source.replace('needs: [hygiene, legacy-tooling, ', 'needs: [hygiene, ')],
-  ['release bypassing verification', 'release.yml', source => source.replace('    needs: verify', '    needs: []')],
-  ['release packaging after failed verification', 'release.yml', source => source.replace('    needs: verify\n', '    needs: verify\n    if: always()\n')],
+  ['release bypassing verification', 'release.yml', source => source.replace('    needs: [verify, verify-ui]', '    needs: [verify-ui]')],
+  ['release bypassing UI verification', 'release.yml', source => source.replace('    needs: [verify, verify-ui]', '    needs: [verify]')],
+  ['release packaging after failed verification', 'release.yml', source => source.replace('    needs: [verify, verify-ui]\n', '    needs: [verify, verify-ui]\n    if: always()\n')],
 ]) {
   test(`rejects ${name}`, () => {
     assert.throws(() => validate({ ...workflows, [file]: mutate(workflows[file]) }, gate));
