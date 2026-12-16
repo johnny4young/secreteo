@@ -64,7 +64,7 @@ final class DictationIntentTests: XCTestCase {
             _ = try await SecreteoDictationSearchAction.search("report", limit: 10, reader: reader)
             XCTFail("an unreadable history must say so")
         } catch {
-            XCTAssertEqual(error as? SecreteoDictationIntentError, .unavailable)
+            XCTAssertEqual(error as? SecreteoDictationIntentError, .historyUnavailable)
         }
     }
 

@@ -783,8 +783,8 @@ struct ObserverTests {
         let target = RefusingTriggers { recorder.history.contains { $0.state == .transferring } }
         let outcome = await scratch.live(otherID, timings: slow).takeOwnership(userConfirmed: true, triggers: target)
         #expect(outcome == .triggerConflict)
-        await hold { recorder.latest == .init(state: .owned, intent: nil) }
-        #expect(recorder.latest == .init(state: .owned, intent: nil))
+        await hold { recorder.latest == .init(state: .owned, intent: nil, owner: ownerID) }
+        #expect(recorder.latest == .init(state: .owned, intent: nil, owner: ownerID))
         #expect(recorder.history.contains { $0.state == .transferring }, "It has to have seen the intent to prove recovery")
         await watch.stop()
     }

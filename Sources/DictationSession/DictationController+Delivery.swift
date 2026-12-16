@@ -75,10 +75,15 @@ extension DictationController {
         }
         cancelEditLearning()
         cancelFeedbackDismissal()
+        polishNotice = nil
+        correctionSummary = nil
+        learnableCorrection = nil
         self.dependencies = dependencies
+        let captured = dependencies.captureDestination()
+        targetApp = captured.name
         let id = UUID()
         deliveryID = id
-        replay(text, into: dependencies.captureDestination(), id: id, lease: lease)
+        replay(text, into: captured, id: id, lease: lease)
         return true
     }
 
@@ -87,6 +92,7 @@ extension DictationController {
         perform: ((String) async -> DictationDeliveryOutcome)? = nil
     ) {
         self.destination = destination
+        dispatched = (id, false)
         isRetryingDelivery = true
         let insert = perform ?? destination.insert
         retryDeliveryTask = Task { [weak self] in
@@ -182,6 +188,7 @@ extension DictationController {
         polishNotice = nil
         correctionSummary = nil
         learnableCorrection = nil
+        targetApp = nil
         deliveryID = nil
         destination = nil
         dependencies = nil

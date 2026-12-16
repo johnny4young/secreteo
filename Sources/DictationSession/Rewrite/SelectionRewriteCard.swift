@@ -56,7 +56,7 @@ struct SelectionRewriteView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            SecreteoGlyph(Layout.face(for: controller.phase), ink: SecreteoPalette.capsuleAmber.color)
+            SecreteoGlyph(Layout.face(for: controller.phase), ink: SecreteoPalette.capsuleText.color)
                 .frame(width: 24, height: 22)
             Text(title)
                 .font(.system(size: isChoosing ? 14 : 13, weight: .semibold))
@@ -159,10 +159,10 @@ struct SelectionRewriteView: View {
         }
     }
 
-    /// The selection as it was captured, washed in amber like a marker.
+    /// The selection as it was captured, set off with a subtle paper wash.
     private var quote: some View {
         var text = AttributedString(controller.original)
-        text.swiftUI.backgroundColor = SecreteoPalette.capsuleAmber.color.opacity(0.22)
+        text.swiftUI.backgroundColor = Color.white.opacity(0.08)
         let lines = Layout.quoteLines(for: controller.original)
         return Text(text)
             .font(.secreteoSerif(Layout.quoteSize))
@@ -190,26 +190,31 @@ struct SelectionRewriteView: View {
                 chip(names[index], stop: .recipe(recipe.id), identifier: identifier) { controller.choose(recipe) }
             }
             if shown < controller.recipes.count {
-                Menu {
-                    ForEach(Array(recipes.dropFirst(shown)), id: \.element.id) { index, recipe in
-                        Button(names[index]) { controller.choose(recipe) }
-                            .accessibilityIdentifier("rewrite-choice-" + recipe.id)
+                if isRewriting {
+                    Button("More") {}
+                        .buttonStyle(SelectionRewriteChipStyle(selected: isChosen(.more, shown: shown)))
+                        .disabled(true)
+                        .accessibilityAddTraits(isChosen(.more, shown: shown) ? .isSelected : [])
+                        .accessibilityIdentifier("rewrite-recipes")
+                } else {
+                    Menu {
+                        ForEach(Array(recipes.dropFirst(shown)), id: \.element.id) { index, recipe in
+                            Button(names[index]) { controller.choose(recipe) }
+                                .accessibilityIdentifier("rewrite-choice-" + recipe.id)
+                        }
+                    } label: {
+                        Text("More")
                     }
-                } label: {
-                    Text("More")
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityAddTraits(isChosen(.more, shown: shown) ? .isSelected : [])
+                    .accessibilityIdentifier("rewrite-recipes")
+                    .modifier(SelectionRewriteChip(selected: isChosen(.more, shown: shown)))
+                    .focused($focusedChip, equals: .more)
+                    .modifier(DictationCardFocusRing())
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityAddTraits(isChosen(.more, shown: shown) ? .isSelected : [])
-                .accessibilityIdentifier("rewrite-recipes")
-                // The chip dims itself, once; the system would dim a disabled menu's label again.
-                .environment(\.isEnabled, true)
-                .allowsHitTesting(!isRewriting)
-                .modifier(SelectionRewriteChip(selected: isChosen(.more, shown: shown)))
-                .focused($focusedChip, equals: .more)
-                .modifier(DictationCardFocusRing())
             }
         }
         .frame(height: Layout.chipHeight)
@@ -250,7 +255,7 @@ struct SelectionRewriteView: View {
     private var sayHow: some View {
         Button { controller.sayHow() } label: {
             HStack(spacing: 6) {
-                SecreteoGlyph(.listening, ink: SecreteoPalette.capsuleAmber.color).frame(width: 15, height: 14)
+                SecreteoGlyph(.listening, ink: SecreteoPalette.capsuleText.color).frame(width: 15, height: 14)
                 Text("Say how")
             }
         }
@@ -319,7 +324,7 @@ struct SelectionRewriteView: View {
     }
 }
 
-/// A recipe on the card; the last one chosen wears the amber outline.
+/// A recipe on the card; the last one chosen wears the paper outline.
 struct SelectionRewriteChip: ViewModifier {
     let selected: Bool
     @Environment(\.isEnabled) private var isEnabled
@@ -330,16 +335,17 @@ struct SelectionRewriteChip: ViewModifier {
             .font(.system(size: 12, weight: .semibold))
             .lineLimit(1)
             .truncationMode(.middle)
-            .foregroundStyle(selected ? SecreteoPalette.capsuleVoiceCrest.color : SecreteoPalette.capsuleText.color)
+            .foregroundStyle(SecreteoPalette.capsuleText.color)
             .frame(maxWidth: SelectionRewriteLayout.maximumChipLabelWidth)
             .fixedSize()
             .padding(.horizontal, SelectionRewriteLayout.chipPadding)
             .frame(height: SelectionRewriteLayout.chipHeight)
             .background(
-                selected ? SecreteoPalette.capsuleAmber.color.opacity(0.16) : .white.opacity(0.09), in: shape)
+                selected ? Color.white.opacity(0.16) : .white.opacity(0.09), in: shape)
             .overlay {
                 shape.strokeBorder(
-                    selected ? SecreteoPalette.capsuleAmber.color : .white.opacity(0.13), lineWidth: selected ? 1.5 : 1)
+                    selected ? SecreteoPalette.capsuleText.color.opacity(0.75) : .white.opacity(0.13),
+                    lineWidth: selected ? 1.5 : 1)
             }
             .contentShape(shape)
             .opacity(SelectionRewriteLayout.chipOpacity(isEnabled: isEnabled, selected: selected))

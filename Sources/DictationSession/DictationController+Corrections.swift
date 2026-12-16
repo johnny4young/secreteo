@@ -72,8 +72,13 @@ extension DictationController {
             return true
         }
         guard activeSessionID == sessionID else { return true }
-        lastInsertion = updated
-        if renewsPasteLast(sessionID) { lastText.remember(updated.text, app: destination?.name) }
+        if updated.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lastInsertion = nil
+            lastText.clear()
+        } else {
+            lastInsertion = updated
+            if renewsPasteLast(sessionID) { lastText.remember(updated.text, app: destination?.name) }
+        }
         correctionSummary = Self.correctionSummary(for: command, edit: edit, in: reference)
         learnableCorrection = DictationLearnableCorrection(
             command, edit: edit, in: reference, dependencies: dependencies)

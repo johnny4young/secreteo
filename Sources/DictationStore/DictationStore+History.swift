@@ -196,7 +196,7 @@ extension DictationStore {
 
     @discardableResult
     private static func purgeExpiredDictations(in database: Database, retentionDays: Int, now: Date) throws -> Int {
-        let cutoff = now.addingTimeInterval(-Double(retentionDays) * 86_400)
+        let cutoff = retentionCutoff(retentionDays: retentionDays, now: now)
         try database.execute(sql: "DELETE FROM dictationRecord WHERE createdAt < ?", arguments: [cutoff])
         return database.changesCount
     }

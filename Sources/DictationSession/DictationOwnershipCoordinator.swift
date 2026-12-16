@@ -10,6 +10,7 @@ import Observation
 @Observable
 final class DictationOwnershipCoordinator {
     private(set) var state = ParticipantState.off
+    private(set) var hasOtherOwner = false
     @ObservationIgnored var onStateChange: (_ previous: ParticipantState) -> Void = { _ in }
     @ObservationIgnored var onIntentChange: (_ isLive: Bool) -> Void = { _ in }
 
@@ -140,7 +141,7 @@ final class DictationOwnershipCoordinator {
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
-        publish(ownership.status())
+        publish(ownership.statusSnapshot())
         turnOffIfPending()
         let observer = OwnershipObserver(ownership: ownership) { [weak self] snapshot in
             Task { @MainActor [weak self] in self?.apply(snapshot) }
@@ -162,7 +163,7 @@ final class DictationOwnershipCoordinator {
     /// A hint, as is activation or wake: the state is read again and nothing is decided from it.
     func reevaluate() {
         guard hasStarted else { return }
-        publish(ownership.status())
+        publish(ownership.statusSnapshot())
         turnOffIfPending()
         Task { [observer] in await observer?.reevaluate() }
     }
@@ -186,13 +187,18 @@ final class DictationOwnershipCoordinator {
     func preferenceChanged(
         isOn: Bool, arm: @escaping @MainActor () -> Bool, disarm: @escaping @MainActor () -> Void
     ) async -> HandoffOutcome? {
-        var outcome: HandoffOutcome?
-        if isOn {
-            outcome = await ownership.preferenceTurnedOn(triggers: handoffTriggers(arm: arm, disarm: disarm))
-        } else {
-            let change = await ownership.turnOff()
-            turnOffIsPending = change == .busy || change == .failed
-        }
+        if isOn { return await claimIfUnowned(arm: arm, disarm: disarm) }
+        let change = await ownership.turnOff()
+        turnOffIsPending = change == .busy || change == .failed
+        await settleAfterChange()
+        return nil
+    }
+
+    /// Claims ownership only when no other app holds it (e.g. completing first-run setup).
+    func claimIfUnowned(
+        arm: @escaping @MainActor () -> Bool, disarm: @escaping @MainActor () -> Void
+    ) async -> HandoffOutcome {
+        let outcome = await ownership.preferenceTurnedOn(triggers: handoffTriggers(arm: arm, disarm: disarm))
         await settleAfterChange()
         return outcome
     }
@@ -229,7 +235,7 @@ final class DictationOwnershipCoordinator {
 
     private func settleAfterChange() async {
         armsForHandoff = false
-        publish(ownership.status())
+        publish(ownership.statusSnapshot())
         turnOffIfPending()
         await observer?.reevaluate()
     }
@@ -286,13 +292,15 @@ final class DictationOwnershipCoordinator {
 
     private func apply(_ snapshot: OwnershipObserver.Snapshot) {
         onIntentChange(snapshot.intent != nil)
-        publish(snapshot.state)
+        publish((snapshot.state, snapshot.owner))
     }
 
-    private func publish(_ new: ParticipantState) {
+    private func publish(_ snapshot: (state: ParticipantState, owner: String?)) {
+        let otherOwner = snapshot.owner != nil && snapshot.owner != ownership.participant
+        if hasOtherOwner != otherOwner { hasOtherOwner = otherOwner }
         let previous = state
-        guard new != previous else { return }
-        state = new
+        guard snapshot.state != previous else { return }
+        state = snapshot.state
         onStateChange(previous)
     }
 

@@ -29,6 +29,14 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
     public let version: Int
     public let vocabulary: [String]
     public let replacements: [DictationReplacement]
+    private var rawVocabulary: [String]?
+    private var rawReplacements: [DictationReplacement]?
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case vocabulary
+        case replacements
+    }
 
     public init(
         version: Int = Self.currentVersion,
@@ -38,6 +46,26 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         self.version = version
         self.vocabulary = Self.canonicalVocabulary(vocabulary)
         self.replacements = Self.canonicalReplacements(replacements)
+        rawVocabulary = nil
+        rawReplacements = nil
+    }
+
+    private init(
+        version: Int,
+        rawVocabulary: [String],
+        rawReplacements: [DictationReplacement]
+    ) {
+        self.version = version
+        self.vocabulary = Self.canonicalVocabulary(rawVocabulary)
+        self.replacements = Self.canonicalReplacements(rawReplacements)
+        self.rawVocabulary = rawVocabulary
+        self.rawReplacements = rawReplacements
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.version == rhs.version
+            && lhs.vocabulary == rhs.vocabulary
+            && lhs.replacements == rhs.replacements
     }
 
     public var isEmpty: Bool { vocabulary.isEmpty && replacements.isEmpty }
@@ -71,10 +99,12 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         if raw.version > currentVersion { throw Failure.unsupportedVersion(raw.version) }
         if raw.version < currentVersion { throw Failure.invalidFormat }
         guard raw.vocabulary != nil || raw.replacements != nil else { throw Failure.invalidFormat }
+        let rawVocab = raw.vocabulary ?? []
+        let rawRules = raw.replacements ?? []
         let backup = Self(
             version: raw.version,
-            vocabulary: raw.vocabulary ?? [],
-            replacements: raw.replacements ?? [])
+            rawVocabulary: rawVocab,
+            rawReplacements: rawRules)
         guard !backup.isEmpty else { throw Failure.empty }
         return backup
     }
@@ -85,8 +115,8 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         replacements storedReplacements: [DictationReplacement]
     ) -> MergeResult {
         DictationDictionaryMerge.merge(
-            vocabulary: vocabulary,
-            replacements: replacements,
+            vocabulary: rawVocabulary ?? vocabulary,
+            replacements: rawReplacements ?? replacements,
             intoVocabulary: storedVocabulary,
             replacements: storedReplacements)
     }

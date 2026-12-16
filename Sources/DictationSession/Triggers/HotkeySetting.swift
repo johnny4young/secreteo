@@ -75,6 +75,8 @@ struct HotkeySetting: Equatable {
         if flags.contains(.command) { carbon |= UInt32(cmdKey) }
         let code = UInt32(event.keyCode)
         let key = specialKeyLabel(code) ?? event.charactersIgnoringModifiers?.uppercased() ?? "?"
-        return HotkeySetting(keyCode: code, modifiers: carbon, label: modifierLabel(carbon) + key)
+        let candidate = modifierLabel(carbon) + key
+        guard let label = displayLabel(keyCode: code, modifiers: carbon, storedLabel: candidate) else { return nil }
+        return HotkeySetting(keyCode: code, modifiers: carbon, label: label)
     }
 }

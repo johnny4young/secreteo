@@ -120,7 +120,7 @@ enum DictationToolbox {
         MCPTool.structured(
             name: "get_dictation",
             title: "Get Dictation",
-            description: "One saved dictation in full: its text, the words before Clean mode when the user kept them, and where it went.",
+            description: "One saved dictation in full: its text, the words before Clean or Polish mode when the user kept them, and where it went.",
             inputSchema: """
                 {"type":"object","properties":{"id":{"type":"string","description":"Dictation UUID from list_dictations or search_dictations"}},"required":["id"]}
                 """,
@@ -206,7 +206,7 @@ enum DictationToolbox {
             "Text:\n" + indented(record.text)
         ]
         if let original = record.originalText {
-            parts.append("Before Clean mode:\n" + indented(original))
+            parts.append("Before Clean or Polish mode:\n" + indented(original))
         }
         return parts.joined(separator: "\n\n")
     }

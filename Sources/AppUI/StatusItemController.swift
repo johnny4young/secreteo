@@ -55,15 +55,17 @@ public final class StatusItemController: NSObject {
 
     /// Draws the capsule's face for the current phase and redraws whenever it changes.
     private func showFace() {
-        let face = withObservationTracking {
+        let (face, label) = withObservationTracking {
             // No feature means nothing on this Mac can dictate through Secreteo right now.
-            model.dictation?.statusFace ?? .notOwner
+            let face = model.dictation?.statusFace ?? .notOwner
+            let label = model.dictation?.statusAccessibilityName ?? SecreteoGlyphFace.notOwner.accessibilityName
+            return (face, label)
         } onChange: { [weak self] in
             Task { @MainActor in self?.showFace() }
         }
         guard let button = statusItem?.button else { return }
         button.image = image(for: face)
-        button.setAccessibilityLabel("Secreteo, \(face.accessibilityName)")
+        button.setAccessibilityLabel("Secreteo, \(label)")
     }
 
     private func image(for face: SecreteoGlyphFace) -> NSImage {

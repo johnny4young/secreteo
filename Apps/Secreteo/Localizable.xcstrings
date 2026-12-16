@@ -292,6 +292,70 @@
         }
       }
     },
+    "1 word in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 word in %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 palabra en %@"
+          }
+        }
+      }
+    },
+    "1 word inserted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 word inserted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 palabra insertada."
+          }
+        }
+      }
+    },
+    "1 word sent to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 word sent to %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 palabra enviada a %@"
+          }
+        }
+      }
+    },
+    "1 word sent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 word sent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 palabra enviada."
+          }
+        }
+      }
+    },
     "30 days" : {
       "localizations" : {
         "en" : {
@@ -512,6 +576,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Permitir"
+          }
+        }
+      }
+    },
+    "Allow Accessibility" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Accessibility"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir accesibilidad"
           }
         }
       }
@@ -2183,6 +2263,22 @@
         }
       }
     },
+    "Dictation is ready to turn on here" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation is ready to turn on here"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado está listo para activarse aquí"
+          }
+        }
+      }
+    },
     "Dictation is unavailable right now." : {
       "localizations" : {
         "en" : {
@@ -2530,7 +2626,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edición"
+            "value" : "Editar"
           }
         }
       }
@@ -3171,7 +3267,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se guardan en este Mac durante %d días"
+            "value" : "Se guarda en esta Mac por %d días"
           }
         }
       }
@@ -3924,7 +4020,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama no se está ejecutando en este Mac."
+            "value" : "Ollama no se está ejecutando en esta Mac."
           }
         }
       }
@@ -4020,7 +4116,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre Configuración para exportar tu diccionario."
+            "value" : "Abre Ajustes para exportar tu diccionario."
           }
         }
       }
@@ -4036,7 +4132,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre Configuración para importar un diccionario."
+            "value" : "Abre Ajustes para importar un diccionario."
           }
         }
       }
@@ -4516,7 +4612,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pegado sin traducir: este par de idiomas no está disponible en este Mac."
+            "value" : "Se pegó sin traducir: este par de idiomas no está disponible en esta Mac."
           }
         }
       }
@@ -4676,7 +4772,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulir solo usa Ollama en este Mac."
+            "value" : "Pulir solo usa Ollama en esta Mac."
           }
         }
       }
@@ -5044,7 +5140,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suelta Comando, Opción, Control y Mayúsculas e inténtalo de nuevo."
+            "value" : "Suelta Command, Option, Control y Shift e intenta de nuevo."
           }
         }
       }
@@ -5636,7 +5732,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Selecciona como máximo 2.000 caracteres para reescribir."
+            "value" : "Selecciona como máximo 2,000 caracteres para reescribir."
           }
         }
       }
@@ -6279,22 +6375,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modo de texto"
-          }
-        }
-      }
-    },
-    "Text wasn't sent" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Text wasn't sent"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El texto no se envió"
           }
         }
       }
@@ -7448,7 +7528,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu micrófono preferido no está disponible. Se usará el micrófono del Mac para este dictado."
+            "value" : "Tu micrófono preferido no está disponible. Se usará el micrófono de la Mac para este dictado."
           }
         }
       }
@@ -7624,7 +7704,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "este Mac no es compatible con Apple Intelligence"
+            "value" : "esta Mac no es compatible con Apple Intelligence"
           }
         }
       }

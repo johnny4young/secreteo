@@ -8,6 +8,8 @@ public actor OwnershipObserver {
         public let state: ParticipantState
         /// The live intent, for a holder to act on.
         public let intent: OwnershipIntent?
+        /// Can change while the state stays `available`.
+        public let owner: String?
     }
 
     private static let holderInterval: TimeInterval = 1
@@ -75,7 +77,7 @@ public actor OwnershipObserver {
         guard isRunning else { return }
         let evaluated = ownership.evaluate()
         let intent = evaluated.file?.intent.flatMap { $0.isLive(at: evaluated.time) ? $0 : nil }
-        let snapshot = Snapshot(state: evaluated.state, intent: intent)
+        let snapshot = Snapshot(state: evaluated.state, intent: intent, owner: evaluated.file?.owner)
         if snapshot != last {
             last = snapshot
             onChange(snapshot)

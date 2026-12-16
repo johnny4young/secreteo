@@ -10,6 +10,12 @@ final class SpeechUltraDownload {
     private(set) var fraction: Double?
     @ObservationIgnored private(set) var generation = 0
 
+    /// Shows a remembered verification at launch without hashing 632 MB eagerly.
+    func restoreRemembered(_ models: DictationModels) async {
+        guard state == .missing else { return }
+        if await models.wasVerified(.speechUltra) { state = .ready }
+    }
+
     /// Hashes the files, after showing what an earlier launch remembered.
     func refresh(_ models: DictationModels, adopts: Bool = false) async {
         guard state != .downloading else { return }

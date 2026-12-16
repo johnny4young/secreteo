@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 extension DictationFeature {
@@ -8,14 +9,25 @@ extension DictationFeature {
     /// The window holds the practice field, because the form's rows come and go as it scrolls.
     public func practiceWindowChanged(_ holder: UUID, isKey: Bool) {
         practice.show(holder, isKey: isKey)
+        // Another window gets the key's release, so the hold ends with the words it has.
+        if !practice.isArmed, ownsPracticeHold { handlePracticeHold(.release) }
     }
 
     public func practiceWindowClosed(_ holder: UUID) {
         practice.hide(holder)
+        if !practice.isArmed { cancelPracticeHold() }
     }
 
-    public func settingsWindowChanged(isKey: Bool) {
-        practiceWindowChanged(settingsWindowHolder, isKey: isKey)
+    public func settingsPracticeChanged(isKey: Bool, showsPractice: Bool) {
+        if showsPractice {
+            practiceWindowChanged(settingsWindowHolder, isKey: isKey)
+        } else {
+            practiceWindowClosed(settingsWindowHolder)
+        }
+    }
+
+    public func settingsWindowChanged(isKey: Bool, showsPractice: Bool = true) {
+        settingsPracticeChanged(isKey: isKey, showsPractice: showsPractice)
         // Coming back from System Settings › Keyboard is the moment the 🌐 choice may have changed.
         if isKey {
             refreshFnKey()
@@ -25,5 +37,23 @@ extension DictationFeature {
 
     public func settingsWindowClosed() {
         practiceWindowClosed(settingsWindowHolder)
+    }
+
+    /// Starts or finishes a hold-to-talk practice dictation when global triggers are not yet armed.
+    func handlePracticeHold(_ event: MousePTTGesture.Event) {
+        guard practiceIsShown else { return }
+        controller.handleModifier(event) { [weak self] in
+            guard let self else { return }
+            self.controller.start(services: self)
+        }
+    }
+
+    func cancelPracticeHold() {
+        if ownsPracticeHold { controller.cancel() }
+    }
+
+    /// A hold from the global tap belongs to whichever app is in front, not to a practice window.
+    private var ownsPracticeHold: Bool {
+        controller.modifierTrigger.ownsSession && controller.modifierTrigger.ptt == nil && controller.isActive
     }
 }

@@ -203,11 +203,12 @@ public enum DictationVocabularyNormalizer {
             let parts = splitAlphanumeric(trimmed).map(fold)
             let joined = parts.joined()
             guard joined.count >= 2 else { continue }
-            // Keep only terms whose characters are letters, digits, marks, spaces, hyphens, dots or apostrophes.
+            // Keep only terms of letters, digits, marks, spaces, hyphens, underscores, dots or apostrophes.
             guard trimmed.unicodeScalars.allSatisfy({ scalar in
                 CharacterSet.alphanumerics.contains(scalar)
                     || CharacterSet.nonBaseCharacters.contains(scalar)
-                    || scalar == " " || scalar == "-" || scalar == "." || scalar == "'" || scalar == "\u{2019}"
+                    || scalar == " " || scalar == "-" || scalar == "_"
+                    || scalar == "." || scalar == "'" || scalar == "\u{2019}"
             }) else { continue }
             guard seen.insert(fold(trimmed)).inserted else { continue }
             let isSpaceFree = !trimmed.contains(" ")

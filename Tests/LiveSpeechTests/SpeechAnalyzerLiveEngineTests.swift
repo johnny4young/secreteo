@@ -210,4 +210,58 @@ final class SpeechAnalyzerLiveEngineTests: XCTestCase {
         XCTAssertEqual(requested("es", on: "es_ES", from: supported), "es_ES")
         XCTAssertEqual(requested("en", on: "en_CO", from: []), "en")
     }
+
+    func testFinalResultGateAcceptsStretchedVocabularyRewriteAndNumericNormalization() throws {
+        var gate = SpeechAnalyzerFinalResultGate()
+        let meetingID = MeetingID()
+
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "cuban needs", startTime: 4.32, endTime: 6.24, isFinal: false)))
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "Kubernetes", startTime: 5.0, endTime: 7.92, isFinal: true)))
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "twenty five dollars", startTime: 8.0, endTime: 10.0, isFinal: false)))
+        XCTAssertTrue(try gate.accept(TranscriptSegment(
+            meetingID: meetingID, channel: .microphone, text: "$25", startTime: 8.0, endTime: 9.6, isFinal: true)))
+
+        try gate.finish()
+    }
+
+    func testANumberInAFinalExcusesOnlyTheWordsOfThatNumber() throws {
+        func confirms(_ heard: String, with final: String) throws -> Bool {
+            var gate = SpeechAnalyzerFinalResultGate()
+            // A final over the whole range needs no word check, so this one stops short.
+            for (text, end, isFinal) in [(heard, 4.0, false), (final, 2.4, true)] {
+                _ = try gate.accept(TranscriptSegment(
+                    meetingID: MeetingID(), channel: .microphone, text: text,
+                    startTime: 0, endTime: end, isFinal: isFinal))
+            }
+            return (try? gate.finish()) != nil
+        }
+        XCTAssertFalse(try confirms("send twenty five dollars to maria tomorrow morning", with: "Send $25"))
+        XCTAssertFalse(try confirms("send twenty five dollars to maria", with: "Send $25"))
+        XCTAssertFalse(try confirms("call me at five and bring the signed report", with: "Call me at 5"))
+        XCTAssertFalse(try confirms("manda treinta y uno a maría mañana", with: "Manda 31"))
+        XCTAssertTrue(try confirms("send twenty five dollars to maria", with: "Send $25 to Maria."))
+        XCTAssertTrue(try confirms("sube noventa y nueve por ciento", with: "Sube 99%"))
+        XCTAssertTrue(try confirms("en mil novecientos noventa y nueve", with: "En 1999"))
+    }
+
+    func testANeighbourFinalDoesNotConfirmAnUncoveredPhrase() throws {
+        typealias Piece = (text: String, start: Double, end: Double)
+        func confirms(_ volatiles: [Piece], with final: Piece) throws -> Bool {
+            var gate = SpeechAnalyzerFinalResultGate()
+            for (piece, isFinal) in volatiles.map({ ($0, false) }) + [(final, true)] {
+                _ = try gate.accept(TranscriptSegment(
+                    meetingID: MeetingID(), channel: .microphone, text: piece.text,
+                    startTime: piece.start, endTime: piece.end, isFinal: isFinal))
+            }
+            return (try? gate.finish()) != nil
+        }
+        XCTAssertFalse(try confirms(
+            [("please delete nothing", 0, 4)], with: ("see you at the office tomorrow", 2, 7)))
+        XCTAssertFalse(try confirms(
+            [("please delete nothing", 0, 4), ("see you tomorrow", 4, 7)], with: ("see you tomorrow", 2, 7)))
+        XCTAssertFalse(try confirms([("hello", 1, 2), ("big world", 2, 4)], with: ("big world", 1.5, 4)))
+    }
 }

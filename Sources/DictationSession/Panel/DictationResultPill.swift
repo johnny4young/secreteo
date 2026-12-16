@@ -96,11 +96,15 @@ struct DictationResultPill: View {
     }
 
     private var insertedTitle: String {
-        switch (face == .sent, controller.targetApp) {
-        case (true, let target?): L10n.format("%d words sent to %@", words, target)
-        case (true, nil): L10n.format("%d words sent.", words)
-        case (false, let target?): L10n.format("%d words in %@", words, target)
-        case (false, nil): L10n.format("%d words inserted.", words)
+        switch (face == .sent, words == 1, controller.targetApp) {
+        case (true, true, let target?): L10n.format("1 word sent to %@", target)
+        case (true, true, nil): L10n.text("1 word sent.")
+        case (true, false, let target?): L10n.format("%d words sent to %@", words, target)
+        case (true, false, nil): L10n.format("%d words sent.", words)
+        case (false, true, let target?): L10n.format("1 word in %@", target)
+        case (false, true, nil): L10n.text("1 word inserted.")
+        case (false, false, let target?): L10n.format("%d words in %@", words, target)
+        case (false, false, nil): L10n.format("%d words inserted.", words)
         }
     }
 }

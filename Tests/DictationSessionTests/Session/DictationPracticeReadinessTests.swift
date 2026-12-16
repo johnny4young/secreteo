@@ -33,6 +33,18 @@ struct DictationPracticeReadinessTests {
     }
 
     @Test
+    func completingPracticeClaimsAMacNobodyOwns() async throws {
+        let suite = ScratchDefaults("practice-claim")
+        suite.defaults.set(true, forKey: DictationController.defaultsKey)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-seed-dictation-no-owner"], defaults: suite.defaults)
+        feature.start()
+        feature.practiceWindowChanged(UUID(), isKey: true)
+        #expect(feature.practice.receive("hello there") == .verified)
+        #expect(await TestPolling.until { feature.menuState == .ready })
+    }
+
+    @Test
     func practiceRemainsAvailableBeforeGlobalOwnership() async throws {
         try await withDefaults { defaults in
             defaults.set(true, forKey: DictationController.defaultsKey)

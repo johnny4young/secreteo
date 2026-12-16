@@ -193,7 +193,7 @@ The rename in step 6 is the commit. It means no one held a lease, because `T` he
 
 So that an existing user keeps dictating, Portavoz, from its first version with this protocol until it removes dictation, claims ownership with no user action when all of these hold: `generation` is 0, no intent is live, its preference is on, and it is not a Dev participant. It takes the capture lock without waiting, then the state lock, re-checks those conditions, and publishes `generation: 1`. If the capture lock is busy, it retries on reevaluation.
 
-Secreteo never claims at first run. Its user takes ownership after onboarding, through a handoff from nobody.
+Secreteo never claims at launch. With its preference on, it takes ownership when its user completes the practice dictation or leaves the last setup step, through a handoff that publishes its intent only while `owner` is `null`. That is a user action, so a Dev participant may do it too. It can land at `generation` 0, before a Portavoz that still dictates has run this protocol; that Portavoz then finds `generation` 1 and does not claim, and its user returns to it with a normal handoff.
 
 ## Reevaluation
 

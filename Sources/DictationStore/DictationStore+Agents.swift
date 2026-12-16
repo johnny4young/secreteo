@@ -18,29 +18,51 @@ extension DictationStore {
     public func dictationRecordForAgents(
         _ id: DictationRecordID
     ) async throws -> DictationAgentRead<DictationRecord?> {
+        try await dictationRecordForAgents(id, now: Date())
+    }
+
+    public func dictationRecordForAgents(
+        _ id: DictationRecordID, now: Date
+    ) async throws -> DictationAgentRead<DictationRecord?> {
         try await database.read { database in
-            guard try Self.dictationHistoryPolicy(in: database).agentsCanRead else { return .notAllowed }
+            let policy = try Self.dictationHistoryPolicy(in: database)
+            guard policy.agentsCanRead else { return .notAllowed }
+            let cutoff = Self.retentionCutoff(retentionDays: policy.retentionDays, now: now)
             let row = try Row.fetchOne(
-                database, sql: Self.dictationColumns + "\nWHERE id = ?", arguments: [id.rawValue.uuidString])
+                database,
+                sql: Self.dictationColumns + "\nWHERE id = ? AND createdAt >= ?",
+                arguments: [id.rawValue.uuidString, cutoff])
             return .allowed(try row.map(Self.dictationRecord(from:)))
         }
     }
 
     /// Word matches, then the dictations close in meaning that hold none of the words, as
-    /// the history window lists them. Consent, both rankings and the rows come from one read.
+    /// the history window lists them. Consent, retention cutoff, both rankings and the rows come from one read.
     public func searchDictationsForAgents(
         matching filter: DictationRecordFilter, meaning: DictationMeaningQuery?, offset: Int, limit: Int
+    ) async throws -> DictationAgentRead<DictationSearchPage> {
+        try await searchDictationsForAgents(
+            matching: filter, meaning: meaning, offset: offset, limit: limit, now: Date())
+    }
+
+    public func searchDictationsForAgents(
+        matching filter: DictationRecordFilter, meaning: DictationMeaningQuery?, offset: Int, limit: Int, now: Date
     ) async throws -> DictationAgentRead<DictationSearchPage> {
         let start = max(0, offset)
         let size = min(max(1, limit), Self.maximumDictationPageSize)
         let filtered = Self.dictationFilterConditions(filter)
         let meaning = DictationHybridSearch.isSearchable(filter.query) ? meaning : nil
         return try await database.read { database in
-            guard try Self.dictationHistoryPolicy(in: database).agentsCanRead else { return .notAllowed }
+            let policy = try Self.dictationHistoryPolicy(in: database)
+            guard policy.agentsCanRead else { return .notAllowed }
+            let cutoff = Self.retentionCutoff(retentionDays: policy.retentionDays, now: now)
+            let retainedFilter = filtered.map { conditions, arguments -> ([String], StatementArguments) in
+                (conditions + ["createdAt >= ?"], arguments + [cutoff])
+            }
             var wordTotal = 0
             var records: [DictationRecord] = []
-            if let (conditions, arguments) = filtered {
-                let filters = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
+            if let (conditions, arguments) = retainedFilter {
+                let filters = "WHERE " + conditions.joined(separator: " AND ")
                 wordTotal = try Int.fetchOne(
                     database, sql: "SELECT COUNT(*) FROM dictationRecord \(filters)", arguments: arguments) ?? 0
                 if start < wordTotal {
@@ -55,9 +77,10 @@ extension DictationStore {
             }
             var meaningIDs: [DictationRecordID] = []
             if let meaning {
-                let candidates = try Self.dictationEmbeddings(in: database, profile: meaning.profile, matching: filter)
+                let candidates = try Self.dictationEmbeddings(
+                    in: database, profile: meaning.profile, matching: filter, createdAtAtLeast: cutoff)
                 let ranking = DictationHybridSearch.semanticRanking(query: meaning.vector, candidates: candidates)
-                meaningIDs = try Self.meaningOnly(in: database, ranking: ranking, wordFilter: filtered)
+                meaningIDs = try Self.meaningOnly(in: database, ranking: ranking, wordFilter: retainedFilter)
             }
             // Word matches fill the page first; meaning-only matches take what is left of it.
             let end = start > Int.max - size ? Int.max : start + size
@@ -70,6 +93,10 @@ extension DictationStore {
                 page: DictationRecordPage(total: wordTotal + meaningIDs.count, offset: start, records: records),
                 meaningMatches: meaningIDs.count))
         }
+    }
+
+    static func retentionCutoff(retentionDays: Int, now: Date) -> Date {
+        now.addingTimeInterval(-Double(retentionDays) * 86_400)
     }
 
     /// The best-ranked dictations that the word filter does not match, checking the ranking

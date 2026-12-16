@@ -118,6 +118,14 @@ final class OnboardingModelPreparation {
     /// while warming up, which has no measure: no made-up number.
     var fraction: Double? { isWarming ? nil : downloaded }
 
+    /// A model the engine needs went missing after it was ready, so it is prepared again.
+    func modelWentMissing() {
+        guard phase == .ready else { return }
+        phase = .idle
+        stage = .installing(copying: false)
+        downloaded = nil
+    }
+
     func speechStatus(isInstalled: Bool) -> PartStatus {
         switch phase {
         case .ready: .ready(copied: speechWasCopied)

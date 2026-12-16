@@ -88,12 +88,16 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - Cancel during prepare and during Stop, with a real capture.
 - A microphone or Accessibility permission revoked while Secreteo runs.
 - The panel and compact indicator anchored to a real caret in another app.
+- Browser website rules via real `AXWebArea` `AXURL` in Safari, Chrome or Arc.
+- Active-window vocabulary capture in real apps.
+- Apple Speech regional and "Prioritize Vocabulary Over Punctuation" asset downloads.
+- Read-only `secreteo-mcp` integration from a real MCP client.
 
 Delivery into another app, which covers retry, recovery, the clipboard restore, capitals and spacing from the caret, readback and spoken corrections, is in [G9](#g9-delivery-limits-a-real-device-has-to-settle).
 
 ## G20. Shipped builds keep no symbols
 
-The release build writes `Secreteo.app.dSYM` and `secreteo-mcp.dSYM` next to the app in the runner's derived data. `scripts/verify_release.py` keeps them out of the DMG, and `release.yml` uploads only the DMG, its checksum, the feed and the notes, so the runner discards them. A rebuild of the same commit gets new UUIDs, so crash reports from 0.1.0 to 1.4.0 cannot be symbolicated.
+The release build writes `Secreteo.app.dSYM` and `secreteo-mcp.dSYM` next to the app in the runner's derived data. `scripts/verify_release.py` keeps them out of the DMG, and `release.yml` uploads only the DMG, its checksum, the feed and the notes, so the runner discards them. A rebuild of the same commit gets new UUIDs, so crash reports from shipped releases cannot be symbolicated.
 
 ## G21. Website rules have edges
 

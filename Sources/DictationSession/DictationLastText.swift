@@ -87,6 +87,10 @@ final class DictationLastText {
     }
 
     func remember(_ value: String, app: String? = nil, alternate: String? = nil, isOriginal: Bool = false) {
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            clear()
+            return
+        }
         text = value
         self.app = app
         self.alternate = alternate == value ? nil : alternate

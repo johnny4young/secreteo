@@ -73,6 +73,7 @@ struct DictationHistoryRow: View {
     /// Rows found by meaning are ranked, so each says its own day against this one.
     let day: DictationHistoryDays?
     var vocabularyTerms: @MainActor () -> [String] = { [] }
+    var replacementCount: @MainActor () -> Int = { 0 }
     var canTeach: @MainActor (String, String) -> Bool = { DictationTextRules.learning($0, as: $1, into: []) != nil }
     var onTeach: @MainActor (String, String) -> Bool = { _, _ in false }
     let onDelete: () -> Void
@@ -169,6 +170,7 @@ struct DictationHistoryRow: View {
                 DictationHistoryTeachPopover(
                     sourceText: record.originalText ?? record.text,
                     vocabulary: vocabularyTerms(),
+                    replacementCount: replacementCount(),
                     canSaveRule: canTeach,
                     onSave: { heard, replacement in
                         guard onTeach(heard, replacement) else { return }
@@ -295,6 +297,7 @@ enum DictationHistoryQuickPick {
 private struct DictationHistoryTeachPopover: View {
     let sourceText: String
     let vocabulary: [String]
+    let replacementCount: Int
     let canSaveRule: @MainActor (String, String) -> Bool
     let onSave: (String, String) -> Void
     @State private var heard = ""
@@ -350,6 +353,11 @@ private struct DictationHistoryTeachPopover: View {
                 }
             }
             HStack {
+                if replacementCount >= DictationDictionaryBackup.maximumReplacements {
+                    DictionaryLimitLabel(
+                        count: replacementCount, limit: DictationDictionaryBackup.maximumReplacements,
+                        identifier: "dictation-history-teach-limit")
+                }
                 Spacer()
                 Button("Save") { saveIfValid() }
                     .buttonStyle(.borderedProminent)

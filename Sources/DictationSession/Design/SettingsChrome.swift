@@ -398,9 +398,9 @@ struct SettingsLabeledStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             configuration.label
+                .fixedSize()
             Spacer(minLength: 8)
             configuration.content
-                .fixedSize()
         }
     }
 }

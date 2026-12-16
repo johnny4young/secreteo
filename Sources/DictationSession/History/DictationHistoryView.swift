@@ -7,6 +7,7 @@ public struct DictationHistoryView: View {
     private let model: DictationHistoryModel
     private let stats: DictationStatsModel
     private let vocabularyTerms: @MainActor () -> [String]
+    private let replacementCount: @MainActor () -> Int
     private let canTeachReplacement: @MainActor (String, String) -> Bool
     private let onTeachReplacement: @MainActor (String, String) -> Bool
     @State private var confirmingDeleteAll = false
@@ -18,6 +19,7 @@ public struct DictationHistoryView: View {
             history: dictation.history,
             stats: dictation.stats,
             vocabularyTerms: { dictation.customVocabularyTerms },
+            replacementCount: { dictation.replacementRuleCount },
             canTeachReplacement: { dictation.canLearnReplacement(heard: $0, as: $1) },
             onTeachReplacement: { dictation.learnReplacement(heard: $0, as: $1) })
     }
@@ -26,6 +28,7 @@ public struct DictationHistoryView: View {
         history: DictationHistoryModel,
         stats: DictationStatsModel,
         vocabularyTerms: @escaping @MainActor () -> [String] = { [] },
+        replacementCount: @escaping @MainActor () -> Int = { 0 },
         canTeachReplacement: @escaping @MainActor (String, String) -> Bool = {
             DictationTextRules.learning($0, as: $1, into: []) != nil
         },
@@ -34,6 +37,7 @@ public struct DictationHistoryView: View {
         model = history
         self.stats = stats
         self.vocabularyTerms = vocabularyTerms
+        self.replacementCount = replacementCount
         self.canTeachReplacement = canTeachReplacement
         self.onTeachReplacement = onTeachReplacement
     }
@@ -79,9 +83,15 @@ public struct DictationHistoryView: View {
             filter.query = query
             await model.apply(filter)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in days.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in days.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in days.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            refreshForCalendarChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            refreshForCalendarChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in
+            refreshForCalendarChange()
+        }
         .confirmationDialog(
             Text("Delete every saved dictation?"), isPresented: $confirmingDeleteAll, titleVisibility: .visible
         ) {
@@ -103,12 +113,14 @@ public struct DictationHistoryView: View {
                 Text("Dictations")
                     .font(.secreteoSerif(46))
                     .accessibilityIdentifier("dictation-history-title")
-                Text(model.policy.isEnabled
-                     ? L10n.format("Kept on this Mac for %d days", model.policy.retentionDays)
-                     : L10n.text("History is off. New dictations are not saved."))
-                    .font(.system(size: 13))
-                    .foregroundStyle(SecreteoDesign.tertiaryText)
-                    .accessibilityIdentifier("dictation-history-status")
+                if model.isLoaded || model.failure == nil {
+                    Text(model.policy.isEnabled
+                         ? L10n.format("Kept on this Mac for %d days", model.policy.retentionDays)
+                         : L10n.text("History is off. New dictations are not saved."))
+                        .font(.system(size: 13))
+                        .foregroundStyle(SecreteoDesign.tertiaryText)
+                        .accessibilityIdentifier("dictation-history-status")
+                }
                 Spacer(minLength: 0)
                 if stats.isEnabled { DictationStatsRangePicker(model: stats) }
             }
@@ -138,7 +150,9 @@ public struct DictationHistoryView: View {
 
     @ViewBuilder private var content: some View {
         if !model.isLoaded {
-            ProgressView().controlSize(.small).padding(.horizontal, 6)
+            if model.failure == nil {
+                ProgressView().controlSize(.small).padding(.horizontal, 6)
+            }
         } else if model.records.isEmpty, !model.filter.isUnfiltered {
             Text("No dictations match.")
                 .foregroundStyle(SecreteoDesign.secondaryText)
@@ -186,9 +200,15 @@ public struct DictationHistoryView: View {
         DictationHistoryRow(
             record: entry.record, index: entry.index, day: datesRow ? days : nil,
             vocabularyTerms: vocabularyTerms,
+            replacementCount: replacementCount,
             canTeach: canTeachReplacement,
             onTeach: onTeachReplacement,
             onDelete: { Task { await model.delete(entry.record.id) } })
+    }
+
+    private func refreshForCalendarChange() {
+        days.refresh()
+        Task { await stats.load() }
     }
 
     private var showsFilters: Bool {
