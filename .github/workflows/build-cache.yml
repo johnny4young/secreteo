@@ -20,7 +20,7 @@ jobs:
   swift-build:
     # Pull requests can read caches saved on main only.
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -51,8 +51,9 @@ jobs:
 
   release-build:
     # The packaging dry run restores this on pull requests; real releases always build cold.
+    needs: swift-build
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
