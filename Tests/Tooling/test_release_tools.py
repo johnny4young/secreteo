@@ -319,7 +319,11 @@ class WorkflowContractTests(unittest.TestCase):
     def test_a_release_is_published_only_after_the_approved_package(self):
         text = self.workflow("release.yml")
         self.assertNotIn("vars.", text)
-        self.assertRegex(text, r"(?m)^  package:\n    needs: verify\n")
+        self.assertRegex(text, r"(?m)^  package:\n    needs: \[verify, verify-ui\]\n")
+        verify_ui = re.search(r"^  verify-ui:\n(.*?)^  package:", text, re.MULTILINE | re.DOTALL).group(1)
+        self.assertRegex(verify_ui, r"shard:\s*\[1,\s*2\]")
+        self.assertIn('scripts/run-ui-tests.sh full build/pr-screenshots "$UI_SHARD/2"', verify_ui)
+        self.assertNotRegex(verify_ui, r"(?m)^    (?:if|continue-on-error):")
         publish = text.split("\n  publish:\n", 1)[1]
         self.assertRegex(publish, r"^    needs: package\n")
         self.assertEqual(text.count("gh release create"), 1)
