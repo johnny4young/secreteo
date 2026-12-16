@@ -143,8 +143,12 @@ struct PortavozPreferenceImport {
             }
         }
         let sourcePrewarms = source[DictationPrewarmPolicy.defaultsKey] as? Bool == true
+        let currentMemory = DictationModelMemory.current(in: defaults, physicalMemory: physicalMemory)
+        if sourcePrewarms, source[DictationModelMemory.key] == nil, currentMemory == .lightweight {
+            source[DictationModelMemory.key] = DictationModelMemory.balanced.rawValue
+        }
         let effectiveMemory = (source[DictationModelMemory.key] as? String).flatMap(DictationModelMemory.init)
-            ?? (sourcePrewarms ? .balanced : DictationModelMemory.current(in: defaults, physicalMemory: physicalMemory))
+            ?? (sourcePrewarms ? .balanced : currentMemory)
         if effectiveMemory == .lightweight, source[DictationPrewarmPolicy.defaultsKey] != nil {
             source[DictationPrewarmPolicy.defaultsKey] = false
         }

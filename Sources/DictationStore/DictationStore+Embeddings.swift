@@ -36,13 +36,18 @@ extension DictationStore {
     }
 
     static func dictationEmbeddings(
-        in database: Database, profile: String, matching filter: DictationRecordFilter
+        in database: Database, profile: String, matching filter: DictationRecordFilter,
+        createdAtAtLeast cutoff: Date? = nil
     ) throws -> [DictationEmbedding] {
         var wordless = filter
         wordless.query = ""
         guard let (filters, filterArguments) = Self.dictationFilterConditions(wordless) else { return [] }
-        let conditions = ["dictationEmbedding.profile = ?"] + filters
-        let arguments: StatementArguments = [profile] + filterArguments
+        var conditions = ["dictationEmbedding.profile = ?"] + filters
+        var arguments: StatementArguments = [profile] + filterArguments
+        if let cutoff {
+            conditions.append("dictationRecord.createdAt >= ?")
+            arguments += [cutoff]
+        }
         let sql = """
             SELECT dictationEmbedding.recordID, dictationEmbedding.vector
             FROM dictationEmbedding JOIN dictationRecord ON dictationRecord.id = dictationEmbedding.recordID

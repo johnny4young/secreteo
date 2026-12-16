@@ -27,6 +27,8 @@ final class OnboardingWindowController {
     private var isKey = false
     private var showsPractice = false
 
+    var isOpen: Bool { window != nil }
+
     init(dictation: DictationFeature, onClose: @escaping @MainActor () -> Void) {
         self.dictation = dictation
         self.onClose = onClose

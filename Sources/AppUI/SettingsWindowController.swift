@@ -9,17 +9,25 @@ public final class SettingsWindowController {
     private let model: AppModel
     private var window: NSWindow?
     private var observers: [any NSObjectProtocol] = []
+    private var isKey = false
+    private var showsPractice = true
 
     public init(model: AppModel) {
         self.model = model
     }
 
-    public func show() {
+    public func show(tab: SettingsTab? = nil) {
+        if let tab { model.selectedSettingsTab = tab }
         if window == nil {
             // After the layout pass that measured it, so the frame never changes inside one.
-            let view = SettingsView(model: model) { [weak self] height in
-                DispatchQueue.main.async { self?.fit(height: height) }
-            }
+            let view = SettingsView(
+                model: model,
+                heightChanged: { [weak self] height in
+                    DispatchQueue.main.async { self?.fit(height: height) }
+                },
+                practiceShown: { [weak self] shown in
+                    self?.practiceShown(shown)
+                })
             let hosting = NSHostingController(rootView: view)
             // The window follows the tab's height itself, so the top edge stays where it is.
             hosting.sizingOptions = []
@@ -59,11 +67,26 @@ public final class SettingsWindowController {
         return fitted
     }
 
+    private func practiceShown(_ shown: Bool) {
+        showsPractice = shown
+        model.dictation?.settingsPracticeChanged(isKey: isKey, showsPractice: shown)
+    }
+
     private func observe(_ window: NSWindow) {
         let events: [(Notification.Name, @MainActor (SettingsWindowController) -> Void)] = [
-            (NSWindow.didBecomeKeyNotification, { $0.model.dictation?.settingsWindowChanged(isKey: true) }),
-            (NSWindow.didResignKeyNotification, { $0.model.dictation?.settingsWindowChanged(isKey: false) }),
-            (NSWindow.willCloseNotification, { $0.model.dictation?.settingsWindowClosed() })
+            (NSWindow.didBecomeKeyNotification, { controller in
+                controller.isKey = true
+                controller.model.refreshLaunchAtLogin()
+                controller.model.dictation?.settingsWindowChanged(isKey: true, showsPractice: controller.showsPractice)
+            }),
+            (NSWindow.didResignKeyNotification, { controller in
+                controller.isKey = false
+                controller.model.dictation?.settingsWindowChanged(isKey: false, showsPractice: controller.showsPractice)
+            }),
+            (NSWindow.willCloseNotification, { controller in
+                controller.isKey = false
+                controller.model.dictation?.settingsWindowClosed()
+            })
         ]
         observers = events.map { name, event in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in

@@ -68,6 +68,7 @@ extension DictationFeature {
             : liveSelectionRewriteDependencies(recipes: recipes, replacements: replacements, vocabulary: vocabulary)
         dependencies.startDictation = { [weak self] in self?.toggleDictation() }
         dependencies.finishDictation = { [weak self] in self?.controller.finishAndInsert() }
+        dependencies.cancelDictation = { [weak self] in self?.controller.cancel() }
         dependencies.isDictating = { [weak self] in self?.controller.isActive ?? false }
         dependencies.capsuleIsShown = { [weak self] in self?.controller.panel.isShown ?? false }
         dependencies.liveInstruction = { [weak self] in

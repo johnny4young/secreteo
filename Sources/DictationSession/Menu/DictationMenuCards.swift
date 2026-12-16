@@ -124,7 +124,7 @@ struct DictationMenuToday: View {
         return HStack(alignment: .bottom, spacing: 5) {
             ForEach(Array(heights.enumerated()), id: \.offset) { index, height in
                 RoundedRectangle(cornerRadius: 2.5)
-                    .fill(index == heights.count - 1 ? SecreteoDesign.amber : SecreteoPalette.dayBar.color)
+                    .fill(index == heights.count - 1 ? SecreteoPalette.amberMark.color : SecreteoPalette.dayBar.color)
                     .frame(width: 8, height: max(3, 36 * height))
             }
         }

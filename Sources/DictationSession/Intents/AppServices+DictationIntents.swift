@@ -22,7 +22,7 @@ struct AppDictationIntentReader: SecreteoDictationReader {
             throw CancellationError()
         } catch {
             // A database this build cannot read; the error names no dictated text either way.
-            throw SecreteoDictationIntentError.unavailable
+            throw SecreteoDictationIntentError.historyUnavailable
         }
         switch read {
         case .notAllowed: return nil

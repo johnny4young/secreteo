@@ -54,6 +54,10 @@ Dictation on, Secreteo the owner: if the menu offers Use Secreteo for Dictation,
 | Unplug a USB microphone mid-dictation | The words so far stay in the panel to copy | Microphone capture, G10 |
 | With the [timing log](specs/dictation-timing-log.md) on, switch to a Bluetooth headset mid-dictation, five times | Dictation continues, and `audio.restartRetries` stays well under 8 | Microphone capture |
 | Open the menu from another app and choose Dictate | Focus returns to that app and the words land there | G11 |
+| Add a website rule for `github.com` (Code) and dictate in Safari or Chrome on `github.com` vs another tab | The `github.com` tab uses Code mode; the other tab falls back to the browser's app profile | G19 |
+| Turn on Use Words From Active Window and dictate a visible identifier from a code editor or terminal window | Clean or Polish spells the identifier without saving screen text | G19 |
+| Switch to Apple Speech, turn on Prioritize Vocabulary Over Punctuation, prepare the regional model and dictate a Personal Vocabulary term | The asset downloads cleanly and recognition prefers the vocabulary term | G19 |
+| Enable Let Agents and Shortcuts Read History and call `list_dictations` / `search_dictations` through `secreteo-mcp` | Returns saved dictations as JSON text and `structuredContent`, and omits expired rows | G19 |
 
 ## 5. Ownership
 

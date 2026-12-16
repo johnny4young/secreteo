@@ -45,6 +45,6 @@ extension DictationController {
     func yieldToHandoff() {
         guard microphoneIsOpen else { return }
         yieldsToHandoff = true
-        finishAndInsert()
+        finishAndInsert(isHeld: mouseOwnsSession || modifierTrigger.ownsSession)
     }
 }

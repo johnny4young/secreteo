@@ -80,6 +80,7 @@ public final class SecreteoAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationDidBecomeActive(_ notification: Notification) {
+        model?.refreshLaunchAtLogin()
         model?.dictation?.applicationDidBecomeActive()
     }
 
@@ -87,10 +88,18 @@ public final class SecreteoAppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// The way back when the icon is hidden: opening the app again shows Settings.
+    /// The way back when the icon is hidden: opening the app again shows Onboarding if open, else Settings.
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settings?.show()
+        showPrimaryWindow()
         return false
+    }
+
+    private func showPrimaryWindow() {
+        if onboarding?.isOpen == true {
+            onboarding?.show()
+        } else {
+            settings?.show()
+        }
     }
 
     private func takeInstanceLock() -> Bool {
@@ -143,6 +152,10 @@ public final class SecreteoAppDelegate: NSObject, NSApplicationDelegate {
             statusItem?.closeMenu()
             settings?.show()
         }
+        model.openDictationSettings = { [weak settings, weak statusItem] in
+            statusItem?.closeMenu()
+            settings?.show(tab: .dictation)
+        }
         if let dictation = model.dictation {
             let history = HistoryWindowController(dictation: dictation)
             model.openHistory = { [weak history, weak statusItem] in
@@ -158,8 +171,8 @@ public final class SecreteoAppDelegate: NSObject, NSApplicationDelegate {
 
         DistributedNotificationCenter.default().addObserver(
             forName: activationNotification, object: nil, queue: .main
-        ) { [weak settings] _ in
-            MainActor.assumeIsolated { settings?.show() }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showPrimaryWindow() }
         }
 
         if options.showsMenuContentWindow {

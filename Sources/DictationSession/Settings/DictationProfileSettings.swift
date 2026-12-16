@@ -89,7 +89,7 @@ struct DictationProfileSettings: View {
             if let error = model.selectionError {
                 selectionErrorText(error)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityIdentifier("settings-dictation-profile-error")
             }
         }
@@ -165,30 +165,34 @@ struct DictationProfileSettings: View {
         let title = profile.domain.map { "\(display.name) · \($0)" } ?? display.name
         let tooltip = profile.domain.map { "\(profile.bundleIdentifier) (\($0))" } ?? profile.bundleIdentifier
         let rowID = profile.id
-        return HStack(spacing: 6) {
-            if let icon = display.icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 18, height: 18)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if let icon = display.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                }
+                Text(verbatim: title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(minWidth: 56, alignment: .leading)
+                    .help(tooltip)
                     .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                codeToggleButton(profile: profile, displayName: title)
+                Button("Remove") {
+                    model.removeProfile(bundleIdentifier: profile.bundleIdentifier, domain: profile.domain)
+                }
+                .buttonStyle(SettingsLinkStyle())
+                .fixedSize()
+                .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + title)
+                .accessibilityIdentifier("settings-dictation-profile-remove-" + rowID)
             }
-            Text(verbatim: title)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(minWidth: 56, alignment: .leading)
-                .layoutPriority(-1)
-                .help(tooltip)
-                .accessibilityHidden(true)
-            codeToggleButton(profile: profile, displayName: title)
-            Spacer(minLength: 4)
-            profilePickers(profile: profile, title: title)
-            Button("Remove") {
-                model.removeProfile(bundleIdentifier: profile.bundleIdentifier, domain: profile.domain)
+            HStack(spacing: 6) {
+                profilePickers(profile: profile, title: title)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(SettingsLinkStyle())
-            .fixedSize()
-            .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + title)
-            .accessibilityIdentifier("settings-dictation-profile-remove-" + rowID)
         }
     }
 

@@ -65,7 +65,7 @@ final class DictationController {
 
     /// The app that was frontmost when dictation started — where the text
     /// will land. The strip shows it so you never dictate "blind".
-    private(set) var targetApp: String?
+    var targetApp: String?
     /// The caret or pointer the strip opens beside, read with the destination.
     var panelAnchor: DictationPanelAnchor?
     var expandedSessionID: UUID?
@@ -221,9 +221,7 @@ final class DictationController {
         // waiting in recovery. A dispatched result was already sent: a new
         // dictation replaces it and never re-sends the old output.
         if holdsProtectedRecovery { showPanel(); return }
-        guard phase != .delivering,
-              case .success(let lease) = dependencies.admission.acquire(dependencies.admissionKind)
-        else { return }
+        guard phase != .delivering, let lease = acquireLeaseForStart(using: dependencies) else { return }
         discardPreviousDelivery()
         adopt(lease)
         self.dependencies = dependencies
@@ -238,12 +236,7 @@ final class DictationController {
             lease.release()
             self.dependencies = nil
             measurement?.finish(.permissionDenied)
-            phase = .failed(L10n.text(
-                // One-line UI copy.
-                // swiftlint:disable:next line_length
-                "Dictation needs the Accessibility permission to type into other apps — grant it in System Settings and try again."))
-            showPanel()
-            scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: dependencies.waitForFeedbackDismissal)
+            presentPermissionFailure(Self.accessibilityRequiredMessage, dependencies: dependencies)
             return
         }
         dependencies.sessionAdmitted()
@@ -497,8 +490,52 @@ extension DictationController {
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
     }
 
+    private static var accessibilityRequiredMessage: String {
+        L10n.text(
+            // One-line UI copy.
+            // swiftlint:disable:next line_length
+            "Dictation needs the Accessibility permission to type into other apps — grant it in System Settings and try again.")
+    }
+
+    private func acquireLeaseForStart(using dependencies: DictationSessionDependencies) -> DictationLease? {
+        switch dependencies.admission.acquire(dependencies.admissionKind) {
+        case .success(let acquired):
+            return acquired
+        case .failure(.unavailable(.notReady(let missing))):
+            handleReadinessRefusal(missing, dependencies: dependencies)
+            return nil
+        case .failure:
+            return nil
+        }
+    }
+
+    private func handleReadinessRefusal(_ missing: String, dependencies: DictationSessionDependencies) {
+        dependencies.onReadinessRefusal(missing)
+        // Words still offered for Copy outrank the notice, which would dismiss them with it.
+        guard recoveryText.isEmpty else { showPanel(); return }
+        if missing == "accessibility" {
+            _ = dependencies.canInsert()
+            presentPermissionFailure(Self.accessibilityRequiredMessage, dependencies: dependencies)
+        } else if missing == "microphone" {
+            presentPermissionFailure(
+                DictationMicrophoneReadiness.Failure.permissionRequired.message,
+                dependencies: dependencies)
+        }
+    }
+
+    private func presentPermissionFailure(_ message: String, dependencies: DictationSessionDependencies) {
+        cancelFeedbackDismissal()
+        phase = .failed(message)
+        showPanel()
+        scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: dependencies.waitForFeedbackDismissal)
+    }
+
     private func systemWillSleep() {
         cancelEditLearning()
+        // A dispatched edit or replay must finish its clipboard restore without reviving Paste last.
+        if isRetryingDelivery, let deliveryID, dispatched?.id == deliveryID {
+            dispatched?.slept = true
+        }
         // A dispatched edit must finish its clipboard restore. Anything before it, polish
         // included, can still be cancelled without pasting, with Stop and the lease draining normally.
         if phase == .delivering, dispatched?.id == activeSessionID {

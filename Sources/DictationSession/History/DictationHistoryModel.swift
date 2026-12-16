@@ -49,11 +49,11 @@ final class DictationHistoryModel {
             await semantic?.invalidate()
             try await reloadPage()
             isLoaded = true
+            // Vectors for dictations saved before this model; searches match words until each is ready.
+            if let semantic { Task.detached(priority: .utility) { await semantic.backfill() } }
         } catch {
             failure = L10n.text("Dictation history could not be loaded.")
         }
-        // Vectors for dictations saved before this model; searches match words until each is ready.
-        if let semantic { Task.detached(priority: .utility) { await semantic.backfill() } }
     }
 
     /// Shows the newest page that matches; every filter applies before the page limit.
@@ -180,15 +180,16 @@ final class DictationHistoryModel {
     func delete(_ id: DictationRecordID) async {
         do {
             let deleted = try await DeleteDictation(store: store).execute(id)
+            let removedFromPage = records.firstIndex(where: { $0.id == id })
             // Listed but already gone from the store: retention purged it after this page loaded.
-            if let index = records.firstIndex(where: { $0.id == id }) {
+            if let index = removedFromPage {
                 mutationRevision += 1
                 if index >= records.count - meaningCount { meaningCount -= 1 }
                 records.remove(at: index)
             } else if deleted {
                 mutationRevision += 1
             }
-            if deleted { await semantic?.invalidate() }
+            if deleted || removedFromPage != nil { await semantic?.invalidate() }
             failure = nil
         } catch {
             failure = L10n.text("The dictation could not be deleted.")

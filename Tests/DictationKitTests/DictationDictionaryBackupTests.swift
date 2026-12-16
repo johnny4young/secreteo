@@ -93,6 +93,25 @@ struct DictationDictionaryBackupTests {
     }
 
     @Test
+    func decodedBackupDeduplicatesBeforeCappingAndCountsOverlongAndExcessEntries() throws {
+        let existingVocab = (1...50).map { "Term\($0)" }.joined(separator: ", ")
+        let incomingVocab = (1...50).map { "Term\($0)" }
+            + (51...120).map { "Term\($0)" }
+            + [String(repeating: "a", count: DictationDictionaryBackup.maximumVocabularyTermCharacters + 1)]
+        let data = try JSONSerialization.data(withJSONObject: [
+            "version": 1,
+            "vocabulary": incomingVocab
+        ] as [String: Any])
+
+        let backup = try DictationDictionaryBackup.decode(data)
+        let merged = backup.merging(intoVocabulary: existingVocab, replacements: [])
+        #expect(DictationVocabularyNormalizer.parse(merged.vocabulary).count == 100)
+        #expect(merged.importedVocabularyCount == 50)
+        // 20 new terms beyond the 100 cap + 1 overlong entry.
+        #expect(merged.skippedAtLimitCount == 21)
+    }
+
+    @Test
     func omittedCountNamesDistinctEntriesBeyondTheBackupLimits() {
         let vocabulary = (1...101).map { "T\($0)" } + ["🚀", "t1", String(repeating: "a", count: 65)]
         let replacements = [

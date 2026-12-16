@@ -175,4 +175,12 @@ struct DictationVocabularyNormalizerTests {
         #expect(terms.count == 100)
         #expect(terms.prefix(2) == ["Grafana", "term1"])
     }
+
+    @Test
+    func snakeCaseIdentifiersNormalizeSpokenPhrasesWithoutBreakingExistingIdentifiers() {
+        let result = DictationVocabularyNormalizer.applying(
+            ["fetch_users", "dictation_session"],
+            to: "Call fetch users inside dictation_session.")
+        #expect(result == "Call fetch_users inside dictation_session.")
+    }
 }

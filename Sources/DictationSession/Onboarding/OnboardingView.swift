@@ -36,6 +36,12 @@ public struct OnboardingView: View {
         .onChange(of: step) { _, shown in
             AccessibilityNotification.Announcement(Self.announcement(step: shown, count: lastStep + 1)).post()
         }
+        .onChange(of: dictation.canPractice) { _, hasSpeechModel in
+            if !hasSpeechModel { modelPreparation.modelWentMissing() }
+        }
+        .onChange(of: dictation.detectorIsInstalled) { _, isInstalled in
+            if !isInstalled { modelPreparation.modelWentMissing() }
+        }
         .background(SecreteoDesign.windowBackground)
     }
 
@@ -123,6 +129,7 @@ public struct OnboardingView: View {
     }
 
     private func finish() {
+        if step == lastStep { dictation.claimOwnershipIfUnowned() }
         onFinish()
     }
 }

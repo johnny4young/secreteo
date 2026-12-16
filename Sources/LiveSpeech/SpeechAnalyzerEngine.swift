@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import SpeechCore
 
 public enum TranscriptionError: Error, LocalizedError, Sendable {
@@ -21,6 +22,7 @@ import Speech
 enum SpeechAnalyzerFeedScope {
     static func run<FeederResult: Sendable>(
         feeder: @escaping @Sendable () async -> FeederResult,
+        isFinalizing: @Sendable () -> Bool = { false },
         consuming results: () async throws -> Void
     ) async throws -> FeederResult? {
         try await withThrowingTaskGroup(of: FeederResult.self) { group in
@@ -28,7 +30,8 @@ enum SpeechAnalyzerFeedScope {
             defer { group.cancelAll() }
 
             try await results()
-            group.cancelAll()
+            // Once EOF already reached finalize, cancelling the feeder races with normal shutdown.
+            if !isFinalizing() { group.cancelAll() }
             return try await group.next()
         }
     }
@@ -97,6 +100,8 @@ enum SpeechAnalyzerAudioFeed {
         do {
             try await finalize()
             return .completed
+        } catch is CancellationError where Task.isCancelled {
+            return .cancelled
         } catch {
             return .finalizationFailed
         }
@@ -237,6 +242,7 @@ public struct SpeechAnalyzerEngine: Sendable {
                     // finalizes the analysis — sequencing the finalize
                     // after the loop deadlocked the first bench run
                     // (results parked forever once the audio ran out).
+                    let inputEnded = OSAllocatedUnfairLock(initialState: false)
                     let feedOutcome: SpeechAnalyzerAudioFeedOutcome
                     do {
                         feedOutcome = try await withTaskCancellationHandler {
@@ -247,8 +253,10 @@ public struct SpeechAnalyzerEngine: Sendable {
                                         to: analyzer,
                                         format: analyzerFormat,
                                         continuation: inputContinuation,
-                                        cancellationGate: cancellationGate)
+                                        cancellationGate: cancellationGate,
+                                        onEndInput: { inputEnded.withLock { $0 = true } })
                                 },
+                                isFinalizing: { inputEnded.withLock { $0 } },
                                 consuming: {
                                     try await Self.consume(
                                         activeTranscriber,
@@ -313,7 +321,8 @@ public struct SpeechAnalyzerEngine: Sendable {
         to analyzer: SpeechAnalyzer,
         format: AVAudioFormat,
         continuation: AsyncStream<AnalyzerInput>.Continuation,
-        cancellationGate: SpeechAnalyzerCancellationGate
+        cancellationGate: SpeechAnalyzerCancellationGate,
+        onEndInput: () -> Void
     ) async -> SpeechAnalyzerAudioFeedOutcome {
         var converter: AVAudioConverter?
         defer { continuation.finish() }
@@ -323,7 +332,10 @@ public struct SpeechAnalyzerEngine: Sendable {
                 pcmBuffer(from: chunk, to: format, converter: &converter)
             },
             yield: { buffer in continuation.yield(AnalyzerInput(buffer: buffer)) },
-            endInput: { continuation.finish() },
+            endInput: {
+                onEndInput()
+                continuation.finish()
+            },
             finalize: {
                 // The result stream resumes from this same analyzer finish.
                 try await analyzer.finalizeAndFinishThroughEndOfInput()

@@ -107,6 +107,7 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
     case dictationOff
     case notOwner
     case unavailable
+    case historyUnavailable
     case needsAccessibility
     case busy
     case nothingToPaste
@@ -123,6 +124,8 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
                 "Another app handles dictation on this Mac. Open Secreteo Settings to use Secreteo.")
         case .unavailable:
             LocalizedStringResource("Dictation is unavailable right now. Open Secreteo Settings to see why.")
+        case .historyUnavailable:
+            LocalizedStringResource("Dictation history could not be loaded.")
         case .needsAccessibility:
             LocalizedStringResource(
                 // swiftlint:disable:next line_length

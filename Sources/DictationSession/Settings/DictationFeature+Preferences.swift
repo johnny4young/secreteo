@@ -58,6 +58,12 @@ extension DictationFeature {
             .filter { seen.insert($0.lowercased()).inserted }
     }
 
+    var replacementRuleCount: Int {
+        _ = preferenceRevision
+        return DictationTextRules.decode(
+            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "").count
+    }
+
     func canLearnReplacement(heard: String, as replacement: String) -> Bool {
         _ = preferenceRevision
         let existing = DictationTextRules.decode(

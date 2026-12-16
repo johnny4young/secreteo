@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 /// The first dictation: the key that starts it, the field the words land in, and room in the
@@ -17,6 +18,7 @@ struct OnboardingPracticeStep: View {
             field.padding(.top, 18)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background { OnboardingPracticeTriggerMonitor(dictation: dictation) }
     }
 
     private var controls: some View {
@@ -195,5 +197,109 @@ private final class PanelSlotView: NSView {
 
     @objc private func windowClosed() {
         closed?()
+    }
+}
+
+/// Window-local trigger bridge so pressing the shown hold key or shortcut works during
+/// first-run practice before global ownership arms system-wide triggers.
+private struct OnboardingPracticeTriggerMonitor: NSViewRepresentable {
+    let dictation: DictationFeature
+
+    func makeNSView(context: Context) -> PracticeTriggerView {
+        let view = PracticeTriggerView()
+        view.dictation = dictation
+        return view
+    }
+
+    func updateNSView(_ view: PracticeTriggerView, context: Context) {
+        view.dictation = dictation
+    }
+
+    static func dismantleNSView(_ view: PracticeTriggerView, coordinator: ()) {
+        view.stop()
+    }
+}
+
+@MainActor
+private final class PracticeTriggerView: NSView {
+    weak var dictation: DictationFeature?
+    private var monitors: [Any] = []
+    private var resignObserver: (any NSObjectProtocol)?
+    private var router: ModifierKeyTapRouter?
+    private var routerSetting = ModifierKeySetting.off
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stop()
+        if let window { start(in: window) }
+    }
+
+    private func start(in window: NSWindow) {
+        let flags = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.handleFlags(event)
+            return event
+        }
+        let keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKeyDown(event) ? nil : event
+        }
+        monitors = [flags, keys].compactMap { $0 }
+        // The release goes to the next key window, so a gesture kept past this would never end.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dropRouter() }
+        }
+    }
+
+    func stop() {
+        dropRouter()
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        resignObserver.map(NotificationCenter.default.removeObserver)
+        resignObserver = nil
+    }
+
+    /// Only while the global triggers are not armed, or one press would start two sessions.
+    private var listeningDictation: DictationFeature? {
+        guard let dictation, window?.isKeyWindow == true, dictation.practiceIsShown,
+              !dictation.dictationTriggersMayArm else { return nil }
+        return dictation
+    }
+
+    private func handleFlags(_ event: NSEvent) {
+        guard let dictation = listeningDictation else { return dropRouter() }
+        router(for: ModifierKeySetting.load(from: dictation.defaults))?.handleEvent(
+            type: .flagsChanged, keyCode: Int64(event.keyCode), flags: UInt64(event.modifierFlags.rawValue))
+    }
+
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        guard let dictation = listeningDictation else { return false }
+        router?.handleEvent(
+            type: .keyDown, keyCode: Int64(event.keyCode), flags: UInt64(event.modifierFlags.rawValue))
+        guard !event.isARepeat, let shortcut = HotkeySetting.from(event: event),
+              shortcut.keyCode == dictation.controller.shortcut.setting.keyCode,
+              shortcut.modifiers == dictation.controller.shortcut.setting.modifiers else { return false }
+        dictation.toggleDictation()
+        return true
+    }
+
+    private func router(for setting: ModifierKeySetting) -> ModifierKeyTapRouter? {
+        if router != nil, routerSetting == setting { return router }
+        dropRouter()
+        guard setting != .off else { return nil }
+        routerSetting = setting
+        router = ModifierKeyTapRouter(
+            setting: setting,
+            onPress: { [weak self] in MainActor.assumeIsolated { self?.dictation?.handlePracticeHold(.press) } },
+            onRelease: { [weak self] in MainActor.assumeIsolated { self?.dictation?.handlePracticeHold(.release) } },
+            onChord: { [weak self] in MainActor.assumeIsolated { self?.dictation?.cancelPracticeHold() } })
+        return router
+    }
+
+    private func dropRouter() {
+        router?.invalidate()
+        router = nil
+        routerSetting = .off
     }
 }

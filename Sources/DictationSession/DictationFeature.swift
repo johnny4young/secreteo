@@ -323,7 +323,7 @@ public final class DictationFeature: AppServices {
     // MARK: AppServices
 
     var dictationAdmission: DictationAdmission { ownership.admission }
-    var dictationTriggersMayArm: Bool { ownership.armsTriggers }
+    var dictationTriggersMayArm: Bool { ownership.armsTriggers && !isRecordingShortcut }
 
     var dictationShortcutRegistrar: DictationShortcut.Registrar? {
         guard !usesTemporaryMeetingStore else { return nil }
@@ -341,6 +341,10 @@ public final class DictationFeature: AppServices {
         dependencies.pendingWrites = pendingWrites
         dependencies.recordStats = { [weak self] sample in self?.stats.record(sample) }
         dependencies.timingLog = timingLog.map { log in { log.append($0) } }
+        dependencies.onReadinessRefusal = { [weak self] _ in
+            guard let self else { return }
+            Task { await self.refreshReadiness() }
+        }
         return dependencies
     }
 
@@ -533,12 +537,37 @@ enum DictationFeatureError: LocalizedError {
 }
 
 extension DictationFeature {
+    public var hasOtherOwner: Bool { ownership.hasOtherOwner }
+
+    /// VoiceOver description for the status item, distinguishing off/setup from another owner.
+    public var statusAccessibilityName: String {
+        guard controller.phase == .idle, !controller.historyFailureShown else {
+            return controller.statusFace.accessibilityName
+        }
+        if ownership.state == .available, ownership.hasOtherOwner {
+            return SecreteoGlyphFace.notOwner.accessibilityName
+        }
+        return menuTitle
+    }
+
+    /// Claims ownership after first-run setup when no other app owns dictation.
+    public func claimOwnershipIfUnowned() {
+        guard isEnabled, ownership.state == .available, !ownership.hasOtherOwner else { return }
+        Task {
+            let outcome = await ownership.claimIfUnowned(
+                arm: armForHandoff, disarm: { self.syncDictationTriggers() })
+            recordHandoff(outcome)
+            prewarmIfConfigured()
+        }
+    }
+
     private func completePractice() {
         guard practiceIsShown else { return }
         store([ReadinessGap.practiceCompletionKey: true])
         readiness.practiceIsComplete.withLock { $0 = true }
         practiceIsComplete = true
         ownership.reevaluate()
+        claimOwnershipIfUnowned()
         watchReadiness()
     }
 
@@ -556,6 +585,7 @@ extension DictationFeature {
     /// this launch's first hash, which still runs and takes this back if the files are bad.
     fileprivate func showRememberedModels() async {
         guard let models = environment.models else { return }
+        await ultra.restoreRemembered(models)
         let speech = await models.wasVerified(.speech)
         guard speech || !speechModelIsRequired else { return }
         showModels(speechIsInstalled: speech, detectorIsInstalled: await models.wasVerified(.speechDetector))

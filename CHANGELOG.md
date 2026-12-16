@@ -4,6 +4,11 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+## 1.5.0
+
+- 🚀 **Ready right after first-run setup**: finishing onboarding on a Mac with no other dictation app automatically activates Secreteo for global dictation, lets you test your hold key or shortcut directly on the Try It Here step, and brings Onboarding back to the front when reopening the app.
+- 🔒 **MCP and Shortcuts respect retention**: `secreteo-mcp` and the Search Dictations Shortcut no longer return dictations older than your retention window before the next purge.
+- 🧰 **Pre-release polish across Settings, Rewrite, Apple Speech and History**: Text Replacements chips and long snippets wrap cleanly inside Settings, Application Profile rows no longer clip in Spanish, re-recording a push-to-talk mouse button pauses the active trigger, cancelling Selection Rewrite while listening stops the microphone, JSON dictionary imports deduplicate before applying limits, `snake_case` vocabulary terms work in Clean mode, Apple Speech stops reliably with vocabulary rewrites and numbers, spoken `"delete that"` clears Paste Last cleanly, History stops spinning if the database cannot open, and Spanish labels (`Editar`, singular `"1 palabra"`, `"Ajustes"`) are consistent across the app.
 - 🗣️ **Apple Speech can listen for your vocabulary**: "Prioritize Vocabulary Over Punctuation" makes Apple Speech recognize your Personal Vocabulary as you speak, with less punctuation. It is off by default and may ask to download a second Apple model.
 - 🌎 **Apple Speech uses your region**: it prefers your Mac's regional model, or US English and Mexican Spanish when Apple has none for it, over an unrelated one such as New Zealand. If only another region is installed, dictation keeps working with it and Settings offers yours.
 - 📖 **Dictionary limits you can see**: Personal Vocabulary shows when it reaches the 100 terms dictation can use, and Text Replacements when it reaches 500, instead of taking entries that never applied or could not be backed up.

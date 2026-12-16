@@ -6,6 +6,7 @@ import Translation
 /// never downloads them; this is the one deliberate place that does.
 struct DictationTranslationSettings: View {
     let model: DictationTextSettingsModel
+    var activations: Int = 0
     @State private var installed: Bool?
     @State private var download: TranslationSession.Configuration?
     @State private var downloadFailed = false
@@ -22,10 +23,13 @@ struct DictationTranslationSettings: View {
                     .init(value: .spanish, title: Text("Spanish"), suffix: "es")
                 ])
         }
-        .task { await refresh() }
+        .task(id: activations) { await refresh() }
+        .onChange(of: model.translationInUse) { _, inUse in
+            if !inUse { downloadFailed = false }
+        }
         if let status {
             Text(status)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(downloadFailed ? AnyShapeStyle(SecreteoDesign.notSent) : AnyShapeStyle(.secondary))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-translate-status")
         }
@@ -46,8 +50,9 @@ struct DictationTranslationSettings: View {
 
     /// Only a state that needs the user's action is shown.
     private var status: String? {
+        guard model.translationInUse else { return nil }
         if downloadFailed { return L10n.text("The languages were not downloaded. Try again when you are online.") }
-        guard installed == false, model.translationInUse else { return nil }
+        guard installed == false else { return nil }
         return L10n.text("English and Spanish are not downloaded yet, so dictation is pasted untranslated.")
     }
 
