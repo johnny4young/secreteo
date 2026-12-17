@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ♿ **Clearer Light Mode contrast, keyboard focus, and VoiceOver in Settings**: raised light-mode and Increased Contrast legibility across Settings, History, Vocabulary, model pickers, and Onboarding; added visible focus rings, `Tab` escape from prompt editors, and `Escape` dismissal for search and popovers; and fixed VoiceOver labels, values, and row descriptions so every control announces clearly.
+
 ## 1.5.0
 
 - 🚀 **Ready right after first-run setup**: finishing onboarding on a Mac with no other dictation app automatically activates Secreteo for global dictation, lets you test your hold key or shortcut directly on the Try It Here step, and brings Onboarding back to the front when reopening the app.

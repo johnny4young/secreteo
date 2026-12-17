@@ -23,6 +23,7 @@ struct DictationStatsRangePicker: View {
 /// range, four figures, where they went by app and the words of each day.
 struct DictationStatsPanel: View {
     let model: DictationStatsModel
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let totals = model.summary.totals
@@ -50,7 +51,7 @@ struct DictationStatsPanel: View {
         .background {
             RoundedRectangle(cornerRadius: 20)
                 .fill(SecreteoDesign.card)
-                .strokeBorder(SecreteoDesign.text.opacity(0.09), lineWidth: 1)
+                .strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dictation-stats")
@@ -121,7 +122,10 @@ private struct DictationStatsShares: View {
                 HStack(spacing: 14) {
                     ForEach(Array(shares.enumerated()), id: \.offset) { index, share in
                         HStack(spacing: 5) {
-                            RoundedRectangle(cornerRadius: 2).fill(color(index, share)).frame(width: 8, height: 8)
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(color(index, share))
+                                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(SecreteoDesign.hairline) }
+                                .frame(width: 8, height: 8)
                             Text(share.name ?? L10n.text("Other")).foregroundStyle(SecreteoDesign.secondaryText)
                             Text((Double(share.percent) / 100).formatted(.percent.locale(AppLanguage.current.locale)))
                                 .fontWeight(.semibold)

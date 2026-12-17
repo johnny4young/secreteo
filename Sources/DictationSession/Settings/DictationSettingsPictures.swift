@@ -61,7 +61,7 @@ struct DictationMicrophoneMeter: View {
             ForEach(0..<Self.bars, id: \.self) { index in
                 let height = index < lit ? 4 + 12 * Self.shape[index % Self.shape.count] : 3
                 Capsule()
-                    .fill(index < lit ? SecreteoPalette.amberMark.color : SecreteoDesign.keyEdge)
+                    .fill(index < lit ? SecreteoPalette.amberMark.color : SecreteoPalette.emptyBar.color)
                     .frame(width: 2.5, height: height)
             }
         }
@@ -73,6 +73,7 @@ struct DictationMicrophoneMeter: View {
 /// The two ways a dictation shows, chosen by picture.
 struct DictationIndicatorChoice: View {
     @Binding var isCompact: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 10) {
@@ -105,19 +106,22 @@ struct DictationIndicatorChoice: View {
             .accessibilityIdentifier("settings-dictation-compact")
         }
         .modifier(SettingsArrowKeys(radius: 12) { isCompact = $0 > 0 })
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.text("Dictation Indicator"))
     }
 
     private func card<Picture: View>(
         selected: Bool, caption: Text, choose: @escaping () -> Void, @ViewBuilder picture: () -> Picture
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9)
+        let outerShape = RoundedRectangle(cornerRadius: 12)
         return Button(action: choose) {
             picture()
                 .frame(maxWidth: .infinity, minHeight: 72)
                 .overlay(alignment: .bottomLeading) {
                     caption
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
+                        .foregroundStyle(SecreteoPalette.capsuleText.color)
                         .padding(.leading, 9)
                         .padding(.bottom, 6)
                 }
@@ -127,12 +131,20 @@ struct DictationIndicatorChoice: View {
                         startRadius: 0, endRadius: 150))
                 .background(Color(nsColor: SecreteoColor.make(SecreteoPalette.window.dark)))
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(selected ? SecreteoDesign.accent : SecreteoDesign.hairline, lineWidth: 2))
+                .overlay(
+                    shape.strokeBorder(
+                        SecreteoPalette.capsuleSecondaryText.color.opacity(selected ? 0.45 : 0.2), lineWidth: 1))
                 .padding(3)
-                .background(selected ? SecreteoDesign.accentWash : .clear, in: RoundedRectangle(cornerRadius: 12))
+                .background(selected ? SecreteoDesign.accentWash : .clear, in: outerShape)
+                .overlay(
+                    outerShape.strokeBorder(
+                        selected ? SecreteoDesign.accent : SecreteoDesign.hairline,
+                        lineWidth: selected ? 2 : (contrast == .increased ? 1.5 : 1))
+                        .allowsHitTesting(false))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .settingsFocusRing(radius: 12)
         .accessibilityLabel(caption)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -145,6 +157,7 @@ struct DictationIndicatorOption<Picture: View>: View {
     @Binding private var isOn: Bool
     private let isAvailable: Bool
     private let picture: Picture
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(
         _ title: Text, identifier: String, isOn: Binding<Bool>, isAvailable: Bool,
@@ -163,7 +176,7 @@ struct DictationIndicatorOption<Picture: View>: View {
         }
         .padding(.leading, 17)
         .disabled(!isAvailable)
-        .opacity(isAvailable ? 1 : 0.45)
+        .opacity(isAvailable ? 1 : (contrast == .increased ? 0.72 : 0.6))
     }
 }
 

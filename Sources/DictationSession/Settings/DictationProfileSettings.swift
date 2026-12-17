@@ -63,7 +63,9 @@ struct DictationProfileSettings: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .settingsFocusRing(radius: 6, inset: -4)
         .accessibilityValue(showsProfiles ? Text("Expanded") : Text("Collapsed"))
+        .accessibilityHint(L10n.text("Shows or hides rules for specific apps and websites."))
         .accessibilityIdentifier("settings-dictation-profiles")
         if showsProfiles { profiles }
     }
@@ -73,7 +75,7 @@ struct DictationProfileSettings: View {
             if model.hasInvalidProfiles {
                 Text("Application profiles could not be read. Dictation uses the default mode until you reset them.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-dictation-profiles-invalid")
                 Button("Reset Application Profiles") { model.resetProfiles() }
                     .accessibilityIdentifier("settings-dictation-profile-reset")
@@ -152,6 +154,11 @@ struct DictationProfileSettings: View {
             }
             .labelsHidden()
             .onSubmit(submitDomainProfile)
+            .onExitCommand {
+                showsDomainComposer = false
+                model.clearSelectionError()
+            }
+            .accessibilityLabel(Text("Website"))
             .accessibilityIdentifier("settings-dictation-profile-domain-field")
             Button("Add", action: submitDomainProfile)
                 .disabled(DictationBrowserDomain.normalize(newDomain) == nil
@@ -185,6 +192,7 @@ struct DictationProfileSettings: View {
                     model.removeProfile(bundleIdentifier: profile.bundleIdentifier, domain: profile.domain)
                 }
                 .buttonStyle(SettingsLinkStyle())
+                .settingsFocusRing(radius: 5, inset: -4)
                 .fixedSize()
                 .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + title)
                 .accessibilityIdentifier("settings-dictation-profile-remove-" + rowID)
@@ -210,7 +218,7 @@ struct DictationProfileSettings: View {
             .labelsHidden()
         DictationTextModePicker(
             identifier: "settings-dictation-profile-mode-" + rowID,
-            label: Text(verbatim: title), selection: Binding(
+            label: Text(verbatim: L10n.text("Text Mode") + ": " + title), selection: Binding(
                 get: { profile.choice },
                 set: {
                     model.setProfile(
@@ -236,19 +244,28 @@ struct DictationProfileSettings: View {
     }
 
     private func codeToggleButton(profile: DictationApplicationTextProfile, displayName: String) -> some View {
-        Button {
+        let active = profile.keepsCodeTokens
+        return Button {
             model.setProfile(
                 bundleIdentifier: profile.bundleIdentifier,
                 domain: profile.domain,
                 preservesCodeTokens: !profile.keepsCodeTokens)
         } label: {
             Image(systemName: "chevron.left.forwardslash.chevron.right")
-                .font(.caption2)
-                .foregroundStyle(profile.keepsCodeTokens ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(active ? SecreteoDesign.onAccent : SecreteoDesign.secondaryText)
+                .frame(width: 24, height: 20)
+                .background(
+                    active ? SecreteoDesign.accent : SecreteoDesign.control,
+                    in: RoundedRectangle(cornerRadius: 5))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(active ? SecreteoDesign.accent : SecreteoDesign.controlBorder)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
+        .settingsFocusRing(radius: 5)
         .help(L10n.text("Code"))
         .accessibilityLabel(L10n.text("Code") + ": " + displayName)
         .accessibilityValue(profile.keepsCodeTokens ? Text("On") : Text("Off"))

@@ -42,7 +42,9 @@ struct OnboardingDictationStep: View {
             } status: {
                 permission(
                     isGranted: dictation.microphoneIsAuthorized,
-                    allowed: "onboarding-microphone-allowed", allow: "onboarding-microphone-allow",
+                    allowed: "onboarding-microphone-allowed",
+                    allowedLabel: L10n.text("Microphone Allowed"),
+                    allow: "onboarding-microphone-allow",
                     allowLabel: L10n.text("Allow Microphone")
                 ) { dictation.requestMicrophone() }
             }
@@ -52,7 +54,9 @@ struct OnboardingDictationStep: View {
             } status: {
                 permission(
                     isGranted: dictation.accessibilityIsGranted,
-                    allowed: "onboarding-accessibility-allowed", allow: "onboarding-accessibility-allow",
+                    allowed: "onboarding-accessibility-allowed",
+                    allowedLabel: L10n.text("Accessibility Allowed"),
+                    allow: "onboarding-accessibility-allow",
                     allowLabel: L10n.text("Allow Accessibility")
                 ) { dictation.requestAccessibility() }
             }
@@ -64,6 +68,7 @@ struct OnboardingDictationStep: View {
                 } status: {
                     Button("Set to Do Nothing…") { dictation.openKeyboardSettings() }
                         .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                        .settingsFocusRing(radius: 10)
                         .accessibilityLabel(L10n.text("Set 🌐 Key to Do Nothing…"))
                         .accessibilityIdentifier("onboarding-dictation-modifier-fn-settings")
                 }
@@ -74,16 +79,20 @@ struct OnboardingDictationStep: View {
 
     @ViewBuilder
     private func permission(
-        isGranted: Bool, allowed: String, allow: String, allowLabel: String, request: @escaping () -> Void
+        isGranted: Bool, allowed: String, allowedLabel: String, allow: String, allowLabel: String,
+        request: @escaping () -> Void
     ) -> some View {
         if isGranted {
             Label("Allowed", systemImage: "checkmark")
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(SecreteoDesign.verified)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(allowedLabel)
                 .accessibilityIdentifier(allowed)
         } else {
             Button("Allow", action: request)
                 .buttonStyle(OnboardingButtonStyle(kind: .primary, isCompact: true))
+                .settingsFocusRing(radius: 10)
                 .accessibilityLabel(allowLabel)
                 .accessibilityIdentifier(allow)
         }

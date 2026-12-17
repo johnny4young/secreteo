@@ -36,6 +36,7 @@ public enum SettingsMetrics {
 public struct SettingsTabBar: View {
     let tabs: [SettingsTab]
     @Binding var selection: SettingsTab
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(tabs: [SettingsTab], selection: Binding<SettingsTab>) {
         self.tabs = tabs
@@ -51,6 +52,8 @@ public struct SettingsTabBar: View {
         .modifier(SettingsArrowKeys(radius: 8) {
             selection = SettingsArrowKeys.neighbor(of: selection, in: tabs, by: $0)
         })
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.text("Settings Tabs"))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .padding(.bottom, 5)
         .frame(height: SettingsMetrics.barHeight)
@@ -74,9 +77,16 @@ public struct SettingsTabBar: View {
             .frame(width: 72, height: 48)
             .background(
                 selected ? SecreteoDesign.accentWash : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(
+                        selected ? SecreteoDesign.selectedBorder : .clear,
+                        lineWidth: contrast == .increased ? 1.5 : 1)
+                    .allowsHitTesting(false))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .settingsFocusRing(radius: 8)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-tab-" + tab.rawValue)
     }
@@ -105,6 +115,7 @@ public struct SettingsEyebrow: View {
 /// A grouped card: each child is a row, and a hairline separates rows.
 public struct SettingsCard<Content: View>: View {
     private let content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -127,7 +138,8 @@ public struct SettingsCard<Content: View>: View {
         .background(SecreteoDesign.card, in: RoundedRectangle(cornerRadius: SettingsMetrics.cardRadius))
         // A border that took clicks would cover the controls under it.
         .overlay(
-            RoundedRectangle(cornerRadius: SettingsMetrics.cardRadius).strokeBorder(SecreteoDesign.hairline)
+            RoundedRectangle(cornerRadius: SettingsMetrics.cardRadius)
+                .strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1)
                 .allowsHitTesting(false))
         .toggleStyle(.switch)
         .controlSize(.small)
@@ -138,16 +150,19 @@ public struct SettingsCard<Content: View>: View {
 /// A label on the leading edge and its control on the trailing one.
 public struct SettingsRow<Trailing: View>: View {
     private let title: Text
+    private let hidesTitleFromAccessibility: Bool
     private let trailing: Trailing
 
-    public init(_ title: Text, @ViewBuilder trailing: () -> Trailing) {
+    public init(_ title: Text, hidesTitleFromAccessibility: Bool = false, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
+        self.hidesTitleFromAccessibility = hidesTitleFromAccessibility
         self.trailing = trailing()
     }
 
     public var body: some View {
         HStack(spacing: 10) {
             title
+                .accessibilityHidden(hidesTitleFromAccessibility)
             Spacer(minLength: 8)
             trailing
         }
@@ -201,6 +216,44 @@ extension SettingsSwitch where Accessory == EmptyView {
     }
 }
 
+/// Plain and custom-styled controls draw no macOS focus ring on their own.
+struct SettingsFocusOutline: View {
+    var radius: CGFloat = 8
+    var inset: CGFloat = -3
+    var lineWidth: CGFloat = 3
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: max(0, radius - inset))
+            .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: lineWidth)
+            .padding(inset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsFocusRingModifier: ViewModifier {
+    let radius: CGFloat
+    let inset: CGFloat
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($isFocused)
+            .focusEffectDisabled()
+            .overlay {
+                if isFocused {
+                    SettingsFocusOutline(radius: radius, inset: inset)
+                }
+            }
+    }
+}
+
+extension View {
+    public func settingsFocusRing(radius: CGFloat = 8, inset: CGFloat = -3) -> some View {
+        modifier(SettingsFocusRingModifier(radius: radius, inset: inset))
+    }
+}
+
 /// One keyboard stop for a group of choices: a focus ring, and the arrow keys move the choice
 /// as they do in a native segmented control.
 struct SettingsArrowKeys: ViewModifier {
@@ -216,10 +269,7 @@ struct SettingsArrowKeys: ViewModifier {
             .focusEffectDisabled()
             .overlay {
                 if isFocused {
-                    RoundedRectangle(cornerRadius: radius + 3)
-                        .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
-                        .padding(-3)
-                        .allowsHitTesting(false)
+                    SettingsFocusOutline(radius: radius)
                 }
             }
             .onMoveCommand { direction in
@@ -251,6 +301,7 @@ struct SettingsSegments<Value: Hashable>: View {
     let label: Text
     @Binding var selection: Value
     let options: [Option]
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 0) {
@@ -265,15 +316,26 @@ struct SettingsSegments<Value: Hashable>: View {
                         .padding(.horizontal, 11)
                         .padding(.vertical, 4)
                         .background(selected ? SecreteoDesign.segment : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(
+                                    selected ? SecreteoDesign.selectedBorder : .clear,
+                                    lineWidth: contrast == .increased ? 1.5 : 1)
+                                .allowsHitTesting(false))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .settingsFocusRing(radius: 6)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier(identifier + "-" + option.suffix)
             }
         }
         .padding(2)
         .background(SecreteoDesign.control, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(SecreteoDesign.controlBorder, lineWidth: contrast == .increased ? 1.5 : 1)
+                .allowsHitTesting(false))
         .modifier(SettingsArrowKeys(radius: 8) {
             selection = SettingsArrowKeys.neighbor(of: selection, in: options.map(\.value), by: $0)
         })
@@ -294,6 +356,7 @@ struct SettingsKeyCaps: View {
     let keys: [String]
     var highlighted: Int?
     var small = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// Modifier symbols are one key each; what is left is the key itself.
     init(shortcut label: String) {
@@ -315,11 +378,12 @@ struct SettingsKeyCaps: View {
                 let shape = RoundedRectangle(cornerRadius: 5)
                 Text(verbatim: key)
                     .font(.system(size: small ? 9.5 : 11, weight: .medium))
-                    .foregroundStyle(lit ? SecreteoDesign.onAmber : small ? SecreteoDesign.tertiaryText : .primary)
+                    .foregroundStyle(
+                        lit ? SecreteoDesign.onAmber : small ? SecreteoDesign.secondaryText : SecreteoDesign.text)
                     .padding(.horizontal, 4)
                     .frame(minWidth: key == " " ? 44 : small ? 19 : 21, minHeight: small ? 19 : 21)
                     .background(lit ? SecreteoDesign.amber : SecreteoDesign.keyCap, in: shape)
-                    .overlay(shape.strokeBorder(SecreteoDesign.keyEdge))
+                    .overlay(shape.strokeBorder(SecreteoDesign.keyEdge, lineWidth: contrast == .increased ? 1.25 : 1))
             }
         }
         .accessibilityHidden(true)

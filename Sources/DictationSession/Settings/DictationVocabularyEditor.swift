@@ -21,9 +21,12 @@ struct DictationVocabularyEditor: View {
                         stored = terms.filter { $0 != term }.joined(separator: ", ")
                     } label: {
                         Image(systemName: "minus.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SecreteoDesign.secondaryText)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .settingsFocusRing(radius: 6)
                     .accessibilityLabel(L10n.format("Remove “%@”", term))
                     .accessibilityIdentifier("settings-dictation-vocabulary-remove")
                 }
@@ -31,6 +34,7 @@ struct DictationVocabularyEditor: View {
             HStack {
                 TextField("Add Term", text: $newTerm)
                     .onSubmit(add)
+                    .accessibilityLabel(L10n.text("Add Term"))
                     .accessibilityIdentifier("settings-dictation-vocabulary-field")
                 let fits = Self.canAdd(newTerm, to: stored)
                 if !fits || terms.count >= DictationDictionaryBackup.maximumVocabularyTerms {
@@ -93,7 +97,7 @@ struct DictionaryLimitLabel: View {
         Text(L10n.format("%d of %d", count, limit))
             .font(.caption)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(count >= limit ? SecreteoDesign.notSent : SecreteoDesign.secondaryText)
             .accessibilityIdentifier(identifier)
     }
 }

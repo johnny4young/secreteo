@@ -15,7 +15,7 @@ struct MouseButtonRecorder: View {
                 .accessibilityHidden(true)
             Spacer()
             Image(systemName: "computermouse")
-                .foregroundStyle(SecreteoDesign.tertiaryText)
+                .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityHidden(true)
             Button {
                 recording ? stopRecording() : startRecording()
@@ -26,15 +26,20 @@ struct MouseButtonRecorder: View {
             }
             .accessibilityLabel(Text("Push-to-Talk Mouse Button"))
             .accessibilityValue(Text(currentLabel))
+            .accessibilityHint(
+                L10n.text("Press Space or Return, then click a mouse button to set it, or Escape to cancel."))
             .accessibilityIdentifier("settings-dictation-mouse-recorder")
             if button != MouseButtonSetting.off, !recording {
                 Button {
                     onRecord(MouseButtonSetting.off)
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .settingsFocusRing(radius: 6)
                 .accessibilityLabel(L10n.text("Remove the Push-to-Talk Mouse Button"))
                 .accessibilityIdentifier("settings-dictation-mouse-clear")
             }

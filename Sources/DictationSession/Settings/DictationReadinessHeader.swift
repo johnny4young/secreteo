@@ -3,6 +3,7 @@ import SwiftUI
 /// The switch for dictation and what it still needs. A missing item is its own fix.
 struct DictationReadinessHeader: View {
     let dictation: DictationFeature
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 13) {
@@ -12,12 +13,13 @@ struct DictationReadinessHeader: View {
                     .font(.secreteoSerif(24))
                     .accessibilityHidden(true)
                 SettingsFlow {
-                    if isReady { check(Text("Ready")) }
+                    if isReady { check(Text("Ready"), isAllowed: false) }
                     if dictation.microphoneIsAuthorized {
                         check(Text("Microphone"))
                     } else {
                         Button("Allow Microphone") { dictation.requestMicrophone() }
                             .buttonStyle(stepStyle(.allowMicrophone))
+                            .settingsFocusRing(radius: 10, inset: -3)
                             .accessibilityIdentifier("settings-dictation-microphone")
                     }
                     if dictation.accessibilityIsGranted {
@@ -25,6 +27,7 @@ struct DictationReadinessHeader: View {
                     } else {
                         Button("Allow Accessibility…") { dictation.requestAccessibility() }
                             .buttonStyle(stepStyle(.allowAccessibility))
+                            .settingsFocusRing(radius: 10, inset: -3)
                             .accessibilityIdentifier("settings-dictation-accessibility")
                     }
                     model
@@ -47,7 +50,9 @@ struct DictationReadinessHeader: View {
         .padding(.vertical, 12)
         .frame(minHeight: 74)
         .background(SecreteoDesign.card, in: shape)
-        .overlay(shape.strokeBorder(SecreteoDesign.hairline).allowsHitTesting(false))
+        .overlay(
+            shape.strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1)
+                .allowsHitTesting(false))
         if hasStatus {
             SettingsCard { status }
         }
@@ -71,7 +76,7 @@ struct DictationReadinessHeader: View {
             && dictation.microphoneIsAuthorized && dictation.accessibilityIsGranted
     }
 
-    private func check(_ title: Text) -> some View {
+    private func check(_ title: Text, isAllowed: Bool = true) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark")
                 .font(.system(size: 9, weight: .bold))
@@ -80,6 +85,7 @@ struct DictationReadinessHeader: View {
             title
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(isAllowed ? L10n.text("Allowed") : "")
     }
 
     @ViewBuilder private var model: some View {
@@ -99,6 +105,7 @@ struct DictationReadinessHeader: View {
         case .missing, .failed:
             Button("Download Speech Model") { dictation.downloadModel() }
                 .buttonStyle(stepStyle(.downloadModel))
+                .settingsFocusRing(radius: 10, inset: -3)
                 .accessibilityIdentifier("settings-dictation-model-download")
         }
     }
@@ -112,6 +119,7 @@ struct DictationReadinessHeader: View {
             Text("Dictate once below")
                 .fontWeight(isNext ? .semibold : .regular)
                 .foregroundStyle(isNext ? SecreteoDesign.accent : SecreteoDesign.secondaryText)
+                .accessibilityLabel(L10n.text("Practice: Dictate once below"))
                 .accessibilityIdentifier("settings-dictation-practice-missing")
         }
     }
