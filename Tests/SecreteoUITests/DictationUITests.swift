@@ -552,6 +552,33 @@ final class DictationUITests: SecreteoUITestCase {
         XCTAssertFalse(app.buttons["dictation-recovery-paste-direct"].exists)
     }
 
+    @MainActor
+    func testDictationPanelSupportsSolidSurfaceInLightAndDarkMode() throws {
+        for style in ["Light", "Dark"] {
+            let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+            app.launchArguments += ["-seed-dictation", "-AppleInterfaceStyle", style]
+            app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =
+                #"{"globalDictationEnabled":true,"dictationPanelSurface":"solid"}"#
+            app.launchSecreteo()
+            defer { finishUITestApplication(app) }
+            XCTAssertTrue(app.prepareForInteraction())
+            let dictate = app.buttons["menu-bar-dictate"]
+            XCTAssertTrue(dictate.waitForStableFrame(timeout: 5))
+            dictate.click()
+            let transcript = app.staticTexts["dictation-panel-transcript"]
+            XCTAssertTrue(transcript.waitForExistenceFast(timeout: 5))
+            XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+                renderedText(of: transcript).contains("No borres estas notas.")
+            })
+            XCTAssertEqual(app.dialogs["dictation-panel"].frame.height, 56)
+            attachScreenshot(named: "pr-capsule-solid-\(style.lowercased())")
+            let cancel = app.buttons["dictation-panel-cancel"]
+            XCTAssertTrue(cancel.waitForStableFrame(timeout: 5))
+            cancel.click()
+            XCTAssertTrue(waitForUITestCondition(timeout: 5) { !cancel.exists })
+        }
+    }
+
 }
 
 private extension DictationUITests {

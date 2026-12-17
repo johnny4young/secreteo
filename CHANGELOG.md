@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🪟 **Solid or glass capsule appearance**: choose **Glass** or **Solid** in Settings › Dictation › While Dictating for the dictation capsule, outcome cards, and Rewrite Selection (Reduce Transparency and Increase Contrast also select Solid automatically).
+
 ## 1.5.0
 
 - 🚀 **Ready right after first-run setup**: finishing onboarding on a Mac with no other dictation app automatically activates Secreteo for global dictation, lets you test your hold key or shortcut directly on the Try It Here step, and brings Onboarding back to the front when reopening the app.

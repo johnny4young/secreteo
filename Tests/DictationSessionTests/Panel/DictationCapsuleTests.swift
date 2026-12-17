@@ -333,6 +333,26 @@ struct DictationCapsuleTests {
         }
     }
 
+    @Test(arguments: [
+        (false, false, ColorSchemeContrast.standard, false),
+        (true, false, ColorSchemeContrast.standard, true),
+        (false, true, ColorSchemeContrast.standard, true),
+        (false, false, ColorSchemeContrast.increased, true),
+        (true, true, ColorSchemeContrast.standard, true),
+        (true, false, ColorSchemeContrast.increased, true),
+        (false, true, ColorSchemeContrast.increased, true),
+        (true, true, ColorSchemeContrast.increased, true)
+    ])
+    func effectiveOpacityFollowsPreferenceAndAccessibility(
+        preferSolidSurface: Bool, reduceTransparency: Bool, contrast: ColorSchemeContrast, expected: Bool
+    ) {
+        #expect(
+            DictationPanelSurface.isOpaque(
+                preferSolidSurface: preferSolidSurface,
+                reduceTransparency: reduceTransparency,
+                contrast: contrast) == expected)
+    }
+
     private typealias RGB = (red: Double, green: Double, blue: Double)
 
     private static func rgb(_ hex: UInt32) -> RGB {

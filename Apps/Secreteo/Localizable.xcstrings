@@ -1191,6 +1191,22 @@
         }
       }
     },
+    "Capsule Appearance" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capsule Appearance"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apariencia de la cápsula"
+          }
+        }
+      }
+    },
     "Capsule with your words" : {
       "localizations" : {
         "en" : {
@@ -2851,6 +2867,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "General"
+          }
+        }
+      }
+    },
+    "Glass" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glass"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cristal"
           }
         }
       }
@@ -5989,6 +6021,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Para que macOS no reaccione también, elige “No hacer nada” en “Al pulsar la tecla 🌐”."
+          }
+        }
+      }
+    },
+    "Solid" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solid"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sólido"
           }
         }
       }

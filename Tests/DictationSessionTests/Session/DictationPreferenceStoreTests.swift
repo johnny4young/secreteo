@@ -100,4 +100,36 @@ final class DictationPreferenceStoreTests: XCTestCase {
 
         XCTAssertEqual(DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: nil).mode, .clean)
     }
+
+    func testPanelSurfaceDefaultsToGlassAndPersistsSolidChoice() throws {
+        isolateArgumentDomain()
+        let (defaults, name) = makeDefaults()
+        let feature = try makeFeature(defaults)
+
+        XCTAssertEqual(DictationPanelSurface.current(in: defaults), .glass)
+        XCTAssertEqual(feature.panelSurface, .glass)
+        XCTAssertFalse(feature.preferSolidSurface)
+        XCTAssertFalse(DictationPanelSurface.isOpaque(in: defaults, reduceTransparency: false, contrast: .standard))
+        XCTAssertTrue(DictationPanelSurface.isOpaque(in: defaults, reduceTransparency: true, contrast: .standard))
+        XCTAssertTrue(DictationPanelSurface.isOpaque(in: defaults, reduceTransparency: false, contrast: .increased))
+
+        let signalBefore = DictationPreferenceSignal.shared.revision
+        feature.panelSurfaceBinding.wrappedValue = .solid
+
+        XCTAssertEqual(feature.panelSurface, .solid)
+        XCTAssertTrue(feature.preferSolidSurface)
+        XCTAssertEqual(defaults.string(forKey: DictationPanelSurface.defaultsKey), DictationPanelSurface.solid.rawValue)
+        XCTAssertEqual(DictationPanelSurface.current(in: defaults), .solid)
+        XCTAssertTrue(DictationPanelSurface.isOpaque(in: defaults, reduceTransparency: false, contrast: .standard))
+        XCTAssertEqual(DictationPreferenceSignal.shared.revision, signalBefore + 1)
+
+        // Persistent store path writes to the suite domain and supersedes any volatile override.
+        DictationFeature.store([DictationPanelSurface.defaultsKey: "invalid"], in: defaults, temporary: false)
+        XCTAssertEqual(DictationPanelSurface.current(in: defaults), .glass)
+
+        DictationFeature.store(
+            [DictationPanelSurface.defaultsKey: DictationPanelSurface.solid.rawValue], in: defaults, temporary: false)
+        XCTAssertEqual(defaults.persistentDomain(forName: name)?[DictationPanelSurface.defaultsKey] as? String, "solid")
+        XCTAssertEqual(DictationPanelSurface.current(in: defaults), .solid)
+    }
 }

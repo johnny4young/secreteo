@@ -4,9 +4,17 @@ import SwiftUI
 struct DictationResultPill: View {
     let controller: DictationController
     let words: Int
+    var opaque: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var settled = false
     @State private var faded = false
+
+    private var isOpaque: Bool {
+        DictationPanelSurface.resolveOpaque(
+            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DictationPanelLayout.noticeSpacing) {
@@ -20,7 +28,7 @@ struct DictationResultPill: View {
                     .accessibilityIdentifier("dictation-panel-polish-notice")
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(SecreteoPalette.lacquer.color.opacity(0.94), in: RoundedRectangle(cornerRadius: 11))
+                    .dictationNoticeSurface(in: RoundedRectangle(cornerRadius: 11), opaque: isOpaque)
             }
         }
         .frame(width: DictationPanelLayout.width, alignment: .leading)
@@ -58,7 +66,7 @@ struct DictationResultPill: View {
                 Button { controller.learnCorrection() } label: {
                     Text(L10n.format("Always write “%@”", learnable.rule.replacement))
                         .lineLimit(1)
-                        .modifier(DictationCapsuleChip(ink: SecreteoPalette.capsuleAccent.color))
+                        .modifier(DictationCapsuleChip(ink: SecreteoPalette.capsuleAccent.color, opaque: isOpaque))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -72,9 +80,11 @@ struct DictationResultPill: View {
         // Reduce Motion skips the contraction: the pill cross-fades in at its own width.
         .frame(maxWidth: settled || reduceMotion ? nil : .infinity, alignment: .leading)
         .frame(height: DictationPanelLayout.capsuleHeight)
-        .background { DictationLacquer() }
+        .background { DictationLacquer(opaque: isOpaque) }
         .clipShape(Capsule())
-        .overlay { DictationRimStroke(style: DictationCapsuleRim(face: face), outline: Capsule(), end: 0.16) }
+        .overlay {
+            DictationRimStroke(style: DictationCapsuleRim(face: face), outline: Capsule(), end: 0.16, opaque: isOpaque)
+        }
     }
 
     /// What Secreteo kept is read aloud on every pill and drawn only when saving failed.

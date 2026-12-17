@@ -157,6 +157,7 @@ struct DictationAsideBody: View {
     var time: String?
     var bead = false
     var ring = true
+    var opaque = false
 
     var body: some View {
         let glyph = DictationCompactIndicator.glyphSize
@@ -181,12 +182,15 @@ struct DictationAsideBody: View {
         .frame(height: bead ? DictationCompactIndicator.beadHeight : glyph.height)
         .background {
             if bead {
+                let glassFill = AnyShapeStyle(LinearGradient(
+                    colors: [SecreteoPalette.capsuleHighlight.color, SecreteoPalette.asideOutline.color],
+                    startPoint: .top, endPoint: .bottom))
                 Capsule()
-                    .fill(LinearGradient(
-                        colors: [SecreteoPalette.capsuleHighlight.color, SecreteoPalette.asideOutline.color],
-                        startPoint: .top, endPoint: .bottom))
+                    .fill(opaque ? AnyShapeStyle(SecreteoPalette.lacquer.color) : glassFill)
                     .overlay {
-                        if ring { Capsule().strokeBorder(SecreteoPalette.capsuleAmber.color.opacity(0.55)) }
+                        if ring {
+                            Capsule().strokeBorder(SecreteoPalette.capsuleAmber.color.opacity(opaque ? 0.72 : 0.55))
+                        }
                     }
             }
         }
@@ -222,8 +226,16 @@ private struct DictationAsideInkOutline: ViewModifier {
 struct DictationAsideView: View {
     let controller: DictationController
     let options: DictationCompactIndicator.Options
+    var opaque: Bool?
     /// What the time read at Stop; it does not count through the delivery.
     @State private var stoppedTime: String?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isOpaque: Bool {
+        DictationPanelSurface.resolveOpaque(
+            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
+    }
 
     var body: some View {
         let size = DictationCompactIndicator.size(for: options)
@@ -263,7 +275,7 @@ struct DictationAsideView: View {
     private func indicator(time: String?) -> some View {
         DictationAsideBody(
             face: controller.statusFace, level: controller.micLevel, live: DictationWaveform.animates(for: controller),
-            time: time, bead: options.showsBackdrop)
+            time: time, bead: options.showsBackdrop, opaque: isOpaque)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(DictationCompactIndicator.accessibilityLabel(face: controller.statusFace, time: time))
             .accessibilityAddTraits(.isButton)

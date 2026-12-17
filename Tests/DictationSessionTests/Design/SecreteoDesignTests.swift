@@ -104,6 +104,9 @@ struct SecreteoDesignTests {
         // Lacquer under the amber wash of a quoted selection (22 %) and of a selected chip (16 %).
         ("capsule text on a quoted selection", SecreteoPalette.capsuleText.light, 0x413116),
         ("crest on a selected chip", SecreteoPalette.capsuleVoiceCrest.light, 0x332713),
+        ("capsule text on a solid chip", SecreteoPalette.capsuleText.light, 0x292726),
+        ("capsule secondary on a solid chip", SecreteoPalette.capsuleSecondaryText.light, 0x292726),
+        ("capsule text on a solid selected chip", SecreteoPalette.capsuleText.light, 0x413F3E),
         ("white on accent", 0xFFFFFF, SecreteoPalette.accent.light)
     ] as [(String, UInt32, UInt32)])
     func textMeetsContrast(_ pair: (String, UInt32, UInt32)) {

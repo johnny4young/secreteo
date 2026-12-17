@@ -6,12 +6,20 @@ import DictationKit
 struct DictationRecoveryView: View {
     let controller: DictationController
     let failure: DictationDeliveryOutcome.Refusal
+    var opaque: Bool?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isOpaque: Bool {
+        DictationPanelSurface.resolveOpaque(
+            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
+    }
 
     var body: some View {
         DictationOutcomeCard(
             face: .notSent, title: L10n.text("Text wasn’t sent"), reason: message, words: controller.recoveryText,
             titleIdentifier: "dictation-recovery-title", reasonIdentifier: "dictation-recovery-reason",
-            textIdentifier: "dictation-recovery-text"
+            textIdentifier: "dictation-recovery-text", opaque: isOpaque
         ) {
             if offersDirectPaste {
                 VStack(alignment: .leading, spacing: 6) {
@@ -34,7 +42,7 @@ struct DictationRecoveryView: View {
     @ViewBuilder private var actionButtons: some View {
         if controller.canRetryDelivery {
             Button("Reinsert", action: controller.retryUndeliveredText)
-                .buttonStyle(DictationCardButtonStyle(kind: .primary))
+                .buttonStyle(DictationCardButtonStyle(kind: .primary, opaque: isOpaque))
                 .modifier(DictationCardFocusRing())
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("dictation-recovery-reinsert")
@@ -42,20 +50,21 @@ struct DictationRecoveryView: View {
         }
         if offersDirectPaste {
             Button("Paste Without Restoring", action: controller.pasteWithoutRestoringClipboard)
-                .buttonStyle(DictationCardButtonStyle(kind: .quiet))
+                .buttonStyle(DictationCardButtonStyle(kind: .quiet, opaque: isOpaque))
                 .modifier(DictationCardFocusRing())
                 .accessibilityLabel(L10n.text("Paste Without Restoring Clipboard"))
                 .accessibilityIdentifier("dictation-recovery-paste-direct")
                 .disabled(controller.isRetryingDelivery)
         }
         Button("Copy", action: controller.copyPendingText)
-            .buttonStyle(DictationCardButtonStyle(kind: controller.canRetryDelivery ? .quiet : .primary))
+            .buttonStyle(DictationCardButtonStyle(
+                kind: controller.canRetryDelivery ? .quiet : .primary, opaque: isOpaque))
             .modifier(DictationCardFocusRing())
             .accessibilityIdentifier("dictation-recovery-copy")
             .disabled(controller.isRetryingDelivery)
         // This abandons the pending operation; it does not delete an already saved history entry.
         Button("Discard", role: .cancel, action: controller.cancel)
-            .buttonStyle(DictationCardButtonStyle(kind: .bare))
+            .buttonStyle(DictationCardButtonStyle(kind: .bare, opaque: isOpaque))
             .modifier(DictationCardFocusRing())
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("dictation-recovery-discard")
@@ -119,20 +128,28 @@ struct DictationRecoveryView: View {
 struct DictationFailureRecoveryView: View {
     let controller: DictationController
     let message: String
+    var opaque: Bool?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isOpaque: Bool {
+        DictationPanelSurface.resolveOpaque(
+            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
+    }
 
     var body: some View {
         DictationOutcomeCard(
             face: .notSent, title: L10n.text("Text wasn’t sent"), reason: message, words: controller.recoveryText,
             titleIdentifier: "dictation-recovery-title", reasonIdentifier: "dictation-recovery-reason",
-            textIdentifier: "dictation-recovery-text"
+            textIdentifier: "dictation-recovery-text", opaque: isOpaque
         ) {
             Button("Copy", action: controller.copyPendingText)
-                .buttonStyle(DictationCardButtonStyle(kind: .primary))
+                .buttonStyle(DictationCardButtonStyle(kind: .primary, opaque: isOpaque))
                 .modifier(DictationCardFocusRing())
                 .accessibilityIdentifier("dictation-recovery-copy")
                 .disabled(controller.isRetryingDelivery)
             Button("Discard", role: .cancel, action: controller.cancel)
-                .buttonStyle(DictationCardButtonStyle(kind: .bare))
+                .buttonStyle(DictationCardButtonStyle(kind: .bare, opaque: isOpaque))
                 .modifier(DictationCardFocusRing())
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("dictation-recovery-discard")

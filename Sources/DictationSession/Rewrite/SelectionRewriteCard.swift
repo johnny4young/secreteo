@@ -5,9 +5,17 @@ import SwiftUI
 /// and one paper action once there is a rewrite to accept.
 struct SelectionRewriteView: View {
     let controller: SelectionRewriteController
+    var opaque: Bool?
     @FocusState private var focusedChip: SelectionRewriteLayout.ChipStop?
     @FocusState private var replaceIsFocused: Bool
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isOpaque: Bool {
+        DictationPanelSurface.resolveOpaque(
+            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
+    }
 
     private typealias Layout = SelectionRewriteLayout
 
@@ -47,9 +55,9 @@ struct SelectionRewriteView: View {
             width: Layout.width,
             height: Layout.height(for: controller.phase, content: Self.content(of: controller)),
             alignment: .topLeading)
-        .background { DictationLacquer(tint: 0.92) }
+        .background { DictationLacquer(tint: 0.92, opaque: isOpaque) }
         .clipShape(outline)
-        .overlay { DictationRimStroke(style: Layout.rim(for: controller.phase), outline: outline) }
+        .overlay { DictationRimStroke(style: Layout.rim(for: controller.phase), outline: outline, opaque: isOpaque) }
         // Dark over any app and in either appearance, like the capsule.
         .environment(\.colorScheme, .dark)
     }
@@ -76,11 +84,7 @@ struct SelectionRewriteView: View {
             }
             Spacer(minLength: 8)
             Button { controller.cancel() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
-                    .frame(width: 18, height: 18)
-                    .background(.white.opacity(0.08), in: Circle())
+                DictationCapsuleCloseGlyph(opaque: isOpaque)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
@@ -124,7 +128,7 @@ struct SelectionRewriteView: View {
             liveInstruction.padding(.top, Layout.spacing)
             actions { EmptyView() } trailing: {
                 Button("Done") { controller.finishSayingHow() }
-                    .buttonStyle(DictationCardButtonStyle())
+                    .buttonStyle(DictationCardButtonStyle(opaque: isOpaque))
                     .modifier(DictationCardFocusRing())
                     .accessibilityIdentifier("rewrite-say-how-done")
             }
@@ -143,7 +147,7 @@ struct SelectionRewriteView: View {
             .padding(.top, Layout.spacing)
             actions {
                 Button("Choose another") { controller.chooseAgain() }
-                    .buttonStyle(DictationCardButtonStyle())
+                    .buttonStyle(DictationCardButtonStyle(opaque: isOpaque))
                     .modifier(DictationCardFocusRing())
                     .accessibilityIdentifier("rewrite-choose-again")
                 copyButton
@@ -192,7 +196,8 @@ struct SelectionRewriteView: View {
             if shown < controller.recipes.count {
                 if isRewriting {
                     Button("More") {}
-                        .buttonStyle(SelectionRewriteChipStyle(selected: isChosen(.more, shown: shown)))
+                        .buttonStyle(SelectionRewriteChipStyle(
+                            selected: isChosen(.more, shown: shown), opaque: isOpaque))
                         .disabled(true)
                         .accessibilityAddTraits(isChosen(.more, shown: shown) ? .isSelected : [])
                         .accessibilityIdentifier("rewrite-recipes")
@@ -211,7 +216,7 @@ struct SelectionRewriteView: View {
                     .fixedSize()
                     .accessibilityAddTraits(isChosen(.more, shown: shown) ? .isSelected : [])
                     .accessibilityIdentifier("rewrite-recipes")
-                    .modifier(SelectionRewriteChip(selected: isChosen(.more, shown: shown)))
+                    .modifier(SelectionRewriteChip(selected: isChosen(.more, shown: shown), opaque: isOpaque))
                     .focused($focusedChip, equals: .more)
                     .modifier(DictationCardFocusRing())
                 }
@@ -232,7 +237,7 @@ struct SelectionRewriteView: View {
     ) -> some View {
         let selected = isChosen(stop, shown: 0)
         return Button(name, action: action)
-            .buttonStyle(SelectionRewriteChipStyle(selected: selected))
+            .buttonStyle(SelectionRewriteChipStyle(selected: selected, opaque: isOpaque))
             .focused($focusedChip, equals: stop)
             .modifier(DictationCardFocusRing())
             // A long name is cut in the middle; the whole of it is here.
@@ -259,7 +264,7 @@ struct SelectionRewriteView: View {
                 Text("Say how")
             }
         }
-        .buttonStyle(DictationCardButtonStyle())
+        .buttonStyle(DictationCardButtonStyle(opaque: isOpaque))
         .modifier(DictationCardFocusRing())
         .disabled(controller.phase == .rewriting)
         .help(Text("Or hold your dictation shortcut and say how to rewrite it."))
@@ -273,7 +278,7 @@ struct SelectionRewriteView: View {
                 Text(verbatim: "↩").fontWeight(.medium).opacity(0.7).accessibilityHidden(true)
             }
         }
-        .buttonStyle(DictationCardButtonStyle(kind: .primary))
+        .buttonStyle(DictationCardButtonStyle(kind: .primary, opaque: isOpaque))
         .focused($replaceIsFocused)
         .modifier(DictationCardFocusRing())
         .keyboardShortcut(.defaultAction)
@@ -282,7 +287,7 @@ struct SelectionRewriteView: View {
 
     private var copyButton: some View {
         Button(controller.copied ? L10n.text("Copied") : L10n.text("Copy")) { controller.copyResult() }
-            .buttonStyle(DictationCardButtonStyle())
+            .buttonStyle(DictationCardButtonStyle(opaque: isOpaque))
             .modifier(DictationCardFocusRing())
             .accessibilityIdentifier("rewrite-copy")
     }
@@ -327,10 +332,13 @@ struct SelectionRewriteView: View {
 /// A recipe on the card; the last one chosen wears the paper outline.
 struct SelectionRewriteChip: ViewModifier {
     let selected: Bool
+    var opaque = false
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let selectedFill = opaque ? 0.20 : 0.16
+        let idleFill = opaque ? 0.11 : 0.09
         content
             .font(.system(size: 12, weight: .semibold))
             .lineLimit(1)
@@ -341,10 +349,12 @@ struct SelectionRewriteChip: ViewModifier {
             .padding(.horizontal, SelectionRewriteLayout.chipPadding)
             .frame(height: SelectionRewriteLayout.chipHeight)
             .background(
-                selected ? Color.white.opacity(0.16) : .white.opacity(0.09), in: shape)
+                selected ? Color.white.opacity(selectedFill) : .white.opacity(idleFill), in: shape)
             .overlay {
                 shape.strokeBorder(
-                    selected ? SecreteoPalette.capsuleText.color.opacity(0.75) : .white.opacity(0.13),
+                    selected
+                        ? SecreteoPalette.capsuleText.color.opacity(opaque ? 0.85 : 0.75)
+                        : .white.opacity(opaque ? 0.22 : 0.13),
                     lineWidth: selected ? 1.5 : 1)
             }
             .contentShape(shape)
@@ -354,10 +364,11 @@ struct SelectionRewriteChip: ViewModifier {
 
 struct SelectionRewriteChipStyle: ButtonStyle {
     let selected: Bool
+    var opaque = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(SelectionRewriteChip(selected: selected))
+            .modifier(SelectionRewriteChip(selected: selected, opaque: opaque))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }

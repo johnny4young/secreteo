@@ -9,7 +9,15 @@ struct DictationOutcomeCard<Actions: View>: View {
     let titleIdentifier: String
     let reasonIdentifier: String
     let textIdentifier: String
+    var opaque: Bool?
     @ViewBuilder let actions: Actions
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var isOpaque: Bool {
+        DictationPanelSurface.resolveOpaque(
+            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -40,9 +48,9 @@ struct DictationOutcomeCard<Actions: View>: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 17)
         .frame(width: DictationPanelLayout.width, alignment: .leading)
-        .background { DictationLacquer(tint: 0.92) }
+        .background { DictationLacquer(tint: 0.92, opaque: isOpaque) }
         .clipShape(outline)
-        .overlay { DictationRimStroke(style: DictationCapsuleRim(face: face), outline: outline) }
+        .overlay { DictationRimStroke(style: DictationCapsuleRim(face: face), outline: outline, opaque: isOpaque) }
         .accessibilityElement(children: .contain)
     }
 
@@ -108,6 +116,7 @@ struct DictationCardButtonStyle: ButtonStyle {
     enum Kind { case primary, quiet, bare }
 
     var kind = Kind.quiet
+    var opaque = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -120,7 +129,7 @@ struct DictationCardButtonStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .frame(height: 28)
             .background { fill.clipShape(shape) }
-            .overlay { if kind == .quiet { shape.strokeBorder(.white.opacity(0.13)) } }
+            .overlay { if kind == .quiet { shape.strokeBorder(.white.opacity(opaque ? 0.22 : 0.13)) } }
             .contentShape(shape)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
     }
@@ -139,7 +148,7 @@ struct DictationCardButtonStyle: ButtonStyle {
             LinearGradient(
                 colors: [SecreteoPalette.capsulePrimaryTop.color, SecreteoPalette.capsulePrimaryBottom.color],
                 startPoint: .top, endPoint: .bottom)
-        case .quiet: Color.white.opacity(0.09)
+        case .quiet: Color.white.opacity(opaque ? 0.11 : 0.09)
         case .bare: Color.clear
         }
     }
