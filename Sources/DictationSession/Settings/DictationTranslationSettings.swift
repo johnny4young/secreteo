@@ -33,7 +33,7 @@ struct DictationTranslationSettings: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-translate-status")
         }
-        if installed == false, model.translationInUse {
+        if AppleDictationTranslator.isSupportedOS, installed == false, model.translationInUse {
             Button("Download English and Spanish") {
                 downloadFailed = false
                 download = TranslationSession.Configuration(
@@ -51,6 +51,9 @@ struct DictationTranslationSettings: View {
     /// Only a state that needs the user's action is shown.
     private var status: String? {
         guard model.translationInUse else { return nil }
+        guard AppleDictationTranslator.isSupportedOS else {
+            return L10n.text("On-device translation requires macOS 26 or later.")
+        }
         if downloadFailed { return L10n.text("The languages were not downloaded. Try again when you are online.") }
         guard installed == false else { return nil }
         return L10n.text("English and Spanish are not downloaded yet, so dictation is pasted untranslated.")
@@ -67,6 +70,10 @@ struct DictationTranslationSettings: View {
     }
 
     private func refresh() async {
+        guard AppleDictationTranslator.isSupportedOS else {
+            installed = false
+            return
+        }
         let availability = LanguageAvailability()
         let english = Locale.Language(identifier: "en")
         let spanish = Locale.Language(identifier: "es")

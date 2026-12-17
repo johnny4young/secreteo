@@ -25,7 +25,7 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 
 ## Requirements
 
-- macOS 26 or later
+- macOS 15 (Sequoia) or later (Apple Speech, Apple Intelligence Polish/Rewrite, and on-device Translation require macOS 26 or later)
 - Apple silicon. Measured only on an M4 Max with 36 GB of memory; smaller Macs are unmeasured.
 
 ## What leaves your Mac

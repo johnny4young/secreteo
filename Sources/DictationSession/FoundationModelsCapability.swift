@@ -29,6 +29,8 @@ enum FoundationModelsCapability: Equatable, Sendable {
     /// The provider reports English reasons; presentation embeds them in localized sentences.
     static func localized(_ reason: String) -> String {
         switch reason {
+        case FoundationModelsAvailability.macOSVersionRequiredReason:
+            L10n.text("macOS 26 or later is required")
         case FoundationModelsAvailability.deviceNotEligibleReason:
             L10n.text("this device does not support Apple Intelligence")
         case FoundationModelsAvailability.appleIntelligenceDisabledReason:

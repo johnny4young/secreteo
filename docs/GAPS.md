@@ -20,7 +20,7 @@ A Portavoz version that does not know the shared store downloads the model again
 
 ## G5. No Polish without a provider
 
-A Mac with neither Apple Foundation Models nor Ollama has no Polish or Rewrite.
+A Mac with neither Apple Foundation Models (macOS 26 or later) nor Ollama has no Polish or Rewrite.
 
 ## G6. Things that do not transfer from Portavoz
 
@@ -92,6 +92,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - Active-window vocabulary capture in real apps.
 - Apple Speech regional and "Prioritize Vocabulary Over Punctuation" asset downloads.
 - Read-only `secreteo-mcp` integration from a real MCP client.
+- End-to-end runtime verification on a macOS 15 (Sequoia) Mac or VM (compilation and availability guards target macOS 15, while Apple Speech, Apple Intelligence and on-device translation require macOS 26 or later).
 
 Delivery into another app, which covers retry, recovery, the clipboard restore, capitals and spacing from the caret, readback and spoken corrections, is in [G9](#g9-delivery-limits-a-real-device-has-to-settle).
 

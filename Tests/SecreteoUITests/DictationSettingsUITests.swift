@@ -709,4 +709,16 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(prepareEN.waitForExistence(timeout: 2))
         attachScreenshot(named: "pr-settings-apple-speech-asset-failure")
     }
+
+    func testAppleSpeechUnavailableShowsWhy() throws {
+        let app = try launchEnabled(
+            defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en""#,
+            arguments: ["-simulate-no-apple-speech"])
+        defer { finishUITestApplication(app) }
+
+        let unavailable = app.control(withIdentifier: "settings-dictation-apple-speech-unavailable")
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.revealInSettings(unavailable))
+        XCTAssertFalse(app.buttons["settings-dictation-apple-speech-prepare-en"].exists)
+    }
 }

@@ -13,7 +13,7 @@ By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report
 
 ## Build from source
 
-You need macOS 26 on Apple silicon, Xcode 26.6, and [XcodeGen](https://github.com/yonaskolb/XcodeGen), [SwiftLint](https://github.com/realm/SwiftLint), Node (the line in `.nvmrc`) and Python 3 on your `PATH`.
+You need Apple silicon, Xcode 26.6 (targeting macOS 15 or later), and [XcodeGen](https://github.com/yonaskolb/XcodeGen), [SwiftLint](https://github.com/realm/SwiftLint), Node (the line in `.nvmrc`) and Python 3 on your `PATH`.
 
 ```sh
 swift build         # the package, enough for the unit tests

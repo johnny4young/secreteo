@@ -1,6 +1,7 @@
 import AppKit
 import DictationKit
 import Foundation
+import LiveSpeech
 import MicCapture
 import SwiftUI
 
@@ -147,6 +148,12 @@ struct DictationSettingsControls: View {
     }
 
     @ViewBuilder private var appleSpeechAssetRows: some View {
+        if dictation.appleSpeechAssets.isUnavailable {
+            Text(appleSpeechUnavailableTitle)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings-dictation-apple-speech-unavailable")
+        }
         if let preparing = dictation.appleSpeechAssets.preparingLanguage {
             HStack(spacing: 8) {
                 Text(appleSpeechPreparingTitle(for: preparing))
@@ -176,6 +183,12 @@ struct DictationSettingsControls: View {
                 .foregroundStyle(SecreteoDesign.notSent)
                 .accessibilityIdentifier("settings-dictation-apple-speech-failed")
         }
+    }
+
+    private var appleSpeechUnavailableTitle: String {
+        SpeechAnalyzerLiveEngine.isSupportedOS
+            ? L10n.text("Apple Speech is unavailable on this Mac.")
+            : L10n.text("Apple Speech requires macOS 26 or later.")
     }
 
     private func appleSpeechPrepareTitle(for language: String) -> String {

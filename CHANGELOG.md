@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🖥️ **Supports macOS 15 (Sequoia) and later**: Parakeet dictation, Clean mode, text profiles, History, Shortcuts, MCP, and Ollama Polish run on macOS 15, while Apple Speech, Apple Intelligence, and on-device translation require macOS 26 or later.
+
 ## 1.5.0
 
 - 🚀 **Ready right after first-run setup**: finishing onboarding on a Mac with no other dictation app automatically activates Secreteo for global dictation, lets you test your hold key or shortcut directly on the Try It Here step, and brings Onboarding back to the front when reopening the app.

@@ -31,8 +31,8 @@ def feed_problems(feed_xml: str, version: str, prefix: str, dmg_name: str, dmg_s
     if item.findtext(f"{SPARKLE}version") != version:
         problems.append(f"sparkle:version is {item.findtext(f'{SPARKLE}version')!r}, expected {version!r}")
     minimum = item.findtext(f"{SPARKLE}minimumSystemVersion") or ""
-    if not minimum.startswith("26"):
-        problems.append(f"minimumSystemVersion is {minimum!r}, expected 26.x")
+    if not minimum.startswith("15"):
+        problems.append(f"minimumSystemVersion is {minimum!r}, expected 15.x")
     hardware = (item.findtext(f"{SPARKLE}hardwareRequirements") or "").strip()
     if hardware != "arm64":
         problems.append(f"hardwareRequirements is {hardware!r}, expected arm64")

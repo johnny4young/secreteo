@@ -31,7 +31,7 @@ def info_problems(info: dict, version: str) -> list[str]:
         "CFBundleIdentifier": BUNDLE_ID,
         "CFBundleShortVersionString": version,
         "CFBundleVersion": version,
-        "LSMinimumSystemVersion": "26.0",
+        "LSMinimumSystemVersion": "15.0",
         "LSUIElement": True,
         "SUFeedURL": FEED,
         "SUEnableAutomaticChecks": True,
