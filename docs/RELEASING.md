@@ -47,7 +47,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    - Title `Secreteo <version>`, as in `Secreteo 1.4.0`, `Secreteo 1.3.0` and `Secreteo 1.2.1`.
    - Notes are the CHANGELOG section verbatim: the emoji bullets, with no heading or closing line.
    - Assets `Secreteo-<version>.dmg`, `Secreteo-<version>.dmg.sha256` and `appcast.xml`.
-   - It then starts `update-cask.yml` with `-f tag=v<version>`.
+   - It then starts `update-cask.yml` with `-f tag=v<version>`, and dispatches `pages.yml` on `main` so the live site refreshes its `.dmg` download size from the latest `appcast.xml`.
 9. **Verify it is live.**
    - `gh run list --workflow update-cask.yml --limit 1` is green in both jobs: `update-cask` moved the tap, and `verify` passed `scripts/verify-published-release.sh` (live feed, tap version and sha256, Homebrew install under Gatekeeper, Sparkle update from the previous release).
    - `gh release view v<version> --json name,assets` shows the title and the three assets, and `gh release list --limit 1 --json tagName,isLatest` shows the tag with `isLatest: true`.
@@ -83,7 +83,7 @@ Rerunning a failed job finishes the same release, and `publish` never touches a 
 8. Launch the packaged app, since only a launch proves hardened runtime can load Sparkle.
 9. Download the previous release's `appcast.xml`, so older items stay, then `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes` adds this one. A missing previous feed is fine only on a 404.
 10. Verify the appcast, including its signature against the shipped key.
-11. After the owner approves the `release` Environment for steps 3 to 10, publish the release as `Secreteo <version>` with the CHANGELOG section as notes, and start `update-cask.yml`. A release published with the job's token raises no event of its own.
+11. After the owner approves the `release` Environment for steps 3 to 10, publish the release as `Secreteo <version>` with the CHANGELOG section as notes, and start `update-cask.yml` and `pages.yml`. A release published with the job's token raises no event of its own.
 12. `update-cask.yml` updates the tap. Then `scripts/verify-published-release.sh` runs on a hosted Mac and checks four things: the live feed against the shipped key, the tap's version and sha256, a Homebrew install that Gatekeeper accepts, and a Sparkle update from the previous release through the live feed.
 
 The feed stays at `releases/latest/download/appcast.xml`. Enclosures are versioned.

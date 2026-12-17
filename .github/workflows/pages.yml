@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "scripts/update_site_dmg_size.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -39,6 +40,17 @@ jobs:
           # The feed lives on the releases, so a site edit can never serve an old one.
           if [ -e site/appcast.xml ]; then
             echo "::error::site/appcast.xml must not exist"
+            exit 1
+          fi
+          appcast="$(mktemp)"
+          trap 'rm -f "$appcast"' EXIT
+          status="$(curl -sSL --retry 5 -o "$appcast" -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml")"
+          if [ "$status" = "200" ]; then
+            node scripts/update_site_dmg_size.mjs --appcast "$appcast"
+          elif [ "$status" = "404" ]; then
+            node scripts/update_site_dmg_size.mjs --check
+          else
+            echo "::error::Failed to fetch latest appcast.xml (HTTP $status)"
             exit 1
           fi
           # Until the owner creates the project, main stays green; half a setup is an error.
