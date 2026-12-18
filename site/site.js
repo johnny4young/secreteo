@@ -40,3 +40,59 @@ if (stage && pause && !still) {
     entry.isIntersecting ? play() : stop();
   }).observe(stage);
 }
+
+// Release updates: hidden until Pages injects a Turnstile key, which loads only once someone types an address.
+const form = document.querySelector('[data-subscribe-form]');
+const siteKey = form?.dataset.turnstileSiteKey ?? '';
+if (form && /^[\w-]+$/.test(siteKey) && siteKey !== '__TURNSTILE_SITE_KEY__') {
+  const slot = form.querySelector('[data-turnstile-slot]');
+  const status = form.querySelector('[data-form-status]');
+  const button = form.querySelector('button[type="submit"]');
+  const say = state => { status.dataset.state = state; status.textContent = status.dataset[state]; };
+  let token = '';
+  let widget = null;
+  let loading = null;
+  const load = () => loading ??= new Promise((resolve, reject) => {
+    const script = Object.assign(document.createElement('script'), {
+      src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: true,
+    });
+    script.onload = () => resolve(window.turnstile);
+    script.onerror = () => { script.remove(); reject(new Error('Turnstile did not load')); };
+    document.head.append(script);
+  }).then(turnstile => {
+    slot.hidden = false;
+    widget = turnstile.render(slot, {
+      sitekey: siteKey, theme: 'dark', language: document.documentElement.lang,
+      callback: value => { token = value; }, 'expired-callback': () => { token = ''; },
+    });
+  }).catch(error => { loading = null; throw error; });
+
+  form.closest('[data-updates]').hidden = false;
+  form.elements.email.addEventListener('input', () => load().catch(() => {}), { once: true });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await load();
+      if (!token) return say('verify');
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: form.elements.email.value.trim(), product: 'secreteo', lang: document.documentElement.lang,
+          crossPromo: form.elements.crossPromo.checked, source: 'site', turnstileToken: token,
+        }),
+      });
+      // 409 reads as success so the form never says whether an address is already subscribed.
+      if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
+      form.reset();
+      say('ok');
+    } catch {
+      say('error');
+    } finally {
+      if (token) { token = ''; window.turnstile.reset(widget); }
+      button.disabled = false;
+    }
+  });
+}

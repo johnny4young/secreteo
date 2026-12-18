@@ -10,14 +10,19 @@ const VERSION = /<sparkle:shortVersionString>\s*(\d+(?:\.\d+)*)\s*<\/sparkle:sho
 const LENGTH = /<enclosure\b[^>]*?\blength="([^"]*)"/;
 const LABEL = /(<span[^>]*\bdata-dmg-size\b[^>]*>)[^<]*(<\/span>)/g;
 
-const compare = (a, b) => a.reduce((diff, part, i) => diff || part - (b[i] ?? 0), 0) || a.length - b.length;
+export const compareVersions = (a, b) => a.reduce((diff, part, i) => diff || part - (b[i] ?? 0), 0) || a.length - b.length;
 
-export function newestDmgBytes(xml) {
+// The newest published release in the appcast, its version as numbers.
+export function newestRelease(xml) {
   const items = [...xml.matchAll(ITEM)].map(([, body]) => ({
     version: VERSION.exec(body)?.[1].split('.').map(Number),
     length: LENGTH.exec(body)?.[1],
   }));
-  const newest = items.filter(item => item.version).sort((a, b) => compare(b.version, a.version))[0];
+  return items.filter(item => item.version).sort((a, b) => compareVersions(b.version, a.version))[0];
+}
+
+export function newestDmgBytes(xml) {
+  const newest = newestRelease(xml);
   if (!newest || !/^[1-9]\d*$/.test(newest.length ?? '')) {
     throw new Error('the appcast has no item with a positive enclosure length');
   }
