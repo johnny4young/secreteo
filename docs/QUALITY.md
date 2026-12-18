@@ -24,11 +24,11 @@ For PR evidence from tests outside the smoke plan, dispatch only the UI lanes, b
 
 ### Build caches
 
-- `unit` restores the `.build` that `build-cache.yml` saves on `main` after each push that touches code, and daily, so it fetches no packages and rebuilds only what the pull request changed.
+- On a hosted runner, `unit` restores the `.build` that `build-cache.yml` saves on `main` after each push that touches code, and daily, so it fetches no packages and rebuilds only what the pull request changed. A self-hosted runner (Tart) skips the restore and builds cold: the cache embeds the workspace path, and the download stalls there. `build-cache.yml` therefore runs hosted only.
 - `build-cache.yml` restores its last cache first and builds default products and test bundles with one `swift build --build-tests` invocation.
 - Pull requests only restore; their caches would evict main's.
 - A stalled download counts as a miss, and a changed `Package.swift` builds cold, because products of a removed target would still satisfy its imports.
-- The update seam builds in its own `update-seam` job from the same cache, so a change that rebuilds `DictationSession` does not spend `unit`'s budget twice.
+- The update seam builds as the last step of `unit`, from the same `.build`, so a change that rebuilds `DictationSession` compiles it once.
 - The release dry run restores the Release derived data that `build-cache.yml` saves on `main`, under a key that never crosses a change to `Package.swift` or `project.yml`. A pull request reuses the built packages and compiles only this repository's code, and the app bundle is assembled fresh so deleted resources never survive. `release.yml` always builds cold.
 - `Tests/Tooling/test_build_cache.mjs` checks that the saving and restoring jobs agree on key, toolchain and compiler arguments, and rejects missing test products or weaker diagnostics.
 

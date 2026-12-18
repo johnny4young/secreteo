@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
+      - "scripts/generate-rss.mjs"
       - "scripts/update_site_dmg_size.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -28,6 +30,16 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
           package-manager-cache: false
+      - name: Inject Turnstile site key
+        env:
+          KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
+        run: |
+          # An empty key keeps the signup form hidden.
+          [[ "$KEY" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "::error::PUBLIC_TURNSTILE_SITE_KEY has unexpected characters"; exit 1; }
+          for page in site/index.html site/es/index.html; do
+            grep -q __TURNSTILE_SITE_KEY__ "$page" || { echo "::error::$page has no Turnstile placeholder"; exit 1; }
+            sed -i "s/__TURNSTILE_SITE_KEY__/$KEY/g" "$page"
+          done
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -46,6 +58,7 @@ jobs:
           trap 'rm -f "$appcast"' EXIT
           curl -fsSL --retry 5 -o "$appcast" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
           node scripts/update_site_dmg_size.mjs "$appcast"
+          node scripts/generate-rss.mjs "$appcast"
           # Until the owner creates the project, main stays green; half a setup is an error.
           if [ -z "$CLOUDFLARE_API_TOKEN" ] && [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::The site secrets are not set yet, so nothing deployed."
