@@ -141,7 +141,7 @@ public struct DictationHistoryView: View {
                 .foregroundStyle(SecreteoDesign.text)
                 .focused($searchIsFocused)
                 .onKeyPress(keys: [.escape], phases: [.down]) { press in
-                    guard press.modifiers.isEmpty, !query.isEmpty else { return .ignored }
+                    guard press.modifiers.chord.isEmpty, !query.isEmpty else { return .ignored }
                     query = ""
                     return .handled
                 }

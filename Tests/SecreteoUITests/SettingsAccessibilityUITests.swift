@@ -24,6 +24,12 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         // Dictation tab: selected state, labeled pickers, and Escape to cancel hotkey recording.
         XCTAssertTrue(app.control(withIdentifier: "settings-tab-dictation").isSelected)
         XCTAssertFalse(app.control(withIdentifier: "settings-tab-text").isSelected)
+        let microphoneCheck = app.control(withIdentifier: "settings-dictation-check-microphone")
+        XCTAssertTrue(microphoneCheck.waitForExistenceFast(timeout: 5))
+        XCTAssertEqual(microphoneCheck.value as? String, "Allowed")
+        let practiceCheck = app.control(withIdentifier: "settings-dictation-check-practice")
+        XCTAssertTrue(practiceCheck.waitForExistenceFast(timeout: 5))
+        XCTAssertNotEqual(practiceCheck.value as? String, "Allowed", "Only a permission is allowed")
 
         let recorder = app.control(withIdentifier: "settings-dictation-hotkey-recorder")
         XCTAssertTrue(recorder.waitForStableFrame(timeout: 5))
@@ -114,6 +120,11 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         try requireForeground(app)
         app.typeKey(.tab, modifierFlags: [])
         XCTAssertFalse((instructionView.value as? String ?? "").contains("\t"), "Tab must leave TextEditor")
+        let focusTargets = [nameField, app.buttons["dictation-recipe-save"]]
+        XCTAssertTrue(
+            waitForUITestCondition(timeout: 5) {
+                focusTargets.contains { $0.value(forKey: "hasKeyboardFocus") as? Bool == true }
+            }, "Tab moves focus to a field that can take it")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(nameField.waitForDisappearance(timeout: 5))
 

@@ -75,8 +75,8 @@ struct DictationRecipeSettings: View {
     }
 }
 
-private struct DictationRecipeEditor: View {
-    private enum Field { case name, instruction, cancel, save }
+struct DictationRecipeEditor: View {
+    enum Field { case name, instruction, cancel, save }
 
     @Environment(\.dismiss) private var dismiss
     let save: (DictationRecipe) -> Bool
@@ -118,8 +118,11 @@ private struct DictationRecipeEditor: View {
                         }
                     }
                     .onKeyPress(keys: [.tab], phases: [.down]) { press in
-                        guard press.modifiers.subtracting(.shift).isEmpty else { return .ignored }
-                        focusedField = press.modifiers.contains(.shift) ? .name : (trimmed.isValid ? .save : .cancel)
+                        let chord = press.modifiers.chord
+                        guard chord.subtracting(.shift).isEmpty else { return .ignored }
+                        focusedField = Self.tabTarget(
+                            backward: chord.contains(.shift), canSave: trimmed.isValid,
+                            buttonsTakeFocus: NSApp.isFullKeyboardAccessEnabled)
                         return .handled
                     }
                     .accessibilityLabel(Text("Instruction"))
@@ -156,6 +159,12 @@ private struct DictationRecipeEditor: View {
         .padding(20)
         .frame(width: 420)
         .tint(SecreteoDesign.tint)
+    }
+
+    /// Buttons join the key loop only with keyboard navigation on; otherwise Tab wraps to the name.
+    static func tabTarget(backward: Bool, canSave: Bool, buttonsTakeFocus: Bool) -> Field {
+        if backward || !buttonsTakeFocus { return .name }
+        return canSave ? .save : .cancel
     }
 
     private var trimmed: DictationRecipe {

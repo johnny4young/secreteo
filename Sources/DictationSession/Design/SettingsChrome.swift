@@ -254,6 +254,11 @@ extension View {
     }
 }
 
+extension EventModifiers {
+    /// The modifiers a person holds: Caps Lock and the keypad flag are key state, not a chord.
+    var chord: EventModifiers { subtracting([.capsLock, .numericPad]) }
+}
+
 /// One keyboard stop for a group of choices: a focus ring, and the arrow keys move the choice
 /// as they do in a native segmented control.
 struct SettingsArrowKeys: ViewModifier {

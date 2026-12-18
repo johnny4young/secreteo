@@ -364,7 +364,7 @@ private struct DictationHistoryTeachPopover: View {
         .frame(width: 300)
         .tint(SecreteoDesign.tint)
         .onKeyPress(keys: [.escape], phases: [.down]) { press in
-            guard press.modifiers.isEmpty else { return .ignored }
+            guard press.modifiers.chord.isEmpty else { return .ignored }
             onCancel()
             return .handled
         }

@@ -13,9 +13,9 @@ struct DictationReadinessHeader: View {
                     .font(.secreteoSerif(24))
                     .accessibilityHidden(true)
                 SettingsFlow {
-                    if isReady { check(Text("Ready"), isAllowed: false) }
+                    if isReady { check(Text("Ready"), id: "ready") }
                     if dictation.microphoneIsAuthorized {
-                        check(Text("Microphone"))
+                        check(Text("Microphone"), id: "microphone", isAllowed: true)
                     } else {
                         Button("Allow Microphone") { dictation.requestMicrophone() }
                             .buttonStyle(stepStyle(.allowMicrophone))
@@ -23,7 +23,7 @@ struct DictationReadinessHeader: View {
                             .accessibilityIdentifier("settings-dictation-microphone")
                     }
                     if dictation.accessibilityIsGranted {
-                        check(Text("Accessibility"))
+                        check(Text("Accessibility"), id: "accessibility", isAllowed: true)
                     } else {
                         Button("Allow Accessibility…") { dictation.requestAccessibility() }
                             .buttonStyle(stepStyle(.allowAccessibility))
@@ -76,7 +76,7 @@ struct DictationReadinessHeader: View {
             && dictation.microphoneIsAuthorized && dictation.accessibilityIsGranted
     }
 
-    private func check(_ title: Text, isAllowed: Bool = true) -> some View {
+    private func check(_ title: Text, id: String, isAllowed: Bool = false) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark")
                 .font(.system(size: 9, weight: .bold))
@@ -86,12 +86,13 @@ struct DictationReadinessHeader: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(isAllowed ? L10n.text("Allowed") : "")
+        .accessibilityIdentifier("settings-dictation-check-" + id)
     }
 
     @ViewBuilder private var model: some View {
         switch dictation.modelState {
         case .ready:
-            check(Text("Speech model on this Mac"))
+            check(Text("Speech model on this Mac"), id: "model")
         case .downloading:
             HStack(spacing: 6) {
                 Text("Downloading Speech Model…")
@@ -113,7 +114,7 @@ struct DictationReadinessHeader: View {
     /// Practice happens in the card right below, so the item only names it.
     @ViewBuilder private var practice: some View {
         if dictation.practiceIsComplete {
-            check(Text("Practice"))
+            check(Text("Practice"), id: "practice")
         } else {
             let isNext = dictation.setupStep == .practice
             Text("Dictate once below")
