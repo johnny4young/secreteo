@@ -162,7 +162,7 @@ struct DictationRecipeEditor: View {
     }
 
     /// Buttons join the key loop only with keyboard navigation on; otherwise Tab wraps to the name.
-    static func tabTarget(backward: Bool, canSave: Bool, buttonsTakeFocus: Bool) -> Field {
+    nonisolated static func tabTarget(backward: Bool, canSave: Bool, buttonsTakeFocus: Bool) -> Field {
         if backward || !buttonsTakeFocus { return .name }
         return canSave ? .save : .cancel
     }
