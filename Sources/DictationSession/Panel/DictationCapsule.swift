@@ -67,13 +67,14 @@ struct DictationRimStroke<Outline: InsettableShape>: View {
     }
 }
 
-/// The capsule family's dark glass, solid under Reduce Transparency.
+/// The capsule family's dark glass, solid when chosen in Settings or under Reduce Transparency or Increase Contrast.
 struct DictationLacquer: View {
     var tint = 0.8
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        if reduceTransparency {
+        if DictationPanelSurface.isOpaque(reduceTransparency: reduceTransparency, contrast: contrast) {
             SecreteoPalette.lacquer.color
         } else {
             Rectangle().fill(.ultraThinMaterial)
@@ -137,6 +138,7 @@ struct DictationCapsuleView: View {
     let controller: DictationController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(spacing: DictationPanelLayout.noticeSpacing) {
@@ -386,7 +388,8 @@ struct DictationCapsuleView: View {
             DictationCapsuleVoice(
                 controller: controller,
                 motion: DictationLiquidShape.motion(microphoneIsOpen: microphoneIsOpen, reduceMotion: reduceMotion),
-                paused: !microphoneIsOpen, dimmed: showsModelLoading, opaque: reduceTransparency)
+                paused: !microphoneIsOpen, dimmed: showsModelLoading,
+                opaque: DictationPanelSurface.isOpaque(reduceTransparency: reduceTransparency, contrast: contrast))
             // Kept under the controls so it never covers one for assistive tech.
             Color.clear
                 .frame(height: 6)

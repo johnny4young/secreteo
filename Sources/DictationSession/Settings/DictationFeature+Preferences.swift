@@ -160,6 +160,15 @@ extension DictationFeature {
             set: { self.store([DictationPolishEngine.ollamaModelKey: $0]) })
     }
 
+    var panelSurfaceBinding: Binding<DictationPanelSurface> {
+        Binding(
+            get: {
+                _ = self.preferenceRevision
+                return DictationPanelSurface.current(in: self.defaults)
+            },
+            set: { self.store([DictationPanelSurface.defaultsKey: $0.rawValue]) })
+    }
+
     /// A disposable launch never asks a real Ollama, so its tests see the same Mac everywhere.
     func ollamaModels() async -> [OllamaService.Model]? {
         guard usesTemporaryMeetingStore else { return await OllamaService.models() }

@@ -104,6 +104,15 @@ struct DictationSettingsControls: View {
             ) {
                 DictationAsideBody(face: .listening, fixedOpenness: 0.5, bead: true)
             }
+            SettingsRow(Text("Capsule Appearance")) {
+                SettingsSegments(
+                    identifier: "settings-dictation-panel-surface", label: Text("Capsule Appearance"),
+                    selection: dictation.panelSurfaceBinding,
+                    options: [
+                        .init(value: .glass, title: Text("Glass"), suffix: "glass"),
+                        .init(value: .solid, title: Text("Solid"), suffix: "solid")
+                    ])
+            }
             SettingsSwitch(
                 Text("Play Start and Stop Sounds"), identifier: "settings-dictation-sounds",
                 isOn: dictation.preference(DictationSoundCue.defaultsKey, default: false))

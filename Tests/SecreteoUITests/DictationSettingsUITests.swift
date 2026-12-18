@@ -56,6 +56,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-shortcut-recovered").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-shortcut-retry").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-sounds").exists, "Off, only the toggle shows")
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-panel-surface").exists)
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-model-download").exists)
         let setUp = app.buttons["menu-bar-set-up-dictation"]
         XCTAssertTrue(setUp.exists, "Off, the menu offers setup, not a dead Dictate")
@@ -86,6 +87,8 @@ final class DictationSettingsUITests: SecreteoUITestCase {
             "settings-dictation-mouse-recorder", "settings-dictation-modifier-key", "settings-dictation-sounds",
             "settings-dictation-compact", "settings-dictation-indicator-capsule", "settings-dictation-speech-gate",
             "settings-dictation-compact-elapsed", "settings-dictation-compact-backdrop",
+            "settings-dictation-panel-surface", "settings-dictation-panel-surface-glass",
+            "settings-dictation-panel-surface-solid",
             "settings-dictation-auto-stop", "settings-dictation-engine", "settings-dictation-language",
             "settings-dictation-microphone-device"
         ], in: app)

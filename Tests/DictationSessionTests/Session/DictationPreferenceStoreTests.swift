@@ -100,4 +100,21 @@ final class DictationPreferenceStoreTests: XCTestCase {
 
         XCTAssertEqual(DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: nil).mode, .clean)
     }
+
+    func testPanelSurfaceDefaultsToGlassAndPersistsSolidChoice() throws {
+        isolateArgumentDomain()
+        let (defaults, _) = makeDefaults()
+        let feature = try makeFeature(defaults)
+        XCTAssertEqual(feature.panelSurfaceBinding.wrappedValue, .glass)
+
+        let signalBefore = DictationPreferenceSignal.shared.revision
+        feature.panelSurfaceBinding.wrappedValue = .solid
+
+        XCTAssertEqual(DictationPanelSurface.current(in: defaults), .solid)
+        XCTAssertEqual(feature.panelSurfaceBinding.wrappedValue, .solid)
+        XCTAssertEqual(DictationPreferenceSignal.shared.revision, signalBefore + 1, "an open panel redraws")
+
+        feature.store([DictationPanelSurface.defaultsKey: "invalid"])
+        XCTAssertEqual(DictationPanelSurface.current(in: defaults), .glass)
+    }
 }
