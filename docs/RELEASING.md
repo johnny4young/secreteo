@@ -22,8 +22,8 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
 
    Merge it by squash once `gate` is green. **Its merge commit is the release commit.**
 3. **Prove the release commit.**
-   - The `CI` push run on it is green: `gh run list --workflow ci.yml --commit <release-sha>`.
-   - The full UI plan passed on it. Pull requests run only the smoke plan, and the tag's `verify` job runs the full plan; 1.4.0's first tag failed there. Use a nightly run on that commit, or start one: `gh workflow run nightly.yml --ref main -f ui_only=true` (its only input), then `gh run list --workflow nightly.yml --commit <release-sha>`. The dispatch runs the head of `main`: if `main` moved past `<release-sha>`, that run proves a different commit, so merge nothing until the tag is pushed.
+   - The `CI` push run on it is green (Linux hygiene, tooling, and lint; macOS `unit` already passed on the merged PR): `gh run list --workflow ci.yml --commit <release-sha>`.
+   - The full UI plan passed on it. Pull requests run only `unit` on macOS, `nightly.yml` has no cron schedule, and the tag's `verify` job runs the full plan; 1.4.0's first tag failed there. Run `make test-ui-full` locally or dispatch `nightly.yml` manually: `gh workflow run nightly.yml --ref main -f ui_only=true` (its only input), then `gh run list --workflow nightly.yml --commit <release-sha>`. The dispatch runs the head of `main`: if `main` moved past `<release-sha>`, that run proves a different commit, so merge nothing until the tag is pushed.
 4. **Check the prerequisites.** They live in GitHub, not on a Mac, and only the owner can change them:
    - `gh api repos/johnny4young/secreteo/environments/release/secrets --jq '.secrets[].name'` lists the seven `release` secrets in [Secrets](#secrets); `homebrew` holds `TAP_DEPLOY_KEY`. Names only: values are never readable.
    - The `release` Environment requires the owner as reviewer and accepts only `v*` tags.
@@ -74,7 +74,7 @@ Rerunning a failed job finishes the same release, and `publish` never touches a 
 ## Flow
 
 1. `scripts/check_release.py` refuses a tag that differs from `MARKETING_VERSION`, has no `## <version>` section in `CHANGELOG.md`, is not on `main`, is not newer than every earlier `v*` tag, or has no Sparkle key.
-2. Hygiene, the tooling tests, build, unit tests and the full UI plan. Pull requests run only the smoke plan.
+2. Hygiene, the tooling tests, build, unit tests and the full UI plan. Pull requests run only `unit` on macOS.
 3. Release build with the pinned toolchain: `macos-26`, Xcode 26.6.
 4. Sign nested helpers and the app with no ignored failures.
 5. Notarize and staple the app.
@@ -97,7 +97,7 @@ On a hosted runner the update stage runs two scenarios against the same local fe
 1. It installs the exact 9.0.0 and waits for the real updater to replace it with 9.0.1 when the app quits.
 2. It installs the instrumented 9.0.0 with the lease held. Sparkle must log a postponed relaunch, and the old process must stay up with 9.0.0 installed for 20 seconds. Once the file is deleted, Sparkle must install 9.0.1 and relaunch it with no `open` from the script.
 
-CI runs it when packaging changes, and `nightly.yml` runs it every night. The instrumented build is not in the derived-data cache, so it compiles cold and adds its build time to every run; it reuses the packages the exact pair already cloned. The `update-seam` job compiles its seam on every Swift change. `make release-dryrun` runs the exact packaging on any Mac, and `scripts/release-dryrun.sh instrumented` adds the third DMG after it.
+`nightly.yml` runs it on manual `workflow_dispatch` (no daily cron). The instrumented build compiles cold and reuses the packages the exact pair already cloned. The `unit` job compiles the update seam on every Swift PR. `make release-dryrun` runs the exact packaging on any Mac, and `scripts/release-dryrun.sh instrumented` adds the third DMG after it.
 
 It cannot prove what needs the secrets: hardened runtime, notarization, stapling and Gatekeeper. Those stay in the real release.
 
