@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Secreteo",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v26)],
     products: [
         .library(name: "LiveSpeech", targets: ["LiveSpeech"]),
         .library(name: "AppUI", targets: ["AppUI"]),
