@@ -7,6 +7,7 @@ on:
       - "site/**"
       - "CHANGELOG.md"
       - "scripts/generate-rss.mjs"
+      - "scripts/update_site_dmg_size.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -66,6 +67,10 @@ jobs:
             echo "::error::site/appcast.xml must not exist"
             exit 1
           fi
+          appcast="$(mktemp)"
+          trap 'rm -f "$appcast"' EXIT
+          curl -fsSL --retry 5 -o "$appcast" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
+          node scripts/update_site_dmg_size.mjs "$appcast"
           # Until the owner creates the project, main stays green; half a setup is an error.
           if [ -z "$CLOUDFLARE_API_TOKEN" ] && [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::The site secrets are not set yet, so nothing deployed."

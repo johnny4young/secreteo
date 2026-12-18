@@ -169,7 +169,7 @@ if [[ -d Tests/Tooling ]]; then
     Tests/Tooling/test_log_privacy.mjs Tests/Tooling/test_stop_tail_in_tests.mjs \
     Tests/Tooling/test_swift_sources.mjs Tests/Tooling/test_release_timings.mjs Tests/Tooling/test_model_gated.mjs \
     Tests/Tooling/test_notices.mjs Tests/Tooling/test_ci_time_report.mjs \
-    Tests/Tooling/test_scratch_defaults.mjs Tests/Tooling/test_site.mjs
+    Tests/Tooling/test_scratch_defaults.mjs Tests/Tooling/test_site.mjs Tests/Tooling/test_site_dmg_size.mjs
 fi
 
 exit "$failures"
