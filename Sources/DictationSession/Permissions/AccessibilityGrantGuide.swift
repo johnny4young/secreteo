@@ -124,6 +124,7 @@ final class AccessibilityGrantGuide {
 
 struct AccessibilityGrantGuideView: View {
     let close: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var appName: String {
         FileManager.default.displayName(atPath: Bundle.main.bundlePath)
@@ -151,18 +152,22 @@ struct AccessibilityGrantGuideView: View {
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(SecreteoDesign.tertiaryText)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .settingsFocusRing(radius: 6)
             .accessibilityLabel(L10n.text("Close"))
             .accessibilityIdentifier("accessibility-guide-close")
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)
         .background(SecreteoDesign.card, in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(SecreteoDesign.hairline) }
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+        }
         .padding(1)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("accessibility-guide")

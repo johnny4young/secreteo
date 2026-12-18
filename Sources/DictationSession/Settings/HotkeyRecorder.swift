@@ -14,6 +14,7 @@ struct HotkeyRecorder: View {
     var body: some View {
         HStack {
             Text("Dictation Shortcut")
+                .accessibilityHidden(true)
             Spacer()
             Button {
                 recording ? stopRecording() : startRecording()
@@ -30,8 +31,10 @@ struct HotkeyRecorder: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .settingsFocusRing(radius: 6, inset: -4)
             .accessibilityLabel(Text("Dictation Shortcut"))
             .accessibilityValue(recording ? L10n.text("Press keys…") : setting.label)
+            .accessibilityHint(L10n.text("Press Space or Return to record a new shortcut, or Escape to cancel."))
             .accessibilityIdentifier("settings-dictation-hotkey-recorder")
         }
         .onDisappear(perform: stopRecording)

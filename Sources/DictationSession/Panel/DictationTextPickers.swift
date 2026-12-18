@@ -98,7 +98,7 @@ struct DictationTranslationPicker: View {
             }
             .accessibilityIdentifier(identifier)
             .accessibilityLabel(label)
-            .accessibilityValue(title)
+            .accessibilityValue(accessibilityValueText)
         } label: { label }
     }
 
@@ -108,6 +108,17 @@ struct DictationTranslationPicker: View {
         case .off: return Text("Off")
         case .english: return Text(verbatim: "→ EN")
         case .spanish: return Text(verbatim: "→ ES")
+        }
+    }
+
+    private var accessibilityValueText: Text {
+        if followsDefault { return Text("Default") }
+        switch selection {
+        case .off: return Text("Off")
+        case .english:
+            return offSymbol == nil ? Text("English") : Text(verbatim: "\(L10n.text("English")) (EN)")
+        case .spanish:
+            return offSymbol == nil ? Text("Spanish") : Text(verbatim: "\(L10n.text("Spanish")) (ES)")
         }
     }
 }

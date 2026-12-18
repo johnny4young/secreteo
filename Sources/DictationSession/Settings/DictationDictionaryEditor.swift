@@ -50,9 +50,14 @@ struct DictationDictionaryEditor: View {
                         add()
                     } label: {
                         Image(systemName: "plus.circle.fill")
+                            .foregroundStyle(canAdd ? SecreteoDesign.accent : SecreteoDesign.tertiaryText)
+                            .opacity(canAdd ? 1 : 0.6)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 3)
+                    .settingsFocusRing(radius: 6)
+                    .padding(.top, 1)
                     .disabled(!canAdd)
                     .accessibilityLabel(L10n.text("Add Replacement"))
                     .accessibilityIdentifier("settings-dictation-dict-add")
@@ -104,9 +109,12 @@ struct DictationDictionaryEditor: View {
                 remove(heard)
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .settingsFocusRing(radius: 5)
             .accessibilityLabel(L10n.format("Remove “%@”", heard))
             .accessibilityIdentifier("settings-dictation-dict-remove")
         }
@@ -116,7 +124,8 @@ struct DictationDictionaryEditor: View {
     private func replacementTail(_ term: DictationTerm, label: String) -> some View {
         Image(systemName: "arrow.right")
             .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(SecreteoDesign.tertiaryText)
+            .accessibilityHidden(true)
         Text(term.replacement)
             .fontWeight(.medium)
             .lineLimit(4)
@@ -128,9 +137,12 @@ struct DictationDictionaryEditor: View {
             focusedField = .trigger
         } label: {
             Image(systemName: "plus.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SecreteoDesign.secondaryText)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .settingsFocusRing(radius: 5)
         .help(L10n.format("Add another way “%@” is heard", label))
         .accessibilityLabel(L10n.format("Add another way “%@” is heard", label))
         .accessibilityIdentifier("settings-dictation-dict-add-heard")

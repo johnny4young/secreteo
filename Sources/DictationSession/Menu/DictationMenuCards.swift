@@ -48,6 +48,7 @@ struct DictationMenuLastCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(DictationMenuPressStyle())
+            .settingsFocusRing(radius: 6)
             .accessibilityLabel(L10n.text("Paste Last Dictation"))
             .accessibilityIdentifier("menu-bar-paste-last")
             if dictation.canPasteUnpolished {
@@ -61,7 +62,7 @@ struct DictationMenuLastCard: View {
         .padding(.vertical, 11)
         .background(SecreteoPalette.card.color, in: RoundedRectangle(cornerRadius: 14))
         .overlay {
-            RoundedRectangle(cornerRadius: 14).strokeBorder(SecreteoDesign.text.opacity(0.09))
+            RoundedRectangle(cornerRadius: 14).strokeBorder(SecreteoDesign.hairline)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-last-dictation")
@@ -78,6 +79,7 @@ struct DictationMenuLastCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(DictationMenuPressStyle())
+        .settingsFocusRing(radius: 5)
         .accessibilityIdentifier(identifier)
     }
 }

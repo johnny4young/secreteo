@@ -42,13 +42,15 @@ struct DictationPracticeView: View {
         Text(practice.text)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
             .padding(8)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            .background(SecreteoDesign.field, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(SecreteoDesign.controlBorder))
             .textSelection(.enabled)
             .accessibilityElement(children: .ignore)
             // Without a role that has a value, accessibility clients read none.
             .accessibilityAddTraits(.isStaticText)
             .accessibilityLabel(L10n.text("Dictated Text"))
             .accessibilityValue(practice.text)
+            .accessibilityHint(L10n.text("Words you dictate here appear in this field."))
             .accessibilityIdentifier(identifiers.field)
     }
 
@@ -65,6 +67,7 @@ struct DictationPracticeView: View {
             .accessibilityIdentifier(identifiers.start)
             if !practice.text.isEmpty {
                 Button("Clear") { practice.clear() }
+                    .accessibilityLabel(L10n.text("Clear Dictated Text"))
                     .accessibilityIdentifier(identifiers.clear)
             }
         }

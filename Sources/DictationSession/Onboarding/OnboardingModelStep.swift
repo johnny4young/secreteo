@@ -20,6 +20,7 @@ struct OnboardingModelStep: View {
                     .accessibilityIdentifier("onboarding-model-error")
                 Button("Continue Without the Model", action: continueWithout)
                     .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                    .settingsFocusRing(radius: 10)
                     .padding(.top, 10)
                     .accessibilityIdentifier("onboarding-model-continue-without")
             }
@@ -39,6 +40,7 @@ struct OnboardingModelStep: View {
                 }
             }
             .buttonStyle(.plain)
+            .settingsFocusRing(radius: DictationPanelLayout.capsuleHeight / 2)
             .accessibilityIdentifier("onboarding-model-prepare")
         case .preparing:
             let fraction = preparation.fraction
@@ -69,6 +71,7 @@ struct OnboardingModelStep: View {
                 OnboardingModelCapsule(face: .notSent, fraction: 0) { Text("Try Again") }
             }
             .buttonStyle(.plain)
+            .settingsFocusRing(radius: DictationPanelLayout.capsuleHeight / 2)
             .accessibilityIdentifier("onboarding-model-retry")
         }
     }
@@ -91,7 +94,7 @@ struct OnboardingModelStep: View {
             name.font(.system(size: 14.5, weight: .semibold)).foregroundStyle(SecreteoDesign.text)
             Text(status.label)
                 .font(.system(size: 12.5, weight: status.isReady ? .semibold : .regular))
-                .foregroundStyle(status.isReady ? SecreteoDesign.verified : SecreteoDesign.tertiaryText)
+                .foregroundStyle(status.isReady ? SecreteoDesign.verified : SecreteoDesign.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(identifier)
         }

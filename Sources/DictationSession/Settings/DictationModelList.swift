@@ -86,19 +86,21 @@ struct DictationModelListSection: View {
                     Text(verbatim: L10n.format(
                         "Also used by %@", entry.sharedWith.formatted(.list(type: .and).locale(locale))))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SecreteoDesign.secondaryText)
                         .accessibilityIdentifier("settings-model-shared-\(index)")
                 }
             }
             Spacer()
             if let bytes = entry.bytes {
                 Text(verbatim: Int64(bytes).formatted(.byteCount(style: .file).locale(locale)))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-model-size-\(index)")
             }
             if dictation.canRemove(entry) {
                 Button("Remove") { dictation.modelList.pendingRemoval = entry }
                     .buttonStyle(SettingsLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
+                    .accessibilityLabel(L10n.format("Remove %@", entry.name))
                     .accessibilityIdentifier("settings-model-remove-\(index)")
             }
         }
