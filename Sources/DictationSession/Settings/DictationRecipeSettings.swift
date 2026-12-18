@@ -11,7 +11,7 @@ struct DictationRecipeSettings: View {
             if model.hasInvalidRecipes {
                 Text("Your recipes could not be read. Polish uses the built-in ones until you reset them.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-recipes-invalid")
                 Button("Reset Recipes") { model.resetRecipes() }
@@ -22,6 +22,7 @@ struct DictationRecipeSettings: View {
                 draft = DictationRecipe(id: UUID().uuidString, name: "", instruction: "")
             }
             .buttonStyle(SettingsLinkStyle())
+            .settingsFocusRing(radius: 5, inset: -4)
             .disabled(!model.canAddRecipe)
             .accessibilityIdentifier("settings-dictation-recipe-new")
             // On the row that always shows, so the editor outlives a recipe row it replaces.
@@ -32,13 +33,14 @@ struct DictationRecipeSettings: View {
     }
 
     private func row(_ recipe: DictationRecipe) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        let recipeName = DictationTextModePicker.name(of: recipe)
+        return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: DictationTextModePicker.name(of: recipe))
+                Text(verbatim: recipeName)
                     .fontWeight(.semibold)
                 Text(verbatim: recipe.instruction)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .lineLimit(2)
             }
             .accessibilityElement(children: .combine)
@@ -47,31 +49,40 @@ struct DictationRecipeSettings: View {
             if recipe.isBuiltIn {
                 Button("Duplicate") {
                     draft = DictationRecipe(
-                        id: UUID().uuidString, name: DictationTextModePicker.name(of: recipe),
+                        id: UUID().uuidString, name: recipeName,
                         instruction: recipe.instruction)
                 }
                 .buttonStyle(SettingsLinkStyle())
+                .settingsFocusRing(radius: 5, inset: -4)
                 .disabled(!model.canAddRecipe)
+                .accessibilityLabel(L10n.format("Duplicate %@", recipeName))
                 .accessibilityIdentifier("settings-dictation-recipe-duplicate-" + recipe.id)
             } else {
                 Button("Edit") { draft = recipe }
                     .buttonStyle(SettingsLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
+                    .accessibilityLabel(L10n.format("Edit %@", recipeName))
                     .accessibilityIdentifier("settings-dictation-recipe-edit-" + recipe.id)
                 Button("Delete", role: .destructive) { model.deleteRecipe(id: recipe.id) }
                     .buttonStyle(.plain)
+                    .settingsFocusRing(radius: 5, inset: -4)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(SecreteoDesign.notSent)
+                    .accessibilityLabel(L10n.format("Delete %@", recipeName))
                     .accessibilityIdentifier("settings-dictation-recipe-delete-" + recipe.id)
             }
         }
     }
 }
 
-private struct DictationRecipeEditor: View {
+struct DictationRecipeEditor: View {
+    enum Field { case name, instruction, cancel, save }
+
     @Environment(\.dismiss) private var dismiss
     let save: (DictationRecipe) -> Bool
     @State private var recipe: DictationRecipe
     @State private var failed = false
+    @FocusState private var focusedField: Field?
 
     init(recipe: DictationRecipe, save: @escaping (DictationRecipe) -> Bool) {
         _recipe = State(initialValue: recipe)
@@ -84,6 +95,8 @@ private struct DictationRecipeEditor: View {
                 .font(.headline)
             TextField("Name", text: $recipe.name, prompt: Text("Status update"))
                 .textFieldStyle(.roundedBorder)
+                .focused($focusedField, equals: .name)
+                .accessibilityLabel(Text("Name"))
                 .accessibilityIdentifier("dictation-recipe-name")
             if trimmed.name.count > DictationRecipe.maximumNameLength {
                 Text(L10n.format(
@@ -97,7 +110,21 @@ private struct DictationRecipeEditor: View {
                 TextEditor(text: $recipe.instruction)
                     .font(.body)
                     .frame(height: 92)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                    .focused($focusedField, equals: .instruction)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(SecreteoDesign.controlBorder))
+                    .overlay {
+                        if focusedField == .instruction {
+                            SettingsFocusOutline(radius: 6, inset: -2)
+                        }
+                    }
+                    .onKeyPress(keys: [.tab], phases: [.down]) { press in
+                        let chord = press.modifiers.chord
+                        guard chord.subtracting(.shift).isEmpty else { return .ignored }
+                        focusedField = Self.tabTarget(
+                            backward: chord.contains(.shift), canSave: trimmed.isValid,
+                            buttonsTakeFocus: NSApp.isFullKeyboardAccessEnabled)
+                        return .handled
+                    }
                     .accessibilityLabel(Text("Instruction"))
                     .accessibilityIdentifier("dictation-recipe-instruction")
                 Text(L10n.format(
@@ -105,7 +132,7 @@ private struct DictationRecipeEditor: View {
                     .font(.caption2)
                     .foregroundStyle(
                         trimmed.instruction.count > DictationRecipe.maximumInstructionLength
-                            ? AnyShapeStyle(SecreteoDesign.notSent) : AnyShapeStyle(.secondary))
+                            ? SecreteoDesign.notSent : SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("dictation-recipe-instruction-count")
             }
             if failed {
@@ -118,17 +145,26 @@ private struct DictationRecipeEditor: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .focused($focusedField, equals: .cancel)
                     .accessibilityIdentifier("dictation-recipe-cancel")
                 Button("Save") {
                     if save(trimmed) { dismiss() } else { failed = true }
                 }
                 .keyboardShortcut(.defaultAction)
+                .focused($focusedField, equals: .save)
                 .disabled(!trimmed.isValid)
                 .accessibilityIdentifier("dictation-recipe-save")
             }
         }
         .padding(20)
         .frame(width: 420)
+        .tint(SecreteoDesign.tint)
+    }
+
+    /// Buttons join the key loop only with keyboard navigation on; otherwise Tab wraps to the name.
+    nonisolated static func tabTarget(backward: Bool, canSave: Bool, buttonsTakeFocus: Bool) -> Field {
+        if backward || !buttonsTakeFocus { return .name }
+        return canSave ? .save : .cancel
     }
 
     private var trimmed: DictationRecipe {

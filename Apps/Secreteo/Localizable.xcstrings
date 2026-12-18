@@ -420,6 +420,22 @@
         }
       }
     },
+    "Accessibility Allowed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessibility Allowed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accesibilidad permitida"
+          }
+        }
+      }
+    },
     "Add" : {
       "localizations" : {
         "en" : {
@@ -832,6 +848,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App"
+          }
+        }
+      }
+    },
+    "Appends this word to Heard." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appends this word to Heard."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrega esta palabra a Lo que se oye."
           }
         }
       }
@@ -1383,6 +1415,22 @@
         }
       }
     },
+    "Clear Dictated Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Dictated Text"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar texto dictado"
+          }
+        }
+      }
+    },
     "Clear Search" : {
       "localizations" : {
         "en" : {
@@ -1863,6 +1911,22 @@
         }
       }
     },
+    "Delete %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar %@"
+          }
+        }
+      }
+    },
     "Delete All" : {
       "localizations" : {
         "en" : {
@@ -2131,6 +2195,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historial de dictado…"
+          }
+        }
+      }
+    },
+    "Dictation Indicator" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation Indicator"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indicador de dictado"
           }
         }
       }
@@ -2615,6 +2695,22 @@
         }
       }
     },
+    "Duplicate %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicate %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicar %@"
+          }
+        }
+      }
+    },
     "Edit" : {
       "localizations" : {
         "en" : {
@@ -2627,6 +2723,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Editar"
+          }
+        }
+      }
+    },
+    "Edit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar %@"
           }
         }
       }
@@ -2707,6 +2819,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expandido"
+          }
+        }
+      }
+    },
+    "Export Dictionary…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Dictionary…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar diccionario…"
           }
         }
       }
@@ -2995,6 +3123,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importar"
+          }
+        }
+      }
+    },
+    "Import Dictionary…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Dictionary…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar diccionario…"
           }
         }
       }
@@ -3509,6 +3653,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Micrófono"
+          }
+        }
+      }
+    },
+    "Microphone Allowed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone Allowed"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Micrófono permitido"
           }
         }
       }
@@ -4825,6 +4985,22 @@
         }
       }
     },
+    "Practice: Dictate once below" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Practice: Dictate once below"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Práctica: dicta una vez abajo"
+          }
+        }
+      }
+    },
     "Prepare" : {
       "localizations" : {
         "en" : {
@@ -5001,6 +5177,38 @@
         }
       }
     },
+    "Press Space or Return to record a new shortcut, or Escape to cancel." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Space or Return to record a new shortcut, or Escape to cancel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa Espacio o Intro para grabar un nuevo atajo, o Escape para cancelar."
+          }
+        }
+      }
+    },
+    "Press Space or Return, then click a mouse button to set it, or Escape to cancel." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Space or Return, then click a mouse button to set it, or Escape to cancel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa Espacio o Intro y haz clic en un botón del ratón para asignarlo, o Escape para cancelar."
+          }
+        }
+      }
+    },
     "Press keys…" : {
       "localizations" : {
         "en" : {
@@ -5157,6 +5365,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar"
+          }
+        }
+      }
+    },
+    "Remove %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar %@"
           }
         }
       }
@@ -5833,6 +6057,22 @@
         }
       }
     },
+    "Sets Type Instead to this vocabulary term." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sets Type Instead to this vocabulary term."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa este término del vocabulario en Lo que se escribe."
+          }
+        }
+      }
+    },
     "Settings" : {
       "localizations" : {
         "en" : {
@@ -5845,6 +6085,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajustes"
+          }
+        }
+      }
+    },
+    "Settings Tabs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings Tabs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pestañas de Ajustes"
           }
         }
       }
@@ -5925,6 +6181,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar un fondo"
+          }
+        }
+      }
+    },
+    "Shows or hides rules for specific apps and websites." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows or hides rules for specific apps and websites."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra u oculta las reglas para apps y sitios web específicos."
           }
         }
       }
@@ -7401,6 +7673,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Palabras"
+          }
+        }
+      }
+    },
+    "Words you dictate here appear in this field." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Words you dictate here appear in this field."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las palabras que dictes aquí aparecen en este campo."
           }
         }
       }

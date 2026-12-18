@@ -42,6 +42,7 @@ public struct OnboardingView: View {
         .onChange(of: dictation.detectorIsInstalled) { _, isInstalled in
             if !isInstalled { modelPreparation.modelWentMissing() }
         }
+        .foregroundStyle(SecreteoDesign.text)
         .background(SecreteoDesign.windowBackground)
     }
 
@@ -66,6 +67,7 @@ public struct OnboardingView: View {
                     step = dictation.isEnabled ? 1 : 0
                 }
                 .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                .settingsFocusRing(radius: 10)
                 .padding(.top, 14)
                 .accessibilityIdentifier("onboarding-practice-setup")
             }
@@ -83,24 +85,32 @@ public struct OnboardingView: View {
             Button("Skip") { finish() }
                 .buttonStyle(.plain)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(SecreteoDesign.tertiaryText)
+                .underline()
+                .foregroundStyle(SecreteoDesign.secondaryText)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+                .settingsFocusRing(radius: 6)
                 .accessibilityIdentifier("onboarding-skip")
             Spacer()
             if step > 0 {
                 Button("Back") { step -= 1 }
                     .buttonStyle(OnboardingButtonStyle())
+                    .settingsFocusRing(radius: 10)
                     .accessibilityIdentifier("onboarding-back")
             }
             Button(step == lastStep ? L10n.text("Done") : L10n.text("Continue")) {
                 if step == lastStep { finish() } else { step += 1 }
             }
             .buttonStyle(OnboardingButtonStyle(kind: offersTurnOn ? .secondary : .primary))
+            .settingsFocusRing(radius: 10)
             // Return keeps meaning Continue, so it never registers a global shortcut.
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("onboarding-continue")
             if offersTurnOn {
                 Button("Turn On Dictation") { dictation.setEnabled(true) }
                     .buttonStyle(OnboardingButtonStyle(kind: .primary))
+                    .settingsFocusRing(radius: 10)
                     .accessibilityIdentifier("onboarding-dictation-turn-on")
             }
         }

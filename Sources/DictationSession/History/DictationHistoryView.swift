@@ -13,6 +13,8 @@ public struct DictationHistoryView: View {
     @State private var confirmingDeleteAll = false
     @State private var query = ""
     @State private var days = DictationHistoryDays()
+    @FocusState private var searchIsFocused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     public init(dictation: DictationFeature) {
         self.init(
@@ -129,23 +131,47 @@ public struct DictationHistoryView: View {
     }
 
     private var search: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").accessibilityHidden(true)
+        let shape = RoundedRectangle(cornerRadius: 9)
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(SecreteoDesign.secondaryText)
+                .accessibilityHidden(true)
             TextField("Search Dictations", text: $query)
                 .textFieldStyle(.plain)
+                .foregroundStyle(SecreteoDesign.text)
+                .focused($searchIsFocused)
+                .onKeyPress(keys: [.escape], phases: [.down]) { press in
+                    guard press.modifiers.chord.isEmpty, !query.isEmpty else { return .ignored }
+                    query = ""
+                    return .handled
+                }
+                .accessibilityLabel(L10n.text("Search Dictations"))
                 .accessibilityIdentifier("dictation-history-search")
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.text("Clear Search"))
-                    .accessibilityIdentifier("dictation-history-search-clear")
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .settingsFocusRing(radius: 5)
+                .accessibilityLabel(L10n.text("Clear Search"))
+                .accessibilityIdentifier("dictation-history-search-clear")
             }
         }
         .font(.system(size: 13.5))
-        .foregroundStyle(SecreteoDesign.tertiaryText)
         .padding(.horizontal, 10)
         .frame(width: 230, height: 30)
-        .background(SecreteoDesign.field, in: RoundedRectangle(cornerRadius: 9))
+        .background(SecreteoDesign.field, in: shape)
+        .overlay(
+            shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+                .allowsHitTesting(false))
+        .overlay {
+            if searchIsFocused {
+                SettingsFocusOutline(radius: 9)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {

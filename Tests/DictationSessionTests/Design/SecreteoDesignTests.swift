@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import DictationSession
@@ -124,20 +125,110 @@ struct SecreteoDesignTests {
         ("step done, light", SecreteoPalette.accent.light, SecreteoPalette.window.light),
         ("step done, dark", SecreteoPalette.accent.dark, SecreteoPalette.window.dark),
         ("switch on a card, light", SecreteoPalette.tint.light, SecreteoPalette.card.light),
-        ("switch on a card, dark", SecreteoPalette.tint.dark, SecreteoPalette.card.dark)
+        ("switch on a card, dark", SecreteoPalette.tint.dark, SecreteoPalette.card.dark),
+        ("caret on practice field, light", SecreteoPalette.amberMark.light, SecreteoPalette.card.light)
     ] as [(String, UInt32, UInt32)])
     func chartMarksMeetGraphicContrast(_ pair: (String, UInt32, UInt32)) {
         #expect(Self.contrast(pair.1, pair.2) >= 3, "\(pair.0)")
     }
 
     @Test
+    func shareRampStopsMeetGraphicContrastOnCards() {
+        for (index, stop) in SecreteoPalette.shareRamp.enumerated() {
+            #expect(Self.contrast(stop.light, SecreteoPalette.card.light) >= 3, "shareRamp[\(index)] light")
+            #expect(Self.contrast(stop.dark, SecreteoPalette.card.dark) >= 3, "shareRamp[\(index)] dark")
+            #expect(
+                Self.contrast(stop.highContrastLight, SecreteoPalette.card.highContrastLight) >= 4.2,
+                "shareRamp[\(index)] high-contrast light")
+            #expect(
+                Self.contrast(stop.highContrastDark, SecreteoPalette.card.highContrastDark) >= 4.2,
+                "shareRamp[\(index)] high-contrast dark")
+        }
+    }
+
+    @Test(arguments: [
+        ("hc text on paper", SecreteoPalette.text.highContrastLight, SecreteoPalette.window.highContrastLight),
+        ("hc secondary on paper", SecreteoPalette.secondaryText.highContrastLight, SecreteoPalette.window.highContrastLight),
+        ("hc tertiary on paper", SecreteoPalette.tertiaryText.highContrastLight, SecreteoPalette.window.highContrastLight),
+        ("hc accent on paper", SecreteoPalette.accent.highContrastLight, SecreteoPalette.window.highContrastLight),
+        ("hc verified on paper", SecreteoPalette.verified.highContrastLight, SecreteoPalette.window.highContrastLight),
+        ("hc not sent on paper", SecreteoPalette.notSent.highContrastLight, SecreteoPalette.window.highContrastLight),
+        ("hc text on card", SecreteoPalette.text.highContrastLight, SecreteoPalette.card.highContrastLight),
+        ("hc secondary on card", SecreteoPalette.secondaryText.highContrastLight, SecreteoPalette.card.highContrastLight),
+        ("hc tertiary on card", SecreteoPalette.tertiaryText.highContrastLight, SecreteoPalette.card.highContrastLight),
+        ("hc verified on card", SecreteoPalette.verified.highContrastLight, SecreteoPalette.card.highContrastLight),
+        ("hc not sent on card", SecreteoPalette.notSent.highContrastLight, SecreteoPalette.card.highContrastLight),
+        ("hc secondary on field", SecreteoPalette.secondaryText.highContrastLight, SecreteoPalette.field.highContrastLight),
+        ("hc tertiary on field", SecreteoPalette.tertiaryText.highContrastLight, SecreteoPalette.field.highContrastLight),
+        ("hc secondary on bar", SecreteoPalette.secondaryText.highContrastLight, SecreteoPalette.bar.highContrastLight),
+        ("hc accent on bar", SecreteoPalette.accent.highContrastLight, SecreteoPalette.bar.highContrastLight),
+        ("hc text on dark", SecreteoPalette.text.highContrastDark, SecreteoPalette.window.highContrastDark),
+        ("hc secondary on dark", SecreteoPalette.secondaryText.highContrastDark, SecreteoPalette.window.highContrastDark),
+        ("hc tertiary on dark", SecreteoPalette.tertiaryText.highContrastDark, SecreteoPalette.window.highContrastDark),
+        ("hc verified on dark card", SecreteoPalette.verified.highContrastDark, SecreteoPalette.card.highContrastDark),
+        ("hc not sent on dark card", SecreteoPalette.notSent.highContrastDark, SecreteoPalette.card.highContrastDark)
+    ] as [(String, UInt32, UInt32)])
+    func increasedContrastTextMeetsHighContrast(_ pair: (String, UInt32, UInt32)) {
+        #expect(Self.contrast(pair.1, pair.2) >= 7.0, "\(pair.0)")
+    }
+
+    @Test(arguments: [
+        ("hc hairline on card, light", SecreteoPalette.text.highContrastLight, 0.48, SecreteoPalette.card.highContrastLight),
+        ("hc hairline on window, light", SecreteoPalette.text.highContrastLight, 0.48, SecreteoPalette.window.highContrastLight),
+        ("hc controlBorder on card, light", SecreteoPalette.text.highContrastLight, 0.55, SecreteoPalette.card.highContrastLight),
+        ("hc controlBorder on window, light", SecreteoPalette.text.highContrastLight, 0.55, SecreteoPalette.window.highContrastLight),
+        ("hc keyEdge on keyCap, light", SecreteoPalette.text.highContrastLight, 0.65, SecreteoPalette.keyCap.highContrastLight),
+        ("hc selectedBorder on bar, light", SecreteoPalette.accent.highContrastLight, 0.85, SecreteoPalette.bar.highContrastLight),
+        ("hc selectedBorder on control, light", SecreteoPalette.accent.highContrastLight, 0.85, SecreteoPalette.control.highContrastLight),
+        ("hc notSentBorder on card, light", SecreteoPalette.notSent.highContrastLight, 0.9, SecreteoPalette.card.highContrastLight),
+        ("hc hairline on card, dark", SecreteoPalette.text.highContrastDark, 0.48, SecreteoPalette.card.highContrastDark),
+        ("hc selectedBorder on bar, dark", SecreteoPalette.accent.highContrastDark, 0.85, SecreteoPalette.bar.highContrastDark)
+    ] as [(String, UInt32, Double, UInt32)])
+    func increasedContrastBordersMeetComponentContrast(_ spec: (String, UInt32, Double, UInt32)) {
+        let blended = Self.blend(spec.1, over: spec.3, alpha: spec.2)
+        #expect(Self.contrast(blended, spec.3) >= 3.0, "\(spec.0)")
+    }
+
+    @Test
+    func bordersThickenUnderIncreasedContrast() {
+        #expect(SecreteoDesign.borderWidth(.standard) == 1)
+        #expect(SecreteoDesign.borderWidth(.increased) == 1.5)
+    }
+
+    @Test
     func dynamicColorsFollowTheAppearance() throws {
-        let color = SecreteoPalette.accent.nsColor
-        var light = NSColor.clear, dark = NSColor.clear
-        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance { light = color.usingColorSpace(.sRGB)! }
-        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance { dark = color.usingColorSpace(.sRGB)! }
-        #expect(Int((light.redComponent * 255).rounded()) == 0x1A)
-        #expect(Int((dark.redComponent * 255).rounded()) == 0xF7)
+        let accent = SecreteoPalette.accent.nsColor(alpha: 1) { false }
+        let hcAccent = SecreteoPalette.accent.nsColor(alpha: 1) { true }
+        let secondary = SecreteoPalette.secondaryText.nsColor(alpha: 1) { false }
+        let hcSecondary = SecreteoPalette.secondaryText.nsColor(alpha: 1) { true }
+        let hairline = SecreteoPalette.text.nsColor(alpha: 0.14, highContrastAlpha: 0.48) { false }
+        let hcHairline = SecreteoPalette.text.nsColor(alpha: 0.14, highContrastAlpha: 0.48) { true }
+        let resolved = { (appearance: NSAppearance.Name, color: NSColor) -> NSColor? in
+            var result: NSColor?
+            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+                result = color.usingColorSpace(.sRGB)
+            }
+            return result
+        }
+
+        let lightAccent = try #require(resolved(.aqua, accent))
+        let darkAccent = try #require(resolved(.darkAqua, accent))
+        let hcLightAccent = try #require(resolved(.aqua, hcAccent))
+        let hcDarkAccent = try #require(resolved(.darkAqua, hcAccent))
+        #expect(Int((lightAccent.redComponent * 255).rounded()) == 0x1A)
+        #expect(Int((darkAccent.redComponent * 255).rounded()) == 0xF7)
+        #expect(Int((hcLightAccent.redComponent * 255).rounded()) == 0x00)
+        #expect(Int((hcDarkAccent.redComponent * 255).rounded()) == 0xFF)
+
+        let lightSecondary = try #require(resolved(.aqua, secondary))
+        let hcLightSecondary = try #require(resolved(.aqua, hcSecondary))
+        #expect(Int((lightSecondary.redComponent * 255).rounded()) == 0x58)
+        #expect(Int((hcLightSecondary.redComponent * 255).rounded()) == 0x36)
+
+        let lightHairline = try #require(resolved(.aqua, hairline))
+        let hcLightHairline = try #require(resolved(.aqua, hcHairline))
+        #expect(abs(lightHairline.alphaComponent - 0.14) < 0.01)
+        #expect(abs(hcLightHairline.alphaComponent - 0.48) < 0.01)
     }
 
     @Test
@@ -154,6 +245,15 @@ struct SecreteoDesignTests {
         let notices = try String(contentsOf: Self.repository.appending(path: "THIRD-PARTY-NOTICES.md"), encoding: .utf8)
         #expect(notices.contains("## Instrument Serif"))
         #expect(notices.contains("SIL OPEN FONT LICENSE Version 1.1"))
+    }
+
+    private static func blend(_ foreground: UInt32, over background: UInt32, alpha: Double) -> UInt32 {
+        func mix(_ shift: UInt32) -> UInt32 {
+            let fg = Double((foreground >> shift) & 0xFF)
+            let bg = Double((background >> shift) & 0xFF)
+            return UInt32((fg * alpha + bg * (1 - alpha)).rounded()) << shift
+        }
+        return mix(16) | mix(8) | mix(0)
     }
 
     private static func contrast(_ foreground: UInt32, _ background: UInt32) -> Double {

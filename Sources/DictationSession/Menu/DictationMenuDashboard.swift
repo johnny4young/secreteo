@@ -93,6 +93,7 @@ public struct DictationMenuDashboard: View {
                     holdKey: dictation.holdKeyLabel, shortcut: dictation.dictationShortcutLabel)
             }
             .buttonStyle(DictationMenuPressStyle())
+            .settingsFocusRing(radius: 23)
             .accessibilityLabel(dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate"))
             .accessibilityValue(triggers)
             .accessibilityIdentifier("menu-bar-dictate")
@@ -107,15 +108,17 @@ public struct DictationMenuDashboard: View {
                         Spacer(minLength: 4)
                         Image(systemName: "arrow.up.forward")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(SecreteoDesign.tertiaryText)
+                            .foregroundStyle(SecreteoDesign.secondaryText)
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 30)
                     .background(SecreteoDesign.control, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(SecreteoDesign.controlBorder) }
                     .contentShape(RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(DictationMenuPressStyle())
+                .settingsFocusRing(radius: 9)
                 .accessibilityIdentifier("menu-bar-fn-key-settings")
             }
         case .standingBy:
@@ -129,6 +132,7 @@ public struct DictationMenuDashboard: View {
                     .contentShape(RoundedRectangle(cornerRadius: 9))
             }
             .buttonStyle(DictationMenuPressStyle())
+            .settingsFocusRing(radius: 9)
             .accessibilityIdentifier("menu-bar-take-ownership")
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,6 +150,7 @@ public struct DictationMenuDashboard: View {
                     progress: step == .downloadingModel ? .some(dictation.modelDownloadFraction) : nil)
             }
             .buttonStyle(DictationMenuPressStyle())
+            .settingsFocusRing(radius: 23)
             .disabled(step == .downloadingModel)
             .accessibilityValue(downloadProgressAnnouncement(step: step))
             .accessibilityIdentifier("menu-bar-set-up-dictation")

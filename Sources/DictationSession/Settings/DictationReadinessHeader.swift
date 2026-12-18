@@ -3,6 +3,7 @@ import SwiftUI
 /// The switch for dictation and what it still needs. A missing item is its own fix.
 struct DictationReadinessHeader: View {
     let dictation: DictationFeature
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         HStack(spacing: 13) {
@@ -12,19 +13,21 @@ struct DictationReadinessHeader: View {
                     .font(.secreteoSerif(24))
                     .accessibilityHidden(true)
                 SettingsFlow {
-                    if isReady { check(Text("Ready")) }
+                    if isReady { check(Text("Ready"), id: "ready") }
                     if dictation.microphoneIsAuthorized {
-                        check(Text("Microphone"))
+                        check(Text("Microphone"), id: "microphone", isAllowed: true)
                     } else {
                         Button("Allow Microphone") { dictation.requestMicrophone() }
                             .buttonStyle(stepStyle(.allowMicrophone))
+                            .settingsFocusRing(radius: 10, inset: -3)
                             .accessibilityIdentifier("settings-dictation-microphone")
                     }
                     if dictation.accessibilityIsGranted {
-                        check(Text("Accessibility"))
+                        check(Text("Accessibility"), id: "accessibility", isAllowed: true)
                     } else {
                         Button("Allow Accessibility…") { dictation.requestAccessibility() }
                             .buttonStyle(stepStyle(.allowAccessibility))
+                            .settingsFocusRing(radius: 10, inset: -3)
                             .accessibilityIdentifier("settings-dictation-accessibility")
                     }
                     model
@@ -47,7 +50,9 @@ struct DictationReadinessHeader: View {
         .padding(.vertical, 12)
         .frame(minHeight: 74)
         .background(SecreteoDesign.card, in: shape)
-        .overlay(shape.strokeBorder(SecreteoDesign.hairline).allowsHitTesting(false))
+        .overlay(
+            shape.strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast))
+                .allowsHitTesting(false))
         if hasStatus {
             SettingsCard { status }
         }
@@ -71,7 +76,7 @@ struct DictationReadinessHeader: View {
             && dictation.microphoneIsAuthorized && dictation.accessibilityIsGranted
     }
 
-    private func check(_ title: Text) -> some View {
+    private func check(_ title: Text, id: String, isAllowed: Bool = false) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark")
                 .font(.system(size: 9, weight: .bold))
@@ -80,12 +85,14 @@ struct DictationReadinessHeader: View {
             title
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(isAllowed ? L10n.text("Allowed") : "")
+        .accessibilityIdentifier("settings-dictation-check-" + id)
     }
 
     @ViewBuilder private var model: some View {
         switch dictation.modelState {
         case .ready:
-            check(Text("Speech model on this Mac"))
+            check(Text("Speech model on this Mac"), id: "model")
         case .downloading:
             HStack(spacing: 6) {
                 Text("Downloading Speech Model…")
@@ -99,6 +106,7 @@ struct DictationReadinessHeader: View {
         case .missing, .failed:
             Button("Download Speech Model") { dictation.downloadModel() }
                 .buttonStyle(stepStyle(.downloadModel))
+                .settingsFocusRing(radius: 10, inset: -3)
                 .accessibilityIdentifier("settings-dictation-model-download")
         }
     }
@@ -106,12 +114,13 @@ struct DictationReadinessHeader: View {
     /// Practice happens in the card right below, so the item only names it.
     @ViewBuilder private var practice: some View {
         if dictation.practiceIsComplete {
-            check(Text("Practice"))
+            check(Text("Practice"), id: "practice")
         } else {
             let isNext = dictation.setupStep == .practice
             Text("Dictate once below")
                 .fontWeight(isNext ? .semibold : .regular)
                 .foregroundStyle(isNext ? SecreteoDesign.accent : SecreteoDesign.secondaryText)
+                .accessibilityLabel(L10n.text("Practice: Dictate once below"))
                 .accessibilityIdentifier("settings-dictation-practice-missing")
         }
     }

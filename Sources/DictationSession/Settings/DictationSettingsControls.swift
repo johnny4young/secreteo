@@ -41,7 +41,7 @@ struct DictationSettingsControls: View {
     @ViewBuilder private var whileOn: some View {
         SettingsEyebrow(Text("Speech"))
         SettingsCard {
-            SettingsRow(Text("Speech Engine")) {
+            SettingsRow(Text("Speech Engine"), hidesTitleFromAccessibility: true) {
                 SettingsSegments(
                     identifier: "settings-dictation-engine", label: Text("Speech Engine"),
                     selection: dictation.speechEngineBinding,
@@ -55,7 +55,7 @@ struct DictationSettingsControls: View {
             if dictation.speechEngine == .parakeetUltra, dictation.environment.models != nil {
                 ultraRow
             }
-            SettingsRow(Text("Language")) {
+            SettingsRow(Text("Language"), hidesTitleFromAccessibility: true) {
                 Picker(selection: dictation.dictationLanguageBinding) {
                     if dictation.speechEngine != .appleSpeech {
                         Text("Automatic").tag("auto")
@@ -79,7 +79,7 @@ struct DictationSettingsControls: View {
                     isOn: dictation.preference(LiveSpeechSelection.appleVocabularyKey, default: false))
                 appleSpeechAssetRows
             }
-            SettingsRow(Text("Microphone")) {
+            SettingsRow(Text("Microphone"), hidesTitleFromAccessibility: true) {
                 DictationMicrophoneMeter(controller: dictation.controller)
                 microphonePicker
             }
@@ -215,7 +215,7 @@ struct DictationSettingsControls: View {
         .labelsHidden()
         .fixedSize()
         .accessibilityIdentifier("settings-dictation-modifier-key")
-        SettingsRow(Text("Hold a Key to Dictate")) {
+        SettingsRow(Text("Hold a Key to Dictate"), hidesTitleFromAccessibility: true) {
             // The strip is the first thing to go when the label needs the room.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
@@ -238,6 +238,7 @@ struct DictationSettingsControls: View {
                 Spacer(minLength: 4)
                 Button("Open Keyboard Settings") { dictation.openKeyboardSettings() }
                     .buttonStyle(SettingsLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityIdentifier("settings-dictation-modifier-fn-settings")
             }
         }
