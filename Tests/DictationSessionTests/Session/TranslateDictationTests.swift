@@ -51,6 +51,10 @@ struct TranslateDictationTests {
             throw DictationTranslationUnavailable(.unsupported)
         }
         #expect(unsupported == .kept(.unsupported))
+        let beforeMacOS26 = await translate("No borres estas notas.", source: "es") { _, _, _ in
+            throw DictationTranslationUnavailable(.unsupportedOS)
+        }
+        #expect(beforeMacOS26 == .kept(.unsupportedOS))
     }
 
     @Test

@@ -11,7 +11,7 @@ struct AppleDictationTranslator: DictationTextTranslating {
 
     func translate(_ text: String, from source: String, to target: String) async throws -> String {
         guard #available(macOS 26, *) else {
-            throw DictationTranslationUnavailable(.unsupported)
+            throw DictationTranslationUnavailable(.unsupportedOS)
         }
         let source = Locale.Language(identifier: source)
         let target = Locale.Language(identifier: target)

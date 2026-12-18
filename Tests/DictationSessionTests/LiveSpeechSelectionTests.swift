@@ -23,6 +23,22 @@ final class LiveSpeechSelectionTests: XCTestCase {
                        "an explicit Parakeet choice survives the new default")
     }
 
+    func testAppleSpeechIsNeitherOfferedNorKeptBeforeMacOS26() throws {
+        let suite = ScratchDefaults("live-speech-before-26")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set(LiveSpeechSelection.appleSpeech.rawValue, forKey: LiveSpeechSelection.dictationKey)
+
+        XCTAssertEqual(
+            LiveSpeechSelection.dictation(
+                defaults: defaults, physicalMemory: Self.sixteenGiB, appleSpeechIsSupported: true), .appleSpeech)
+        XCTAssertEqual(
+            LiveSpeechSelection.dictation(
+                defaults: defaults, physicalMemory: Self.sixteenGiB, appleSpeechIsSupported: false), .parakeetUltra)
+        XCTAssertFalse(LiveSpeechSelection.selectable(appleSpeechIsSupported: false).contains(.appleSpeech))
+        XCTAssertEqual(LiveSpeechSelection.selectable(appleSpeechIsSupported: true), LiveSpeechSelection.allCases)
+    }
+
     func testDefaultEngineScalesWithPhysicalMemoryWhileKeepingSavedChoice() throws {
         let suite = ScratchDefaults("live-speech-memory")
         defer { suite.remove() }

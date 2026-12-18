@@ -403,6 +403,8 @@ extension DictationController {
             L10n.text("Pasted without translation: download the languages in Settings first.")
         case .unsupported:
             L10n.text("Pasted without translation: this language pair is not available on this Mac.")
+        case .unsupportedOS:
+            L10n.text("Pasted without translation: on-device translation requires macOS 26 or later.")
         case .timedOut, .failed:
             L10n.text("Pasted without translation: the translator could not finish.")
         }

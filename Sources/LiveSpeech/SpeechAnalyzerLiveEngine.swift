@@ -61,8 +61,12 @@ public enum SpeechAnalyzerLiveReadiness: Equatable, Error, Sendable {
 /// contract. Volatile range revisions cannot enter CaptionCoalescer: joining
 /// them as deltas would turn a corrected phrase into a false duplicate.
 public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
+    /// UI tests simulate a Mac before macOS 26 on any host.
+    public static let simulatedUnsupportedOSArgument = "-simulate-macos-before-26"
+
     public static var isSupportedOS: Bool {
-        if #available(macOS 26, *) { true } else { false }
+        guard !ProcessInfo.processInfo.arguments.contains(simulatedUnsupportedOSArgument) else { return false }
+        return if #available(macOS 26, *) { true } else { false }
     }
 
     public let descriptor: EngineDescriptor

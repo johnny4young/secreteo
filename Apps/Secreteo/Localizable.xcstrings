@@ -964,22 +964,6 @@
         }
       }
     },
-    "Apple Speech requires macOS 26 or later." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech requires macOS 26 or later."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech requiere macOS 26 o posterior."
-          }
-        }
-      }
-    },
     "Application Profiles" : {
       "localizations" : {
         "en" : {
@@ -4613,6 +4597,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pegado sin traducir: primero descarga los idiomas en Ajustes."
+          }
+        }
+      }
+    },
+    "Pasted without translation: on-device translation requires macOS 26 or later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasted without translation: on-device translation requires macOS 26 or later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se pegó sin traducir: la traducción en el dispositivo requiere macOS 26 o posterior."
           }
         }
       }

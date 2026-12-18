@@ -710,6 +710,18 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         attachScreenshot(named: "pr-settings-apple-speech-asset-failure")
     }
 
+    func testAppleSpeechIsNotOfferedBeforeMacOS26() throws {
+        let app = try launchEnabled(
+            defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en""#,
+            arguments: ["-simulate-macos-before-26"])
+        defer { finishUITestApplication(app) }
+
+        XCTAssertTrue(app.revealInSettings(app.control(withIdentifier: "settings-dictation-engine-parakeet")))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-engine-ultra").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-engine-apple").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-apple-speech-vocabulary").exists)
+    }
+
     func testAppleSpeechUnavailableShowsWhy() throws {
         let app = try launchEnabled(
             defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en""#,

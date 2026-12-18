@@ -199,6 +199,10 @@ final class DictationIntentTests: XCTestCase {
         XCTAssertNil(SecreteoAppIntentBridge.consumeNavigationRequest())
     }
 
+    func testOpenDictationsComesForwardBeforeMacOS26() {
+        XCTAssertTrue(OpenDictationsIntent.openAppWhenRun)
+    }
+
     func testSearchReadsOnlyWhileTheHistoryIsSharedWithAgentsAndShortcuts() async throws {
         let store = try DictationStore.inMemory()
         let now = Date()

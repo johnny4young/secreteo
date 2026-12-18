@@ -65,6 +65,7 @@ struct OpenDictationsIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Dictations"
     static let description = IntentDescription(
         "Opens your saved dictations in Secreteo, optionally searching for words.")
+    static let openAppWhenRun = true
     @available(macOS 26, *)
     static var supportedModes: IntentModes { [.foreground(.immediate)] }
 

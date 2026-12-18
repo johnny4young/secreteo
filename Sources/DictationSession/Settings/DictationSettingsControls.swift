@@ -46,11 +46,7 @@ struct DictationSettingsControls: View {
                 SettingsSegments(
                     identifier: "settings-dictation-engine", label: Text("Speech Engine"),
                     selection: dictation.speechEngineBinding,
-                    options: [
-                        .init(value: LiveSpeechSelection.parakeet, title: Text("Parakeet"), suffix: "parakeet"),
-                        .init(value: .parakeetUltra, title: Text("Parakeet Ultra"), suffix: "ultra"),
-                        .init(value: .appleSpeech, title: Text("Apple Speech"), suffix: "apple")
-                    ])
+                    options: LiveSpeechSelection.selectable().map(speechEngineOption))
             }
             .task(id: dictation.speechEngine) { await dictation.refreshUltra() }
             if dictation.speechEngine == .parakeetUltra, dictation.environment.models != nil {
@@ -149,7 +145,7 @@ struct DictationSettingsControls: View {
 
     @ViewBuilder private var appleSpeechAssetRows: some View {
         if dictation.appleSpeechAssets.isUnavailable {
-            Text(appleSpeechUnavailableTitle)
+            Text("Apple Speech is unavailable on this Mac.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-apple-speech-unavailable")
@@ -185,10 +181,12 @@ struct DictationSettingsControls: View {
         }
     }
 
-    private var appleSpeechUnavailableTitle: String {
-        SpeechAnalyzerLiveEngine.isSupportedOS
-            ? L10n.text("Apple Speech is unavailable on this Mac.")
-            : L10n.text("Apple Speech requires macOS 26 or later.")
+    private func speechEngineOption(_ engine: LiveSpeechSelection) -> SettingsSegments<LiveSpeechSelection>.Option {
+        switch engine {
+        case .parakeet: .init(value: engine, title: Text("Parakeet"), suffix: "parakeet")
+        case .parakeetUltra: .init(value: engine, title: Text("Parakeet Ultra"), suffix: "ultra")
+        case .appleSpeech: .init(value: engine, title: Text("Apple Speech"), suffix: "apple")
+        }
     }
 
     private func appleSpeechPrepareTitle(for language: String) -> String {
