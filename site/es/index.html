@@ -356,15 +356,12 @@
       <p class="lead">O descarga la imagen de disco en Swift nativo. Las actualizaciones llegan dentro de la app.</p>
       <a class="btn btn--wide" href="https://github.com/johnny4young/secreteo/releases/latest"><span>Descargar Secreteo</span><span class="btn__tail"><span class="btn__meta" data-dmg-size>11.6 MB .dmg</span><svg aria-hidden="true"><use href="#arrow"/></svg></span></a>
     </div>
-    <div class="updates" id="updates">
-      <div class="updates-copy">
-        <h3 id="updates-h">Novedades de cada versión</h3>
-        <p>Recibe un correo cuando salga una nueva versión, o sigue el <a class="link" href="/rss.xml">RSS</a>.</p>
-      </div>
-      <form class="updates-form" method="post" action="https://updates.johnny4young.dev/api/subscribe" aria-labelledby="updates-h" data-subscribe-form data-product="secreteo" data-source="site" data-turnstile-site-key="__TURNSTILE_SITE_KEY__" novalidate>
+    <div class="updates" data-updates hidden>
+      <h3 id="updates-h">Novedades de cada versión</h3>
+      <form class="updates-form" method="post" action="https://updates.johnny4young.dev/api/subscribe" aria-labelledby="updates-h" data-subscribe-form data-turnstile-site-key="__TURNSTILE_SITE_KEY__">
         <label class="updates-label" for="updates-email">Correo electrónico</label>
         <div class="updates-row">
-          <input id="updates-email" class="updates-input" type="email" name="email" required autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="tu@ejemplo.com" aria-invalid="false">
+          <input id="updates-email" class="updates-input" type="email" name="email" required autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
           <button class="btn updates-submit" type="submit">Suscribirme</button>
         </div>
         <div class="updates-check">
@@ -372,7 +369,7 @@
           <label for="updates-cross-promo">También avísame cuando lance nuevas apps</label>
         </div>
         <div class="updates-turnstile" data-turnstile-slot hidden></div>
-        <p class="updates-status" data-form-status role="status" aria-live="polite"></p>
+        <p class="updates-status" data-form-status role="status" data-ok="Revisa tu correo para confirmar." data-verify="Completa la verificación y suscríbete." data-error="No se pudo suscribir. Inténtalo más tarde."></p>
       </form>
     </div>
     <div class="foot">

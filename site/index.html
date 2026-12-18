@@ -356,15 +356,12 @@
       <p class="lead">Or download the native Swift disk image. Updates arrive through the app.</p>
       <a class="btn btn--wide" href="https://github.com/johnny4young/secreteo/releases/latest"><span>Download Secreteo</span><span class="btn__tail"><span class="btn__meta" data-dmg-size>11.6 MB .dmg</span><svg aria-hidden="true"><use href="#arrow"/></svg></span></a>
     </div>
-    <div class="updates" id="updates">
-      <div class="updates-copy">
-        <h3 id="updates-h">Release updates</h3>
-        <p>Get an email when a new version ships, or follow <a class="link" href="/rss.xml">RSS</a>.</p>
-      </div>
-      <form class="updates-form" method="post" action="https://updates.johnny4young.dev/api/subscribe" aria-labelledby="updates-h" data-subscribe-form data-product="secreteo" data-source="site" data-turnstile-site-key="__TURNSTILE_SITE_KEY__" novalidate>
+    <div class="updates" data-updates hidden>
+      <h3 id="updates-h">Release updates</h3>
+      <form class="updates-form" method="post" action="https://updates.johnny4young.dev/api/subscribe" aria-labelledby="updates-h" data-subscribe-form data-turnstile-site-key="__TURNSTILE_SITE_KEY__">
         <label class="updates-label" for="updates-email">Email</label>
         <div class="updates-row">
-          <input id="updates-email" class="updates-input" type="email" name="email" required autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="you@example.com" aria-invalid="false">
+          <input id="updates-email" class="updates-input" type="email" name="email" required autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
           <button class="btn updates-submit" type="submit">Subscribe</button>
         </div>
         <div class="updates-check">
@@ -372,7 +369,7 @@
           <label for="updates-cross-promo">Also notify me when new apps launch</label>
         </div>
         <div class="updates-turnstile" data-turnstile-slot hidden></div>
-        <p class="updates-status" data-form-status role="status" aria-live="polite"></p>
+        <p class="updates-status" data-form-status role="status" data-ok="Check your inbox to confirm." data-verify="Complete the check, then subscribe." data-error="Could not subscribe. Try again later."></p>
       </form>
     </div>
     <div class="foot">

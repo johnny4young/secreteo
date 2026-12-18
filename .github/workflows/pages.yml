@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - "site/**"
-      - "CHANGELOG.md"
       - "scripts/generate-rss.mjs"
       - "scripts/update_site_dmg_size.mjs"
       - ".github/workflows/pages.yml"
@@ -34,25 +33,14 @@ jobs:
         run: node scripts/generate-rss.mjs
       - name: Inject Turnstile site key
         env:
-          PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
+          KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
         run: |
-          node -e '
-            const fs = require("node:fs");
-            const key = (process.env.PUBLIC_TURNSTILE_SITE_KEY || "")
-              .trim()
-              .replaceAll("&", "&amp;")
-              .replaceAll("\"", "&quot;")
-              .replaceAll("<", "&lt;")
-              .replaceAll(">", "&gt;");
-            for (const file of ["site/index.html", "site/es/index.html"]) {
-              const html = fs.readFileSync(file, "utf8");
-              if (!html.includes("__TURNSTILE_SITE_KEY__")) {
-                console.error(`Missing __TURNSTILE_SITE_KEY__ placeholder in ${file}`);
-                process.exit(1);
-              }
-              fs.writeFileSync(file, html.replaceAll("__TURNSTILE_SITE_KEY__", key));
-            }
-          '
+          # An empty key keeps the signup form hidden.
+          [[ "$KEY" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "::error::PUBLIC_TURNSTILE_SITE_KEY has unexpected characters"; exit 1; }
+          for page in site/index.html site/es/index.html; do
+            grep -q __TURNSTILE_SITE_KEY__ "$page" || { echo "::error::$page has no Turnstile placeholder"; exit 1; }
+            sed -i "s/__TURNSTILE_SITE_KEY__/$KEY/g" "$page"
+          done
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
