@@ -11,7 +11,7 @@ struct DictationHistoryDivider: View {
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .tracking(1.5)
                 .foregroundStyle(SecreteoDesign.tertiaryText)
-            Rectangle().fill(SecreteoDesign.text.opacity(0.1)).frame(height: 1).accessibilityHidden(true)
+            Rectangle().fill(SecreteoDesign.hairline).frame(height: 1).accessibilityHidden(true)
         }
         .padding(.horizontal, 6)
         .padding(.top, 14)
@@ -81,6 +81,7 @@ struct DictationHistoryRow: View {
     @State private var showsOriginal = false
     @State private var showsTeach = false
     @State private var learned = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var isNotDelivered: Bool { record.delivery == .notDelivered }
 
@@ -129,7 +130,7 @@ struct DictationHistoryRow: View {
             if isNotDelivered {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(SecreteoDesign.card)
-                    .strokeBorder(SecreteoDesign.notSent.opacity(0.45), lineWidth: 1.5)
+                    .strokeBorder(SecreteoDesign.notSentBorder, lineWidth: contrast == .increased ? 2 : 1.5)
             }
         }
         .padding(.top, isNotDelivered ? 4 : 0)
@@ -148,6 +149,7 @@ struct DictationHistoryRow: View {
         }
         .buttonStyle(.plain)
         .dictationHistoryFocusRing()
+        .accessibilityLabel(L10n.text("Original"))
         .accessibilityValue(showsOriginal ? L10n.text("Expanded") : L10n.text("Collapsed"))
         .accessibilityIdentifier("dictation-history-original-\(index)")
     }
@@ -172,6 +174,7 @@ struct DictationHistoryRow: View {
                     vocabulary: vocabularyTerms(),
                     replacementCount: replacementCount(),
                     canSaveRule: canTeach,
+                    onCancel: { showsTeach = false },
                     onSave: { heard, replacement in
                         guard onTeach(heard, replacement) else { return }
                         learned = true
@@ -237,6 +240,7 @@ struct DictationHistoryRow: View {
 /// An icon on a quiet row; the board's labelled ink pill on a row that was not delivered.
 private struct DictationHistoryCopyStyle: LabelStyle {
     let showsTitle: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
         if showsTitle {
@@ -245,7 +249,12 @@ private struct DictationHistoryCopyStyle: LabelStyle {
                 .foregroundStyle(SecreteoDesign.accent)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(SecreteoDesign.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                .background(SecreteoDesign.accentWash, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(
+                            contrast == .increased ? SecreteoDesign.selectedBorder : .clear, lineWidth: 1)
+                        .allowsHitTesting(false))
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
         } else {
@@ -254,26 +263,8 @@ private struct DictationHistoryCopyStyle: LabelStyle {
     }
 }
 
-/// Plain buttons draw no focus ring of their own, so full keyboard access would not show where it is.
-private struct DictationHistoryFocusRing: ViewModifier {
-    @FocusState private var isFocused: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .focused($isFocused)
-            .focusEffectDisabled()
-            .overlay {
-                if isFocused {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(SecreteoDesign.accent, lineWidth: 2)
-                        .accessibilityHidden(true)
-                }
-            }
-    }
-}
-
 extension View {
-    func dictationHistoryFocusRing() -> some View { modifier(DictationHistoryFocusRing()) }
+    func dictationHistoryFocusRing() -> some View { settingsFocusRing(radius: 8) }
 }
 
 enum DictationHistoryQuickPick {
@@ -299,6 +290,7 @@ private struct DictationHistoryTeachPopover: View {
     let vocabulary: [String]
     let replacementCount: Int
     let canSaveRule: @MainActor (String, String) -> Bool
+    let onCancel: () -> Void
     let onSave: (String, String) -> Void
     @State private var heard = ""
     @State private var replacement = ""
@@ -323,6 +315,7 @@ private struct DictationHistoryTeachPopover: View {
                             Button(word) { appendHeard(word) }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
+                                .accessibilityHint(L10n.text("Appends this word to Heard."))
                                 .accessibilityIdentifier("dictation-history-teach-word-\(chipIndex)")
                         }
                     }
@@ -347,6 +340,7 @@ private struct DictationHistoryTeachPopover: View {
                             Button(term) { replacement = term }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
+                                .accessibilityHint(L10n.text("Sets Type Instead to this vocabulary term."))
                                 .accessibilityIdentifier("dictation-history-teach-vocab-\(chipIndex)")
                         }
                     }
@@ -368,6 +362,12 @@ private struct DictationHistoryTeachPopover: View {
         }
         .padding(14)
         .frame(width: 300)
+        .tint(SecreteoDesign.tint)
+        .onKeyPress(keys: [.escape], phases: [.down]) { press in
+            guard press.modifiers.chord.isEmpty else { return .ignored }
+            onCancel()
+            return .handled
+        }
         .onAppear { focusedField = .heard }
     }
 

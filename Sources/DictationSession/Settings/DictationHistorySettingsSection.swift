@@ -14,7 +14,7 @@ struct DictationHistorySettingsSection: View {
                 Text("Save Dictation History"), identifier: "settings-dictation-history",
                 isOn: binding(\.isEnabled) { await model.update(isEnabled: $0) })
             if model.policy.isEnabled {
-                SettingsRow(Text("Keep Dictations For")) {
+                SettingsRow(Text("Keep Dictations For"), hidesTitleFromAccessibility: true) {
                     Picker(selection: retention) {
                         ForEach(DictationHistoryPolicy.retentionChoices, id: \.self) { days in
                             Text(L10n.format("%d days", days)).tag(days)

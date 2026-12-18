@@ -12,7 +12,7 @@ struct DictationTranslationSettings: View {
     @State private var downloadFailed = false
 
     var body: some View {
-        SettingsRow(Text("Translate Dictation Into")) {
+        SettingsRow(Text("Translate Dictation Into"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-translate", label: Text("Translate Dictation Into"),
                 selection: Binding(
@@ -29,7 +29,7 @@ struct DictationTranslationSettings: View {
         }
         if let status {
             Text(status)
-                .foregroundStyle(downloadFailed ? AnyShapeStyle(SecreteoDesign.notSent) : AnyShapeStyle(.secondary))
+                .foregroundStyle(downloadFailed ? SecreteoDesign.notSent : SecreteoDesign.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-translate-status")
         }

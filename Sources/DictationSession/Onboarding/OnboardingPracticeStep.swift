@@ -28,13 +28,20 @@ struct OnboardingPracticeStep: View {
                 dictation.toggleDictation()
             }
             .buttonStyle(OnboardingButtonStyle())
+            .settingsFocusRing(radius: 10)
             .disabled(controller.phase == .delivering)
             .accessibilityIdentifier(identifiers.start)
             if !practice.text.isEmpty {
                 Button("Clear") { practice.clear() }
                     .buttonStyle(.plain)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(SecreteoDesign.tertiaryText)
+                    .underline()
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                    .settingsFocusRing(radius: 6)
+                    .accessibilityLabel(L10n.text("Clear Dictated Text"))
                     .accessibilityIdentifier(identifiers.clear)
             }
         }
@@ -93,6 +100,7 @@ struct OnboardingPracticeStep: View {
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(L10n.text("Dictated Text"))
         .accessibilityValue(practice.text)
+        .accessibilityHint(L10n.text("Words you dictate here appear in this field."))
         .accessibilityIdentifier(identifiers.field)
     }
 
@@ -111,7 +119,7 @@ struct OnboardingPracticeStep: View {
             .foregroundStyle(SecreteoDesign.secondaryText)
         let caret = Text(verbatim: sessionIsHere ? " |" : "")
             .font(.system(size: 20, weight: .light))
-            .foregroundStyle(SecreteoDesign.amber)
+            .foregroundStyle(SecreteoPalette.amberMark.color)
         return Text("\(settled)\(provisional)\(caret)")
     }
 

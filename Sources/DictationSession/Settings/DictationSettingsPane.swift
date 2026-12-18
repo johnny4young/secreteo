@@ -37,9 +37,9 @@ public struct DictationSettingsPane: View {
             if dictation.isEnabled {
                 SettingsEyebrow(Text("Model Memory"))
                 SettingsCard {
-                    SettingsRow(Text("Keep Model in Memory")) {
+                    SettingsRow(Text("Keep Model in Memory"), hidesTitleFromAccessibility: true) {
                         SettingsSegments(
-                            identifier: "settings-model-memory", label: Text("Model Memory"),
+                            identifier: "settings-model-memory", label: Text("Keep Model in Memory"),
                             selection: dictation.modelMemoryChoice,
                             options: [
                                 .init(value: .lightweight, title: Text("Lightweight"), suffix: "lightweight"),
@@ -94,9 +94,11 @@ public struct DictationPortavozImportRow: View {
 
     public var body: some View {
         if dictation.portavozImport != nil {
-            SettingsRow(Text("Import Settings from Portavoz…")) {
+            SettingsRow(Text("Import Settings from Portavoz…"), hidesTitleFromAccessibility: true) {
                 Button("Import") { showsPortavozImport = true }
                     .buttonStyle(SettingsLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
+                    .accessibilityLabel(L10n.text("Import Settings from Portavoz…"))
                     .accessibilityIdentifier("settings-portavoz-import")
             }
         }
@@ -157,18 +159,20 @@ struct DictationTextTab: View {
                         runDictionaryTransfer { await dictation.exportDictionary() }
                     }
                     .disabled(!dictation.hasExportableDictionary || isTransferringDictionary)
+                    .accessibilityLabel(L10n.text("Export Dictionary…"))
                     .accessibilityIdentifier("settings-dictation-dictionary-export")
                     Button("Import…") {
                         runDictionaryTransfer { await dictation.importDictionary() }
                     }
                     .disabled(isTransferringDictionary)
+                    .accessibilityLabel(L10n.text("Import Dictionary…"))
                     .accessibilityIdentifier("settings-dictation-dictionary-import")
                 }
             }
             if let dictionaryStatus {
                 Text(dictionaryStatus)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-dictation-dictionary-status")
             }
         }

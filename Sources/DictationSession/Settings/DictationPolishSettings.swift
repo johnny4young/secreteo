@@ -12,7 +12,7 @@ struct DictationPolishSettings: View {
 
     var body: some View {
         let capability = dictation.foundationModelsCapability
-        SettingsRow(Text("Polish With")) {
+        SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-polish-engine", label: Text("Polish With"),
                 selection: dictation.polishEngineBinding(capability: capability),
@@ -31,7 +31,7 @@ struct DictationPolishSettings: View {
         case .appleOnDevice:
             if case .unavailable(let reason) = capability {
                 Text(L10n.format("Apple Intelligence is unavailable: %@.", reason))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-unavailable")
             }
@@ -44,7 +44,7 @@ struct DictationPolishSettings: View {
         let model = dictation.polishOllamaModelBinding
         if let ollamaModels {
             if !ollamaModels.isEmpty || !model.wrappedValue.isEmpty {
-                SettingsRow(Text("Ollama Model")) {
+                SettingsRow(Text("Ollama Model"), hidesTitleFromAccessibility: true) {
                     Picker(selection: model) {
                         if model.wrappedValue.isEmpty {
                             Text("None").tag("")
@@ -68,14 +68,14 @@ struct DictationPolishSettings: View {
                 Text(L10n.format(
                     "Ollama has no models yet. Pull one with “ollama pull %@”.",
                     Self.recommendedOllamaModel()))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
                 checkAgain
             }
         } else if checkedOllama {
             Text("Ollama is not running on this Mac.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityIdentifier("settings-dictation-polish-ollama-missing")
             checkAgain
         } else {

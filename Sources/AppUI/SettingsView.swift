@@ -45,6 +45,7 @@ public struct SettingsView: View {
             }
         }
         .frame(width: SettingsMetrics.width)
+        .foregroundStyle(SecreteoDesign.text)
         .background(SecreteoDesign.windowBackground)
         .ignoresSafeArea()
         .onChange(of: height, initial: true) { heightChanged(height) }
@@ -113,9 +114,11 @@ public struct SettingsView: View {
                 .accessibilityIdentifier("settings-credit-silero")
             HStack(spacing: 18) {
                 Link(destination: AppModel.sourceCode) { Text("Source Code") }
+                    .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityIdentifier("settings-source-code")
                 Button("Third-Party Notices") { model.openNotices() }
                     .buttonStyle(.plain)
+                    .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityIdentifier("settings-open-notices")
             }
             .fontWeight(.semibold)

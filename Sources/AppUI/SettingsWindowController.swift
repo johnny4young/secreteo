@@ -36,6 +36,7 @@ public final class SettingsWindowController {
             created.styleMask = [.titled, .closable, .fullSizeContentView]
             created.titleVisibility = .hidden
             created.titlebarAppearsTransparent = true
+            created.backgroundColor = SecreteoPalette.window.nsColor
             created.setContentSize(NSSize(width: SettingsMetrics.width, height: 560))
             created.isReleasedWhenClosed = false
             created.center()

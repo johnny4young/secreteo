@@ -20,7 +20,7 @@ struct OnboardingProgress: View {
                     Circle().fill(SecreteoDesign.accent).frame(width: 8, height: 8)
                 } else {
                     // Hollow, so a step ahead differs from one done by more than colour.
-                    Circle().strokeBorder(SecreteoDesign.tertiaryText, lineWidth: 1.5).frame(width: 8, height: 8)
+                    Circle().strokeBorder(SecreteoDesign.secondaryText, lineWidth: 1.5).frame(width: 8, height: 8)
                 }
             }
             bracket(")")
@@ -33,7 +33,7 @@ struct OnboardingProgress: View {
     private func bracket(_ mark: String) -> some View {
         Text(verbatim: mark)
             .font(.secreteoSerif(24))
-            .foregroundStyle(SecreteoDesign.tertiaryText)
+            .foregroundStyle(SecreteoDesign.secondaryText)
             // The serif's parenthesis hangs below the marks it holds.
             .offset(y: -2)
     }
@@ -82,6 +82,7 @@ struct OnboardingButtonStyle: ButtonStyle {
         let isCompact: Bool
         let configuration: Configuration
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.colorSchemeContrast) private var contrast
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: 10)
@@ -91,17 +92,33 @@ struct OnboardingButtonStyle: ButtonStyle {
                 .padding(.horizontal, isCompact ? 14 : 18)
                 .padding(.vertical, isCompact ? 6 : 8)
                 .background(kind == .primary ? SecreteoDesign.accent : SecreteoDesign.card, in: shape)
-                .overlay { if kind == .secondary { shape.strokeBorder(SecreteoDesign.hairline.opacity(1.6)) } }
+                .overlay {
+                    if kind == .secondary {
+                        shape.strokeBorder(
+                            SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+                    }
+                }
                 .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
                 .contentShape(shape)
         }
     }
 }
 
+private struct OnboardingCardModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius)
+        content
+            .background(SecreteoDesign.card, in: shape)
+            .overlay { shape.strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast)) }
+    }
+}
+
 extension View {
     /// A white card on the paper window, with a hairline instead of a shadow.
     func onboardingCard(cornerRadius: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        return background(SecreteoDesign.card, in: shape).overlay { shape.strokeBorder(SecreteoDesign.hairline) }
+        modifier(OnboardingCardModifier(cornerRadius: cornerRadius))
     }
 }

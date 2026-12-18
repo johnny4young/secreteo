@@ -32,7 +32,7 @@ struct PortavozImportSheet: View {
                         : L10n.format("%d dictionary entries skipped at the limit.", skippedAtLimitCount)
                 )
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityIdentifier("settings-portavoz-import-skipped")
             }
             HStack {
