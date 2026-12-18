@@ -101,7 +101,9 @@ jobs:
       # build-cache.yml saves main's .build; SwiftPM rebuilds only what this checkout changed.
       # A stalled download gives up as a miss instead of spending the job's budget. A changed
       # Package.swift never restores: products of a removed target would still satisfy imports.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Hosted only: the cache embeds the workspace path, and the self-hosted download stalls.
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
         with:
