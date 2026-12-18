@@ -6,6 +6,8 @@ import Synchronization
 import Testing
 @testable import DictationSession
 
+/// Switching the engine writes the process-wide argument domain, so this runs with the suites that guard it.
+@Suite(.serialized, .exclusiveArgumentDomain)
 @MainActor
 struct Band5ReadinessAndRecoveryTests {
     private enum StubError: Error { case failed }
