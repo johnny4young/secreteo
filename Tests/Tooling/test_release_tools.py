@@ -335,8 +335,7 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_site_workflow_syncs_dmg_size_from_release_metadata(self):
         text = self.workflow("pages.yml")
-        self.assertIn("node scripts/update_site_dmg_size.mjs --appcast", text)
-        self.assertIn("node scripts/update_site_dmg_size.mjs --check", text)
+        self.assertIn('node scripts/update_site_dmg_size.mjs "$appcast"', text)
 
     def test_every_published_release_is_verified_where_users_get_it(self):
         text = self.workflow("update-cask.yml")

@@ -44,15 +44,8 @@ jobs:
           fi
           appcast="$(mktemp)"
           trap 'rm -f "$appcast"' EXIT
-          status="$(curl -sSL --retry 5 -o "$appcast" -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml")"
-          if [ "$status" = "200" ]; then
-            node scripts/update_site_dmg_size.mjs --appcast "$appcast"
-          elif [ "$status" = "404" ]; then
-            node scripts/update_site_dmg_size.mjs --check
-          else
-            echo "::error::Failed to fetch latest appcast.xml (HTTP $status)"
-            exit 1
-          fi
+          curl -fsSL --retry 5 -o "$appcast" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
+          node scripts/update_site_dmg_size.mjs "$appcast"
           # Until the owner creates the project, main stays green; half a setup is an error.
           if [ -z "$CLOUDFLARE_API_TOKEN" ] && [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::The site secrets are not set yet, so nothing deployed."
