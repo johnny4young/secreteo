@@ -15,6 +15,8 @@ build/
 dist/
 node_modules/
 xcuserdata/
+# Pages generates the feed on deploy.
+/site/rss.xml
 
 # Local agent, planning and ticket state.
 /.agents/

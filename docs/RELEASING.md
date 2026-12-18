@@ -47,7 +47,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    - Title `Secreteo <version>`, as in `Secreteo 1.4.0`, `Secreteo 1.3.0` and `Secreteo 1.2.1`.
    - Notes are the CHANGELOG section verbatim: the emoji bullets, with no heading or closing line.
    - Assets `Secreteo-<version>.dmg`, `Secreteo-<version>.dmg.sha256` and `appcast.xml`.
-   - It then starts `update-cask.yml` with `-f tag=v<version>`, and dispatches `pages.yml` on `main` so the live site refreshes its `.dmg` download size from the latest `appcast.xml`.
+   - It then starts `update-cask.yml` with `-f tag=v<version>`, and dispatches `pages.yml` on `main` so the live site refreshes its `.dmg` download size from the latest `appcast.xml` and its `rss.xml` from `CHANGELOG.md`.
 9. **Verify it is live.**
    - `gh run list --workflow update-cask.yml --limit 1` is green in both jobs: `update-cask` moved the tap, and `verify` passed `scripts/verify-published-release.sh` (live feed, tap version and sha256, Homebrew install under Gatekeeper, Sparkle update from the previous release).
    - `gh release view v<version> --json name,assets` shows the title and the three assets, and `gh release list --limit 1 --json tagName,isLatest` shows the tag with `isLatest: true`.
@@ -113,6 +113,7 @@ Each set lives in its own Environment, so a job can read only what it needs.
 | `release` | `SPARKLE_EDDSA_PRIVATE_KEY` | Appcast signature |
 | `homebrew` | `TAP_DEPLOY_KEY` | Homebrew tap |
 | `site` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Site, in `pages.yml` |
+| repository variable | `PUBLIC_TURNSTILE_SITE_KEY` | Public Turnstile key; while it is unset the site hides the release-updates form |
 
 `release` requires the owner's approval and accepts only `v*` tags. `homebrew` accepts `v*` tags and `main`, and `site` accepts only `main`. A ruleset limits creating `v*` tags to the owner.
 
