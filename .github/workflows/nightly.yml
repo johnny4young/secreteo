@@ -1,8 +1,6 @@
 name: Nightly
 
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       ui_only:

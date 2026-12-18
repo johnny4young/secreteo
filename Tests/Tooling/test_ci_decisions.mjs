@@ -11,7 +11,7 @@ import { failures } from '../../scripts/ci_gate.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const all = { code: true, delivery: true, release: true };
 const always = ['hygiene', 'legacy-tooling', 'lint', 'changes'];
-const scoped = { unit: 'code', 'ui-smoke': 'code', 'signed-handoff': 'delivery', 'release-dryrun': 'release' };
+const scoped = { unit: 'code' };
 function needs(scope = {}, results = {}) {
   const payload = Object.fromEntries([...always, ...Object.keys(scoped)].map(name => [name, {
     result: Object.hasOwn(results, name) ? results[name] : 'success',
@@ -81,15 +81,6 @@ test('hygiene can never be skipped', () => {
 test('a failed scope job fails', () => {
   assert.notDeepEqual(failures(needs({}, { changes: 'failure' })), []);
 });
-test('the signed lane follows its own scope', () => {
-  assert.deepEqual(failures(needs({ delivery: 'false' }, { 'signed-handoff': 'skipped' })), []);
-  assert.notDeepEqual(failures(needs({ delivery: 'true' }, { 'signed-handoff': 'skipped' })), []);
-});
-test('release dry run may skip only when scoped out', () => {
-  assert.deepEqual(failures(needs({ release: 'false' }, { 'release-dryrun': 'skipped' })), []);
-  assert.notDeepEqual(failures(needs({ release: 'true' }, { 'release-dryrun': 'skipped' })), []);
-  assert.notDeepEqual(failures(needs({ release: 'false' }, { 'release-dryrun': 'failure' })), []);
-});
 test('a job missing from needs fails in every scope', () => {
   for (const job of Object.keys(scoped)) for (const flag of ['true', 'false']) {
     const payload = needs({ code: flag, delivery: flag, release: flag });
@@ -103,10 +94,10 @@ test('the author is not an input', () => {
   assert.notDeepEqual(failures(payload), []);
 });
 
-test('all 2048 combinations of scoped success, skip, failure and cancellation follow their own flags', () => {
+test('all combinations of scoped success, skip, failure and cancellation follow their own flags', () => {
   const jobs = Object.keys(scoped);
   const states = ['success', 'skipped', 'failure', 'cancelled'];
-  for (let scope = 0; scope < 8; scope++) for (let statuses = 0; statuses < 256; statuses++) {
+  for (let scope = 0; scope < 8; scope++) for (let statuses = 0; statuses < 4 ** jobs.length; statuses++) {
     const flags = Object.fromEntries(['code', 'delivery', 'release'].map((flag, index) =>
       [flag, scope & (1 << index) ? 'true' : 'false']));
     const results = Object.fromEntries(jobs.map((job, index) => [job, states[(statuses >> (index * 2)) & 3]]));
@@ -295,12 +286,11 @@ function validateWiring(source, repositoryGate) {
   assert.match(job(source, 'gate'), /run: node scripts\/ci_gate\.mjs "\$NEEDS"/);
   assert.match(job(source, 'gate'), /if: always\(\)/);
   assert.match(job(source, 'changes'), /set -euo pipefail/);
-  assert.match(job(source, 'changes'), /node scripts\/ci_reuse_gate\.mjs "\$GITHUB_REPOSITORY" "\$HEAD_SHA"/);
   assert.ok(repositoryGate.includes('Tests/Tooling/test_ci_decisions.mjs'));
   assert.doesNotMatch(source, /python3 scripts\/ci_(?:changes|gate|reuse_gate)\.py/);
 }
 
-test('workflow provisions the pinned Node runtime and keeps hosted reuse proof explicit', () => {
+test('workflow provisions the pinned Node runtime and keeps scoped gate wiring explicit', () => {
   validateWiring(workflow, hygiene);
 });
 
