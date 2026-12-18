@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎙️ **Fewer dropped words at dictation boundaries**: updated the Parakeet speech runtime (`FluidAudio 0.18.7`) to repair utterances cut off at audio ends, stray punctuation boundaries, and partially recovered seam gaps.
 - 🖥️ **Installs on macOS 15 (Sequoia) and later**: Apple Speech, Apple Intelligence, and on-device translation still need macOS 26, and Secreteo says so in Settings instead of offering them.
 - 🪟 **Solid capsule**: Settings › Dictation › Capsule Appearance makes the dictation capsule, its cards and Rewrite Selection solid instead of glass. Increase Contrast now does too, as Reduce Transparency already did.
 - ♿ **Clearer Light Mode contrast, keyboard focus, and VoiceOver in Settings**: raised light-mode and Increased Contrast legibility across Settings, History, Vocabulary, model pickers, and Onboarding; added visible focus rings, `Tab` escape from prompt editors, and `Escape` dismissal for search and popovers; and fixed VoiceOver labels, values, and row descriptions so every control announces clearly.

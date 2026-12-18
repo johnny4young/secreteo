@@ -102,3 +102,34 @@ Upstream sliding-window seam and interior-pause fixes (`#1111`, `#1128`, `#1164`
 ### Verdict (0.18.5)
 
 Pass. Every threshold holds, speed and Ultra's word error rate improve, and the differing clips remove sliding-window seam punctuation and duplicated boundary words. Synthetic voices are not real speech.
+
+## Move from 0.18.5 to 0.18.7
+
+### Question
+
+Does FluidAudio 0.18.7 with no traits pass the same thresholds against 0.18.5 for dictation? (`0.18.6` was skipped because `0.18.7` fixes Cohere 2.0 Neural Engine exports and memory growth, repairs Parakeet seam gaps `#1256`, and hardens download path validation `#1259`.)
+
+### Method
+
+Same `spikes/fluidaudio-pair/run.py` harness and 26 English and Spanish synthetic clips in Release on an M4 Max, alternating `0.18.5` (`baseline`) and `0.18.7` (`candidate`) against one verified scratch store: 1 warm-up + 4 scored unpaced rounds per model, 3 alternating paced rounds on `en-a` and `es-a` per model, and Silero over all 26 clips plus silence.
+
+### Result
+
+| Check | v3 | Ultra |
+|---|---|---|
+| Failures, in 11 runs (166 clip evaluations) per model and build | 0 and 0 | 0 and 0 |
+| Rejected buffers | 0 and 0 | 0 and 0 |
+| Word error rate, 0.18.5 and 0.18.7 | 12.73% and 12.73% (+0.00 pp) | 14.09% and 14.09% (+0.00 pp) |
+| Clips with different final text (of 26) | 0 | 0 |
+| Full stream of partials, finals and times, scored rounds 2–5 | Identical, 104 of 104 clips | Identical, 104 of 104 clips |
+| Speed ratio (`0.18.7 / 0.18.5`, median of 4 scored rounds) | 1.067 (`7.71 s` vs. `7.23 s`) | 0.991 (`7.21 s` vs. `7.28 s`) |
+| First text median, 0.18.5 and 0.18.7 (all 36 paced clips) | 1.438 s and 1.425 s (-14 ms) | 1.428 s and 1.439 s (+11 ms) |
+| First text median, 0.18.5 and 0.18.7 (paced rounds 2–3) | 1.442 s and 1.433 s (-9 ms) | 1.431 s and 1.456 s (+25 ms) |
+| Median peak `ru_maxrss`, 0.18.5 and 0.18.7 | 101.2 MiB and 105.4 MiB (`1.042x`) | 100.8 MiB and 102.8 MiB (`1.020x`) |
+| Silero | Identical on all 26 clips, silence stays silent (`0/4`) | |
+
+### Verdict (0.18.7)
+
+Pass. Every threshold holds, and the full stream of partials, finals and timings is identical across all 104 scored clip evaluations per model. Synthetic voices are not real speech.
+
+Cohere Transcribe 2.0 (`f16`) and 2.0 Nano (`q8`) were also evaluated offline against Parakeet Ultra on the bilingual ES/EN benchmark corpus before deciding scope: Parakeet Ultra remains the better dictation engine for Secreteo (lower average human WER, stronger Spanish-accented English, 3.5× lower short-clip latency, and live capsule streaming under [D34](../DECISIONS.md#d34-dictation-previews-live-and-settles-bounded-turns-with-an-in-memory-batch-pass)), while Cohere 2.0 Nano (`auto`) drifted to Portuguese on one Colombian Spanish clip ([D33](../DECISIONS.md#d33-dictation-stays-in-spanish-and-english-auto-included)). Cohere integration is therefore not part of this move.

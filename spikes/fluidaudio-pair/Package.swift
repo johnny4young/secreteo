@@ -4,10 +4,10 @@ import PackageDescription
 let candidate = ProcessInfo.processInfo.environment["BENCH_FLUID"] == "candidate"
 let fluid: Package.Dependency = .package(
     url: "https://github.com/FluidInference/FluidAudio.git",
-    exact: candidate ? "0.18.5" : "0.18.2",
+    exact: candidate ? "0.18.7" : "0.18.5",
     traits: []
 )
-let package = Package(name: "bench", platforms: [.macOS(.v26)],
+let package = Package(name: "bench", platforms: [.macOS(.v15)],
   dependencies: [fluid, .package(url: "https://github.com/johnny4young/local-model-store.git", exact: "0.1.3")],
   targets: [
     .target(name: "SpeechCore"),
