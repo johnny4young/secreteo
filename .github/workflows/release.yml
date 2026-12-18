@@ -159,5 +159,6 @@ jobs:
                 --title "Secreteo $version" --notes-file artifact/notes.md "${files[@]}" ;;
             *) echo "::error::$GITHUB_REF_NAME is already published"; exit 1 ;;
           esac
-          # A release published with this token raises no event, so the cask is asked for by name.
+          # A release published with this token raises no event, so the cask and site are asked for by name.
           gh workflow run update-cask.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f tag="$GITHUB_REF_NAME"
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
