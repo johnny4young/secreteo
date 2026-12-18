@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
+      - "scripts/generate-rss.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -27,6 +29,29 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
           package-manager-cache: false
+      - name: Generate RSS feed
+        run: node scripts/generate-rss.mjs
+      - name: Inject Turnstile site key
+        env:
+          PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const key = (process.env.PUBLIC_TURNSTILE_SITE_KEY || "")
+              .trim()
+              .replaceAll("&", "&amp;")
+              .replaceAll("\"", "&quot;")
+              .replaceAll("<", "&lt;")
+              .replaceAll(">", "&gt;");
+            for (const file of ["site/index.html", "site/es/index.html"]) {
+              const html = fs.readFileSync(file, "utf8");
+              if (!html.includes("__TURNSTILE_SITE_KEY__")) {
+                console.error(`Missing __TURNSTILE_SITE_KEY__ placeholder in ${file}`);
+                process.exit(1);
+              }
+              fs.writeFileSync(file, html.replaceAll("__TURNSTILE_SITE_KEY__", key));
+            }
+          '
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
