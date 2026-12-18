@@ -164,22 +164,21 @@ const workflow=readFileSync(new URL('../../.github/workflows/ci.yml',import.meta
 const changes=workflow.slice(workflow.indexOf('  changes:\n'),workflow.indexOf('\n  unit:\n'));
 const script=changes.slice(changes.indexOf('        run: |\n')+'        run: |\n'.length)
   .split('\n').map(line=>line.slice(10)).join('\n');
-for(const [mode,event,reuses] of [['valid','push',true],['error','push',false],['json','push',false],['utf8','push',false],['valid','pull_request',false]]) {
-  test(`the actual scope pipeline ${reuses?'reuses':'runs everything'} for ${event}/${mode}`,t=>{
+for(const [event,skips] of [['push',true],['pull_request',false],['workflow_dispatch',false]]) {
+  test(`the actual scope pipeline ${skips?'skips macOS':'runs unit'} for ${event}`,t=>{
     const {root,env,marker}=cliFixture(t),outputs=join(root,'outputs');
     mkdirSync(join(root,'scripts'));
     for(const name of ['ci_reuse_gate.mjs','ci_changes.mjs']) copyFileSync(join(ROOT,'scripts',name),join(root,'scripts',name));
-    // The empty diff avoids Git and must select every job unless the proof succeeds.
-    const result=spawnSync('/bin/bash',['-e','-c',script],{cwd:root,env:{...env,PROOF_MODE:mode,
+    const result=spawnSync('/bin/bash',['-e','-c',script],{cwd:root,env:{...env,PROOF_MODE:'valid',
       EVENT_NAME:event,BASE_SHA:'',HEAD_SHA:MERGED,GITHUB_REPOSITORY:REPO,GITHUB_OUTPUT:outputs},encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
-    assert.equal(readFileSync(outputs,'utf8'),['code','delivery','release'].map(name=>`${name}=${!reuses}\n`).join(''));
-    assert.equal(existsSync(marker),event==='push');
+    assert.equal(readFileSync(outputs,'utf8'),['code','delivery','release'].map(name=>`${name}=${!skips}\n`).join(''));
+    assert.equal(existsSync(marker),false);
   });
 }
 
-test('workflow keeps proof conditional on push and in canonical hygiene',()=>{
-  assert.match(changes,/if \[ "\$EVENT_NAME" = push \]; then\n\s+run_jobs=true\n\s+if node scripts\/ci_reuse_gate\.mjs "\$GITHUB_REPOSITORY" "\$HEAD_SHA"; then/);
+test('workflow skips macOS jobs on push and keeps test_ci_reuse in canonical hygiene',()=>{
+  assert.match(changes,/if \[ "\$EVENT_NAME" = push \]; then\n\s+printf 'code=false\\ndelivery=false\\nrelease=false\\n'/);
   const hygiene=readFileSync(new URL('../../scripts/check-repository-hygiene.sh',import.meta.url),'utf8');
   assert.ok(hygiene.includes('Tests/Tooling/test_ci_reuse.mjs'));
 });
@@ -193,17 +192,6 @@ test('a tree hash with a trailing newline is not a valid Git tree',()=>{
   const w=world();
   for(const sha of [MERGED,HEAD])w.responses[`repos/${REPO}/git/commits/${sha}`].tree.sha=TREE+'\n';
   assert.equal(proof(w.api,REPO,MERGED),null);
-});
-
-test('an unproved push runs every job even when its diff would be docs-only',t=>{
-  const {root,env}=cliFixture(t),outputs=join(root,'outputs');
-  mkdirSync(join(root,'scripts'));
-  for(const name of ['ci_reuse_gate.mjs','ci_changes.mjs'])copyFileSync(join(ROOT,'scripts',name),join(root,'scripts',name));
-  writeFileSync(join(root,'git'),'#!/bin/sh\nprintf "README.md\\n"\n',{mode:0o755});
-  const result=spawnSync('/bin/bash',['-e','-c',script],{cwd:root,env:{...env,PROOF_MODE:'error',
-    EVENT_NAME:'push',BASE_SHA:'d'.repeat(40),HEAD_SHA:MERGED,GITHUB_REPOSITORY:REPO,GITHUB_OUTPUT:outputs},encoding:'utf8'});
-  assert.equal(result.status,0,result.stderr);
-  assert.equal(readFileSync(outputs,'utf8'),'code=true\ndelivery=true\nrelease=true\n');
 });
 
 test('a slow API exhausts the proof budget and runs everything', () => {
