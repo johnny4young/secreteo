@@ -51,7 +51,7 @@ struct DictationReadinessHeader: View {
         .frame(minHeight: 74)
         .background(SecreteoDesign.card, in: shape)
         .overlay(
-            shape.strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1)
+            shape.strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast))
                 .allowsHitTesting(false))
         if hasStatus {
             SettingsCard { status }

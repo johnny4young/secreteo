@@ -51,7 +51,7 @@ struct DictationStatsPanel: View {
         .background {
             RoundedRectangle(cornerRadius: 20)
                 .fill(SecreteoDesign.card)
-                .strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1)
+                .strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dictation-stats")

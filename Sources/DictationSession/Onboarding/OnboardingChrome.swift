@@ -94,7 +94,8 @@ struct OnboardingButtonStyle: ButtonStyle {
                 .background(kind == .primary ? SecreteoDesign.accent : SecreteoDesign.card, in: shape)
                 .overlay {
                     if kind == .secondary {
-                        shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: contrast == .increased ? 1.5 : 1)
+                        shape.strokeBorder(
+                            SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
                     }
                 }
                 .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
@@ -111,7 +112,7 @@ private struct OnboardingCardModifier: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         content
             .background(SecreteoDesign.card, in: shape)
-            .overlay { shape.strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1) }
+            .overlay { shape.strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast)) }
     }
 }
 

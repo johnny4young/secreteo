@@ -166,7 +166,7 @@ struct AccessibilityGrantGuideView: View {
         .background(SecreteoDesign.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(SecreteoDesign.controlBorder, lineWidth: contrast == .increased ? 1.5 : 1)
+                .strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
         }
         .padding(1)
         .accessibilityElement(children: .contain)

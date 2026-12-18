@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import DictationSession
@@ -186,6 +187,12 @@ struct SecreteoDesignTests {
     func increasedContrastBordersMeetComponentContrast(_ spec: (String, UInt32, Double, UInt32)) {
         let blended = Self.blend(spec.1, over: spec.3, alpha: spec.2)
         #expect(Self.contrast(blended, spec.3) >= 3.0, "\(spec.0)")
+    }
+
+    @Test
+    func bordersThickenUnderIncreasedContrast() {
+        #expect(SecreteoDesign.borderWidth(.standard) == 1)
+        #expect(SecreteoDesign.borderWidth(.increased) == 1.5)
     }
 
     @Test

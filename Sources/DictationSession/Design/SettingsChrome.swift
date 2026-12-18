@@ -81,7 +81,7 @@ public struct SettingsTabBar: View {
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(
                         selected ? SecreteoDesign.selectedBorder : .clear,
-                        lineWidth: contrast == .increased ? 1.5 : 1)
+                        lineWidth: SecreteoDesign.borderWidth(contrast))
                     .allowsHitTesting(false))
             .contentShape(Rectangle())
         }
@@ -139,7 +139,7 @@ public struct SettingsCard<Content: View>: View {
         // A border that took clicks would cover the controls under it.
         .overlay(
             RoundedRectangle(cornerRadius: SettingsMetrics.cardRadius)
-                .strokeBorder(SecreteoDesign.hairline, lineWidth: contrast == .increased ? 1.5 : 1)
+                .strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast))
                 .allowsHitTesting(false))
         .toggleStyle(.switch)
         .controlSize(.small)
@@ -320,7 +320,7 @@ struct SettingsSegments<Value: Hashable>: View {
                             RoundedRectangle(cornerRadius: 6)
                                 .strokeBorder(
                                     selected ? SecreteoDesign.selectedBorder : .clear,
-                                    lineWidth: contrast == .increased ? 1.5 : 1)
+                                    lineWidth: SecreteoDesign.borderWidth(contrast))
                                 .allowsHitTesting(false))
                         .contentShape(Rectangle())
                 }
@@ -334,7 +334,7 @@ struct SettingsSegments<Value: Hashable>: View {
         .background(SecreteoDesign.control, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(SecreteoDesign.controlBorder, lineWidth: contrast == .increased ? 1.5 : 1)
+                .strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
                 .allowsHitTesting(false))
         .modifier(SettingsArrowKeys(radius: 8) {
             selection = SettingsArrowKeys.neighbor(of: selection, in: options.map(\.value), by: $0)

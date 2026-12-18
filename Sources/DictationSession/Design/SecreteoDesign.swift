@@ -198,6 +198,11 @@ public enum SecreteoDesign {
     public static let accentWash = SecreteoPalette.accent.color(alpha: 0.12, highContrastAlpha: 0.20)
     public static let notSentBorder = SecreteoPalette.notSent.color(alpha: 0.5, highContrastAlpha: 0.9)
     public static let onAccent = SecreteoPalette.onAccent.color
+
+    /// The width of a hairline or control border, heavier under Increase Contrast.
+    public static func borderWidth(_ contrast: ColorSchemeContrast) -> CGFloat {
+        contrast == .increased ? 1.5 : 1
+    }
 }
 
 /// Instrument Serif for titles, numerals and provisional words; New York when the font did not register.

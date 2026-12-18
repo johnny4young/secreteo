@@ -139,7 +139,7 @@ struct DictationIndicatorChoice: View {
                 .overlay(
                     outerShape.strokeBorder(
                         selected ? SecreteoDesign.accent : SecreteoDesign.hairline,
-                        lineWidth: selected ? 2 : (contrast == .increased ? 1.5 : 1))
+                        lineWidth: selected ? 2 : SecreteoDesign.borderWidth(contrast))
                         .allowsHitTesting(false))
                 .contentShape(Rectangle())
         }

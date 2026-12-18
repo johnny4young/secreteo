@@ -165,7 +165,7 @@ public struct DictationHistoryView: View {
         .frame(width: 230, height: 30)
         .background(SecreteoDesign.field, in: shape)
         .overlay(
-            shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: contrast == .increased ? 1.5 : 1)
+            shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
                 .allowsHitTesting(false))
         .overlay {
             if searchIsFocused {
