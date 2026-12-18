@@ -41,7 +41,7 @@ if (stage && pause && !still) {
   }).observe(stage);
 }
 
-// Release updates: hidden until Pages injects a Turnstile key, which loads only once someone uses the form.
+// Release updates: hidden until Pages injects a Turnstile key, which loads only once someone types an address.
 const form = document.querySelector('[data-subscribe-form]');
 const siteKey = form?.dataset.turnstileSiteKey ?? '';
 if (form && /^[\w-]+$/.test(siteKey) && siteKey !== '__TURNSTILE_SITE_KEY__') {
@@ -68,7 +68,7 @@ if (form && /^[\w-]+$/.test(siteKey) && siteKey !== '__TURNSTILE_SITE_KEY__') {
   }).catch(error => { loading = null; throw error; });
 
   form.closest('[data-updates]').hidden = false;
-  form.addEventListener('focusin', () => load().catch(() => {}), { once: true });
+  form.elements.email.addEventListener('input', () => load().catch(() => {}), { once: true });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (button.disabled) return;
@@ -84,7 +84,8 @@ if (form && /^[\w-]+$/.test(siteKey) && siteKey !== '__TURNSTILE_SITE_KEY__') {
           crossPromo: form.elements.crossPromo.checked, source: 'site', turnstileToken: token,
         }),
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // 409 reads as success so the form never says whether an address is already subscribed.
+      if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
       form.reset();
       say('ok');
     } catch {

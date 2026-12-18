@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
       - "scripts/generate-rss.mjs"
       - "scripts/update_site_dmg_size.mjs"
       - ".github/workflows/pages.yml"
@@ -29,8 +30,6 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
           package-manager-cache: false
-      - name: Generate RSS feed
-        run: node scripts/generate-rss.mjs
       - name: Inject Turnstile site key
         env:
           KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
@@ -59,6 +58,7 @@ jobs:
           trap 'rm -f "$appcast"' EXIT
           curl -fsSL --retry 5 -o "$appcast" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
           node scripts/update_site_dmg_size.mjs "$appcast"
+          node scripts/generate-rss.mjs "$appcast"
           # Until the owner creates the project, main stays green; half a setup is an error.
           if [ -z "$CLOUDFLARE_API_TOKEN" ] && [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::The site secrets are not set yet, so nothing deployed."

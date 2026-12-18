@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Usage: generate-rss.mjs [CHANGELOG.md] [site/rss.xml]
-// Writes one RSS item per released CHANGELOG section; Pages runs it on deploy, so the feed is never committed.
+// Usage: generate-rss.mjs <appcast.xml> [CHANGELOG.md] [site/rss.xml]
+// Writes one RSS item per CHANGELOG section the appcast has released; Pages runs it on deploy, so the feed is never committed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareVersions, newestRelease } from './update_site_dmg_size.mjs';
 
 const REPO = 'https://github.com/johnny4young/secreteo';
 
@@ -25,24 +26,32 @@ const inlineHtml = text => {
   return html + escapeXml(text.slice(last));
 };
 
+// Fails loudly on anything the release gate would accept but the feed would drop.
 export function parseChangelog(markdown) {
   const releases = [];
   let current = null;
   for (const line of markdown.split(/\r?\n/)) {
-    const heading = /^## (\d+\.\d+\.\d+)\s*$/.exec(line);
-    if (heading || line.startsWith('## ')) {
-      current = heading ? { version: heading[1], bullets: [] } : null;
+    if (line.startsWith('## ')) {
+      const version = /^## (\d+\.\d+\.\d+)$/.exec(line.trimEnd())?.[1];
+      if (!version && line.trim() !== '## Unreleased') throw new Error(`unexpected changelog heading: ${line}`);
+      current = version ? { version, bullets: [] } : null;
       if (current) releases.push(current);
-    } else if (current && line.startsWith('- ')) {
+    } else if (current && line.trim()) {
+      if (!line.startsWith('- ')) throw new Error(`${current.version} has a line that is not a "- " entry: ${line}`);
       current.bullets.push(line.slice(2).trim());
     }
   }
-  return releases.filter(release => release.bullets.length > 0);
+  const empty = releases.find(release => release.bullets.length === 0);
+  if (empty) throw new Error(`${empty.version} has no entries`);
+  return releases;
 }
 
-export function buildRss(markdown) {
-  const releases = parseChangelog(markdown);
-  if (releases.length === 0) throw new Error('the changelog has no released section with entries');
+export function buildRss(markdown, appcast) {
+  const latest = newestRelease(appcast)?.version;
+  if (!latest) throw new Error('the appcast has no released version');
+  const releases = parseChangelog(markdown)
+    .filter(({ version }) => compareVersions(version.split('.').map(Number), latest) <= 0);
+  if (releases[0]?.version !== latest.join('.')) throw new Error(`the changelog has no section for ${latest.join('.')}`);
   const items = releases.map(({ version, bullets }) => {
     const link = `${REPO}/releases/tag/v${version}`;
     const description = `<ul>${bullets.map(bullet => `<li>${inlineHtml(bullet)}</li>`).join('')}</ul>`;
@@ -73,9 +82,10 @@ export function buildRss(markdown) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL('..', import.meta.url));
-  const [input = join(root, 'CHANGELOG.md'), output = join(root, 'site', 'rss.xml')] = process.argv.slice(2);
+  const [appcast, input = join(root, 'CHANGELOG.md'), output = join(root, 'site', 'rss.xml')] = process.argv.slice(2);
   try {
-    writeFileSync(output, buildRss(readFileSync(input, 'utf8')));
+    if (!appcast) throw new Error('Usage: generate-rss.mjs <appcast.xml> [CHANGELOG.md] [site/rss.xml]');
+    writeFileSync(output, buildRss(readFileSync(input, 'utf8'), readFileSync(appcast, 'utf8')));
     console.log(`RSS feed: ${output}`);
   } catch (error) {
     console.error(`error: ${error.message}`);
