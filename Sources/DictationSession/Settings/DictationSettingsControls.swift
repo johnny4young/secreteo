@@ -1,6 +1,7 @@
 import AppKit
 import DictationKit
 import Foundation
+import LiveSpeech
 import MicCapture
 import SwiftUI
 
@@ -45,11 +46,7 @@ struct DictationSettingsControls: View {
                 SettingsSegments(
                     identifier: "settings-dictation-engine", label: Text("Speech Engine"),
                     selection: dictation.speechEngineBinding,
-                    options: [
-                        .init(value: LiveSpeechSelection.parakeet, title: Text("Parakeet"), suffix: "parakeet"),
-                        .init(value: .parakeetUltra, title: Text("Parakeet Ultra"), suffix: "ultra"),
-                        .init(value: .appleSpeech, title: Text("Apple Speech"), suffix: "apple")
-                    ])
+                    options: LiveSpeechSelection.selectable().map(speechEngineOption))
             }
             .task(id: dictation.speechEngine) { await dictation.refreshUltra() }
             if dictation.speechEngine == .parakeetUltra, dictation.environment.models != nil {
@@ -147,6 +144,12 @@ struct DictationSettingsControls: View {
     }
 
     @ViewBuilder private var appleSpeechAssetRows: some View {
+        if dictation.appleSpeechAssets.isUnavailable {
+            Text("Apple Speech is unavailable on this Mac.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings-dictation-apple-speech-unavailable")
+        }
         if let preparing = dictation.appleSpeechAssets.preparingLanguage {
             HStack(spacing: 8) {
                 Text(appleSpeechPreparingTitle(for: preparing))
@@ -175,6 +178,14 @@ struct DictationSettingsControls: View {
             Text(appleSpeechFailedTitle(for: failed))
                 .foregroundStyle(SecreteoDesign.notSent)
                 .accessibilityIdentifier("settings-dictation-apple-speech-failed")
+        }
+    }
+
+    private func speechEngineOption(_ engine: LiveSpeechSelection) -> SettingsSegments<LiveSpeechSelection>.Option {
+        switch engine {
+        case .parakeet: .init(value: engine, title: Text("Parakeet"), suffix: "parakeet")
+        case .parakeetUltra: .init(value: engine, title: Text("Parakeet Ultra"), suffix: "ultra")
+        case .appleSpeech: .init(value: engine, title: Text("Apple Speech"), suffix: "apple")
         }
     }
 

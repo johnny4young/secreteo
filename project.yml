@@ -4,7 +4,7 @@ name: Secreteo
 options:
   bundleIdPrefix: com.johnny4young
   deploymentTarget:
-    macOS: "26.0"
+    macOS: "15.0"
   createIntermediateGroups: true
   groupSortPosition: top
   developmentLanguage: en
@@ -92,7 +92,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
-        LSMinimumSystemVersion: "26.0"
+        LSMinimumSystemVersion: "15.0"
         LSUIElement: true
         NSMicrophoneUsageDescription: Secreteo uses the microphone only while you dictate.
         DictationOwnershipProtocol: 1

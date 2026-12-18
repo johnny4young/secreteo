@@ -29,7 +29,7 @@ GOOD_INFO = {
     "CFBundleIdentifier": verify_release.BUNDLE_ID,
     "CFBundleShortVersionString": VERSION,
     "CFBundleVersion": VERSION,
-    "LSMinimumSystemVersion": "26.0",
+    "LSMinimumSystemVersion": "15.0",
     "LSUIElement": True,
     "SUFeedURL": verify_release.FEED,
     "SUEnableAutomaticChecks": True,
@@ -49,7 +49,7 @@ PREFIX = "https://example.test/download/v1.2.3/"
 DMG = "Secreteo-1.2.3.dmg"
 
 
-def feed(short=VERSION, build=VERSION, minimum="26.0", hardware="arm64", notes="<p>Notes</p>",
+def feed(short=VERSION, build=VERSION, minimum="15.0", hardware="arm64", notes="<p>Notes</p>",
          url=PREFIX + DMG, length="42", signature="c2ln"):
     enclosure = f'<enclosure url="{url}" length="{length}" sparkle:edSignature="{signature}"/>' if url else ""
     return f"""<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
@@ -71,7 +71,7 @@ class InfoTests(unittest.TestCase):
 
     def test_each_wrong_value_fails(self):
         wrong = {"CFBundleIdentifier": "com.johnny4young.secreteo.dev", "CFBundleShortVersionString": "1.2.2",
-                 "CFBundleVersion": "1", "LSMinimumSystemVersion": "15.0", "LSUIElement": False,
+                 "CFBundleVersion": "1", "LSMinimumSystemVersion": "14.0", "LSUIElement": False,
                  "SUFeedURL": "http://example.test/appcast.xml", "SUEnableAutomaticChecks": False,
                  "CFBundleIconName": None, "SecreteoGlobalDictation": "NO", "DictationOwnershipProtocol": None,
                  "ATSApplicationFontsPath": None}
@@ -181,7 +181,7 @@ class AppcastTests(unittest.TestCase):
         self.assertEqual(feed_problems(two), [])
 
     def test_each_wrong_value_fails(self):
-        cases = {"short": {"short": "1.2.2"}, "build": {"build": "7"}, "os": {"minimum": "15.0"},
+        cases = {"short": {"short": "1.2.2"}, "build": {"build": "7"}, "os": {"minimum": "14.0"},
                  "intel": {"hardware": ""}, "notes": {"notes": ""}, "floating": {"url": "https://example.test/latest/x.dmg"},
                  "no enclosure": {"url": ""}, "length": {"length": "41"}, "unsigned": {"signature": ""}}
         for name, values in cases.items():

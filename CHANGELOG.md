@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🖥️ **Installs on macOS 15 (Sequoia) and later**: Apple Speech, Apple Intelligence, and on-device translation still need macOS 26, and Secreteo says so in Settings instead of offering them.
 - ♿ **Clearer Light Mode contrast, keyboard focus, and VoiceOver in Settings**: raised light-mode and Increased Contrast legibility across Settings, History, Vocabulary, model pickers, and Onboarding; added visible focus rings, `Tab` escape from prompt editors, and `Escape` dismissal for search and popovers; and fixed VoiceOver labels, values, and row descriptions so every control announces clearly.
 
 ## 1.5.0

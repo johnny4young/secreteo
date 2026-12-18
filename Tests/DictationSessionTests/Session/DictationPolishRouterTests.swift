@@ -117,6 +117,28 @@ final class DictationPolishRouterTests: XCTestCase {
         XCTAssertNil(DictationPolishEngine.ollamaModel(in: defaults))
     }
 
+    func testMacOSVersionUnavailabilityReasonLocalizesAndDefaultsToOllama() async throws {
+        let reason = FoundationModelsCapability.localized(FoundationModelsAvailability.macOSVersionRequiredReason)
+        XCTAssertFalse(reason.isEmpty)
+
+        let suite = ScratchDefaults("polish-macos15")
+        defer { suite.remove() }
+        let capability = FoundationModelsCapability.unavailable(reason)
+        XCTAssertEqual(DictationPolishEngine.current(in: suite.defaults, capability: capability), .ollama)
+
+        let box = EngineSelectionBox(.appleOnDevice)
+        let router = makeRouter(selected: box, capability: capability)
+        await assertUnavailable(router, L10n.format("Apple Intelligence is unavailable: %@.", reason))
+
+        let polisher = FoundationModelDictationPolisher { FoundationModelsAvailability.macOSVersionRequiredReason }
+        do {
+            _ = try await polisher.polish("hola qué tal", recipe: nil, vocabulary: [])
+            XCTFail("expected unavailable")
+        } catch let error as DictationPolishUnavailable {
+            XCTAssertEqual(error.reason, FoundationModelsAvailability.macOSVersionRequiredReason)
+        }
+    }
+
     private func makeRouter(
         selected: EngineSelectionBox,
         ollamaModel: String? = "qwen-local",

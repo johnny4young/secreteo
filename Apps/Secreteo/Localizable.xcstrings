@@ -964,6 +964,22 @@
         }
       }
     },
+    "Apple Speech is unavailable on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech is unavailable on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech no está disponible en esta Mac."
+          }
+        }
+      }
+    },
     "Apple Speech is unavailable. Choose Parakeet in Dictation settings." : {
       "localizations" : {
         "en" : {
@@ -4201,6 +4217,22 @@
         }
       }
     },
+    "On-device translation requires macOS 26 or later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device translation requires macOS 26 or later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La traducción en el dispositivo requiere macOS 26 o posterior."
+          }
+        }
+      }
+    },
     "Only Not Delivered" : {
       "localizations" : {
         "en" : {
@@ -4725,6 +4757,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pegado sin traducir: primero descarga los idiomas en Ajustes."
+          }
+        }
+      }
+    },
+    "Pasted without translation: on-device translation requires macOS 26 or later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasted without translation: on-device translation requires macOS 26 or later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se pegó sin traducir: la traducción en el dispositivo requiere macOS 26 o posterior."
           }
         }
       }
@@ -7897,6 +7945,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "en %@"
+          }
+        }
+      }
+    },
+    "macOS 26 or later is required" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 26 or later is required"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "se requiere macOS 26 o posterior"
           }
         }
       }

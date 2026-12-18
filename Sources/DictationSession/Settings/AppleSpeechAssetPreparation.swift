@@ -18,6 +18,10 @@ struct AppleSpeechAssets: Sendable {
         readiness: { language, _ in .ready(language) },
         install: { _, _ in })
 
+    static let unavailable = Self(
+        readiness: { _, _ in .unavailable },
+        install: { _, _ in })
+
     /// Fixture stub whose install stays visible long enough to observe, then fails.
     static let failingInstall = Self(
         readiness: { language, _ in .needsDownload(language) },
@@ -47,6 +51,7 @@ struct AppleSpeechAssets: Sendable {
 @Observable
 final class AppleSpeechAssetPreparation {
     private(set) var missingLanguages: [String] = []
+    private(set) var isUnavailable = false
     private(set) var preparingLanguage: String?
     private(set) var failedLanguage: String?
     /// Ends an install that `clear` or a newer `prepare` replaced.
@@ -84,6 +89,7 @@ final class AppleSpeechAssetPreparation {
         installTask?.cancel()
         installTask = nil
         missingLanguages = []
+        isUnavailable = false
         preparingLanguage = nil
         failedLanguage = nil
     }
@@ -96,13 +102,20 @@ final class AppleSpeechAssetPreparation {
         let required = Self.requiredLanguages(in: defaults)
         let includesVocabulary = Self.includesVocabulary(in: defaults)
         var missing: [String] = []
+        var unavailable = false
         for language in required {
             guard !Task.isCancelled, token == refreshToken else { return false }
-            if case .needsDownload = try? await assets.readiness(language, includesVocabulary) {
+            switch try? await assets.readiness(language, includesVocabulary) {
+            case .needsDownload:
                 missing.append(language)
+            case .unavailable:
+                unavailable = true
+            default:
+                break
             }
         }
         guard !Task.isCancelled, token == refreshToken else { return false }
+        isUnavailable = unavailable && missing.isEmpty
         missingLanguages = missing
         appliedToken = token
         if let failedLanguage, !missing.contains(failedLanguage) {

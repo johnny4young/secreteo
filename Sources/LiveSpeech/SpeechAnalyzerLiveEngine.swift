@@ -61,6 +61,14 @@ public enum SpeechAnalyzerLiveReadiness: Equatable, Error, Sendable {
 /// contract. Volatile range revisions cannot enter CaptionCoalescer: joining
 /// them as deltas would turn a corrected phrase into a false duplicate.
 public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
+    /// UI tests simulate a Mac before macOS 26 on any host.
+    public static let simulatedUnsupportedOSArgument = "-simulate-macos-before-26"
+
+    public static var isSupportedOS: Bool {
+        guard !ProcessInfo.processInfo.arguments.contains(simulatedUnsupportedOSArgument) else { return false }
+        return if #available(macOS 26, *) { true } else { false }
+    }
+
     public let descriptor: EngineDescriptor
     public let locale: Locale
 
@@ -75,7 +83,8 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
         language: String?, includesVocabulary: Bool
     ) async throws -> SpeechAnalyzerLiveReadiness {
         let state = try await readiness(language: language)
-        guard includesVocabulary, case .ready(let localeID) = state,
+        guard #available(macOS 26, *),
+              includesVocabulary, case .ready(let localeID) = state,
               case .needsDownload(let locale) = await SpeechAnalyzerVocabularyModel
                   .current(for: Locale(identifier: localeID))
         else { return state }
@@ -88,7 +97,7 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
         guard let language = SpeechAnalyzerLiveReadiness.admittedLanguage(language) else {
             return .languageRequired
         }
-        guard SpeechTranscriber.isAvailable else { return .unavailable }
+        guard #available(macOS 26, *), SpeechTranscriber.isAvailable else { return .unavailable }
         try Task.checkCancellation()
         let requested = SpeechAnalyzerLiveReadiness.requestedLocale(
             language: language, supported: await SpeechTranscriber.supportedLocales)
@@ -114,7 +123,7 @@ public struct SpeechAnalyzerLiveEngine: TranscriptionEngine {
         let state = try await readiness(language: language, acceptsOtherRegion: true)
         guard case .ready(let localeID) = state else { throw state }
         let locale = Locale(identifier: localeID)
-        guard prefersVocabulary,
+        guard #available(macOS 26, *), prefersVocabulary,
               case .installed(let vocabularyLocale) = await SpeechAnalyzerVocabularyModel.current(for: locale)
         else { return Self(installedLocale: locale) }
         return Self(installedLocale: locale, vocabularyLocale: vocabularyLocale)
