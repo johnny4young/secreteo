@@ -91,7 +91,7 @@ Both readers use Accessibility only, and only when the user opted in.
 
 While a dictation runs, the panel is `DictationCapsuleView`, a 520 × 56 pt dark capsule:
 
-- `DictationPanelSurface` defaults to `.glass` (`.ultraThinMaterial` over dark lacquer) and switches to solid/flat dark lacquer (`opaque`) when `.solid` is chosen in Settings › Dictation › While Dictating or when macOS Reduce Transparency or Increase Contrast is on.
+- `DictationLacquer` is glass by default and solid lacquer when `DictationPanelSurface` is `.solid` or Reduce Transparency or Increase Contrast is on.
 - `DictationLiquidLevel` draws the voice as light from below and stops redrawing at Stop.
 - `DictationCapsuleRim` lights only the leading end while you speak (`isOpen`) and both ends once an outcome closes it.
 - `DictationCapsuleTranscript` sets the engine's partial tail in italic serif until it is confirmed, and `DictationCapsuleBudget` keeps 45 % of the line for the words.

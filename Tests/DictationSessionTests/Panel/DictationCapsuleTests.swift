@@ -344,11 +344,11 @@ struct DictationCapsuleTests {
         (true, true, ColorSchemeContrast.increased, true)
     ])
     func effectiveOpacityFollowsPreferenceAndAccessibility(
-        preferSolidSurface: Bool, reduceTransparency: Bool, contrast: ColorSchemeContrast, expected: Bool
+        preferSolid: Bool, reduceTransparency: Bool, contrast: ColorSchemeContrast, expected: Bool
     ) {
         #expect(
             DictationPanelSurface.isOpaque(
-                preferSolidSurface: preferSolidSurface,
+                preferSolid: preferSolid,
                 reduceTransparency: reduceTransparency,
                 contrast: contrast) == expected)
     }

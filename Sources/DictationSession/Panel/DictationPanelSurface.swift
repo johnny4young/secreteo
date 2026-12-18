@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Visual appearance of the floating dictation capsule and related panel surfaces.
-enum DictationPanelSurface: String, Equatable, Sendable, CaseIterable {
+/// The capsule family's surface: glass by default, or solid when chosen in Settings.
+enum DictationPanelSurface: String, Equatable, Sendable {
     case glass
     case solid
 
@@ -11,36 +11,16 @@ enum DictationPanelSurface: String, Equatable, Sendable, CaseIterable {
         defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .glass
     }
 
-    var prefersSolidSurface: Bool { self == .solid }
-
     static func isOpaque(
-        preferSolidSurface: Bool,
-        reduceTransparency: Bool,
-        contrast: ColorSchemeContrast
+        preferSolid: Bool, reduceTransparency: Bool, contrast: ColorSchemeContrast
     ) -> Bool {
-        preferSolidSurface || reduceTransparency || contrast == .increased
+        preferSolid || reduceTransparency || contrast == .increased
     }
 
-    static func isOpaque(
-        in defaults: UserDefaults = .standard,
-        reduceTransparency: Bool,
-        contrast: ColorSchemeContrast
-    ) -> Bool {
-        isOpaque(
-            preferSolidSurface: current(in: defaults).prefersSolidSurface,
-            reduceTransparency: reduceTransparency,
-            contrast: contrast)
-    }
-
+    /// Reads the signal, so an open panel follows a change made in Settings.
     @MainActor
-    static func resolveOpaque(
-        override: Bool?,
-        defaults: UserDefaults = .standard,
-        reduceTransparency: Bool,
-        contrast: ColorSchemeContrast
-    ) -> Bool {
-        if let override { return override }
+    static func isOpaque(reduceTransparency: Bool, contrast: ColorSchemeContrast) -> Bool {
         _ = DictationPreferenceSignal.shared.revision
-        return isOpaque(in: defaults, reduceTransparency: reduceTransparency, contrast: contrast)
+        return isOpaque(preferSolid: current() == .solid, reduceTransparency: reduceTransparency, contrast: contrast)
     }
 }

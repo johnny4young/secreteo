@@ -259,8 +259,6 @@ private struct DictationStripView: View {
     /// and the height an outcome's content measures.
     let relayout: (Measurement?) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
 
     /// Reads the signal, so a switch flipped in Settings mid-dictation resizes the indicator.
     private var options: DictationCompactIndicator.Options {
@@ -268,23 +266,17 @@ private struct DictationStripView: View {
         return .current()
     }
 
-    private var isOpaqueSurface: Bool {
-        DictationPanelSurface.resolveOpaque(
-            override: nil, reduceTransparency: reduceTransparency, contrast: contrast)
-    }
-
     var body: some View {
         let showsIndicator = DictationCompactIndicator.applies(to: controller)
         let hasRecoveryWords = !controller.recoveryText.isEmpty
         let isCapsule = DictationPanelLayout.isCapsule(controller.phase, hasRecoveryWords: hasRecoveryWords)
         let options = options
-        let opaque = isOpaqueSurface
         Group {
             if showsIndicator {
-                DictationAsideView(controller: controller, options: options, opaque: opaque)
+                DictationAsideView(controller: controller, options: options)
                     .transition(.identity)
             } else if isCapsule {
-                DictationCapsuleView(controller: controller, opaque: opaque)
+                DictationCapsuleView(controller: controller)
                     .transition(.asymmetric(insertion: growth, removal: .identity))
             } else {
                 let serial = placement.outcomeSerial
@@ -335,14 +327,12 @@ private struct DictationStripView: View {
     }
 
     @ViewBuilder private var outcome: some View {
-        let opaque = isOpaqueSurface
         switch controller.phase {
-        case .recovery(let failure): DictationRecoveryView(controller: controller, failure: failure, opaque: opaque)
-        case .verified(let words), .dispatched(let words):
-            DictationResultPill(controller: controller, words: words, opaque: opaque)
-        case .noSpeech: DictationNoSpeechView(controller: controller, opaque: opaque)
+        case .recovery(let failure): DictationRecoveryView(controller: controller, failure: failure)
+        case .verified(let words), .dispatched(let words): DictationResultPill(controller: controller, words: words)
+        case .noSpeech: DictationNoSpeechView(controller: controller)
         case .failed(let message) where !controller.recoveryText.isEmpty:
-            DictationFailureRecoveryView(controller: controller, message: message, opaque: opaque)
+            DictationFailureRecoveryView(controller: controller, message: message)
         default: EmptyView()
         }
     }

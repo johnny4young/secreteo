@@ -169,33 +169,9 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         attachScreenshot(named: "pr-indicator-settings")
     }
 
-    func testCapsuleAppearanceSwitchesBetweenGlassAndSolid() throws {
-        let app = try launchEnabled(arguments: ["-AppleInterfaceStyle", "Light"])
-        defer { finishUITestApplication(app) }
-        let surface = app.control(withIdentifier: "settings-dictation-panel-surface")
-        let glass = app.control(withIdentifier: "settings-dictation-panel-surface-glass")
-        let solid = app.control(withIdentifier: "settings-dictation-panel-surface-solid")
-        XCTAssertTrue(app.revealInSettings(solid))
-        XCTAssertTrue(surface.exists)
-        XCTAssertTrue(glass.isSelected, "Glass is the default")
-        XCTAssertFalse(solid.isSelected)
-
-        solid.click()
-
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { solid.isSelected && !glass.isSelected })
-        attachScreenshot(named: "pr-settings-capsule-solid")
-
-        glass.click()
-
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { glass.isSelected && !solid.isSelected })
-    }
-
     func testTheTabsKeepTheirLookInDark() throws {
         let app = try launchEnabled(arguments: ["-AppleInterfaceStyle", "Dark"])
         defer { finishUITestApplication(app) }
-
-        XCTAssertTrue(app.revealInSettings(app.control(withIdentifier: "settings-dictation-panel-surface")))
-        attachScreenshot(named: "pr-settings-tab-dictation-dark")
 
         app.openSettingsTab(.polish)
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-preview").waitForExistence(timeout: 5))

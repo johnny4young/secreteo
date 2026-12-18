@@ -23,11 +23,7 @@ enum DictationCapsuleRim: Equatable {
 
     /// The colour of each end; the long edges between them carry only a trace of it.
     var ends: (leading: Color, trailing: Color) {
-        ends(opaque: false)
-    }
-
-    func ends(opaque: Bool) -> (leading: Color, trailing: Color) {
-        let quiet = SecreteoPalette.capsuleSecondaryText.color.opacity(opaque ? 0.8 : 0.6)
+        let quiet = SecreteoPalette.capsuleSecondaryText.color.opacity(0.6)
         switch self {
         case .quiet, .loading: return (quiet, quiet)
         case .voice: return (SecreteoPalette.capsuleAmber.color, quiet)
@@ -48,22 +44,18 @@ struct DictationRimStroke<Outline: InsettableShape>: View {
     let outline: Outline
     /// How much of the width each lit end takes.
     var end = 0.056
-    var opaque = false
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let ends = style.ends(opaque: opaque)
-        let edgeOpacity = opaque ? (contrast == .increased ? 0.4 : 0.28) : 0.14
+        let ends = style.ends
         let gradient = LinearGradient(
             stops: [
-                .init(color: ends.leading, location: 0), .init(color: ends.leading.opacity(edgeOpacity), location: end),
-                .init(color: ends.trailing.opacity(edgeOpacity), location: 1 - end),
-                .init(color: ends.trailing, location: 1)
+                .init(color: ends.leading, location: 0), .init(color: ends.leading.opacity(0.14), location: end),
+                .init(color: ends.trailing.opacity(0.14), location: 1 - end), .init(color: ends.trailing, location: 1)
             ],
             startPoint: .leading, endPoint: .trailing)
         let dash: [CGFloat] = style == .loading ? [3, 4] : []
         ZStack {
-            if style.glows, !opaque {
+            if style.glows {
                 outline.strokeBorder(gradient, lineWidth: 2.4).blur(radius: 3).opacity(0.75)
             }
             outline.strokeBorder(gradient, style: StrokeStyle(lineWidth: 1.2, dash: dash))
@@ -75,20 +67,14 @@ struct DictationRimStroke<Outline: InsettableShape>: View {
     }
 }
 
-/// The capsule family's dark glass, solid when preferred or under Reduce Transparency or Increase Contrast.
+/// The capsule family's dark glass, solid when chosen in Settings or under Reduce Transparency or Increase Contrast.
 struct DictationLacquer: View {
     var tint = 0.8
-    var opaque: Bool?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private var isOpaque: Bool {
-        DictationPanelSurface.resolveOpaque(
-            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
-    }
-
     var body: some View {
-        if isOpaque {
+        if DictationPanelSurface.isOpaque(reduceTransparency: reduceTransparency, contrast: contrast) {
             SecreteoPalette.lacquer.color
         } else {
             Rectangle().fill(.ultraThinMaterial)
@@ -150,15 +136,9 @@ enum DictationCapsuleBudget {
 /// the voice as light rising from below.
 struct DictationCapsuleView: View {
     let controller: DictationController
-    var opaque: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-
-    private var isOpaque: Bool {
-        DictationPanelSurface.resolveOpaque(
-            override: opaque, reduceTransparency: reduceTransparency, contrast: contrast)
-    }
 
     var body: some View {
         VStack(spacing: DictationPanelLayout.noticeSpacing) {
@@ -192,7 +172,7 @@ struct DictationCapsuleView: View {
                     .minimumScaleFactor(0.8)
                     .padding(.horizontal, 12)
                     .frame(height: DictationPanelLayout.noticeHeight)
-                    .dictationNoticeSurface(in: Capsule(), opaque: isOpaque)
+                    .background(SecreteoPalette.lacquer.color.opacity(0.94), in: Capsule())
                     .accessibilityIdentifier("dictation-panel-microphone-notice")
             }
         }
@@ -281,7 +261,7 @@ struct DictationCapsuleView: View {
                 Text(verbatim: badge.code)
                     .lineLimit(1)
                     .fixedSize()
-                    .modifier(DictationCapsuleChip(opaque: isOpaque))
+                    .modifier(DictationCapsuleChip())
                     .accessibilityLabel(L10n.text("Language"))
                     .accessibilityValue(badge.accessibilityValue)
                     .accessibilityIdentifier("dictation-panel-language")
@@ -300,7 +280,7 @@ struct DictationCapsuleView: View {
                     Text(verbatim: "→ " + (density == .full ? translationName : translationCode))
                         .lineLimit(1)
                         .fixedSize()
-                        .modifier(DictationCapsuleChip(opaque: isOpaque))
+                        .modifier(DictationCapsuleChip())
                 }
             }
             if controller.phase == .listening {
@@ -330,7 +310,7 @@ struct DictationCapsuleView: View {
                         .accessibilityIdentifier("dictation-panel-target")
                 }
             }
-            .modifier(DictationCapsuleChip(ink: SecreteoPalette.capsuleAccent.color, opaque: isOpaque))
+            .modifier(DictationCapsuleChip(ink: SecreteoPalette.capsuleAccent.color))
         } else {
             Image(systemName: "pencil")
                 .font(.system(size: 10, weight: .semibold))
@@ -349,14 +329,14 @@ struct DictationCapsuleView: View {
             identifier: "dictation-panel-text-mode", label: Text("Text mode"),
             selection: Binding(get: { controller.textChoice }, set: { controller.selectTextChoice($0) }),
             recipes: controller.availableRecipes)
-            .modifier(DictationCapsuleMenu(maxWidth: modeLimit, opaque: isOpaque))
+            .modifier(DictationCapsuleMenu(maxWidth: modeLimit))
             .disabled(!controller.canChangeTextMode)
         DictationTranslationPicker(
             identifier: "dictation-panel-translate", label: Text("Translate into"),
             selection: Binding(
                 get: { controller.translationTarget }, set: { controller.selectTranslationTarget($0) }),
             offSymbol: "translate")
-            .modifier(DictationCapsuleMenu(maxWidth: 56, opaque: isOpaque))
+            .modifier(DictationCapsuleMenu(maxWidth: 56))
             .disabled(!controller.canChangeTextMode)
     }
 
@@ -369,10 +349,8 @@ struct DictationCapsuleView: View {
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .padding(.horizontal, 5)
                 .frame(height: 18)
-                .background(.white.opacity(isOpaque ? 0.11 : 0.08), in: RoundedRectangle(cornerRadius: 4))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(isOpaque ? 0.28 : 0.22))
-                }
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.22)) }
                 .frame(minWidth: 28, minHeight: 28)
                 .contentShape(Rectangle())
         }
@@ -388,7 +366,11 @@ struct DictationCapsuleView: View {
 
     private var cancel: some View {
         Button { controller.cancel() } label: {
-            DictationCapsuleCloseGlyph(opaque: isOpaque)
+            Image(systemName: "xmark")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
+                .frame(width: 18, height: 18)
+                .background(.white.opacity(0.08), in: Circle())
                 .frame(width: DictationCapsuleBudget.cancel, height: 28)
                 .contentShape(Rectangle())
         }
@@ -401,12 +383,13 @@ struct DictationCapsuleView: View {
     }
 
     @ViewBuilder private var glass: some View {
-        DictationLacquer(opaque: isOpaque)
+        DictationLacquer()
         if controller.phase == .listening {
             DictationCapsuleVoice(
                 controller: controller,
                 motion: DictationLiquidShape.motion(microphoneIsOpen: microphoneIsOpen, reduceMotion: reduceMotion),
-                paused: !microphoneIsOpen, dimmed: showsModelLoading, opaque: isOpaque)
+                paused: !microphoneIsOpen, dimmed: showsModelLoading,
+                opaque: DictationPanelSurface.isOpaque(reduceTransparency: reduceTransparency, contrast: contrast))
             // Kept under the controls so it never covers one for assistive tech.
             Color.clear
                 .frame(height: 6)
@@ -421,7 +404,7 @@ struct DictationCapsuleView: View {
         DictationRimStroke(
             style: DictationCapsuleRim(
                 face: controller.statusFace, transforms: controller.isPolishing || controller.isTranslating),
-            outline: Capsule(), opaque: isOpaque)
+            outline: Capsule())
     }
 
     private var showsModelLoading: Bool { controller.phase == .listening && controller.isLoadingModel }
@@ -466,7 +449,6 @@ struct DictationCapsuleView: View {
 /// A quiet chip on the dark glass.
 struct DictationCapsuleChip: ViewModifier {
     var ink = SecreteoPalette.capsuleText.color
-    var opaque = false
 
     func body(content: Content) -> some View {
         content
@@ -474,38 +456,14 @@ struct DictationCapsuleChip: ViewModifier {
             .foregroundStyle(ink)
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(.white.opacity(opaque ? 0.11 : 0.08), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(opaque ? 0.22 : 0.14)) }
-    }
-}
-
-/// The circular close icon shared by the capsule and the rewrite card.
-struct DictationCapsuleCloseGlyph: View {
-    var opaque = false
-
-    var body: some View {
-        Image(systemName: "xmark")
-            .font(.system(size: 8, weight: .bold))
-            .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
-            .frame(width: 18, height: 18)
-            .background(.white.opacity(opaque ? 0.11 : 0.08), in: Circle())
-            .overlay { if opaque { Circle().strokeBorder(.white.opacity(0.2)) } }
-    }
-}
-
-extension View {
-    func dictationNoticeSurface<S: InsettableShape>(in shape: S, opaque: Bool) -> some View {
-        background(opaque ? SecreteoPalette.lacquer.color : SecreteoPalette.lacquer.color.opacity(0.94), in: shape)
-            .overlay {
-                if opaque { shape.strokeBorder(SecreteoPalette.capsuleText.color.opacity(0.22)) }
-            }
+            .background(.white.opacity(0.08), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.14)) }
     }
 }
 
 /// The same chip around a picker, without the system's button chrome.
 private struct DictationCapsuleMenu: ViewModifier {
     let maxWidth: CGFloat
-    var opaque = false
 
     func body(content: Content) -> some View {
         DictationCappedWidth(limit: maxWidth) {
@@ -516,7 +474,7 @@ private struct DictationCapsuleMenu: ViewModifier {
                 .menuIndicator(.hidden)
                 .lineLimit(1)
         }
-        .modifier(DictationCapsuleChip(opaque: opaque))
+        .modifier(DictationCapsuleChip())
     }
 }
 

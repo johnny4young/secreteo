@@ -160,18 +160,12 @@ extension DictationFeature {
             set: { self.store([DictationPolishEngine.ollamaModelKey: $0]) })
     }
 
-    var panelSurface: DictationPanelSurface {
-        _ = preferenceRevision
-        return DictationPanelSurface.current(in: defaults)
-    }
-
-    var preferSolidSurface: Bool {
-        panelSurface.prefersSolidSurface
-    }
-
     var panelSurfaceBinding: Binding<DictationPanelSurface> {
         Binding(
-            get: { self.panelSurface },
+            get: {
+                _ = self.preferenceRevision
+                return DictationPanelSurface.current(in: self.defaults)
+            },
             set: { self.store([DictationPanelSurface.defaultsKey: $0.rawValue]) })
     }
 

@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🪟 **Solid or glass capsule appearance**: choose **Glass** or **Solid** in Settings › Dictation › While Dictating for the dictation capsule, outcome cards, and Rewrite Selection (Reduce Transparency and Increase Contrast also select Solid automatically).
+- 🪟 **Solid capsule**: Settings › Dictation › Capsule Appearance makes the dictation capsule, its cards and Rewrite Selection solid instead of glass. Increase Contrast now does too, as Reduce Transparency already did.
 
 ## 1.5.0
 
