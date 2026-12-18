@@ -21,11 +21,19 @@ enum LiveSpeechSelection: String, CaseIterable {
         physicalMemory <= DictationModelMemory.lightweightMemoryFloorBytes ? .parakeet : .parakeetUltra
     }
 
+    /// Apple Speech needs macOS 26, so a Mac before it never lists or keeps that choice.
+    static func selectable(appleSpeechIsSupported: Bool = SpeechAnalyzerLiveEngine.isSupportedOS) -> [Self] {
+        appleSpeechIsSupported ? allCases : allCases.filter { $0 != .appleSpeech }
+    }
+
     static func dictation(
         defaults: UserDefaults = .standard,
-        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
+        appleSpeechIsSupported: Bool = SpeechAnalyzerLiveEngine.isSupportedOS
     ) -> Self {
-        Self(rawValue: defaults.string(forKey: dictationKey) ?? "") ?? defaultEngine(physicalMemory: physicalMemory)
+        let stored = Self(rawValue: defaults.string(forKey: dictationKey) ?? "")
+        if let stored, selectable(appleSpeechIsSupported: appleSpeechIsSupported).contains(stored) { return stored }
+        return defaultEngine(physicalMemory: physicalMemory)
     }
 
     init(checkpoint: ParakeetCheckpoint) {

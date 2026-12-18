@@ -7,7 +7,7 @@ public protocol DictationTextTranslating: Sendable {
 }
 
 public struct DictationTranslationUnavailable: Error, Equatable, Sendable {
-    public enum Reason: Equatable, Sendable { case notInstalled, unsupported }
+    public enum Reason: Equatable, Sendable { case notInstalled, unsupported, unsupportedOS }
     public let reason: Reason
 
     public init(_ reason: Reason) {
@@ -21,6 +21,7 @@ public enum DictationTranslationSkip: Equatable, Sendable {
     case unknownLanguage
     case notInstalled
     case unsupported
+    case unsupportedOS
     case timedOut
     case failed
 }
@@ -63,7 +64,12 @@ public struct TranslateDictation: Sendable {
             }
             return translated.isEmpty ? .kept(.failed) : .translated(translated)
         } catch let unavailable as DictationTranslationUnavailable {
-            return .kept(unavailable.reason == .notInstalled ? .notInstalled : .unsupported)
+            let skip: DictationTranslationSkip = switch unavailable.reason {
+            case .notInstalled: .notInstalled
+            case .unsupported: .unsupported
+            case .unsupportedOS: .unsupportedOS
+            }
+            return .kept(skip)
         } catch {
             return .kept(.failed)
         }

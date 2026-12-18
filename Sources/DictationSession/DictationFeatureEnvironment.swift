@@ -63,7 +63,8 @@ struct DictationFeatureEnvironment {
             fnKeyIsFree: arguments.contains("-seed-fn-key-free"),
             models: arguments.contains("-seed-model-download-held") ? .heldDownload
                 : arguments.contains("-seed-model-shelf") ? shelf() : nil,
-            appleSpeechAssets: arguments.contains("-seed-apple-speech-install-fails") ? .failingInstall
+            appleSpeechAssets: arguments.contains("-simulate-no-apple-speech") ? .unavailable
+                : arguments.contains("-seed-apple-speech-install-fails") ? .failingInstall
                 : arguments.contains("-seed-apple-speech-missing") ? .missing(["en", "es"])
                 : arguments.contains("-seed-apple-speech-vocabulary-missing")
                     ? .missing(["en", "es"], onlyVocabulary: true) : .ready)

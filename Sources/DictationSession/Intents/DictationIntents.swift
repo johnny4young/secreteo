@@ -12,7 +12,8 @@ struct DictateIntent: AppIntent {
     static let title: LocalizedStringResource = "Dictate"
     static let description = IntentDescription(
         "Starts dictation into the app in front, or finishes the one in progress, without bringing Secreteo forward.")
-    static let supportedModes: IntentModes = [.background]
+    @available(macOS 26, *)
+    static var supportedModes: IntentModes { [.background] }
 
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -26,7 +27,8 @@ struct PasteLastDictationIntent: AppIntent {
     static let title: LocalizedStringResource = "Paste Last Dictation"
     static let description = IntentDescription(
         "Pastes your last dictation into the app in front, while Secreteo still remembers it.")
-    static let supportedModes: IntentModes = [.background]
+    @available(macOS 26, *)
+    static var supportedModes: IntentModes { [.background] }
 
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -42,7 +44,8 @@ struct SearchDictationsIntent: AppIntent {
     static let description = IntentDescription(
         // swiftlint:disable:next line_length
         "Finds your saved dictations that contain these words, newest first, then those that say the same in other words. Works only while Secreteo lets agents and Shortcuts read the history.")
-    static let supportedModes: IntentModes = [.background]
+    @available(macOS 26, *)
+    static var supportedModes: IntentModes { [.background] }
 
     @Parameter(title: "Words")
     var words: String?
@@ -62,7 +65,9 @@ struct OpenDictationsIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Dictations"
     static let description = IntentDescription(
         "Opens your saved dictations in Secreteo, optionally searching for words.")
-    static let supportedModes: IntentModes = [.foreground(.immediate)]
+    static let openAppWhenRun = true
+    @available(macOS 26, *)
+    static var supportedModes: IntentModes { [.foreground(.immediate)] }
 
     @Parameter(title: "Search")
     var search: String?

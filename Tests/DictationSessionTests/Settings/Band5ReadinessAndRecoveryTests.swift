@@ -84,6 +84,25 @@ struct Band5ReadinessAndRecoveryTests {
     }
 
     @Test
+    func appleSpeechUnavailableReportsAndClears() async throws {
+        let suite = ScratchDefaults("Band5AppleSpeechUnavailable")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set("en", forKey: DictationController.languageKey)
+        let prep = AppleSpeechAssetPreparation()
+
+        await prep.refresh(defaults: defaults, assets: .unavailable)
+        #expect(prep.isUnavailable)
+        #expect(prep.missingLanguages.isEmpty)
+
+        prep.clear()
+        #expect(!prep.isUnavailable)
+
+        await prep.refresh(defaults: defaults, assets: .ready)
+        #expect(!prep.isUnavailable)
+    }
+
+    @Test
     func theVocabularyModelIsOfferedOnlyOnceAskedForAndItsFailureShows() async throws {
         let suite = ScratchDefaults("Band5VocabularyModel")
         defer { suite.remove() }

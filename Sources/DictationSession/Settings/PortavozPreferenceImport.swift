@@ -132,6 +132,7 @@ struct PortavozPreferenceImport {
         }
         // Keep Apple Speech and Model Memory coherent with Secreteo's UI constraints so import is idempotent.
         let effectiveEngine = (source[LiveSpeechSelection.dictationKey] as? String).flatMap(LiveSpeechSelection.init)
+            .flatMap { LiveSpeechSelection.selectable().contains($0) ? $0 : nil }
             ?? LiveSpeechSelection.dictation(defaults: defaults)
         if effectiveEngine == .appleSpeech {
             let candidate = source[DictationController.languageKey] as? String
@@ -184,7 +185,7 @@ struct PortavozPreferenceImport {
             flag(DictationPrewarmPolicy.defaultsKey, L10n.text("Keep Model in Memory")),
             // Copied without downloading or loading anything: Ultra still needs its own Download.
             choice(LiveSpeechSelection.dictationKey, L10n.text("Speech Engine"),
-                   LiveSpeechSelection.allCases.map(\.rawValue),
+                   LiveSpeechSelection.selectable().map(\.rawValue),
                    LiveSpeechSelection.defaultEngine(physicalMemory: physicalMemory).rawValue),
             // A recipe that no longer exists falls back to the conservative edit, so any name is safe.
             text(DictationTextPreferences.polishRecipeKey, L10n.text("Polish Recipe")),

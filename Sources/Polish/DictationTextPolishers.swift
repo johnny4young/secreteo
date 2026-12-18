@@ -51,6 +51,7 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
 
 #if canImport(FoundationModels)
 import FoundationModels
+#endif
 
 /// Apple's on-device model.
 public struct FoundationModelDictationPolisher: DictationTextPolishing {
@@ -77,6 +78,10 @@ public struct FoundationModelDictationPolisher: DictationTextPolishing {
         if let reason = unavailabilityReason() {
             throw DictationPolishUnavailable(reason: reason)
         }
+        #if canImport(FoundationModels)
+        guard #available(macOS 26, *) else {
+            throw DictationPolishUnavailable(reason: FoundationModelsAvailability.macOSVersionRequiredReason)
+        }
         let prompt = try DictationPolishPrompt.make(
             text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
         let session = LanguageModelSession(instructions: prompt.system)
@@ -85,6 +90,8 @@ public struct FoundationModelDictationPolisher: DictationTextPolishing {
             options: .greedy(maximumResponseTokens: prompt.maximumResponseTokens)
         ).content
         return DictationPolishPrompt.normalize(content, source: text)
+        #else
+        throw DictationPolishUnavailable(reason: FoundationModelsAvailability.macOSVersionRequiredReason)
+        #endif
     }
 }
-#endif

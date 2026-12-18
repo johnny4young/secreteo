@@ -152,6 +152,7 @@ enum SpeechAnalyzerVocabularyModel: Equatable, Sendable {
         return isInstalled ? .installed(supported) : .needsDownload(supported)
     }
 
+    @available(macOS 26, *)
     static func current(for speechLocale: Locale) async -> Self {
         guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: speechLocale)
         else { return .unsupported }
@@ -164,6 +165,7 @@ enum SpeechAnalyzerVocabularyModel: Equatable, Sendable {
 public struct SpeechAnalyzerEngine: Sendable {
     public init() {}
 
+    @available(macOS 26, *)
     static func makeDictationTranscriber(locale: Locale) -> DictationTranscriber {
         DictationTranscriber(
             locale: locale,
@@ -173,6 +175,7 @@ public struct SpeechAnalyzerEngine: Sendable {
             attributeOptions: [.audioTimeRange])
     }
 
+    @available(macOS 26, *)
     static func makeSpeechTranscriber(locale: Locale) -> SpeechTranscriber {
         SpeechTranscriber(
             locale: locale,
@@ -184,6 +187,9 @@ public struct SpeechAnalyzerEngine: Sendable {
     /// Downloads whatever `readiness` reports missing for the language (one-time, Apple-hosted):
     /// the speech model, and the vocabulary model only when the person asked for it.
     public static func installAssets(language: String, includesVocabulary: Bool) async throws {
+        guard #available(macOS 26, *) else {
+            throw SpeechAnalyzerLiveReadiness.unavailable
+        }
         let speechLocale: Locale
         switch try await SpeechAnalyzerLiveEngine.readiness(language: language) {
         case .ready(let identifier):
@@ -200,6 +206,7 @@ public struct SpeechAnalyzerEngine: Sendable {
         try await install(makeDictationTranscriber(locale: locale))
     }
 
+    @available(macOS 26, *)
     private static func install(_ module: any SpeechModule) async throws {
         try await AssetInventory.assetInstallationRequest(supporting: [module])?.downloadAndInstall()
     }
@@ -219,6 +226,10 @@ public struct SpeechAnalyzerEngine: Sendable {
         let language = hints.language
 
         return AsyncThrowingStream { continuation in
+            guard #available(macOS 26, *) else {
+                continuation.finish(throwing: SpeechAnalyzerLiveReadiness.unavailable)
+                return
+            }
             let job = Task {
                 do {
                     let (activeTranscriber, context, analyzerFormat) = try await Self.prepareActiveTranscriber(
@@ -298,6 +309,7 @@ public struct SpeechAnalyzerEngine: Sendable {
         }
     }
 
+    @available(macOS 26, *)
     private static func prepareActiveTranscriber(
         locale: Locale, vocabularyLocale: Locale?, vocabulary: [String]
     ) async throws -> (ActiveTranscriber, AnalysisContext, AVAudioFormat) {
@@ -316,6 +328,7 @@ public struct SpeechAnalyzerEngine: Sendable {
         return (.speech(speech), AnalysisContext(), format)
     }
 
+    @available(macOS 26, *)
     private static func feed(
         _ audio: AsyncStream<AudioChunk>,
         to analyzer: SpeechAnalyzer,
@@ -343,6 +356,7 @@ public struct SpeechAnalyzerEngine: Sendable {
             abort: { await cancellationGate.cancel() })
     }
 
+    @available(macOS 26, *)
     private enum ActiveTranscriber {
         case speech(SpeechTranscriber)
         case dictation(DictationTranscriber)
@@ -355,6 +369,7 @@ public struct SpeechAnalyzerEngine: Sendable {
         }
     }
 
+    @available(macOS 26, *)
     private static func consume(
         _ transcriber: ActiveTranscriber,
         meetingID: MeetingID,
