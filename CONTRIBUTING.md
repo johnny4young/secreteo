@@ -43,4 +43,4 @@ The full definition of a finished PR is in [docs/QUALITY.md](docs/QUALITY.md).
 
 ## Website
 
-The site in `site/` is static and has no build step or dependency: two pages, `site.css` and `site.js`. Keep `site/es/index.html` in step with `site/index.html`. The site makes no third-party request: its font and icons are served from `site/`.
+The site in `site/` is static and has no build step or dependency: two pages, `site.css` and `site.js`. Keep `site/es/index.html` in step with `site/index.html`. The `.dmg` size is written at deploy from the latest `appcast.xml` by `scripts/update_site_dmg_size.mjs`. The site makes no third-party request: its font and icons are served from `site/`.

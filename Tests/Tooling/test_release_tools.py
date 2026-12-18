@@ -331,6 +331,11 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("--draft ", publish)
         # A release published with the job's token raises no event, so it must ask for the cask itself.
         self.assertIn('gh workflow run update-cask.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"', publish)
+        self.assertIn('gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main', publish)
+
+    def test_site_workflow_syncs_dmg_size_from_release_metadata(self):
+        text = self.workflow("pages.yml")
+        self.assertIn('node scripts/update_site_dmg_size.mjs "$appcast"', text)
 
     def test_every_published_release_is_verified_where_users_get_it(self):
         text = self.workflow("update-cask.yml")
