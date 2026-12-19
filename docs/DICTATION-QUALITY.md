@@ -550,3 +550,34 @@ must be checked again and exact versions recorded at experiment time.
 - [Wispr Flow privacy documentation](https://docs.wisprflow.ai/articles/3467817258-security-and-compliance-faq)
   and [language documentation](https://docs.wisprflow.ai/articles/3191899797):
   detection and mixed-language cleanup behavior to test, not assume.
+
+## 12. Personal vocabulary term recall baseline (2026-12-18)
+
+`scripts/dictation_benchmark.py` (`METRIC_REGISTRY['vocabularyRecall']`) and
+`scripts/run_dictation_vocab_comparison.py` measure exact personal-vocabulary term recall
+(NFC-normalized, case- and accent-sensitive, matching the `>= 0.99` critical-token
+candidate threshold in [Section 5](#5-metrics-and-candidate-numerical-goals)) and
+false insertions across paired conditions (`vocabulary: []` vs. declared family terms)
+at `raw`, `postRule`, and optional `postPolish` stages.
+
+Observed on 2026-12-18 on an M4 Max (`FluidAudio 0.18.7`, macOS 26 Apple Speech `en_US` + `es_MX`)
+over the 12 `vocabulary` cohort families (`36` declared term occurrences: 12 `en`, 12 `es`,
+12 `mixed`, `.clean` profile) plus 4 clean prose false-insertion control cells (`Eddy`/`Flo`
+macOS synthetic voices; regression baseline only, not population qualification):
+
+| Engine | Stage | Without vocab | With vocab | Paired delta (95% CI) | False ins. (wo / wi) | Per-language (`with`, `postRule` / `raw`) |
+|---|---|---:|---:|---:|---:|---|
+| `parakeet-v3` (`aed02740`) | `raw` | 9/36 (25.0%) | 9/36 (25.0%) | +0.0 pp [+0.0, +0.0] | 0 / 0 | EN 2/12, ES 4/12, mixed 3/12 |
+| `parakeet-v3` (`aed02740`) | `postRule` | 9/36 (25.0%) | 17/36 (47.2%) | +22.2 pp [+13.9, +30.6] | 0 / 0 | EN 3/12, ES 7/12, mixed 7/12 |
+| `parakeet-ultra` (`95eaa59a`) | `raw` | 8/36 (22.2%) | 8/36 (22.2%) | +0.0 pp [+0.0, +0.0] | 0 / 0 | EN 2/12, ES 2/12, mixed 4/12 |
+| `parakeet-ultra` (`95eaa59a`) | `postRule` | 8/36 (22.2%) | 14/36 (38.9%) | +16.7 pp [+5.6, +30.6] | 0 / 0 | EN 3/12, ES 4/12, mixed 7/12 |
+| `apple-speech` (`SpeechTranscriber`) | `raw` | 1/36 (2.8%) | 1/36 (2.8%) | +0.0 pp [+0.0, +0.0] | 0 / 0 | EN 0/12, ES 0/12, mixed 1/12 |
+| `apple-speech` (`SpeechTranscriber`) | `postRule` | 1/36 (2.8%) | 5/36 (13.9%) | +11.1 pp [+2.8, +19.4] | 0 / 0 | EN 1/12, ES 2/12, mixed 2/12 |
+| `apple-speech-dictation` (`DictationTranscriber`) | `raw` | 1/36 (2.8%) | 9/36 (25.0%) | +22.2 pp [+5.6, +41.7] | 0 / 0 | EN 2/12, ES 4/12, mixed 3/12 |
+| `apple-speech-dictation` (`DictationTranscriber`) | `postRule` | 1/36 (2.8%) | 10/36 (27.8%) | +25.0 pp [+8.3, +44.4] | 0 / 0 | EN 2/12, ES 5/12, mixed 3/12 |
+
+All four engines remain `below-candidate-target` on synthetic voices (`0` false insertions across
+all engines and conditions). `DictationVocabularyNormalizer` (`postRule`) provides the entire
+Parakeet gain today (`+22.2 pp` on v3, `+16.7 pp` on Ultra), while `SpeechTranscriber` ignores
+`contextualStrings` (`+0.0 pp` raw) and `DictationTranscriber` recovers `+22.2 pp` at the raw
+engine boundary ([D38](DECISIONS.md#d38-apple-speech-hears-personal-vocabulary-only-when-asked-to)).

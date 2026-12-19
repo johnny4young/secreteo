@@ -50,9 +50,9 @@ class DictationCorpusTests(unittest.TestCase):
         result = self.run_cli("verify-public")
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["cellCounts"], {"en": 160, "es": 160, "mixed": 80, "adversarial": 80, "stress": 96})
-        self.assertEqual(sum(report["familyCounts"].values()), 72)
-        self.assertEqual(report["phraseGroupCount"], 44)
+        self.assertEqual(report["cellCounts"], {"en": 160, "es": 160, "mixed": 80, "adversarial": 80, "stress": 96, "vocabulary": 96})
+        self.assertEqual(sum(report["familyCounts"].values()), 84)
+        self.assertEqual(report["phraseGroupCount"], 52)
         for name in ("audioChecked", "qualityMeasured", "verifiedDeliveryMeasured"):
             self.assertIs(report[name], False)
         self.assertNotIn("authorize the payment", result.stdout)
@@ -71,8 +71,8 @@ class DictationCorpusTests(unittest.TestCase):
         result = self.run_cli("validate-audio", "--manifest", str(manifest_path), "--audio-root", str(self.audio_root))
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["audioCellCount"], 576)
-        self.assertEqual(report["distinctAudioCount"], 576)
+        self.assertEqual(report["audioCellCount"], 672)
+        self.assertEqual(report["distinctAudioCount"], 672)
         self.assertEqual(report["syntheticVoiceCount"], 4)
         self.assertTrue(report["audioChecked"])
         self.assertFalse(report["qualityMeasured"], "parser fixtures cannot be presented as model results")
@@ -246,6 +246,25 @@ class DictationCorpusTests(unittest.TestCase):
                 path.write_bytes(data)
                 with self.assertRaises(corpus.CorpusError):
                     corpus.inspect_audio(path, dict(audioSHA256=hashlib.sha256(data).hexdigest(), frames=1))
+
+    def test_family_vocabulary_schema_rejects_empty_duplicate_missing_and_case_mismatched_terms(self):
+        vocab_family_index = next(i for i, f in enumerate(self.document["families"]) if f["cohort"] == "vocabulary")
+        for label, mutate in (
+            ("empty-list", lambda d: d["families"][0].update(vocabulary=[])),
+            ("missing-term", lambda d: d["families"][0].update(vocabulary=["NotInReference"])),
+            ("case-mismatch", lambda d: d["families"][vocab_family_index].update(
+                vocabulary=[d["families"][vocab_family_index]["vocabulary"][0].lower()])),
+            ("duplicate-term", lambda d: d["families"][vocab_family_index].update(
+                vocabulary=[d["families"][vocab_family_index]["vocabulary"][0]] * 2)),
+            ("missing-on-vocabulary-cohort", lambda d: d["families"][vocab_family_index].pop("vocabulary")),
+            ("non-speech-vocabulary", lambda d: next(
+                f for f in d["families"] if f["audioKind"] == "silence").update(vocabulary=["Secreteo"])),
+        ):
+            with self.subTest(case=label):
+                document = copy.deepcopy(self.document)
+                mutate(document)
+                with self.assertRaises(corpus.CorpusError):
+                    corpus.validate_corpus(document)
 
     def test_cli_missing_audio_root_fails_without_printing_the_path(self):
         path = self.audio_root / "manifest.json"

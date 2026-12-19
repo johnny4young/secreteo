@@ -4,7 +4,7 @@ import Foundation
 
 /// Selected public cells only. The corpus CLI separately admits the entire matrix.
 struct DictationModelFixture {
-    static let sourceDigest = "e4d0d477fbc2e9a413cac4dce4c34d46be2cf9a755ce0fc152898e5dbf4b8f6d"
+    static let sourceDigest = "a2a75b267d90816c0f9334d7c07c9f5ec1ede0a2b286c4db7e1e4f7e9fbbc9cc"
     static let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -32,6 +32,7 @@ struct DictationModelFixture {
             let audioKind: String
             let acceptedTexts: [String]
             let critical: Bool
+            let vocabulary: [String]?
         }
         struct Profile: Decodable { let id: String }
         let families: [Family]

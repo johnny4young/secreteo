@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 import json
 import math
 from pathlib import Path
+import random
 import re
 import sys
 
@@ -18,6 +19,8 @@ from dictation_model_receipt import number, validate_score
 from materialize_dictation_corpus import fingerprint, publish_json
 
 STAGES = ('raw', 'postRule')
+VOCABULARY_STAGES = ('raw', 'postRule', 'postPolish')
+VOCABULARY_CANDIDATE_THRESHOLD = 0.99
 STATUSES = ('completed', 'cancelled', 'refused', 'failed', 'timed-out')
 DELIVERY = ('not-attempted', 'refused', 'dispatched-unverified', 'verified', 'failed')
 PHASES = ('ready', 'speechOnset', 'speechEnd', 'firstRenderedPartial', 'stop',
@@ -43,6 +46,13 @@ METRIC_REGISTRY = {
     'nonSpeech': {'unit': 'incidence-and-lexical-words-per-minute', 'stage': 'postRule',
                   'denominator': 'planned-no-speech-and-scored-fed-frame-exposure',
                   'missing': 'complete-incidence-null-and-observed-incidence-separate'},
+    'vocabularyRecall': {'stages': list(VOCABULARY_STAGES),
+                         'unit': 'exact-term-recall-and-false-insertions',
+                         'numerator': 'exact-nfc-case-and-accent-sensitive-term-matches',
+                         'denominator': 'declared-vocabulary-term-occurrences-in-reference',
+                         'falseInsertions': 'declared-vocabulary-terms-present-in-hypothesis-when-absent-from-reference',
+                         'pairedConditions': ['withoutVocabulary', 'withVocabulary'],
+                         'candidateThreshold': VOCABULARY_CANDIDATE_THRESHOLD},
     'interval': None, 'candidateThreshold': None,
     'qualification': 'never-population-qualified',
 }
@@ -305,6 +315,164 @@ def quantiles(values):
     values = sorted(values)
     return {key: values[math.ceil(len(values) * p) - 1] if values else None
             for key, p in (('p50', .5), ('p95', .95))}
+
+
+def score_vocabulary_case(reference, hypothesis, vocabulary, *, false_insertion_pool=()):
+    """Score exact NFC case- and accent-sensitive vocabulary recall and false insertions."""
+    require(isinstance(reference, str) and isinstance(hypothesis, str), 'invalid vocabulary text')
+    require(isinstance(vocabulary, (list, tuple)) and all(isinstance(t, str) and t.strip() for t in vocabulary),
+            'invalid vocabulary term list')
+    declared = 0
+    matched = 0
+    false_insertions = 0
+    per_term = {}
+    seen = set()
+    for term in vocabulary:
+        require(term not in seen, 'duplicate vocabulary term in scoring')
+        seen.add(term)
+        ref_count = corpus.count_exact_term_occurrences(reference, term)
+        hyp_count = corpus.count_exact_term_occurrences(hypothesis, term)
+        hits = min(ref_count, hyp_count)
+        extra = max(0, hyp_count - ref_count)
+        declared += ref_count
+        matched += hits
+        false_insertions += extra
+        per_term[term] = {'declared': ref_count, 'matched': hits, 'falseInsertions': extra}
+    for term in false_insertion_pool:
+        if term in seen:
+            continue
+        seen.add(term)
+        if corpus.count_exact_term_occurrences(reference, term) == 0:
+            extra = corpus.count_exact_term_occurrences(hypothesis, term)
+            false_insertions += extra
+            if extra:
+                per_term[term] = {'declared': 0, 'matched': 0, 'falseInsertions': extra}
+    return {
+        'declaredOccurrences': declared,
+        'exactMatches': matched,
+        'recall': ratio(matched, declared),
+        'falseInsertions': false_insertions,
+        'perTerm': per_term,
+    }
+
+
+def _bootstrap_interval(samples, stat_fn, *, seed=0, iterations=2000):
+    if not samples:
+        return None, None
+    rng = random.Random(seed)
+    n = len(samples)
+    estimates = []
+    for _ in range(iterations):
+        draw = [samples[rng.randrange(n)] for _ in range(n)]
+        value = stat_fn(draw)
+        if value is not None:
+            estimates.append(value)
+    if not estimates:
+        return None, None
+    estimates.sort()
+    low_idx = max(0, int(0.025 * len(estimates)))
+    high_idx = min(len(estimates) - 1, int(0.975 * len(estimates)))
+    return estimates[low_idx], estimates[high_idx]
+
+
+def summarize_vocabulary_comparison(
+    without_records,
+    with_records,
+    *,
+    stages=('raw', 'postRule'),
+    candidate_threshold=VOCABULARY_CANDIDATE_THRESHOLD,
+    seed=0,
+    iterations=2000,
+):
+    """Compare paired without-vocabulary vs with-vocabulary case records per stage."""
+    require(bool(without_records) and len(without_records) == len(with_records),
+            'paired vocabulary records must be non-empty and equal length')
+    without_by_id = {r['caseID']: r for r in without_records}
+    with_by_id = {r['caseID']: r for r in with_records}
+    require(len(without_by_id) == len(without_records) and set(without_by_id) == set(with_by_id),
+            'paired vocabulary records must cover the same unique case IDs')
+    case_ids = sorted(without_by_id)
+    stage_reports = {}
+    for stage in stages:
+        require(stage in VOCABULARY_STAGES, 'unsupported vocabulary recall stage')
+        without_totals = [0, 0, 0]  # declared, matched, false_insertions
+        with_totals = [0, 0, 0]
+        paired_samples = []
+        with_samples = []
+        for cid in case_ids:
+            wo_rec = without_by_id[cid]
+            wi_rec = with_by_id[cid]
+            require(wo_rec['reference'] == wi_rec['reference']
+                    and list(wo_rec['vocabulary']) == list(wi_rec['vocabulary']),
+                    'paired vocabulary case reference or terms differ')
+            pool = tuple(wi_rec.get('falseInsertionPool', ()))
+            wo_score = score_vocabulary_case(
+                wo_rec['reference'], wo_rec['hypotheses'][stage], wo_rec['vocabulary'], false_insertion_pool=pool)
+            wi_score = score_vocabulary_case(
+                wi_rec['reference'], wi_rec['hypotheses'][stage], wi_rec['vocabulary'], false_insertion_pool=pool)
+            without_totals[0] += wo_score['declaredOccurrences']
+            without_totals[1] += wo_score['exactMatches']
+            without_totals[2] += wo_score['falseInsertions']
+            with_totals[0] += wi_score['declaredOccurrences']
+            with_totals[1] += wi_score['exactMatches']
+            with_totals[2] += wi_score['falseInsertions']
+            if wo_score['declaredOccurrences'] > 0:
+                paired_samples.append((wo_score['exactMatches'], wi_score['exactMatches'], wo_score['declaredOccurrences']))
+                with_samples.append((wi_score['exactMatches'], wi_score['declaredOccurrences']))
+        wo_recall = ratio(without_totals[1], without_totals[0])
+        wi_recall = ratio(with_totals[1], with_totals[0])
+        delta = (wi_recall - wo_recall) if (wi_recall is not None and wo_recall is not None) else None
+        delta_lo, delta_hi = _bootstrap_interval(
+            paired_samples,
+            lambda draw: ratio(sum(x[1] for x in draw), sum(x[2] for x in draw))
+            - ratio(sum(x[0] for x in draw), sum(x[2] for x in draw)) if sum(x[2] for x in draw) else None,
+            seed=seed, iterations=iterations)
+        wi_lo, wi_hi = _bootstrap_interval(
+            with_samples,
+            lambda draw: ratio(sum(x[0] for x in draw), sum(x[1] for x in draw)),
+            seed=seed + 1, iterations=iterations)
+        if wi_recall is None or wi_lo is None or wi_hi is None:
+            verdict = 'not-run'
+        elif wi_hi < candidate_threshold:
+            verdict = 'below-candidate-target'
+        elif wi_lo >= candidate_threshold and with_totals[2] == 0 and len(with_samples) >= 20:
+            verdict = 'meets-candidate-target'
+        else:
+            verdict = 'inconclusive'
+        stage_reports[stage] = {
+            'withoutVocabulary': {
+                'declaredOccurrences': without_totals[0],
+                'exactMatches': without_totals[1],
+                'recall': wo_recall,
+                'falseInsertions': without_totals[2],
+            },
+            'withVocabulary': {
+                'declaredOccurrences': with_totals[0],
+                'exactMatches': with_totals[1],
+                'recall': wi_recall,
+                'ci95Lower': wi_lo,
+                'ci95Upper': wi_hi,
+                'falseInsertions': with_totals[2],
+            },
+            'pairedDelta': {
+                'delta': delta,
+                'ci95Lower': delta_lo,
+                'ci95Upper': delta_hi,
+                'method': 'paired-case-bootstrap',
+                'iterations': iterations,
+                'seed': seed,
+                'scoredCases': len(paired_samples),
+            },
+            'candidateThreshold': candidate_threshold,
+            'verdict': verdict,
+        }
+    return {
+        'kind': 'dictation-vocabulary-recall-report',
+        'schemaVersion': 1,
+        'metricRegistryDigest': fingerprint(METRIC_REGISTRY),
+        'cases': len(case_ids),
+        'stages': stage_reports,
+    }
 
 
 def summarize(document, input_digest):

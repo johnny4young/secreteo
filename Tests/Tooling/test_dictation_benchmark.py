@@ -314,6 +314,102 @@ class DictationBenchmarkTests(unittest.TestCase):
                 self.assertEqual(benchmark.main(['--input', str(FIXTURE), '--output', str(output)]), 2)
             self.assertFalse(output.exists())
 
+    def test_vocabulary_recall_requires_exact_case_and_accents_and_counts_false_insertions(self):
+        reference = 'Send the Lucía Márquez summary for FastAPI and Secreteo to Portavoz.'
+        vocabulary = ['Lucía Márquez', 'FastAPI', 'Secreteo', 'Portavoz']
+        # 3 exact matches; lowercase 'portavoz' must count as a miss.
+        hypothesis = 'Send the Lucía Márquez summary for FastAPI and Secreteo to portavoz.'
+        scored = benchmark.score_vocabulary_case(reference, hypothesis, vocabulary)
+        self.assertEqual(scored['declaredOccurrences'], 4)
+        self.assertEqual(scored['exactMatches'], 3)
+        self.assertEqual(scored['recall'], 0.75)
+        self.assertEqual(scored['falseInsertions'], 0)
+
+        # Missing accent must count as a miss; distractor term absent from reference counts as false insertion.
+        accent_miss = benchmark.score_vocabulary_case(
+            reference,
+            'Send the Lucia Márquez summary for FastAPI and Secreteo to Portavoz via Kubernetes.',
+            vocabulary,
+            false_insertion_pool=('Kubernetes', 'Redis'),
+        )
+        self.assertEqual(accent_miss['exactMatches'], 3)
+        self.assertEqual(accent_miss['recall'], 0.75)
+        self.assertEqual(accent_miss['falseInsertions'], 1)
+
+        # Extra repetition of a declared term cannot push recall above 1.0 and counts as a false insertion.
+        repeated = benchmark.score_vocabulary_case(
+            'Use Secreteo today.', 'Use Secreteo Secreteo today.', ['Secreteo'])
+        self.assertEqual(repeated['exactMatches'], 1)
+        self.assertEqual(repeated['recall'], 1.0)
+        self.assertEqual(repeated['falseInsertions'], 1)
+
+    def test_paired_vocabulary_comparison_reports_per_stage_delta_ci_and_inconclusive_verdict(self):
+        without_records = [
+            {
+                'caseID': 'vocab-en-project-brands.clean',
+                'reference': 'Secreteo imports dictionaries from Portavoz while Herdr runs local checks.',
+                'vocabulary': ['Secreteo', 'Portavoz', 'Herdr'],
+                'falseInsertionPool': ['Kubernetes'],
+                'hypotheses': {
+                    'raw': 'Secret to you imports dictionaries from portavoz while herder runs local checks.',
+                    'postRule': 'Secret to you imports dictionaries from portavoz while herder runs local checks.',
+                    'postPolish': 'Secret to you imports dictionaries from Portavoz while herder runs local checks.',
+                },
+            },
+            {
+                'caseID': 'vocab-mixed-code-ids.clean',
+                'reference': 'Ejecuta kubectl sobre el servicio FastAPI con PostgreSQL.',
+                'vocabulary': ['kubectl', 'FastAPI', 'PostgreSQL'],
+                'falseInsertionPool': ['Kubernetes'],
+                'hypotheses': {
+                    'raw': 'Ejecuta keep control sobre el servicio fast api con postgres.',
+                    'postRule': 'Ejecuta keep control sobre el servicio fast api con postgres.',
+                    'postPolish': 'Ejecuta kubectl sobre el servicio FastAPI con postgres.',
+                },
+            },
+        ]
+        with_records = [
+            {
+                'caseID': 'vocab-en-project-brands.clean',
+                'reference': 'Secreteo imports dictionaries from Portavoz while Herdr runs local checks.',
+                'vocabulary': ['Secreteo', 'Portavoz', 'Herdr'],
+                'falseInsertionPool': ['Kubernetes'],
+                'hypotheses': {
+                    'raw': 'Secret to you imports dictionaries from portavoz while herder runs local checks.',
+                    'postRule': 'Secreteo imports dictionaries from Portavoz while Herdr runs local checks.',
+                    'postPolish': 'Secreteo imports dictionaries from Portavoz while Herdr runs local checks.',
+                },
+            },
+            {
+                'caseID': 'vocab-mixed-code-ids.clean',
+                'reference': 'Ejecuta kubectl sobre el servicio FastAPI con PostgreSQL.',
+                'vocabulary': ['kubectl', 'FastAPI', 'PostgreSQL'],
+                'falseInsertionPool': ['Kubernetes'],
+                'hypotheses': {
+                    'raw': 'Ejecuta kubectl sobre el servicio FastAPI con PostgreSQL.',
+                    'postRule': 'Ejecuta kubectl sobre el servicio FastAPI con PostgreSQL.',
+                    'postPolish': 'Ejecuta kubectl sobre el servicio FastAPI con PostgreSQL.',
+                },
+            },
+        ]
+        report = benchmark.summarize_vocabulary_comparison(
+            without_records, with_records, stages=('raw', 'postRule', 'postPolish'), seed=7, iterations=400)
+        self.assertEqual(report['kind'], 'dictation-vocabulary-recall-report')
+        self.assertEqual(report['cases'], 2)
+        self.assertEqual(report['stages']['raw']['withoutVocabulary']['recall'], 0.0)
+        self.assertEqual(report['stages']['raw']['withVocabulary']['recall'], 0.5)
+        self.assertEqual(report['stages']['postRule']['withVocabulary']['recall'], 1.0)
+        self.assertEqual(report['stages']['postRule']['pairedDelta']['delta'], 1.0)
+        self.assertEqual(report['stages']['postPolish']['withoutVocabulary']['exactMatches'], 3)
+        self.assertEqual(report['stages']['postPolish']['withVocabulary']['exactMatches'], 6)
+        # Fewer than 20 cases stays inconclusive even at 100% recall.
+        self.assertEqual(report['stages']['postRule']['verdict'], 'inconclusive')
+
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_vocabulary_comparison([], [])
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_vocabulary_comparison(without_records[:1], with_records)
+
 
 if __name__ == '__main__':
     unittest.main()
