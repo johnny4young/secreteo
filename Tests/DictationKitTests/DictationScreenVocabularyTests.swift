@@ -110,4 +110,19 @@ struct DictationScreenVocabularyTests {
             lexicon: Self.testLexicon)
         #expect(normalized == "deploy Fastapi and Kubernetes with PostgreSQL on Secreteo")
     }
+
+    @Test
+    func recognitionTermsKeepsPersonalVerbatimAndFiltersShortOrNonLatinScreenTokensOutOfDecodeBiasing() {
+        let terms = DictationScreenVocabulary.recognitionTerms(
+            personal: ["Fastapi", "API", "Node.js", "nodejs"],
+            screen: [
+                "FastAPI", "PR", "CI", "S3", "SQL", "UI-UX", "CI/CD", "A.W.S.X",
+                "東京都庁", "Москва", "A½B²", "Nodejs", "PostgreSQL", "OIDC", "d3.js", "Cognosos"
+            ],
+            limit: 8)
+
+        // Personal terms stay verbatim; screen terms require Latin script and a >=4-char segment (or vetted .js framework).
+        #expect(terms == ["Fastapi", "API", "Node.js", "nodejs", "PostgreSQL", "OIDC", "d3.js", "Cognosos"])
+        #expect(DictationScreenVocabulary.recognitionTerms(personal: ["Secreteo"], screen: ["Cognosos"], limit: 0).isEmpty)
+    }
 }

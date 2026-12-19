@@ -6,6 +6,7 @@ import Foundation
 public enum DictationScreenVocabulary {
     public static let maximumTerms = 24
     public static let maximumTermCharacters = 48
+    public static let minimumRecognitionAlphanumerics = 4
 
     private enum Tier: Int, Comparable {
         case structured = 0
@@ -129,6 +130,65 @@ public enum DictationScreenVocabulary {
             if merged.count >= limit { break }
         }
         return merged
+    }
+
+    /// Combines personal recognition terms verbatim with active-window terms that have at least
+    /// four alphanumeric characters, so 2–3 character UI acronyms never bias acoustic TDT logits.
+    public static func recognitionTerms(
+        personal: [String], screen: [String], limit: Int = 100
+    ) -> [String] {
+        guard limit > 0 else { return [] }
+        var seenLower = Set<String>()
+        var seenFolded = Set<String>()
+        var merged: [String] = []
+        for term in personal {
+            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seenLower.insert(trimmed.lowercased()).inserted else { continue }
+            let folded = DictationVocabularyNormalizer.fold(trimmed)
+            if !folded.isEmpty { seenFolded.insert(folded) }
+            merged.append(trimmed)
+            if merged.count >= limit { return merged }
+        }
+        for term in screen {
+            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isEligibleScreenRecognitionTerm(trimmed) else { continue }
+            let folded = DictationVocabularyNormalizer.fold(trimmed)
+            guard !folded.isEmpty,
+                  !seenLower.contains(trimmed.lowercased()),
+                  seenFolded.insert(folded).inserted else { continue }
+            seenLower.insert(trimmed.lowercased())
+            merged.append(trimmed)
+            if merged.count >= limit { break }
+        }
+        return merged
+    }
+
+    private static func isEligibleScreenRecognitionTerm(_ term: String) -> Bool {
+        guard !term.isEmpty else { return false }
+        let separators: Set<Unicode.Scalar> = [".", "-", "_", "'", "\u{2019}"]
+        var currentRun = 0
+        var longestRun = 0
+        for scalar in term.precomposedStringWithCanonicalMapping.unicodeScalars {
+            if isLatinLetterOrASCIIDigit(scalar) {
+                currentRun += 1
+                longestRun = max(longestRun, currentRun)
+            } else if separators.contains(scalar) {
+                currentRun = 0
+            } else {
+                return false
+            }
+        }
+        return longestRun >= minimumRecognitionAlphanumerics || jsFrameworks.contains(term.lowercased())
+    }
+
+    private static func isLatinLetterOrASCIIDigit(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x00C0...0x00D6,
+             0x00D8...0x00F6, 0x00F8...0x024F, 0x1E00...0x1EFF:
+            true
+        default:
+            false
+        }
     }
 
     private static func sanitize(_ snippet: String) -> String {

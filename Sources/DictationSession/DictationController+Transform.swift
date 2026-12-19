@@ -40,8 +40,13 @@ extension DictationController {
         guard canChangeTextMode else { return }
         textModeManuallyChosen = true
         textPolicy.mode = mode
-        if mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
-            beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+        if mode.appliesCleanRules {
+            if screenVocabularyTask == nil, let dependencies {
+                beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+            }
+        } else {
+            cancelScreenVocabularyRead()
+            textPolicy.ephemeralVocabulary = []
         }
     }
 
@@ -62,8 +67,13 @@ extension DictationController {
         textModeManuallyChosen = true
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
-        if choice.mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
-            beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+        if choice.mode.appliesCleanRules {
+            if screenVocabularyTask == nil, let dependencies {
+                beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+            }
+        } else {
+            cancelScreenVocabularyRead()
+            textPolicy.ephemeralVocabulary = []
         }
     }
 
@@ -353,6 +363,10 @@ extension DictationController {
             updated.recipeID = textPolicy.recipeID
         }
         if translationManuallyChosen { updated.translationTarget = textPolicy.translationTarget }
+        if !updated.mode.appliesCleanRules {
+            cancelScreenVocabularyRead()
+            updated.ephemeralVocabulary = []
+        }
         textPolicy = updated
         // At delivery a fresh read would only add its own wait to the domain's.
         if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil {
@@ -384,7 +398,13 @@ extension DictationController {
         }
         let terms = await DictationBoundedRace.awaitValue(
             readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
-        guard !Task.isCancelled, activeSessionID == sessionID else { return }
+        guard !Task.isCancelled, activeSessionID == sessionID, textPolicy.mode.appliesCleanRules else {
+            readerTask.cancel()
+            if activeSessionID == sessionID, !textPolicy.mode.appliesCleanRules {
+                textPolicy.ephemeralVocabulary = []
+            }
+            return
+        }
         textPolicy.ephemeralVocabulary = terms
     }
 
