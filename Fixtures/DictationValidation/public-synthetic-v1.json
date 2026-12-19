@@ -1342,6 +1342,362 @@
         "Mándame el link of the Zoom meeting por WhatsApp."
       ],
       "critical": true
+    },
+    {
+      "id": "vocab-en-project-brands",
+      "group": "vocab-project-brands",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "tuning",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "en",
+          "text": "Secreteo imports dictionaries from Portavoz while Herdr runs local checks."
+        }
+      ],
+      "acceptedTexts": [
+        "Secreteo imports dictionaries from Portavoz while Herdr runs local checks."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Secreteo",
+        "Portavoz",
+        "Herdr"
+      ]
+    },
+    {
+      "id": "vocab-es-project-brands",
+      "group": "vocab-project-brands",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "tuning",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Secreteo importa el diccionario de Portavoz mientras Herdr corre las pruebas."
+        }
+      ],
+      "acceptedTexts": [
+        "Secreteo importa el diccionario de Portavoz mientras Herdr corre las pruebas."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Secreteo",
+        "Portavoz",
+        "Herdr"
+      ]
+    },
+    {
+      "id": "vocab-en-proper-names",
+      "group": "vocab-proper-names",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "tuning",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "en",
+          "text": "Ask Priya Nair and Srikant Rao whether Nublado approved the rollout."
+        }
+      ],
+      "acceptedTexts": [
+        "Ask Priya Nair and Srikant Rao whether Nublado approved the rollout."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Priya Nair",
+        "Srikant Rao",
+        "Nublado"
+      ]
+    },
+    {
+      "id": "vocab-es-proper-names",
+      "group": "vocab-proper-names",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "tuning",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Pregúntale a Priya Nair y Srikant Rao si Nublado aprobó el cambio."
+        }
+      ],
+      "acceptedTexts": [
+        "Pregúntale a Priya Nair y Srikant Rao si Nublado aprobó el cambio."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Priya Nair",
+        "Srikant Rao",
+        "Nublado"
+      ]
+    },
+    {
+      "id": "vocab-mixed-code-ids",
+      "group": "vocab-code-ids",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "tuning",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Ejecuta"
+        },
+        {
+          "language": "en",
+          "text": "kubectl"
+        },
+        {
+          "language": "es",
+          "text": "sobre el servicio"
+        },
+        {
+          "language": "en",
+          "text": "FastAPI"
+        },
+        {
+          "language": "es",
+          "text": "con"
+        },
+        {
+          "language": "en",
+          "text": "PostgreSQL."
+        }
+      ],
+      "acceptedTexts": [
+        "Ejecuta kubectl sobre el servicio FastAPI con PostgreSQL."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "kubectl",
+        "FastAPI",
+        "PostgreSQL"
+      ]
+    },
+    {
+      "id": "vocab-mixed-acronyms",
+      "group": "vocab-acronyms",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "tuning",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "El flujo de"
+        },
+        {
+          "language": "en",
+          "text": "OAuth"
+        },
+        {
+          "language": "es",
+          "text": "falla en"
+        },
+        {
+          "language": "en",
+          "text": "GRDB"
+        },
+        {
+          "language": "es",
+          "text": "al validar"
+        },
+        {
+          "language": "en",
+          "text": "CoreML."
+        }
+      ],
+      "acceptedTexts": [
+        "El flujo de OAuth falla en GRDB al validar CoreML."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "OAuth",
+        "GRDB",
+        "CoreML"
+      ]
+    },
+    {
+      "id": "vocab-en-devops-tools",
+      "group": "vocab-devops-tools",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "holdout",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "en",
+          "text": "Verify that Sparkle and XcodeGen sign the TestFlight build cleanly."
+        }
+      ],
+      "acceptedTexts": [
+        "Verify that Sparkle and XcodeGen sign the TestFlight build cleanly."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Sparkle",
+        "XcodeGen",
+        "TestFlight"
+      ]
+    },
+    {
+      "id": "vocab-es-devops-tools",
+      "group": "vocab-devops-tools",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "holdout",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Verifica que Sparkle y XcodeGen firmen el paquete de TestFlight sin errores."
+        }
+      ],
+      "acceptedTexts": [
+        "Verifica que Sparkle y XcodeGen firmen el paquete de TestFlight sin errores."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Sparkle",
+        "XcodeGen",
+        "TestFlight"
+      ]
+    },
+    {
+      "id": "vocab-en-names-accents",
+      "group": "vocab-names-accents",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "holdout",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "en",
+          "text": "Send the summary to Mateo Cárdenas and Lucía Márquez at Gancho."
+        }
+      ],
+      "acceptedTexts": [
+        "Send the summary to Mateo Cárdenas and Lucía Márquez at Gancho."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Mateo Cárdenas",
+        "Lucía Márquez",
+        "Gancho"
+      ]
+    },
+    {
+      "id": "vocab-es-names-accents",
+      "group": "vocab-names-accents",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "holdout",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Envía el resumen a Mateo Cárdenas y Lucía Márquez en Gancho."
+        }
+      ],
+      "acceptedTexts": [
+        "Envía el resumen a Mateo Cárdenas y Lucía Márquez en Gancho."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Mateo Cárdenas",
+        "Lucía Márquez",
+        "Gancho"
+      ]
+    },
+    {
+      "id": "vocab-mixed-runtime-terms",
+      "group": "vocab-runtime-terms",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "holdout",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Activa"
+        },
+        {
+          "language": "en",
+          "text": "SwiftUI"
+        },
+        {
+          "language": "es",
+          "text": "y"
+        },
+        {
+          "language": "en",
+          "text": "FluidAudio"
+        },
+        {
+          "language": "es",
+          "text": "para correr"
+        },
+        {
+          "language": "en",
+          "text": "Parakeet."
+        }
+      ],
+      "acceptedTexts": [
+        "Activa SwiftUI y FluidAudio para correr Parakeet."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "SwiftUI",
+        "FluidAudio",
+        "Parakeet"
+      ]
+    },
+    {
+      "id": "vocab-mixed-data-stack",
+      "group": "vocab-data-stack",
+      "cohort": "vocabulary",
+      "shape": "vocabulary",
+      "split": "holdout",
+      "audioKind": "speech",
+      "segments": [
+        {
+          "language": "es",
+          "text": "Guarda el caché en"
+        },
+        {
+          "language": "en",
+          "text": "Redis"
+        },
+        {
+          "language": "es",
+          "text": "y revisa los logs de"
+        },
+        {
+          "language": "en",
+          "text": "CloudWatch"
+        },
+        {
+          "language": "es",
+          "text": "en"
+        },
+        {
+          "language": "en",
+          "text": "Kubernetes."
+        }
+      ],
+      "acceptedTexts": [
+        "Guarda el caché en Redis y revisa los logs de CloudWatch en Kubernetes."
+      ],
+      "critical": true,
+      "vocabulary": [
+        "Redis",
+        "CloudWatch",
+        "Kubernetes"
+      ]
     }
   ],
   "profiles": [

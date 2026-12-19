@@ -7,10 +7,10 @@ that a separately authorized synthesizer might produce.
 
 ## Inventory and ground truth
 
-The matrix is 72 phrase families × 8 explicitly declared acoustic/rate profiles:
+The matrix is 84 phrase families × 8 explicitly declared acoustic/rate profiles:
 160 English cells, 160 Spanish cells, 80 synthetic language-switching cells,
-80 adversarial cells and 96 stress cells. Paired translations and related
-adversarial phrases share one of 44 phrase groups. Variants are **not independent speakers or independent
+80 adversarial cells, 96 stress cells and 96 vocabulary cells. Paired translations and related
+adversarial phrases share one of 52 phrase groups. Variants are **not independent speakers or independent
 phrases**. Report family, phrase-group, profile and cell counts separately.
 
 Spoken segments declare their language; `acceptedTexts` records literal targets
@@ -22,6 +22,10 @@ The `stress` cohort was added later so that changes between builds show up:
 spoken web addresses (`x dot com`, `entra a amazon punto com`), brand names and
 English inside Spanish sentences. Its address families accept the literal words
 and the typed address; the earlier cohorts are unchanged.
+The `vocabulary` cohort adds 12 families (EN, ES and mixed, split evenly between
+tuning and holdout) that declare an optional `vocabulary` list of exact expected
+terms (proper names, acronyms, code identifiers and project brand names) so
+personal vocabulary recall and false insertions can be measured in pairs.
 `critical` flags exact-text review cases; a formatting mismatch is not, by itself,
 a demonstrated factual error. ASR word/character error scoring and final output
 fidelity must remain separate.
@@ -133,7 +137,7 @@ of every installed voice asset. Exact rendered WAV hashes remain authoritative
 for a comparison; regenerating on another host is not assumed bit-identical.
 `materialization.json` reports actual file counts, cache use, clipping and elapsed
 rendering time without the source text. `manifest.json` is published last, only
-after all 576 files pass admission. The directory is private and output files
+after all 672 files pass admission. The directory is private and output files
 are owner-only; JSON publication never replaces an existing file. Failure keeps
 explicitly incomplete output, not a successful manifest; cached text and source
 speech files are removed. Do not resume by overwriting that directory.
@@ -366,7 +370,7 @@ python3 -I scripts/run_dictation_controller_matrix.py \
 ```
 
 The command reuses the existing controller lane without changing its model,
-profile or timeout formula. `--all` explicitly selects the pinned 576-cell
+profile or timeout formula. `--all` explicitly selects the pinned 672-cell
 matrix; repeated `--case` options instead select a declared subset. Default
 cohorts contain at most 16 cells and 120 seconds of input per pass. An explicit
 `--cohort-size 1...16` can reduce the count, not enlarge those bounds.
@@ -406,7 +410,7 @@ exit 2 without a report.
 ## Observe the speech gate over every cell
 
 `DictationSpeechGateCorpusTests` runs the production speech-gate rule
-(`DictationSpeechGate.heardSpeech`, Silero on CPU) over all 576 admitted cells.
+(`DictationSpeechGate.heardSpeech`, Silero on CPU) over all 672 admitted cells.
 The model comes only from an explicit scratch store; `SECRETEO_SPEECH_GATE_INSTALL=1`
 lets it download the pinned bundle there, never into the app's store:
 
@@ -450,6 +454,29 @@ before load, after load and after the cells, and the process peak. Running both
 models in one process mixes their footprints. Core ML maps the weights outside
 the process footprint, so the steady numbers stay small and the peak mostly
 reflects loading.
+
+## Measure personal vocabulary recall in pairs
+
+`DictationVocabularyRecallTests` transcribes each `vocabulary` cell plus four
+clean prose controls twice, with `vocabulary: []` and with the family's terms (the
+controls get every declared term, to expose false insertions). It never downloads:
+Parakeet comes from the scratch store and Apple Speech only from installed assets;
+a missing engine is recorded as skipped. Release only:
+
+```sh
+SECRETEO_VOCAB_RECALL_AUDIO=/absolute/scratch/new-dictation-audio \
+SECRETEO_VOCAB_RECALL_MODELS=/absolute/scratch/models \
+SECRETEO_VOCAB_RECALL_OUTPUT=/absolute/scratch/vocab-observation.json \
+"$(xcrun --find xctest)" -XCTest DictationSessionTests.DictationVocabularyRecallTests "$RELEASE_TEST_BUNDLE"
+python3 -I scripts/run_dictation_vocab_comparison.py \
+  --observations /absolute/scratch/vocab-observation.json \
+  --output /absolute/scratch/vocab-summary.json
+```
+
+`SECRETEO_VOCAB_RECALL_ENGINES` limits the engines (`parakeet-v3`, `parakeet-ultra`,
+`apple-speech`, `apple-speech-dictation`), `SECRETEO_VOCAB_RECALL_PROFILE` picks
+another profile than `clean`, and `SECRETEO_VOCAB_RECALL_CASES` lists cells explicitly.
+The observation holds synthetic references and transcripts; keep it in scratch.
 
 ## Record the speech families with a real microphone
 

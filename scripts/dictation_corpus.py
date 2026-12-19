@@ -17,8 +17,8 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "Fixtures/DictationValidation/public-synthetic-v1.json"
-CORPUS_SHA256 = "e4d0d477fbc2e9a413cac4dce4c34d46be2cf9a755ce0fc152898e5dbf4b8f6d"
-GROUP_COUNTS = {"en": 20, "es": 20, "mixed": 10, "adversarial": 10, "stress": 12}
+CORPUS_SHA256 = "a2a75b267d90816c0f9334d7c07c9f5ec1ede0a2b286c4db7e1e4f7e9fbbc9cc"
+GROUP_COUNTS = {"en": 20, "es": 20, "mixed": 10, "adversarial": 10, "stress": 12, "vocabulary": 12}
 SPLITS = {"tuning", "holdout"}
 AUDIO_KINDS = {"speech", "silence", "noise", "tone", "impulses"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9-]{0,63}\Z")
@@ -89,8 +89,21 @@ def read_json(path, *, maximum_bytes=MAX_JSON_BYTES):
         raise CorpusError("JSON input is unreadable or malformed") from error
 
 
+def count_exact_term_occurrences(haystack, term):
+    """Count exact token-bounded occurrences in NFC form without folding case or accents."""
+    if not isinstance(haystack, str) or not isinstance(term, str) or not term:
+        return 0
+    normalized_text = unicodedata.normalize("NFC", haystack)
+    normalized_term = unicodedata.normalize("NFC", term)
+    pattern = re.compile(r"(?<!\w)" + re.escape(normalized_term) + r"(?!\w)", re.UNICODE)
+    return len(pattern.findall(normalized_text))
+
+
 def validate_family(family):
-    exact_keys(family, "id group cohort shape split audioKind segments acceptedTexts critical", "family schema mismatch")
+    required_keys = {"id", "group", "cohort", "shape", "split", "audioKind", "segments", "acceptedTexts", "critical"}
+    optional_keys = {"vocabulary"}
+    require(type(family) is dict and required_keys <= set(family) <= (required_keys | optional_keys),
+            "family schema mismatch")
     require(identifier(family["id"]) and identifier(family["group"]) and identifier(family["shape"]),
             "invalid family identity")
     require(choice(family["cohort"], GROUP_COUNTS) and choice(family["split"], SPLITS), "invalid cohort or split")
@@ -115,6 +128,17 @@ def validate_family(family):
         require(languages == {family["cohort"]}, "monolingual cohort language mismatch")
     elif family["cohort"] == "mixed":
         require(languages == {"en", "es"}, "mixed cohort needs both languages")
+    if family["cohort"] == "vocabulary":
+        require("vocabulary" in family, "vocabulary cohort family must declare vocabulary")
+    if "vocabulary" in family:
+        require(family["audioKind"] == "speech", "non-speech family cannot declare vocabulary")
+        vocabulary = family["vocabulary"]
+        require(type(vocabulary) is list and 1 <= len(vocabulary) <= 24, "invalid family vocabulary inventory")
+        for term in vocabulary:
+            require(text(term) and term == term.strip(), "invalid family vocabulary term")
+            require(count_exact_term_occurrences(alternatives[0], term) > 0,
+                    "vocabulary term is missing from reference")
+        require(len(set(vocabulary)) == len(vocabulary), "duplicate family vocabulary term")
 
 
 def validate_profile(profile):
