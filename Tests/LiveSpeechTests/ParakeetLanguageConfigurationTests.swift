@@ -88,6 +88,15 @@ struct ParakeetLanguageConfigurationTests {
         #expect(try #require(observed.withLock { $0 }).language == nil)
     }
 
+    @Test func customVocabularyTermsTrimDeduplicateAndApplyConservativeBoost() {
+        let terms = ParakeetEngine.customVocabularyTerms(from: [
+            "  Secreteo  ", "", "   ", "secreteo", "FastAPI", "PostgreSQL", "fastapi"
+        ])
+        #expect(terms.map(\.text) == ["Secreteo", "FastAPI", "PostgreSQL"])
+        #expect(terms.allSatisfy { $0.weight == ParakeetEngine.customVocabularyBoost })
+        #expect(ParakeetEngine.customVocabularyTerms(from: []).isEmpty)
+    }
+
     @Test
     func concurrentJobsAndObserverWrapperKeepIndependentHints() async {
         let observed = OSAllocatedUnfairLock<[String]>(initialState: [])
