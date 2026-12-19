@@ -577,7 +577,9 @@ macOS synthetic voices; regression baseline only, not population qualification):
 | `apple-speech-dictation` (`DictationTranscriber`) | `postRule` | 1/36 (2.8%) | 10/36 (27.8%) | +25.0 pp [+8.3, +44.4] | 0 / 0 | EN 2/12, ES 5/12, mixed 3/12 |
 
 All four engines remain `below-candidate-target` on synthetic voices (`0` false insertions across
-all engines and conditions). `DictationVocabularyNormalizer` (`postRule`) provides the entire
-Parakeet gain today (`+22.2 pp` on v3, `+16.7 pp` on Ultra), while `SpeechTranscriber` ignores
+all engines and conditions). This run predates Parakeet's decode-time vocabulary biasing
+([D34](DECISIONS.md#d34-dictation-previews-live-and-settles-bounded-turns-with-an-in-memory-batch-pass)),
+so `DictationVocabularyNormalizer` (`postRule`) provides the entire Parakeet gain here
+(`+22.2 pp` on v3, `+16.7 pp` on Ultra); re-measure Parakeet `raw` with it. `SpeechTranscriber` ignores
 `contextualStrings` (`+0.0 pp` raw) and `DictationTranscriber` recovers `+22.2 pp` at the raw
 engine boundary ([D38](DECISIONS.md#d38-apple-speech-hears-personal-vocabulary-only-when-asked-to)).

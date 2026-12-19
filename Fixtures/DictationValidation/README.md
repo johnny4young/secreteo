@@ -455,6 +455,29 @@ models in one process mixes their footprints. Core ML maps the weights outside
 the process footprint, so the steady numbers stay small and the peak mostly
 reflects loading.
 
+## Measure personal vocabulary recall in pairs
+
+`DictationVocabularyRecallTests` transcribes each `vocabulary` cell plus four
+clean prose controls twice, with `vocabulary: []` and with the family's terms (the
+controls get every declared term, to expose false insertions). It never downloads:
+Parakeet comes from the scratch store and Apple Speech only from installed assets;
+a missing engine is recorded as skipped. Release only:
+
+```sh
+SECRETEO_VOCAB_RECALL_AUDIO=/absolute/scratch/new-dictation-audio \
+SECRETEO_VOCAB_RECALL_MODELS=/absolute/scratch/models \
+SECRETEO_VOCAB_RECALL_OUTPUT=/absolute/scratch/vocab-observation.json \
+"$(xcrun --find xctest)" -XCTest DictationSessionTests.DictationVocabularyRecallTests "$RELEASE_TEST_BUNDLE"
+python3 -I scripts/run_dictation_vocab_comparison.py \
+  --observations /absolute/scratch/vocab-observation.json \
+  --output /absolute/scratch/vocab-summary.json
+```
+
+`SECRETEO_VOCAB_RECALL_ENGINES` limits the engines (`parakeet-v3`, `parakeet-ultra`,
+`apple-speech`, `apple-speech-dictation`), `SECRETEO_VOCAB_RECALL_PROFILE` picks
+another profile than `clean`, and `SECRETEO_VOCAB_RECALL_CASES` lists cells explicitly.
+The observation holds synthetic references and transcripts; keep it in scratch.
+
 ## Record the speech families with a real microphone
 
 The synthetic voices cannot show how a model handles a person and a microphone.
