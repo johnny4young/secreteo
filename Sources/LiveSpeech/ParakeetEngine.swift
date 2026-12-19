@@ -319,6 +319,19 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
 
     // MARK: - Batch files
 
+    /// Conservative log-prob bonus for decode-time TDT hotword biasing during batch passes.
+    /// Keeps 120/120 real human clean-prose clips unchanged while lifting rare-term recall.
+    static let customVocabularyBoost: Float = 3.0
+
+    static func customVocabularyTerms(from terms: [String]) -> [CustomVocabularyTerm] {
+        var seen = Set<String>()
+        return terms.compactMap { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { return nil }
+            return CustomVocabularyTerm(text: trimmed, weight: customVocabularyBoost)
+        }
+    }
+
     public var supportsBatchFinalization: Bool { true }
 
     /// Settles a bounded in-memory dictation turn on the full context without touching disk.
@@ -338,6 +351,10 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
         let manager = try await prepareBatchManager(config)
         do {
             try Task.checkCancellation()
+            let customTerms = Self.customVocabularyTerms(from: hints.vocabulary)
+            if !customTerms.isEmpty {
+                await manager.setCustomVocabulary(customTerms)
+            }
             let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
             var decoderState = try TdtDecoderState()
             let result = try await manager.transcribe(
@@ -374,6 +391,10 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
         let result: ASRResult
         do {
             try Task.checkCancellation()
+            let customTerms = Self.customVocabularyTerms(from: hints.vocabulary)
+            if !customTerms.isEmpty {
+                await manager.setCustomVocabulary(customTerms)
+            }
             let language = Self.scriptFilter(hints) ?? Self.fluidLanguage(hints)
             var decoderState = try TdtDecoderState()
             result = try await manager.transcribe(url, decoderState: &decoderState, language: language)

@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎯 **Parakeet listens for your Personal Vocabulary**: the final accuracy pass on Parakeet and Parakeet Ultra now applies on-device decode-time vocabulary biasing (zero extra model downloads) so names, brands, and technical terms are recognized more reliably alongside post-recognition cleanup.
 - 🎙️ **Fewer dropped words at dictation boundaries**: updated the Parakeet speech runtime (`FluidAudio 0.18.7`) to repair utterances cut off at audio ends, stray punctuation boundaries, and partially recovered seam gaps.
 - 🖥️ **Installs on macOS 15 (Sequoia) and later**: Apple Speech, Apple Intelligence, and on-device translation still need macOS 26, and Secreteo says so in Settings instead of offering them.
 - 🪟 **Solid capsule**: Settings › Dictation › Capsule Appearance makes the dictation capsule, its cards and Rewrite Selection solid instead of glass. Increase Contrast now does too, as Reduce Transparency already did.
