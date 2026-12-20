@@ -40,8 +40,12 @@ extension DictationController {
         guard canChangeTextMode else { return }
         textModeManuallyChosen = true
         textPolicy.mode = mode
-        if mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
-            beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+        if mode.appliesCleanRules {
+            if screenVocabularyTask == nil, let dependencies {
+                beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+            }
+        } else {
+            cancelScreenVocabularyRead()
         }
     }
 
@@ -62,8 +66,12 @@ extension DictationController {
         textModeManuallyChosen = true
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
-        if choice.mode.appliesCleanRules, screenVocabularyTask == nil, let dependencies {
-            beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+        if choice.mode.appliesCleanRules {
+            if screenVocabularyTask == nil, let dependencies {
+                beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+            }
+        } else {
+            cancelScreenVocabularyRead()
         }
     }
 
@@ -353,6 +361,7 @@ extension DictationController {
             updated.recipeID = textPolicy.recipeID
         }
         if translationManuallyChosen { updated.translationTarget = textPolicy.translationTarget }
+        if !updated.mode.appliesCleanRules { cancelScreenVocabularyRead() }
         textPolicy = updated
         // At delivery a fresh read would only add its own wait to the domain's.
         if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil {

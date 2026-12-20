@@ -313,8 +313,8 @@ extension DictationController {
             finalAudio: finalAudio) else { return }
         if !hasLiveWords { showPanel() }
         if let finalized = await finalizeBatchTranscriptIfAvailable(
-            using: engine, hints: hints, sessionID: sessionID, finalAudio: finalAudio,
-            mayOverlap: !hasLiveWords) {
+            using: engine, hints: batchFinalizeHints(from: hints), sessionID: sessionID,
+            finalAudio: finalAudio, mayOverlap: !hasLiveWords) {
             original = finalized
             text = textPolicy.applying(to: original)
             prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
@@ -391,6 +391,14 @@ extension DictationController {
         dependencies = nil
         phase = .idle
         panel.close()
+    }
+
+    private func batchFinalizeHints(from hints: TranscriptionHints) -> TranscriptionHints {
+        guard textPolicy.mode.appliesCleanRules, !textPolicy.ephemeralVocabulary.isEmpty else { return hints }
+        var enriched = hints
+        enriched.vocabulary = DictationScreenVocabulary.recognitionTerms(
+            personal: hints.vocabulary, screen: textPolicy.ephemeralVocabulary)
+        return enriched
     }
 
     private func finalizeBatchTranscriptIfAvailable(

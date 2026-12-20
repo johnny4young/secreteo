@@ -1,5 +1,7 @@
-import Foundation
 import DictationKit
+import Foundation
+import LiveSpeech
+import SpeechCore
 import Testing
 
 @testable import DictationSession
@@ -204,6 +206,127 @@ struct DictationScreenVocabularySessionTests {
         try? await Task.sleep(for: .milliseconds(20))
         read.cancel()
         #expect(await read.value == ["cancelled"])
+    }
+
+    private actor BatchHintRecorder {
+        var vocabularies: [[String]] = []
+        func record(_ vocabulary: [String]) { vocabularies.append(vocabulary) }
+    }
+
+    private actor ReadProbe {
+        var started = false
+        var cancelled = false
+        func markStarted() { started = true }
+        func markCancelled() { cancelled = true }
+    }
+
+    private struct HintRecordingBatchEngine: TranscriptionEngine {
+        let liveText: String
+        let finalizedText: String
+        let onBatchHints: @Sendable (TranscriptionHints) async -> Void
+        let descriptor = EngineDescriptor(
+            id: "hint-recording-batch", displayName: "Hint Recording Batch",
+            realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
+        let supportsBatchFinalization = true
+
+        func transcribe(
+            _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
+        ) -> AsyncThrowingStream<TranscriptSegment, Error> {
+            let (stream, continuation) = AsyncThrowingStream.makeStream(of: TranscriptSegment.self)
+            let task = Task {
+                var emitted = false
+                for await _ in audio where !emitted {
+                    emitted = true
+                    continuation.yield(TranscriptSegment(
+                        meetingID: hints.meetingID ?? MeetingID(), channel: .microphone,
+                        text: liveText, startTime: 0, endTime: 1))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+            return stream
+        }
+
+        func transcribeFinalSamples(_ samples16kHz: [Float], hints: TranscriptionHints) async throws -> String? {
+            await onBatchHints(hints)
+            return finalizedText
+        }
+    }
+
+    private func batchHintDependencies(
+        _ harness: DictationControllerHarness, recorder: BatchHintRecorder,
+        readScreenVocabulary: @escaping @Sendable (pid_t) async -> [String]
+    ) -> DictationSessionDependencies {
+        harness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set("Secreteo, API", forKey: DictationController.vocabularyKey)
+        harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+        var deps = harness.dependencies
+        deps.makeSpeechGate = { DictationSpeechGate { { _ in true } } }
+        deps.acquireRuntime = { [weak harness] in
+            let engine = HintRecordingBatchEngine(
+                liveText: "deploy cognosus",
+                finalizedText: "deploy Cognosos",
+                onBatchHints: { await recorder.record($0.vocabulary) })
+            return LiveTranscriptionRuntime(engine: engine) { harness?.finishes += 1 }
+        }
+        deps.captureDestination = { [weak harness] in
+            CapturedDictationDestination(name: "Editor", processID: 777, canRetry: true) { text in
+                harness?.insertions.append(text)
+                return .verified
+            }
+        }
+        deps.readScreenVocabulary = readScreenVocabulary
+        return deps
+    }
+
+    @Test
+    func eligibleScreenTermsJoinFinalBatchDecodeHintsInCleanMode() async throws {
+        let recorder = BatchHintRecorder()
+        let harness = DictationControllerHarness(text: "deploy cognosus")
+        defer { harness.controller.cancel() }
+        let deps = batchHintDependencies(harness, recorder: recorder) { _ in
+            ["PR", "SQL", "Cognosos", "OIDC", "secreteo"]
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(harness.insertions == ["deploy Cognosos"])
+        #expect(await recorder.vocabularies == [["Secreteo", "API", "Cognosos", "OIDC"]])
+    }
+
+    @Test(arguments: [false, true])
+    func leavingCleanModeCancelsTheInFlightReadAndKeepsScreenTermsOutOfBatchHints(viaChoice: Bool) async throws {
+        let recorder = BatchHintRecorder()
+        let probe = ReadProbe()
+        let harness = DictationControllerHarness(text: "deploy cognosus")
+        defer { harness.controller.cancel() }
+        let deps = batchHintDependencies(harness, recorder: recorder) { _ in
+            await probe.markStarted()
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            await probe.markCancelled()
+            return ["Cognosos"]
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == "deploy cognosus" }
+        try #require(await TestPolling.untilAsync { await probe.started })
+
+        if viaChoice {
+            harness.controller.selectTextChoice(DictationTextChoice(mode: .literal))
+        } else {
+            harness.controller.selectTextMode(.literal)
+        }
+        #expect(harness.controller.screenVocabularyTask == nil)
+        // The read stops as soon as the mode leaves Clean, not only when delivery settles it.
+        #expect(await TestPolling.untilAsync { await probe.cancelled })
+
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(harness.controller.textPolicy.ephemeralVocabulary.isEmpty)
+        #expect(await recorder.vocabularies == [["Secreteo", "API"]])
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
