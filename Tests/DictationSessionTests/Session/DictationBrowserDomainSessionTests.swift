@@ -59,7 +59,7 @@ struct DictationBrowserDomainSessionTests {
             role: "AXWindow", children: toolbarItems + [deepWeb])
         #expect(DictationBrowserURLReader.activeHostInWindow(window) == "linear.app")
 
-        // Refuses Secreteo's own PID even when Safari has a saved domain rule, and skips non-browsers.
+        // Refuses Secreteo's own PID even when Safari has a saved domain rule, and skips apps without website rules.
         let suite = ScratchDefaults("browser-domain")
         defer { suite.remove() }
         let defaults = suite.defaults
@@ -584,6 +584,51 @@ struct DictationBrowserDomainSessionTests {
             processID: ownPID + 1, bundleIdentifier: "com.apple.Safari", defaults: suite.defaults) == nil)
         #expect(DictationBrowserURLReader.startResolution(
             processID: ownPID + 1, bundleIdentifier: "com.apple.dt.Xcode", defaults: suite.defaults) == nil)
+    }
+
+    @Test
+    func shouldResolveAllowsAnyValidAppWithSavedWebsiteRulesAndSkipsAppsWithoutRules() async throws {
+        #expect(DictationBrowserURLReader.shouldResolve(
+            processID: 99, bundleIdentifier: "net.waterfox.waterfox", hasDomainProfiles: true, ownProcessID: 42))
+        #expect(!DictationBrowserURLReader.shouldResolve(
+            processID: 99, bundleIdentifier: "com.apple.dt.Xcode", hasDomainProfiles: false, ownProcessID: 42))
+        #expect(!DictationBrowserURLReader.shouldResolve(
+            processID: 0, bundleIdentifier: "net.waterfox.waterfox", hasDomainProfiles: true, ownProcessID: 42))
+        #expect(!DictationBrowserURLReader.shouldResolve(
+            processID: -1, bundleIdentifier: "net.waterfox.waterfox", hasDomainProfiles: true, ownProcessID: 42))
+        var evaluatedHasProfiles = false
+        let resolvedSelf = DictationBrowserURLReader.shouldResolve(
+            processID: 42,
+            bundleIdentifier: "net.waterfox.waterfox",
+            hasDomainProfiles: { evaluatedHasProfiles = true; return true }(),
+            ownProcessID: 42)
+        #expect(!resolvedSelf)
+        #expect(!evaluatedHasProfiles, "Self PID short-circuits before reading UserDefaults")
+        #expect(!DictationBrowserURLReader.shouldResolve(
+            processID: 99, bundleIdentifier: "invalid bundle id", hasDomainProfiles: true, ownProcessID: 42))
+        #expect(!DictationBrowserURLReader.shouldResolve(
+            processID: 99, bundleIdentifier: nil, hasDomainProfiles: true, ownProcessID: 42))
+
+        let waterfox = "net.waterfox.waterfox"
+        let harness = DictationControllerHarness(text: "um keep fetchData clean")
+        defer { harness.controller.cancel() }
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(
+                bundleIdentifier: waterfox, domain: "github.com", mode: .clean, preservesCodeTokens: true)
+        ], in: harness.defaults, temporary: true)
+
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            CapturedDictationDestination(
+                name: "Waterfox", bundleIdentifier: waterfox, activeDomain: "github.com", canRetry: true
+            ) { text in
+                harness?.insertions.append(text)
+                return .verified
+            }
+        }
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["keep fetchData clean"])
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {

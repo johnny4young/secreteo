@@ -138,7 +138,7 @@ enum DictationTextPreferences {
               Set(recipes.map(\.id)).count == recipes.count else { throw ProfileFailure.invalid }
     }
 
-    static func isValidBundleIdentifier(_ value: String) -> Bool {
+    nonisolated static func isValidBundleIdentifier(_ value: String) -> Bool {
         guard !value.isEmpty, value.utf8.count <= 255 else { return false }
         return value.utf8.allSatisfy {
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)

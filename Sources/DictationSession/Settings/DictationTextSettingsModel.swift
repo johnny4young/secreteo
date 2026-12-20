@@ -27,6 +27,10 @@ final class DictationTextSettingsModel {
     @ObservationIgnored private let temporary: Bool
     @ObservationIgnored private var applicationDisplays: [String: DictationApplicationDisplay] = [:]
     @ObservationIgnored private var installedPresetApps: [String: Bool] = [:]
+    @ObservationIgnored private var discoveredBrowsers: [String: URL] = [:]
+    @ObservationIgnored private var hasDiscoveredBrowsers = false
+    private var browserCacheRevision = 0
+    @ObservationIgnored var browserDiscovery: DictationBrowserDiscovery = .live
     @ObservationIgnored var resolveApplication: (String) -> DictationApplicationDisplay = {
         DictationApplicationDisplay.resolve(bundleIdentifier: $0)
     }
@@ -105,7 +109,7 @@ final class DictationTextSettingsModel {
     ) {
         let normalizedDomain: String?
         if let domain {
-            guard DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier) else {
+            guard supportsWebsiteRules(bundleIdentifier) else {
                 selectionError = .invalidApplication
                 return
             }
@@ -137,8 +141,7 @@ final class DictationTextSettingsModel {
     @discardableResult
     func addDomainProfile(bundleIdentifier: String, rawDomain: String) -> Bool {
         guard !hasInvalidProfiles,
-              DictationTextPreferences.isValidBundleIdentifier(bundleIdentifier),
-              DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier) else {
+              supportsWebsiteRules(bundleIdentifier) else {
             selectionError = .invalidApplication
             return false
         }
@@ -166,23 +169,56 @@ final class DictationTextSettingsModel {
         return !hasInvalidProfiles && selectionError == nil
     }
 
+    func supportsWebsiteRules(_ bundleIdentifier: String) -> Bool {
+        _ = browserCacheRevision
+        guard DictationTextPreferences.isValidBundleIdentifier(bundleIdentifier) else { return false }
+        if DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier) { return true }
+        if discoveredBrowsers[bundleIdentifier] != nil { return true }
+        return profiles.contains { $0.bundleIdentifier == bundleIdentifier && $0.domain != nil }
+    }
+
     func ensureBrowserInstallCache() {
+        var changed = false
         for identifier in Self.preferredBrowsers where installedPresetApps[identifier] == nil {
             installedPresetApps[identifier] = isApplicationInstalled(identifier)
+            changed = true
         }
+        if !hasDiscoveredBrowsers {
+            if refreshDiscoveredBrowsers() { changed = true }
+        }
+        if changed { browserCacheRevision &+= 1 }
     }
 
     func availableBrowsers() -> [String] {
-        let configured = Set(profiles.map(\.bundleIdentifier))
-            .intersection(DictationBrowserDomain.browserBundleIdentifiers)
+        _ = browserCacheRevision
+        let configuredAny = Set(profiles.map(\.bundleIdentifier))
+        var seen: Set<String> = []
         var result: [String] = []
         for identifier in Self.preferredBrowsers {
-            let installed = installedPresetApps[identifier] ?? false
-            if installed || configured.contains(identifier) {
+            let installed = (installedPresetApps[identifier] ?? false) || discoveredBrowsers[identifier] != nil
+            if installed || configuredAny.contains(identifier), seen.insert(identifier).inserted {
                 result.append(identifier)
             }
         }
+        let extras = Set(discoveredBrowsers.keys).union(configuredAny)
+            .filter { !seen.contains($0) && supportsWebsiteRules($0) }
+            .map { (id: $0, name: applicationDisplay(for: $0).name) }
+            .sorted { lhs, rhs in
+                let order = lhs.name.localizedStandardCompare(rhs.name)
+                return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
+            }
+            .map(\.id)
+        result.append(contentsOf: extras)
         return result.isEmpty ? ["com.apple.Safari"] : result
+    }
+
+    @discardableResult
+    private func refreshDiscoveredBrowsers() -> Bool {
+        let found = browserDiscovery.discover()
+        let changed = found != discoveredBrowsers
+        discoveredBrowsers = found
+        hasDiscoveredBrowsers = true
+        return changed
     }
 
     func setProfile(bundleIdentifier: String, domain: String? = nil, preservesCodeTokens: Bool) {
@@ -208,6 +244,7 @@ final class DictationTextSettingsModel {
 
     /// Refreshes cached installation status for preset bundle identifiers when the disclosure opens.
     func refreshInstalledPresets() {
+        let previousPresets = installedPresetApps
         installedPresetApps.removeAll()
         for preset in DictationProfilePreset.allCases {
             for identifier in preset.bundleIdentifiers {
@@ -216,6 +253,10 @@ final class DictationTextSettingsModel {
         }
         for identifier in Self.preferredBrowsers {
             installedPresetApps[identifier] = isApplicationInstalled(identifier)
+        }
+        let discoveredChanged = refreshDiscoveredBrowsers()
+        if installedPresetApps != previousPresets || discoveredChanged {
+            browserCacheRevision &+= 1
         }
     }
 

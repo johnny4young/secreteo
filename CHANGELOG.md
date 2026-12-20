@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🌐 **Website rules in any browser**: Settings › Text › Application Profiles › Add Website… now discovers any installed HTTP/HTTPS browser, including beta, developer, and third-party builds outside the curated list.
 - ⚠️ **Warns when macOS Dictation shares your double-tap key**: Settings › Dictation › Triggers now warns when macOS Dictation's double-press shortcut uses the same key as **Double-Tap for Hands-Free Dictation**, with a link to Keyboard Settings.
 - ⌨️ **Double-tap your modifier key for hands-free dictation**: turn on **Double-Tap for Hands-Free Dictation** in Settings › Dictation › Triggers to start a long dictation with two quick taps of `Fn`, `Right Option`, or `Right Command` and finish it with one tap, without changing hold-to-talk.
 - 🎯 **Parakeet listens for your vocabulary**: the final pass on Parakeet and Parakeet Ultra now biases decoding toward your Personal Vocabulary and, in Clean and Polish with **Use Words From Active Window** on, identifiers and names visible in the focused window.

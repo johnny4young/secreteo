@@ -272,4 +272,49 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         removeButton.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { !removeButton.exists })
     }
+
+    @MainActor
+    func testUncuratedBrowserWithSavedWebsiteRuleAppearsInPickerAndManagesDomains() throws {
+        let seededRules = #"[{"bundleIdentifier":"com.example.CustomBrowser","domain":"example.com","mode":"clean"}]"#
+        let escapedRules = seededRules.replacingOccurrences(of: #"""#, with: #"\""#)
+        let app = try XCUIApplication.launchSettings(
+            #""dictationTextMode":"literal","dictationApplicationTextProfiles":"[]","dictationWebsiteTextProfiles":"\#(escapedRules)""#)
+        defer { finishUITestApplication(app) }
+        app.openSettingsTab(.text)
+        try openProfiles(in: app)
+
+        let existingRemove = app.buttons["settings-dictation-profile-remove-com.example.CustomBrowser#example.com"]
+        XCTAssertTrue(existingRemove.waitForExistenceFast(timeout: 5))
+
+        let addWebsite = app.buttons["settings-dictation-profile-domain-new"]
+        XCTAssertTrue(app.revealInSettings(addWebsite))
+        addWebsite.click()
+
+        let browserPicker = app.control(withIdentifier: "settings-dictation-profile-domain-browser")
+        let domainField = app.textFields["settings-dictation-profile-domain-field"]
+        XCTAssertTrue(domainField.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(app.revealInSettings(browserPicker))
+        browserPicker.click()
+
+        let customItem = app.menuItems["com.example.CustomBrowser"]
+        XCTAssertTrue(customItem.waitForExistenceFast(timeout: 5))
+        customItem.click()
+
+        domainField.click()
+        app.typeText("github.com\r")
+
+        let codeButton = app.buttons["settings-dictation-profile-code-com.example.CustomBrowser#github.com"]
+        XCTAssertTrue(codeButton.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: codeButton).contains(UITestLocale.environmentLocale == "es" ? "Activado" : "On"))
+
+        for id in [
+            "settings-dictation-profile-remove-com.example.CustomBrowser#github.com",
+            "settings-dictation-profile-remove-com.example.CustomBrowser#example.com"
+        ] {
+            let remove = app.buttons[id]
+            XCTAssertTrue(app.revealInSettings(remove))
+            remove.click()
+            XCTAssertTrue(waitForUITestCondition(timeout: 5) { !remove.exists })
+        }
+    }
 }

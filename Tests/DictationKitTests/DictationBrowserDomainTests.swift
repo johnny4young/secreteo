@@ -87,11 +87,14 @@ struct DictationBrowserDomainTests {
     }
 
     @Test
-    func recognizesAllOrderedBrowsers() {
-        #expect(!DictationBrowserDomain.orderedBrowserBundleIdentifiers.isEmpty)
-        for bundleID in DictationBrowserDomain.orderedBrowserBundleIdentifiers {
+    func recognizesAllOrderedBrowsersWithoutDuplicates() {
+        let ordered = DictationBrowserDomain.orderedBrowserBundleIdentifiers
+        #expect(!ordered.isEmpty)
+        #expect(Set(ordered).count == ordered.count)
+        for bundleID in ordered {
             #expect(DictationBrowserDomain.isBrowser(bundleIdentifier: bundleID))
         }
+        #expect(!DictationBrowserDomain.isBrowser(bundleIdentifier: "net.waterfox.waterfox"))
         #expect(!DictationBrowserDomain.isBrowser(bundleIdentifier: "com.apple.dt.Xcode"))
         #expect(!DictationBrowserDomain.isBrowser(bundleIdentifier: nil))
     }
