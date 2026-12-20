@@ -9,8 +9,9 @@ extension DictationFeature {
     /// The window holds the practice field, because the form's rows come and go as it scrolls.
     public func practiceWindowChanged(_ holder: UUID, isKey: Bool) {
         practice.show(holder, isKey: isKey)
-        // Another window gets the key's release, so the hold ends with the words it has.
+        // Another window gets the key's release or stop tap, so the session ends with the words it has.
         if !practice.isArmed, ownsPracticeHold { handlePracticeHold(.release) }
+        if !practice.isArmed, ownsPracticeLatch { toggleDictation() }
     }
 
     public func practiceWindowClosed(_ holder: UUID) {

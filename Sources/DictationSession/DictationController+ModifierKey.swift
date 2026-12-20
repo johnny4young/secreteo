@@ -37,7 +37,6 @@ extension DictationController {
            modifierTrigger.allowsDoubleTap == desired.allowsDoubleTap {
             return
         }
-        let wasArmed = modifierTrigger.ptt != nil
         // Rebinding while the modifier owns capture would strand its release.
         if modifierTrigger.ownsSession { retireTriggerOwnedSession() }
         modifierTrigger.ptt?.invalidate()
@@ -46,9 +45,6 @@ extension DictationController {
         modifierTrigger.allowsDoubleTap = false
         modifierTrigger.unavailable = false
         modifierTrigger.suppressTapUntil = nil
-        if wasArmed, services.usesTemporaryMeetingStore || !desired.allowsDoubleTap {
-            modifierTrigger.latchedSessionID = nil
-        }
         guard !services.usesTemporaryMeetingStore, desired.setting != .off else { return }
         if promptIfNeeded { _ = TextInserter.canInsert(promptIfNeeded: true) }
         guard let ptt = ModifierKeyPTT(
@@ -146,6 +142,8 @@ extension DictationController {
         toggleSession()
         if isActive, !modifierTrigger.ownsSession {
             modifierTrigger.latchedSessionID = activeSessionID
+            // A third tap or a key bounce must not stop the session it just opened.
+            modifierTrigger.suppressTapUntil = instant + ModifierKeySetting.doubleTapWindow
         }
     }
 }

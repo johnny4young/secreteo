@@ -59,6 +59,11 @@ extension DictationControllerTests {
         XCTAssertFalse(harness.controller.modifierTrigger.ownsSession)
         XCTAssertEqual(harness.controller.modifierTrigger.latchedSessionID, harness.controller.activeSessionID)
 
+        // A third tap or a key bounce right after the double tap keeps the new session.
+        harness.controller.handleModifierTap(at: t2 + .milliseconds(120), isDoubleTap: false, toggle: toggle)
+        XCTAssertTrue(harness.controller.isActive)
+        XCTAssertEqual(harness.controller.modifierTrigger.latchedSessionID, harness.controller.activeSessionID)
+
         let ready = await awaitEventually { harness.controller.partialText == harness.text }
         XCTAssertTrue(ready)
         harness.now = harness.now.addingTimeInterval(1)
@@ -254,5 +259,28 @@ extension DictationControllerTests {
         feature.practiceWindowClosed(holder)
         XCTAssertFalse(feature.controller.isActive, "closing the last practice window cancels an un-armed latch")
         XCTAssertNil(feature.controller.modifierTrigger.latchedSessionID)
+    }
+
+    func testPracticeLatchEndsWhenNoPracticeWindowHasFocus() async throws {
+        let suite = ScratchDefaults("practice-double-tap-focus")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set(true, forKey: DictationController.defaultsKey)
+        defaults.set(true, forKey: ModifierKeySetting.doubleTapDefaultsKey)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-seed-dictation", "-seed-dictation-delivery"],
+            defaults: defaults)
+        feature.start()
+        defer { feature.controller.cancel() }
+        let holder = UUID()
+        feature.practiceWindowChanged(holder, isKey: true)
+        feature.handlePracticeTap(at: .now, isDoubleTap: true)
+        XCTAssertEqual(feature.controller.modifierTrigger.latchedSessionID, feature.controller.activeSessionID)
+
+        // The window that takes focus never sees the stop tap, so the latch ends like a hold does.
+        feature.practiceWindowChanged(holder, isKey: false)
+        let ended = await awaitEventually { !feature.controller.isActive }
+        XCTAssertTrue(ended, "a practice latch must not keep listening behind another window")
     }
 }
