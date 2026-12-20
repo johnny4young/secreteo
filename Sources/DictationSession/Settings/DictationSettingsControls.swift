@@ -257,12 +257,27 @@ struct DictationSettingsControls: View {
                         dictation.triggersChanged()
                     }))
         }
+        let showsFnNote = resolved == .function && !dictation.fnKeyIsFree
+        if dictation.modifierDoubleTapConflicts {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("So macOS Dictation doesn't also start, change its shortcut or turn it off.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-modifier-double-tap-conflict")
+                if !showsFnNote {
+                    Spacer(minLength: 4)
+                    Button("Open Keyboard Settings") { dictation.openKeyboardSettings() }
+                        .buttonStyle(SettingsLinkStyle())
+                        .settingsFocusRing(radius: 5, inset: -4)
+                        .accessibilityIdentifier("settings-dictation-modifier-double-tap-settings")
+                }
+            }
+        }
         if resolved != .off, dictation.controller.modifierTrigger.unavailable {
             Text("Holding a key needs Accessibility permission.")
                 .foregroundStyle(SecreteoDesign.notSent)
                 .accessibilityIdentifier("settings-dictation-modifier-unavailable")
         }
-        if resolved == .function, !dictation.fnKeyIsFree {
+        if showsFnNote {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("So macOS doesn't also react, set “Press 🌐 key to” to “Do Nothing”.")
                     .fixedSize(horizontal: false, vertical: true)

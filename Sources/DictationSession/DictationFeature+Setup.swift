@@ -50,8 +50,9 @@ extension DictationFeature {
             || defaults.bool(forKey: ReadinessGap.practiceCompletionKey)
     }
 
-    func refreshFnKey() {
+    func refreshSystemKeyboardState() {
         fnKeyIsFree = ModifierKeySetting.systemFnKeyIsFree(usage: environment.fnKeyUsage())
+        systemDictationShortcut = environment.systemDictationShortcut()
     }
 
     func openKeyboardSettings() {

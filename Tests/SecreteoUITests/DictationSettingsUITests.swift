@@ -97,6 +97,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-mouse-clear").exists, "No button is set")
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-auto-stop-pause").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-modifier-unavailable").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-modifier-double-tap-conflict").exists)
         XCTAssertTrue(
             app.control(withIdentifier: "settings-dictation-modifier-fn-note").exists, "Fn is held by default")
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-modifier-fn-settings").exists)
@@ -591,6 +592,77 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         let restored = app.control(withIdentifier: "settings-dictation-modifier-double-tap")
         XCTAssertTrue(restored.waitForExistence(timeout: 5))
         XCTAssertTrue(switchIsOn(restored), "Selecting a key again restores the saved double-tap preference")
+    }
+
+    func testSystemDictationShortcutConflictNoteFollowsDoubleTapAndKey() throws {
+        let app = try launchEnabled(
+            arguments: ["-seed-fn-key-free", "-seed-system-dictation-double-tap-right-command"])
+        defer { finishUITestApplication(app) }
+        try requireForeground(app)
+
+        let spanish = UITestLocale.environmentLocale == "es"
+        let picker = app.control(withIdentifier: "settings-dictation-modifier-key")
+        let doubleTap = app.control(withIdentifier: "settings-dictation-modifier-double-tap")
+        let conflict = app.control(withIdentifier: "settings-dictation-modifier-double-tap-conflict")
+        let settings = app.control(withIdentifier: "settings-dictation-modifier-double-tap-settings")
+
+        // Fn selected with double-tap on does not collide with Right Command Twice.
+        XCTAssertTrue(app.revealInSettings(doubleTap))
+        doubleTap.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.switchIsOn(doubleTap) })
+        XCTAssertFalse(conflict.exists)
+        XCTAssertFalse(settings.exists)
+
+        // Switching to Right Command with double-tap off shows no warning yet.
+        doubleTap.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !self.switchIsOn(doubleTap) })
+        XCTAssertTrue(app.revealInSettings(picker))
+        picker.click()
+        let rightCommandItem = picker.menuItems[spanish ? "Command derecha" : "Right Command"]
+        XCTAssertTrue(rightCommandItem.waitForExistenceFast(timeout: 5))
+        rightCommandItem.click()
+        XCTAssertFalse(conflict.exists)
+
+        // Turning double-tap on for Right Command shows the warning and its Keyboard Settings link.
+        doubleTap.click()
+        XCTAssertTrue(conflict.waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.exists)
+
+        // Turning double-tap off hides the warning, and switching to Right Option or Off hides it too.
+        doubleTap.click()
+        XCTAssertTrue(conflict.waitForDisappearance(timeout: 5))
+        XCTAssertFalse(settings.exists)
+        doubleTap.click()
+        XCTAssertTrue(conflict.waitForExistence(timeout: 5))
+
+        picker.click()
+        let rightOptionItem = picker.menuItems[spanish ? "Option derecha" : "Right Option"]
+        XCTAssertTrue(rightOptionItem.waitForExistenceFast(timeout: 5))
+        rightOptionItem.click()
+        XCTAssertTrue(conflict.waitForDisappearance(timeout: 5))
+
+        picker.click()
+        let offItem = picker.menuItems[spanish ? "Apagado" : "Off"]
+        XCTAssertTrue(offItem.waitForExistenceFast(timeout: 5))
+        offItem.click()
+        XCTAssertFalse(conflict.exists)
+    }
+
+    func testCombinedGlobeAndSystemDictationNotesShowOnlyOneKeyboardSettingsLink() throws {
+        let app = try launchEnabled(
+            defaults: #""dictationModifierDoubleTap":true"#,
+            arguments: ["-seed-system-dictation-double-tap-fn"])
+        defer { finishUITestApplication(app) }
+
+        let conflict = app.control(withIdentifier: "settings-dictation-modifier-double-tap-conflict")
+        let doubleTapSettings = app.control(withIdentifier: "settings-dictation-modifier-double-tap-settings")
+        let fnNote = app.control(withIdentifier: "settings-dictation-modifier-fn-note")
+        let fnSettings = app.control(withIdentifier: "settings-dictation-modifier-fn-settings")
+
+        XCTAssertTrue(conflict.waitForExistence(timeout: 5))
+        XCTAssertTrue(fnNote.exists)
+        XCTAssertTrue(fnSettings.exists)
+        XCTAssertFalse(doubleTapSettings.exists, "Only one Open Keyboard Settings link shows when both notes appear")
     }
 
     func testPracticeIsNotNamedBeforeTheModelIsInstalled() throws {

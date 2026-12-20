@@ -81,6 +81,13 @@ extension DictationFeature {
         return ModifierKeySetting.load(from: defaults) == .function && !fnKeyIsFree
     }
 
+    /// Double-tapping the modifier also starts macOS Dictation when its shortcut uses the same key.
+    var modifierDoubleTapConflicts: Bool {
+        _ = preferenceRevision
+        let resolved = ModifierKeySetting.resolved(in: defaults)
+        return resolved.allowsDoubleTap && systemDictationShortcut.collides(with: resolved.setting)
+    }
+
     /// Nil while another app holds the shortcut, because pressing it would do nothing.
     var dictationShortcutLabel: String? {
         shortcutIsUnavailable ? nil : controller.shortcut.setting.label

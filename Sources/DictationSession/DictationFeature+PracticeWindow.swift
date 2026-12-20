@@ -29,9 +29,9 @@ extension DictationFeature {
 
     public func settingsWindowChanged(isKey: Bool, showsPractice: Bool = true) {
         settingsPracticeChanged(isKey: isKey, showsPractice: showsPractice)
-        // Coming back from System Settings › Keyboard is the moment the 🌐 choice may have changed.
+        // Coming back from System Settings › Keyboard is when 🌐 or macOS Dictation's shortcut may have changed.
         if isKey {
-            refreshFnKey()
+            refreshSystemKeyboardState()
             settingsActivations += 1
         }
     }

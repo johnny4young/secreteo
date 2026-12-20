@@ -14,6 +14,8 @@ struct DictationFeatureEnvironment {
     var openMicrophoneSettings: @MainActor () -> Void
     /// macOS's “Press 🌐 key to” choice, nil when it was never set.
     var fnKeyUsage: @Sendable () -> Int? = { nil }
+    /// macOS Dictation's active double-press shortcut, `.off` when Dictation or its shortcut is off.
+    var systemDictationShortcut: @Sendable () -> SystemDictationShortcut = { .off }
     var openKeyboardSettings: @MainActor () -> Void = {}
     /// Nil when no real model is involved.
     var models: DictationModels?
@@ -35,6 +37,7 @@ struct DictationFeatureEnvironment {
                 if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
             },
             fnKeyUsage: { ModifierKeySetting.systemFnUsage() },
+            systemDictationShortcut: { SystemDictationShortcut.current() },
             openKeyboardSettings: {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
                     NSWorkspace.shared.open(url)
@@ -51,7 +54,7 @@ struct DictationFeatureEnvironment {
     static func disposable(arguments: [String], shelf: () -> DictationModels) -> Self {
         let seedsPreferences = arguments.contains("-seed-portavoz-preferences")
         let seedsVocabulary = arguments.contains("-seed-portavoz-vocabulary")
-        return disposable(
+        var environment = disposable(
             permissionsAreMissing: arguments.contains("-seed-dictation-permissions-missing"),
             portavozPreferences: {
                 var fixture: [String: Any] = seedsPreferences ? PortavozPreferenceImport.fixture : [:]
@@ -68,6 +71,12 @@ struct DictationFeatureEnvironment {
                 : arguments.contains("-seed-apple-speech-missing") ? .missing(["en", "es"])
                 : arguments.contains("-seed-apple-speech-vocabulary-missing")
                     ? .missing(["en", "es"], onlyVocabulary: true) : .ready)
+        if arguments.contains("-seed-system-dictation-double-tap-fn") {
+            environment.systemDictationShortcut = { .globeTwice }
+        } else if arguments.contains("-seed-system-dictation-double-tap-right-command") {
+            environment.systemDictationShortcut = { .rightCommandTwice }
+        }
+        return environment
     }
 
     /// A disposable launch never reads a real Portavoz install, only the fixture.
