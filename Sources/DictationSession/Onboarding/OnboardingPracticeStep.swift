@@ -235,6 +235,7 @@ private final class PracticeTriggerView: NSView {
     private var resignObserver: (any NSObjectProtocol)?
     private var router: ModifierKeyTapRouter?
     private var routerSetting = ModifierKeySetting.off
+    private var routerAllowsDoubleTap = false
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -277,7 +278,8 @@ private final class PracticeTriggerView: NSView {
 
     private func handleFlags(_ event: NSEvent) {
         guard let dictation = listeningDictation else { return dropRouter() }
-        router(for: ModifierKeySetting.load(from: dictation.defaults))?.handleEvent(
+        let resolved = ModifierKeySetting.resolved(in: dictation.defaults)
+        router(for: resolved.setting, allowsDoubleTap: resolved.allowsDoubleTap)?.handleEvent(
             type: .flagsChanged, keyCode: Int64(event.keyCode), flags: UInt64(event.modifierFlags.rawValue))
     }
 
@@ -292,22 +294,40 @@ private final class PracticeTriggerView: NSView {
         return true
     }
 
-    private func router(for setting: ModifierKeySetting) -> ModifierKeyTapRouter? {
-        if router != nil, routerSetting == setting { return router }
+    private func router(for setting: ModifierKeySetting, allowsDoubleTap: Bool) -> ModifierKeyTapRouter? {
+        if router != nil, routerSetting == setting, routerAllowsDoubleTap == allowsDoubleTap { return router }
         dropRouter()
         guard setting != .off else { return nil }
         routerSetting = setting
+        routerAllowsDoubleTap = allowsDoubleTap
         router = ModifierKeyTapRouter(
             setting: setting,
-            onPress: { [weak self] in MainActor.assumeIsolated { self?.dictation?.handlePracticeHold(.press) } },
-            onRelease: { [weak self] in MainActor.assumeIsolated { self?.dictation?.handlePracticeHold(.release) } },
-            onChord: { [weak self] in MainActor.assumeIsolated { self?.dictation?.cancelPracticeHold() } })
+            allowsDoubleTap: allowsDoubleTap,
+            callbacks: ModifierKeyTapRouter.Callbacks(
+                onPress: { [weak self] instant in
+                    MainActor.assumeIsolated { self?.dictation?.handlePracticeHold(.press, at: instant) }
+                },
+                onRelease: { [weak self] instant in
+                    MainActor.assumeIsolated { self?.dictation?.handlePracticeHold(.release, at: instant) }
+                },
+                onChord: { [weak self] instant in
+                    MainActor.assumeIsolated { self?.dictation?.handlePracticeChord(at: instant) }
+                },
+                onTap: { [weak self] instant in
+                    MainActor.assumeIsolated { self?.dictation?.handlePracticeTap(at: instant) }
+                },
+                onCancelTap: { [weak self] in
+                    MainActor.assumeIsolated { self?.dictation?.cancelPracticeTap() }
+                }))
         return router
     }
 
     private func dropRouter() {
+        let hadRouter = router != nil
         router?.invalidate()
         router = nil
         routerSetting = .off
+        routerAllowsDoubleTap = false
+        if hadRouter { dictation?.cancelPracticeTap() }
     }
 }

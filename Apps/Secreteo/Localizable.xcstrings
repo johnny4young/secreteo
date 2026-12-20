@@ -2583,6 +2583,22 @@
         }
       }
     },
+    "Double-Tap for Hands-Free Dictation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double-Tap for Hands-Free Dictation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca dos veces para dictar sin manos"
+          }
+        }
+      }
+    },
     "Download English and Spanish" : {
       "localizations" : {
         "en" : {
