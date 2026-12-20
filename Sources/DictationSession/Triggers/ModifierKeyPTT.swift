@@ -10,10 +10,21 @@ enum ModifierKeySetting: String, CaseIterable, Sendable {
     case rightCommand
 
     static let defaultsKey = "dictationModifierKey"
+    static let doubleTapDefaultsKey = "dictationModifierDoubleTap"
+    static let doubleTapWindow: Duration = .milliseconds(300)
     static let standard = Self.function
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
         stored(defaults.string(forKey: defaultsKey) ?? "")
+    }
+
+    static func doubleTapEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: doubleTapDefaultsKey)
+    }
+
+    static func resolved(in defaults: UserDefaults = .standard) -> (setting: Self, allowsDoubleTap: Bool) {
+        let setting = load(from: defaults)
+        return (setting, setting != .off && doubleTapEnabled(in: defaults))
     }
 
     /// A value this build does not know dictates with the standard key, wherever it is read.
@@ -59,7 +70,7 @@ enum ModifierKeySetting: String, CaseIterable, Sendable {
     }
 }
 
-/// Pure hold logic. A press starts only after `startDelay` with nothing else
+/// Pure hold and tap logic. A press starts only after `startDelay` with nothing else
 /// typed, so Fn+arrow or ⌥+letter shortcuts never open dictation.
 struct ModifierKeyGesture {
     enum Input: Equatable {
@@ -67,6 +78,7 @@ struct ModifierKeyGesture {
         case up
         case otherKey
         case delayElapsed
+        case reset
     }
 
     enum Output: Equatable {
@@ -74,6 +86,7 @@ struct ModifierKeyGesture {
         case press
         case release
         case chord
+        case tap
     }
 
     static let startDelay: DispatchTimeInterval = .milliseconds(200)
@@ -87,8 +100,14 @@ struct ModifierKeyGesture {
         return setting.holdsOtherModifier(flags) ? .otherKey : .down
     }
 
+    var allowsDoubleTap: Bool
+
     private enum State { case idle, pending, held, ignoredUntilUp }
     private var state = State.idle
+
+    init(allowsDoubleTap: Bool = false) {
+        self.allowsDoubleTap = allowsDoubleTap
+    }
 
     var isIdle: Bool { state == .idle }
 
@@ -103,13 +122,16 @@ struct ModifierKeyGesture {
         case (.pending, .otherKey):
             state = .ignoredUntilUp
             return nil
+        case (.pending, .up):
+            state = .idle
+            return allowsDoubleTap ? .tap : nil
         case (.held, .otherKey):
             state = .ignoredUntilUp
             return .chord
-        case (.held, .up):
+        case (.held, .up), (.held, .reset):
             state = .idle
             return .release
-        case (_, .up):
+        case (_, .up), (_, .reset):
             state = .idle
             return nil
         default:
@@ -121,22 +143,57 @@ struct ModifierKeyGesture {
 /// Thread-safe gesture router for the modifier event tap. Normal typing while
 /// idle exits on a fast path without scheduling timers or touching the main actor.
 final class ModifierKeyTapRouter: Sendable {
+    struct Timing: Sendable {
+        var startDelay: DispatchTimeInterval = ModifierKeyGesture.startDelay
+        var doubleTapWindow: Duration = ModifierKeySetting.doubleTapWindow
+        var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    }
+
+    struct Callbacks: Sendable {
+        var onPress: @Sendable (ContinuousClock.Instant) -> Void
+        var onRelease: @Sendable (ContinuousClock.Instant) -> Void
+        var onChord: @Sendable (ContinuousClock.Instant) -> Void
+        /// The Bool is true when this tap completes a double tap.
+        var onTap: @Sendable (ContinuousClock.Instant, Bool) -> Void = { _, _ in }
+    }
+
     private struct State {
-        var gesture = ModifierKeyGesture()
+        var gesture: ModifierKeyGesture
+        var pendingDownInstant: ContinuousClock.Instant?
+        var recentTapDeadline: ContinuousClock.Instant?
         var delayGeneration: UInt64 = 0
         var invalidated = false
     }
 
     private let setting: ModifierKeySetting
     private let startDelay: DispatchTimeInterval
+    private let startDelayDuration: Duration
+    private let doubleTapWindow: Duration
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let timerQueue: DispatchQueue
     private let deliveryQueue: DispatchQueue
-    private let state = Mutex(State())
-    private let onPress: @Sendable () -> Void
-    private let onRelease: @Sendable () -> Void
-    private let onChord: @Sendable () -> Void
+    private let state: Mutex<State>
+    private let callbacks: Callbacks
 
     init(
+        setting: ModifierKeySetting,
+        allowsDoubleTap: Bool = false,
+        timing: Timing = Timing(),
+        deliveryQueue: DispatchQueue = .main,
+        callbacks: Callbacks
+    ) {
+        self.setting = setting
+        startDelay = timing.startDelay
+        startDelayDuration = Self.duration(for: timing.startDelay)
+        doubleTapWindow = timing.doubleTapWindow
+        now = timing.now
+        timerQueue = DispatchQueue(label: "com.johnny4young.secreteo.modifier-ptt-timer", qos: .userInteractive)
+        self.deliveryQueue = deliveryQueue
+        state = Mutex(State(gesture: ModifierKeyGesture(allowsDoubleTap: allowsDoubleTap)))
+        self.callbacks = callbacks
+    }
+
+    convenience init(
         setting: ModifierKeySetting,
         startDelay: DispatchTimeInterval = ModifierKeyGesture.startDelay,
         deliveryQueue: DispatchQueue = .main,
@@ -144,27 +201,40 @@ final class ModifierKeyTapRouter: Sendable {
         onRelease: @escaping @Sendable () -> Void,
         onChord: @escaping @Sendable () -> Void
     ) {
-        self.setting = setting
-        self.startDelay = startDelay
-        timerQueue = DispatchQueue(label: "com.johnny4young.secreteo.modifier-ptt-timer", qos: .userInteractive)
-        self.deliveryQueue = deliveryQueue
-        self.onPress = onPress
-        self.onRelease = onRelease
-        self.onChord = onChord
+        self.init(
+            setting: setting,
+            timing: Timing(startDelay: startDelay),
+            deliveryQueue: deliveryQueue,
+            callbacks: Callbacks(
+                onPress: { _ in onPress() },
+                onRelease: { _ in onRelease() },
+                onChord: { _ in onChord() }))
+    }
+
+    private static func duration(for interval: DispatchTimeInterval) -> Duration {
+        switch interval {
+        case .seconds(let value): .seconds(value)
+        case .milliseconds(let value): .milliseconds(value)
+        case .microseconds(let value): .microseconds(value)
+        case .nanoseconds(let value): .nanoseconds(value)
+        case .never: .seconds(Int64.max)
+        @unknown default: .milliseconds(200)
+        }
     }
 
     /// Returns true when the tap reported being disabled and must be re-enabled.
     @discardableResult
     func handleEvent(type: CGEventType, keyCode: Int64, flags: UInt64) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Events may have been lost while disabled: end any hold rather than
-            // let a pending start or a missed release keep dictation listening.
-            apply(.up)
+            // Events may have been lost while disabled: end any active hold without
+            // turning an interrupted pending press into a synthetic tap.
+            apply(.reset)
             return true
         }
         let scheduleGeneration: UInt64? = state.withLock { current in
             guard !current.invalidated else { return nil }
             if current.gesture.isIdle, type == .keyDown || (type == .flagsChanged && keyCode != setting.keyCode) {
+                current.recentTapDeadline = nil
                 return nil
             }
             let input = ModifierKeyGesture.input(for: type, keyCode: keyCode, flags: flags, setting: setting)
@@ -177,6 +247,8 @@ final class ModifierKeyTapRouter: Sendable {
     func invalidate() {
         state.withLock { current in
             current.invalidated = true
+            current.pendingDownInstant = nil
+            current.recentTapDeadline = nil
             current.delayGeneration &+= 1
         }
     }
@@ -193,24 +265,53 @@ final class ModifierKeyTapRouter: Sendable {
         if let generation = scheduleGeneration { scheduleDelay(generation: generation) }
     }
 
+    private func normalizedInput(
+        _ input: ModifierKeyGesture.Input, current: inout State
+    ) -> ModifierKeyGesture.Input {
+        if input == .up, let downAt = current.pendingDownInstant {
+            current.pendingDownInstant = nil
+            // A hold whose timer callback has not acquired the lock yet is not a short tap.
+            if now() - downAt >= startDelayDuration { return .reset }
+            return .up
+        }
+        if input != .down { current.pendingDownInstant = nil }
+        return input
+    }
+
     /// Enqueues delivery while holding the state lock so cross-thread transitions
     /// (timer press vs tap release/chord) reach the receiver in strict FIFO order.
     private func applyLocked(_ current: inout State, input: ModifierKeyGesture.Input) -> UInt64? {
-        switch current.gesture.handle(input) {
+        let resolved = normalizedInput(input, current: &current)
+        switch current.gesture.handle(resolved) {
         case .scheduleStart:
+            current.pendingDownInstant = now()
             current.delayGeneration &+= 1
             return current.delayGeneration
         case .press:
-            enqueue(onPress)
+            let instant = now()
+            current.recentTapDeadline = nil
+            enqueue { [callbacks] in callbacks.onPress(instant) }
             return nil
         case .release:
-            enqueue(onRelease)
+            let instant = now()
+            current.recentTapDeadline = nil
+            enqueue { [callbacks] in callbacks.onRelease(instant) }
             return nil
         case .chord:
-            enqueue(onChord)
+            let instant = now()
+            current.recentTapDeadline = nil
+            enqueue { [callbacks] in callbacks.onChord(instant) }
+            return nil
+        case .tap:
+            let instant = now()
+            let isDouble = current.recentTapDeadline.map { instant <= $0 } ?? false
+            current.recentTapDeadline = isDouble ? nil : instant + doubleTapWindow
+            current.delayGeneration &+= 1
+            enqueue { [callbacks] in callbacks.onTap(instant, isDouble) }
             return nil
         case nil:
-            if input != .delayElapsed { current.delayGeneration &+= 1 }
+            if resolved == .otherKey || resolved == .reset { current.recentTapDeadline = nil }
+            if resolved != .delayElapsed, resolved != .down { current.delayGeneration &+= 1 }
             return nil
         }
     }
@@ -374,22 +475,31 @@ final class ModifierTapHandles: @unchecked Sendable {
 /// run loop so main-thread stalls never delay typing across macOS.
 @MainActor
 final class ModifierKeyPTT {
+    struct Handlers {
+        var onPress: @MainActor (ContinuousClock.Instant) -> Void
+        var onRelease: @MainActor (ContinuousClock.Instant) -> Void
+        var onChord: @MainActor (ContinuousClock.Instant) -> Void
+        var onTap: @MainActor (ContinuousClock.Instant, Bool) -> Void = { _, _ in }
+    }
+
     private let router: ModifierKeyTapRouter
     private let handles: ModifierTapHandles
 
     init?(
         setting: ModifierKeySetting,
-        onPress: @escaping @MainActor () -> Void,
-        onRelease: @escaping @MainActor () -> Void,
-        onChord: @escaping @MainActor () -> Void
+        allowsDoubleTap: Bool = false,
+        handlers: Handlers
     ) {
         guard setting.keyCode != nil else { return nil }
         let router = ModifierKeyTapRouter(
             setting: setting,
+            allowsDoubleTap: allowsDoubleTap,
             deliveryQueue: .main,
-            onPress: { MainActor.assumeIsolated { onPress() } },
-            onRelease: { MainActor.assumeIsolated { onRelease() } },
-            onChord: { MainActor.assumeIsolated { onChord() } })
+            callbacks: ModifierKeyTapRouter.Callbacks(
+                onPress: { instant in MainActor.assumeIsolated { handlers.onPress(instant) } },
+                onRelease: { instant in MainActor.assumeIsolated { handlers.onRelease(instant) } },
+                onChord: { instant in MainActor.assumeIsolated { handlers.onChord(instant) } },
+                onTap: { instant, isDouble in MainActor.assumeIsolated { handlers.onTap(instant, isDouble) } }))
         let handles = ModifierTapHandles(router: router)
         guard handles.installAndStart() else { return nil }
         self.router = router

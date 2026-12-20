@@ -84,7 +84,8 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         assertControlsExist([
             "settings-dictation-practice-field", "settings-dictation-practice-start",
             "settings-dictation-paste-last-hotkey",
-            "settings-dictation-mouse-recorder", "settings-dictation-modifier-key", "settings-dictation-sounds",
+            "settings-dictation-mouse-recorder", "settings-dictation-modifier-key",
+            "settings-dictation-modifier-double-tap", "settings-dictation-sounds",
             "settings-dictation-compact", "settings-dictation-indicator-capsule", "settings-dictation-speech-gate",
             "settings-dictation-compact-elapsed", "settings-dictation-compact-backdrop",
             "settings-dictation-panel-surface", "settings-dictation-panel-surface-glass",
@@ -556,8 +557,40 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         defer { finishUITestApplication(app) }
 
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-modifier-key").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-modifier-double-tap").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-modifier-fn-note").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-modifier-fn-settings").exists)
+    }
+
+    func testModifierDoubleTapSwitchHidesWhenKeyIsOffAndPreservesSavedPreference() throws {
+        let app = try launchEnabled(arguments: ["-seed-fn-key-free"])
+        defer { finishUITestApplication(app) }
+        try requireForeground(app)
+
+        let spanish = UITestLocale.environmentLocale == "es"
+        let picker = app.control(withIdentifier: "settings-dictation-modifier-key")
+        let doubleTap = app.control(withIdentifier: "settings-dictation-modifier-double-tap")
+        XCTAssertTrue(app.revealInSettings(doubleTap))
+        XCTAssertFalse(switchIsOn(doubleTap), "Double-tap is opt-in and off by default")
+
+        doubleTap.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.switchIsOn(doubleTap) })
+
+        XCTAssertTrue(app.revealInSettings(picker))
+        picker.click()
+        let offItem = picker.menuItems[spanish ? "Apagado" : "Off"]
+        XCTAssertTrue(offItem.waitForExistenceFast(timeout: 5))
+        offItem.click()
+        XCTAssertTrue(doubleTap.waitForDisappearance(timeout: 5), "Hidden instead of disabled when key is Off")
+        XCTAssertFalse(doubleTap.exists)
+
+        picker.click()
+        let rightOptionItem = picker.menuItems[spanish ? "Option derecha" : "Right Option"]
+        XCTAssertTrue(rightOptionItem.waitForExistenceFast(timeout: 5))
+        rightOptionItem.click()
+        let restored = app.control(withIdentifier: "settings-dictation-modifier-double-tap")
+        XCTAssertTrue(restored.waitForExistence(timeout: 5))
+        XCTAssertTrue(switchIsOn(restored), "Selecting a key again restores the saved double-tap preference")
     }
 
     func testPracticeIsNotNamedBeforeTheModelIsInstalled() throws {

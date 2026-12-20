@@ -414,7 +414,7 @@ final class DictationController {
         micLevel = 0
         retireMicrophoneReadiness()
         mouseOwnsSession = false
-        modifierTrigger.ownsSession = false
+        modifierTrigger.resetSessionState()
         stopTask?.cancel()
         stopTask = nil
         pressedAtUptime = nil
@@ -463,7 +463,7 @@ extension DictationController {
         stopTask = nil
         retireMicrophoneReadiness()
         mouseOwnsSession = false
-        modifierTrigger.ownsSession = false
+        modifierTrigger.resetSessionState()
     }
 
     private var holdsProtectedRecovery: Bool {

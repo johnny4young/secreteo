@@ -245,6 +245,18 @@ struct DictationSettingsControls: View {
                 picker
             }
         }
+        if resolved != .off {
+            let doubleTap = dictation.preference(ModifierKeySetting.doubleTapDefaultsKey, default: false)
+            SettingsSwitch(
+                Text("Double-Tap for Hands-Free Dictation"),
+                identifier: "settings-dictation-modifier-double-tap",
+                isOn: Binding(
+                    get: { doubleTap.wrappedValue },
+                    set: {
+                        doubleTap.wrappedValue = $0
+                        dictation.triggersChanged()
+                    }))
+        }
         if resolved != .off, dictation.controller.modifierTrigger.unavailable {
             Text("Holding a key needs Accessibility permission.")
                 .foregroundStyle(SecreteoDesign.notSent)
