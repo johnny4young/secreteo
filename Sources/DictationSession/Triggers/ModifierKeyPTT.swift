@@ -101,10 +101,14 @@ struct ModifierKeyGesture {
         return setting.holdsOtherModifier(flags) ? .otherKey : .down
     }
 
-    var allowsDoubleTap = false
+    var allowsDoubleTap: Bool
 
     private enum State { case idle, pending, held, ignoredUntilUp }
     private var state = State.idle
+
+    init(allowsDoubleTap: Bool = false) {
+        self.allowsDoubleTap = allowsDoubleTap
+    }
 
     var isIdle: Bool { state == .idle }
 
