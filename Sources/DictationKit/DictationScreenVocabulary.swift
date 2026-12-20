@@ -6,7 +6,9 @@ import Foundation
 public enum DictationScreenVocabulary {
     public static let maximumTerms = 24
     public static let maximumTermCharacters = 48
+    /// Longest run of Latin letters or digits, within one segment, a screen term needs to bias decoding.
     public static let minimumRecognitionAlphanumerics = 4
+    private static let termDelimiters: Set<Character> = [".", "-", "_", "'", "\u{2019}"]
 
     private enum Tier: Int, Comparable {
         case structured = 0
@@ -132,47 +134,46 @@ public enum DictationScreenVocabulary {
         return merged
     }
 
-    /// Combines personal recognition terms verbatim with active-window terms that have at least
-    /// four alphanumeric characters, so 2–3 character UI acronyms never bias acoustic TDT logits.
+    /// Personal terms stay verbatim; active-window terms join only when a run of four Latin letters or
+    /// digits sits inside one segment (or a vetted .js framework name), so short UI acronyms never bias
+    /// acoustic logits. Up to `maximumTerms` slots are reserved for them.
     public static func recognitionTerms(
         personal: [String], screen: [String], limit: Int = 100
     ) -> [String] {
         guard limit > 0 else { return [] }
-        var seenLower = Set<String>()
-        var seenFolded = Set<String>()
-        var merged: [String] = []
-        for term in personal {
-            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seenLower.insert(trimmed.lowercased()).inserted else { continue }
-            let folded = DictationVocabularyNormalizer.fold(trimmed)
-            if !folded.isEmpty { seenFolded.insert(folded) }
-            merged.append(trimmed)
-            if merged.count >= limit { return merged }
-        }
+        var seenFolded = Set(personal.map {
+            DictationVocabularyNormalizer.fold($0.trimmingCharacters(in: .whitespacesAndNewlines))
+        })
+        var fresh: [String] = []
         for term in screen {
             let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard isEligibleScreenRecognitionTerm(trimmed) else { continue }
             let folded = DictationVocabularyNormalizer.fold(trimmed)
-            guard !folded.isEmpty,
-                  !seenLower.contains(trimmed.lowercased()),
-                  seenFolded.insert(folded).inserted else { continue }
-            seenLower.insert(trimmed.lowercased())
-            merged.append(trimmed)
-            if merged.count >= limit { break }
+            guard !folded.isEmpty, seenFolded.insert(folded).inserted else { continue }
+            fresh.append(trimmed)
+            if fresh.count >= maximumTerms { break }
         }
-        return merged
+        var seenLower = Set<String>()
+        var merged: [String] = []
+        let personalLimit = limit - min(fresh.count, limit)
+        for term in personal {
+            guard merged.count < personalLimit else { break }
+            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seenLower.insert(trimmed.lowercased()).inserted else { continue }
+            merged.append(trimmed)
+        }
+        return Array((merged + fresh).prefix(limit))
     }
 
     private static func isEligibleScreenRecognitionTerm(_ term: String) -> Bool {
         guard !term.isEmpty else { return false }
-        let separators: Set<Unicode.Scalar> = [".", "-", "_", "'", "\u{2019}"]
         var currentRun = 0
         var longestRun = 0
         for scalar in term.precomposedStringWithCanonicalMapping.unicodeScalars {
             if isLatinLetterOrASCIIDigit(scalar) {
                 currentRun += 1
                 longestRun = max(longestRun, currentRun)
-            } else if separators.contains(scalar) {
+            } else if termDelimiters.contains(Character(scalar)) {
                 currentRun = 0
             } else {
                 return false
@@ -236,10 +237,9 @@ public enum DictationScreenVocabulary {
     }
 
     private static func trimDelimiters(_ raw: String) -> String {
-        let delimiters: Set<Character> = [".", "-", "_", "'", "\u{2019}"]
         var sub = Substring(raw)
-        while let first = sub.first, delimiters.contains(first) { sub = sub.dropFirst() }
-        while let last = sub.last, delimiters.contains(last) { sub = sub.dropLast() }
+        while let first = sub.first, termDelimiters.contains(first) { sub = sub.dropFirst() }
+        while let last = sub.last, termDelimiters.contains(last) { sub = sub.dropLast() }
         return String(sub)
     }
 

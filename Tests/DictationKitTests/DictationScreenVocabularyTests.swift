@@ -125,4 +125,22 @@ struct DictationScreenVocabularyTests {
         #expect(terms == ["Fastapi", "API", "Node.js", "nodejs", "PostgreSQL", "OIDC", "d3.js", "Cognosos"])
         #expect(DictationScreenVocabulary.recognitionTerms(personal: ["Secreteo"], screen: ["Cognosos"], limit: 0).isEmpty)
     }
+
+    @Test
+    func recognitionTermsReservesRoomForScreenTermsWhenPersonalFillsTheLimit() {
+        let personal = (1...100).map { "Personal\($0)" }
+        let screen = ["Cognosos", "OIDC"]
+
+        let terms = DictationScreenVocabulary.recognitionTerms(personal: personal, screen: screen)
+
+        #expect(terms.count == 100)
+        #expect(Array(terms.suffix(2)) == screen)
+        #expect(Array(terms.prefix(98)) == Array(personal.prefix(98)))
+        #expect(DictationScreenVocabulary.recognitionTerms(personal: personal, screen: []) == personal)
+
+        let flood = (1...40).map { "Screen\($0)Term" }
+        let capped = DictationScreenVocabulary.recognitionTerms(personal: personal, screen: flood)
+        #expect(capped.count == 100)
+        #expect(capped.filter { $0.hasPrefix("Screen") }.count == DictationScreenVocabulary.maximumTerms)
+    }
 }

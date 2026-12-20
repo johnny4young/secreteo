@@ -46,7 +46,6 @@ extension DictationController {
             }
         } else {
             cancelScreenVocabularyRead()
-            textPolicy.ephemeralVocabulary = []
         }
     }
 
@@ -73,7 +72,6 @@ extension DictationController {
             }
         } else {
             cancelScreenVocabularyRead()
-            textPolicy.ephemeralVocabulary = []
         }
     }
 
@@ -363,10 +361,7 @@ extension DictationController {
             updated.recipeID = textPolicy.recipeID
         }
         if translationManuallyChosen { updated.translationTarget = textPolicy.translationTarget }
-        if !updated.mode.appliesCleanRules {
-            cancelScreenVocabularyRead()
-            updated.ephemeralVocabulary = []
-        }
+        if !updated.mode.appliesCleanRules { cancelScreenVocabularyRead() }
         textPolicy = updated
         // At delivery a fresh read would only add its own wait to the domain's.
         if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil {
@@ -398,13 +393,7 @@ extension DictationController {
         }
         let terms = await DictationBoundedRace.awaitValue(
             readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
-        guard !Task.isCancelled, activeSessionID == sessionID, textPolicy.mode.appliesCleanRules else {
-            readerTask.cancel()
-            if activeSessionID == sessionID, !textPolicy.mode.appliesCleanRules {
-                textPolicy.ephemeralVocabulary = []
-            }
-            return
-        }
+        guard !Task.isCancelled, activeSessionID == sessionID else { return }
         textPolicy.ephemeralVocabulary = terms
     }
 
