@@ -87,6 +87,7 @@ public final class DictationFeature: AppServices {
     var practiceIsComplete = false
     /// Whether macOS leaves the 🌐 key alone, read again with the permissions.
     var fnKeyIsFree = false
+    var systemDictationShortcut = SystemDictationShortcut.off
     private(set) var handoffProblem: HandoffProblem?
     public private(set) var lastResetFailed = false
     private(set) var pasteLastShortcutIsUnavailable = false
@@ -132,6 +133,7 @@ public final class DictationFeature: AppServices {
         microphoneIsAuthorized = environment.microphoneState() == .authorized
         accessibilityIsGranted = environment.accessibilityIsGranted()
         fnKeyIsFree = ModifierKeySetting.systemFnKeyIsFree(usage: environment.fnKeyUsage())
+        systemDictationShortcut = environment.systemDictationShortcut()
         let seedsLegacyPeer = usesTemporaryStore && arguments.contains("-seed-dictation-legacy-peer")
         let readiness = ReadinessGap(isDisposable: usesTemporaryStore, defaults: defaults)
         self.readiness = readiness
@@ -455,7 +457,7 @@ public final class DictationFeature: AppServices {
     func refreshReadiness() async {
         microphoneIsAuthorized = environment.microphoneState() == .authorized
         accessibilityIsGranted = environment.accessibilityIsGranted()
-        refreshFnKey()
+        refreshSystemKeyboardState()
         guard let models = environment.models else {
             ownership.reevaluate()
             return

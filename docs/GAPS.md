@@ -103,3 +103,7 @@ The release build writes `Secreteo.app.dSYM` and `secreteo-mcp.dSYM` next to the
 ## G21. Website rules have edges
 
 A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addresses, other single-label hosts and underscores are refused, non-ASCII domains need their punycode form, and a shared suffix such as `github.io` counts as one site.
+
+## G22. Uncustomized macOS Dictation shortcut
+
+Settings warns about macOS Dictation's double-press shortcut only when `com.apple.symbolichotkeys` carries an enabled entry `164` and `Dictation Enabled` is on in `com.apple.assistant.support`. On an account where macOS Dictation is turned on without `164` ever having been written, the hardware-dependent default shortcut is not inferred, so Settings shows no warning until the shortcut has an explicit `164` entry.

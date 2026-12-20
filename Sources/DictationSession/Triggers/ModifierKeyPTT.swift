@@ -34,7 +34,9 @@ enum ModifierKeySetting: String, CaseIterable, Sendable {
     static func systemFnKeyIsFree(usage: Int?) -> Bool { usage == 0 }
 
     static func systemFnUsage() -> Int? {
-        CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, "com.apple.HIToolbox" as CFString) as? Int
+        let domain = "com.apple.HIToolbox" as CFString
+        CFPreferencesAppSynchronize(domain)
+        return CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, domain) as? Int
     }
 
     var keyCode: Int64? {

@@ -6345,6 +6345,22 @@
         }
       }
     },
+    "So macOS Dictation doesn't also start, change its shortcut or turn it off." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So macOS Dictation doesn't also start, change its shortcut or turn it off."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para que el Dictado de macOS no se inicie también, cambia su atajo o desactívalo."
+          }
+        }
+      }
+    },
     "So macOS doesn't also react, set “Press 🌐 key to” to “Do Nothing”." : {
       "localizations" : {
         "en" : {
