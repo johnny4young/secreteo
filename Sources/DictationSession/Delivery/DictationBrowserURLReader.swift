@@ -2,7 +2,7 @@ import ApplicationServices
 import DictationKit
 import Foundation
 
-/// Bounded Accessibility reader that resolves only the active browser page's hostname
+/// Bounded Accessibility reader that resolves only the active page's hostname
 /// (`AXWebArea` -> `AXURL` -> `host`) without Apple Events / Automation permissions,
 /// and only when the user has configured at least one domain rule for that application.
 enum DictationBrowserURLReader {
@@ -71,6 +71,19 @@ enum DictationBrowserURLReader {
         let children: (Node) -> [Node]
     }
 
+    static func shouldResolve(
+        processID: pid_t,
+        bundleIdentifier: String?,
+        hasDomainProfiles: @autoclosure () -> Bool,
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> Bool {
+        guard processID > 0, processID != ownProcessID,
+              let bundleIdentifier, DictationTextPreferences.isValidBundleIdentifier(bundleIdentifier),
+              hasDomainProfiles()
+        else { return false }
+        return true
+    }
+
     @MainActor
     static func startResolution(
         processID: pid_t,
@@ -79,10 +92,12 @@ enum DictationBrowserURLReader {
         defaults: UserDefaults,
         ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
     ) -> Task<String?, Never>? {
-        guard processID > 0, processID != ownProcessID,
-              DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier),
-              DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier)
-        else { return nil }
+        guard shouldResolve(
+            processID: processID,
+            bundleIdentifier: bundleIdentifier,
+            hasDomainProfiles: DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier),
+            ownProcessID: ownProcessID
+        ) else { return nil }
         let boxedFocus = focusedElement.map(AXElementBox.init(element:))
         return Task.detached(priority: .userInitiated) {
             activeHost(
@@ -102,12 +117,17 @@ enum DictationBrowserURLReader {
         defaults: UserDefaults,
         ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
     ) -> String? {
-        let hasProfiles = DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier)
+        guard shouldResolve(
+            processID: processID,
+            bundleIdentifier: bundleIdentifier,
+            hasDomainProfiles: DictationTextPreferences.hasDomainProfiles(in: defaults, for: bundleIdentifier),
+            ownProcessID: ownProcessID
+        ) else { return nil }
         return activeHost(
             processID: processID,
             bundleIdentifier: bundleIdentifier,
             focusedElement: focusedElement,
-            hasDomainProfiles: hasProfiles,
+            hasDomainProfiles: true,
             ownProcessID: ownProcessID)
     }
 
@@ -118,10 +138,12 @@ enum DictationBrowserURLReader {
         hasDomainProfiles: Bool,
         ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
     ) -> String? {
-        guard processID > 0, processID != ownProcessID,
-              !Task.isCancelled,
-              hasDomainProfiles,
-              DictationBrowserDomain.isBrowser(bundleIdentifier: bundleIdentifier),
+        guard !Task.isCancelled,
+              shouldResolve(
+                  processID: processID,
+                  bundleIdentifier: bundleIdentifier,
+                  hasDomainProfiles: hasDomainProfiles,
+                  ownProcessID: ownProcessID),
               AXIsProcessTrusted() else { return nil }
 
         let deadline = ContinuousClock.now + timeBudget

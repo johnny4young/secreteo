@@ -88,7 +88,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - Cancel during prepare and during Stop, with a real capture.
 - A microphone or Accessibility permission revoked while Secreteo runs.
 - The panel and compact indicator anchored to a real caret in another app.
-- Browser website rules via real `AXWebArea` `AXURL` in Safari, Chrome or Arc.
+- Browser website rules via real `AXWebArea` `AXURL` in Safari, Chrome, Arc, and a browser outside the curated list.
 - Active-window vocabulary capture in real apps.
 - Apple Speech regional and "Prioritize Vocabulary Over Punctuation" asset downloads.
 - Read-only `secreteo-mcp` integration from a real MCP client.
@@ -102,8 +102,12 @@ The release build writes `Secreteo.app.dSYM` and `secreteo-mcp.dSYM` next to the
 
 ## G21. Website rules have edges
 
-A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addresses, other single-label hosts and underscores are refused, non-ASCII domains need their punycode form, and a shared suffix such as `github.io` counts as one site.
+A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addresses, other single-label hosts and underscores are refused, non-ASCII domains need their punycode form, and a shared suffix such as `github.io` counts as one site. Gecko-based browsers (such as Firefox, Waterfox and Zen) keep their content Accessibility tree dormant until an assistive client enables `AXEnhancedUserInterface` on the process, so without it only native window chrome is exposed (`AXWebArea` is absent) and website rules fall back to the browser's application profile or the default mode; once active, `AXWebArea` exposes `AXURL` normally.
 
 ## G22. Uncustomized macOS Dictation shortcut
 
 Settings warns about macOS Dictation's double-press shortcut only when `com.apple.symbolichotkeys` carries an enabled entry `164` and `Dictation Enabled` is on in `com.apple.assistant.support`. On an account where macOS Dictation is turned on without `164` ever having been written, the hardware-dependent default shortcut is not inferred, so Settings shows no warning until the shortcut has an explicit `164` entry.
+
+## G23. Packaged web apps without HTTP(S) schemes
+
+Settings discovers browsers for **Add Website…** from installed applications that declare `http` or `https` as a primary URL handler, plus any application that already has a saved website rule. Packaged web apps that expose an `AXWebArea` without registering `http` or `https` do not appear in the browser picker unless a website rule for their bundle identifier is already present; probing another app's Accessibility tree before a rule exists is deliberately avoided ([D36](DECISIONS.md#d36-website-rules-read-only-the-pages-host)).

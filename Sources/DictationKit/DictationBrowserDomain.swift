@@ -5,19 +5,34 @@ import Foundation
 public enum DictationBrowserDomain {
     public static let orderedBrowserBundleIdentifiers: [String] = [
         "com.apple.Safari",
+        "com.apple.SafariTechnologyPreview",
         "com.google.Chrome",
+        "com.google.Chrome.beta",
+        "com.google.Chrome.dev",
+        "com.google.Chrome.canary",
         "company.thebrowser.Browser",
+        "company.thebrowser.dia",
         "com.brave.Browser",
+        "com.brave.Browser.beta",
+        "com.brave.Browser.nightly",
         "com.microsoft.edgemac",
+        "com.microsoft.edgemac.Beta",
+        "com.microsoft.edgemac.Dev",
+        "com.microsoft.edgemac.Canary",
         "net.imput.helium",
         "org.mozilla.firefox",
+        "org.mozilla.firefoxdeveloperedition",
+        "org.mozilla.nightly",
         "app.zen-browser.zen",
         "org.chromium.Chromium",
         "com.vivaldi.Vivaldi",
+        "com.vivaldi.Vivaldi.snapshot",
         "com.operasoftware.Opera",
-        "com.apple.SafariTechnologyPreview",
-        "com.google.Chrome.canary",
-        "company.thebrowser.dia"
+        "com.operasoftware.OperaGX",
+        "com.operasoftware.OperaNext",
+        "com.operasoftware.OperaDeveloper",
+        "com.kagi.kagimacOS",
+        "com.duckduckgo.macos.browser"
     ]
 
     public static let browserBundleIdentifiers: Set<String> = Set(orderedBrowserBundleIdentifiers)
