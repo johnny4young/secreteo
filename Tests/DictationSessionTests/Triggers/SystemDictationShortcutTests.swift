@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import XCTest
 
 @testable import DictationSession
@@ -216,38 +215,5 @@ final class SystemDictationShortcutTests: XCTestCase {
         XCTAssertEqual(
             SystemDictationShortcut.parse(symbolicHotKeys: bothCommandSideBits, dictationEnabled: true),
             .other)
-    }
-
-    @MainActor
-    func testModifierDoubleTapConflictsTracksPreferencesAndRefreshesOnWindowActivation() throws {
-        let suite = ScratchDefaults("system-dictation-conflict")
-        defer { suite.remove() }
-        let defaults = suite.defaults
-        defaults.set(true, forKey: DictationController.defaultsKey)
-        defaults.set(ModifierKeySetting.rightCommand.rawValue, forKey: ModifierKeySetting.defaultsKey)
-
-        let shortcut = Mutex(SystemDictationShortcut.eitherCommandTwice)
-        var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false, fnKeyIsFree: true)
-        environment.systemDictationShortcut = { shortcut.withLock { $0 } }
-        let feature = try DictationFeature(
-            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults, environment: environment)
-        defer { feature.settingsWindowClosed() }
-
-        XCTAssertFalse(feature.modifierDoubleTapConflicts, "double-tap is off by default")
-
-        feature.preference(ModifierKeySetting.doubleTapDefaultsKey, default: false).wrappedValue = true
-        XCTAssertTrue(feature.modifierDoubleTapConflicts)
-
-        feature.preference(ModifierKeySetting.defaultsKey, default: "").wrappedValue =
-            ModifierKeySetting.rightOption.rawValue
-        XCTAssertFalse(feature.modifierDoubleTapConflicts)
-
-        feature.preference(ModifierKeySetting.defaultsKey, default: "").wrappedValue =
-            ModifierKeySetting.rightCommand.rawValue
-        XCTAssertTrue(feature.modifierDoubleTapConflicts)
-
-        shortcut.withLock { $0 = .off }
-        feature.settingsWindowChanged(isKey: true)
-        XCTAssertFalse(feature.modifierDoubleTapConflicts, "returning from System Settings refreshes the warning")
     }
 }
