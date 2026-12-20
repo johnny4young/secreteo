@@ -37,15 +37,18 @@ struct DictationBrowserDiscoveryTests {
         let waterfoxApp = URL(fileURLWithPath: "/SyntheticHome/Applications/Waterfox.app")
         let staleCandidate = URL(fileURLWithPath: "/SyntheticHome/Library/Caches/Stale.app")
         let mismatchedTarget = URL(fileURLWithPath: "/SyntheticApps/DifferentApp.app")
+        let ladybirdDMG = URL(fileURLWithPath: "/Volumes/Ladybird/Ladybird.app")
+        let ladybirdApp = URL(fileURLWithPath: "/SyntheticApps/Ladybird.app")
 
         let preferred: [String: URL] = [
             "com.google.Chrome": chromeApp,
             "com.brave.Browser": braveApp,
             "net.waterfox.waterfox": waterfoxApp,
-            "com.example.stale": mismatchedTarget
+            "com.example.stale": mismatchedTarget,
+            "org.ladybird.Ladybird": ladybirdDMG
         ]
         let discovery = DictationBrowserDiscovery(
-            webHandlers: { [braveCache, chromeApp, waterfoxApp, braveApp, staleCandidate] },
+            webHandlers: { [braveCache, chromeApp, waterfoxApp, braveApp, staleCandidate, ladybirdDMG, ladybirdApp] },
             preferredApplicationURL: { preferred[$0] },
             applicationDirectories: { [Self.appsDir, Self.userAppsDir] },
             infoDictionary: { url in
@@ -69,6 +72,8 @@ struct DictationBrowserDiscoveryTests {
                     Self.webPlist(id: "com.example.stale")
                 case mismatchedTarget:
                     Self.webPlist(id: "com.example.different")
+                case ladybirdDMG, ladybirdApp:
+                    Self.webPlist(id: "org.ladybird.Ladybird")
                 default:
                     nil
                 }
@@ -80,7 +85,8 @@ struct DictationBrowserDiscoveryTests {
         #expect(found == [
             "com.brave.Browser": braveApp,
             "com.google.Chrome": chromeApp,
-            "net.waterfox.waterfox": waterfoxApp
+            "net.waterfox.waterfox": waterfoxApp,
+            "org.ladybird.Ladybird": ladybirdApp
         ])
     }
 

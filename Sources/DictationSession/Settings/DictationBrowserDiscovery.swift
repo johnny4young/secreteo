@@ -45,33 +45,44 @@ struct DictationBrowserDiscovery: Sendable {
         let allowedRoots = Self.allowedDirectoryPrefixes(from: applicationDirectories())
         guard !allowedRoots.isEmpty else { return [:] }
         let ownID = ownBundleIdentifier()
-        var seen: Set<String> = []
-        var result: [String: URL] = [:]
+        var copiesByID: [String: [(url: URL, info: [String: Any])]] = [:]
 
         for candidateURL in webHandlers() {
-            guard let candidateInfo = infoDictionary(candidateURL),
-                  let bundleID = candidateInfo["CFBundleIdentifier"] as? String,
+            guard let info = infoDictionary(candidateURL),
+                  let bundleID = info["CFBundleIdentifier"] as? String,
                   DictationTextPreferences.isValidBundleIdentifier(bundleID),
                   bundleID != ownID,
-                  seen.insert(bundleID).inserted
-            else { continue }
-
-            guard let preferredURL = preferredApplicationURL(bundleID),
-                  Self.isNonNestedApplication(preferredURL, underAnyOf: allowedRoots)
-            else { continue }
-
-            let info = preferredURL == candidateURL ? candidateInfo : infoDictionary(preferredURL)
-            guard let info,
-                  (info["CFBundleIdentifier"] as? String) == bundleID,
-                  !Self.plistBool(info["LSUIElement"]),
-                  !Self.plistBool(info["LSBackgroundOnly"]),
-                  Self.declaresPrimaryWebScheme(in: info),
                   DictationProfilePreset.suggested(for: bundleID) == nil
             else { continue }
+            copiesByID[bundleID, default: []].append((candidateURL, info))
+        }
 
-            result[bundleID] = preferredURL
+        var result: [String: URL] = [:]
+        for (bundleID, copies) in copiesByID {
+            // LaunchServices' preferred copy wins; another registered copy stands in when it
+            // lives outside the allowed folders, such as a newer download or a mounted DMG.
+            var options = copies
+            if let preferredURL = preferredApplicationURL(bundleID),
+               let info = copies.first(where: { $0.url == preferredURL })?.info ?? infoDictionary(preferredURL) {
+                options.insert((preferredURL, info), at: 0)
+            }
+            if let match = options.first(where: {
+                Self.isEligible($0.url, info: $0.info, bundleID: bundleID, underAnyOf: allowedRoots)
+            }) {
+                result[bundleID] = match.url
+            }
         }
         return result
+    }
+
+    private static func isEligible(
+        _ url: URL, info: [String: Any], bundleID: String, underAnyOf roots: Set<String>
+    ) -> Bool {
+        isNonNestedApplication(url, underAnyOf: roots)
+            && (info["CFBundleIdentifier"] as? String) == bundleID
+            && !plistBool(info["LSUIElement"])
+            && !plistBool(info["LSBackgroundOnly"])
+            && declaresPrimaryWebScheme(in: info)
     }
 
     private static func allowedDirectoryPrefixes(from directories: [URL]) -> Set<String> {
