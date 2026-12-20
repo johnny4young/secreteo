@@ -8,7 +8,7 @@ struct ModifierTriggerState {
     var ownsSession = false
     /// Session started hands-free by a double tap so the next isolated tap ends it.
     var latchedSessionID: UUID?
-    var lastTapInstant: ContinuousClock.Instant?
+    /// Outlives the session so a quick tap after a stop cannot pair into a new one.
     var suppressTapUntil: ContinuousClock.Instant?
     /// Selected but the event tap could not be created, usually missing Accessibility.
     var unavailable = false
@@ -16,8 +16,6 @@ struct ModifierTriggerState {
     mutating func resetSessionState() {
         ownsSession = false
         latchedSessionID = nil
-        lastTapInstant = nil
-        suppressTapUntil = nil
     }
 }
 
@@ -47,7 +45,6 @@ extension DictationController {
         modifierTrigger.setting = .off
         modifierTrigger.allowsDoubleTap = false
         modifierTrigger.unavailable = false
-        modifierTrigger.lastTapInstant = nil
         modifierTrigger.suppressTapUntil = nil
         if wasArmed, services.usesTemporaryMeetingStore || !desired.allowsDoubleTap {
             modifierTrigger.latchedSessionID = nil
@@ -70,14 +67,11 @@ extension DictationController {
                 onChord: { [weak self] instant in
                     self?.handleModifierChord(at: instant)
                 },
-                onTap: { [weak self, weak services] instant in
+                onTap: { [weak self, weak services] instant, isDoubleTap in
                     guard let self, let services else { return }
-                    self.handleModifierTap(at: instant) {
+                    self.handleModifierTap(at: instant, isDoubleTap: isDoubleTap) {
                         self.toggle(using: services.makeDictationSessionDependencies())
                     }
-                },
-                onCancelTap: { [weak self] in
-                    self?.cancelPendingModifierTap()
                 }))
         else {
             modifierTrigger.unavailable = true
@@ -93,7 +87,6 @@ extension DictationController {
         at instant: ContinuousClock.Instant = .now,
         start beginSession: () -> Void
     ) {
-        modifierTrigger.lastTapInstant = nil
         let owns = modifierTrigger.ownsSession
         // A held key controls only the dictation it started; resting a finger or typing Fn
         // shortcuts during a hands-free session must neither restart nor stop it.
@@ -117,7 +110,6 @@ extension DictationController {
     }
 
     func handleModifierChord(at instant: ContinuousClock.Instant = .now) {
-        modifierTrigger.lastTapInstant = nil
         if isActive, !modifierTrigger.ownsSession {
             modifierTrigger.suppressTapUntil = instant + ModifierKeySetting.doubleTapWindow
             return
@@ -127,28 +119,22 @@ extension DictationController {
         cancel()
     }
 
-    func cancelPendingModifierTap() {
-        modifierTrigger.lastTapInstant = nil
-    }
-
     func handleModifierTap(
-        at instant: ContinuousClock.Instant = .now,
+        at instant: ContinuousClock.Instant,
+        isDoubleTap: Bool,
         toggle toggleSession: () -> Void
     ) {
         if let suppressUntil = modifierTrigger.suppressTapUntil {
-            if instant <= suppressUntil {
-                modifierTrigger.lastTapInstant = nil
-                return
-            }
+            if instant <= suppressUntil { return }
             modifierTrigger.suppressTapUntil = nil
         }
         if isActive {
-            modifierTrigger.lastTapInstant = nil
             guard phase == .preparing || phase == .listening,
                   !modifierTrigger.ownsSession, !mouseOwnsSession,
                   pressedSessionID != activeSessionID,
                   let latched = activeSessionID, modifierTrigger.latchedSessionID == latched
             else { return }
+            modifierTrigger.suppressTapUntil = instant + ModifierKeySetting.doubleTapWindow
             toggleSession()
             if !isActive || activeSessionID != latched || stopIssuedSessionID == latched || phase == .delivering {
                 modifierTrigger.latchedSessionID = nil
@@ -156,16 +142,10 @@ extension DictationController {
             return
         }
         modifierTrigger.latchedSessionID = nil
-        if let previous = modifierTrigger.lastTapInstant,
-           instant >= previous,
-           instant - previous <= ModifierKeySetting.doubleTapWindow {
-            modifierTrigger.lastTapInstant = nil
-            toggleSession()
-            if isActive, !modifierTrigger.ownsSession {
-                modifierTrigger.latchedSessionID = activeSessionID
-            }
-        } else {
-            modifierTrigger.lastTapInstant = instant
+        guard isDoubleTap else { return }
+        toggleSession()
+        if isActive, !modifierTrigger.ownsSession {
+            modifierTrigger.latchedSessionID = activeSessionID
         }
     }
 }

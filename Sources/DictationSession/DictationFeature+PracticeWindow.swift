@@ -9,17 +9,13 @@ extension DictationFeature {
     /// The window holds the practice field, because the form's rows come and go as it scrolls.
     public func practiceWindowChanged(_ holder: UUID, isKey: Bool) {
         practice.show(holder, isKey: isKey)
-        if !practice.isArmed { cancelPracticeTap() }
         // Another window gets the key's release, so the hold ends with the words it has.
         if !practice.isArmed, ownsPracticeHold { handlePracticeHold(.release) }
     }
 
     public func practiceWindowClosed(_ holder: UUID) {
         practice.hide(holder)
-        if !practice.isArmed {
-            cancelPracticeTap()
-            cancelPracticeSession()
-        }
+        if !practice.isArmed { cancelPracticeSession() }
     }
 
     public func settingsPracticeChanged(isKey: Bool, showsPractice: Bool) {
@@ -65,16 +61,10 @@ extension DictationFeature {
         controller.handleModifierChord(at: instant)
     }
 
-    func handlePracticeTap(at instant: ContinuousClock.Instant = .now) {
+    func handlePracticeTap(at instant: ContinuousClock.Instant, isDoubleTap: Bool) {
         guard practiceIsShown, controller.modifierTrigger.ptt == nil else { return }
-        controller.handleModifierTap(at: instant) { [weak self] in
+        controller.handleModifierTap(at: instant, isDoubleTap: isDoubleTap) { [weak self] in
             self?.toggleDictation()
-        }
-    }
-
-    func cancelPracticeTap() {
-        if controller.modifierTrigger.ptt == nil {
-            controller.cancelPendingModifierTap()
         }
     }
 

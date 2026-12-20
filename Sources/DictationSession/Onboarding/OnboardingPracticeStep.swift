@@ -313,21 +313,18 @@ private final class PracticeTriggerView: NSView {
                 onChord: { [weak self] instant in
                     MainActor.assumeIsolated { self?.dictation?.handlePracticeChord(at: instant) }
                 },
-                onTap: { [weak self] instant in
-                    MainActor.assumeIsolated { self?.dictation?.handlePracticeTap(at: instant) }
-                },
-                onCancelTap: { [weak self] in
-                    MainActor.assumeIsolated { self?.dictation?.cancelPracticeTap() }
+                onTap: { [weak self] instant, isDoubleTap in
+                    MainActor.assumeIsolated {
+                        self?.dictation?.handlePracticeTap(at: instant, isDoubleTap: isDoubleTap)
+                    }
                 }))
         return router
     }
 
     private func dropRouter() {
-        let hadRouter = router != nil
         router?.invalidate()
         router = nil
         routerSetting = .off
         routerAllowsDoubleTap = false
-        if hadRouter { dictation?.cancelPracticeTap() }
     }
 }

@@ -87,7 +87,6 @@ struct ModifierKeyGesture {
         case release
         case chord
         case tap
-        case cancelTap
     }
 
     static let startDelay: DispatchTimeInterval = .milliseconds(200)
@@ -122,7 +121,7 @@ struct ModifierKeyGesture {
             return .press
         case (.pending, .otherKey):
             state = .ignoredUntilUp
-            return allowsDoubleTap ? .cancelTap : nil
+            return nil
         case (.pending, .up):
             state = .idle
             return allowsDoubleTap ? .tap : nil
@@ -154,8 +153,8 @@ final class ModifierKeyTapRouter: Sendable {
         var onPress: @Sendable (ContinuousClock.Instant) -> Void
         var onRelease: @Sendable (ContinuousClock.Instant) -> Void
         var onChord: @Sendable (ContinuousClock.Instant) -> Void
-        var onTap: @Sendable (ContinuousClock.Instant) -> Void = { _ in }
-        var onCancelTap: @Sendable () -> Void = {}
+        /// The Bool is true when this tap completes a double tap.
+        var onTap: @Sendable (ContinuousClock.Instant, Bool) -> Void = { _, _ in }
     }
 
     private struct State {
@@ -235,7 +234,7 @@ final class ModifierKeyTapRouter: Sendable {
         let scheduleGeneration: UInt64? = state.withLock { current in
             guard !current.invalidated else { return nil }
             if current.gesture.isIdle, type == .keyDown || (type == .flagsChanged && keyCode != setting.keyCode) {
-                cancelRecentTapIfNeeded(&current)
+                current.recentTapDeadline = nil
                 return nil
             }
             let input = ModifierKeyGesture.input(for: type, keyCode: keyCode, flags: flags, setting: setting)
@@ -264,12 +263,6 @@ final class ModifierKeyTapRouter: Sendable {
             return applyLocked(&current, input: input)
         }
         if let generation = scheduleGeneration { scheduleDelay(generation: generation) }
-    }
-
-    private func cancelRecentTapIfNeeded(_ current: inout State) {
-        guard let deadline = current.recentTapDeadline else { return }
-        current.recentTapDeadline = nil
-        if now() <= deadline { enqueue(callbacks.onCancelTap) }
     }
 
     private func normalizedInput(
@@ -311,17 +304,13 @@ final class ModifierKeyTapRouter: Sendable {
             return nil
         case .tap:
             let instant = now()
-            current.recentTapDeadline = instant + doubleTapWindow
+            let isDouble = current.recentTapDeadline.map { instant <= $0 } ?? false
+            current.recentTapDeadline = isDouble ? nil : instant + doubleTapWindow
             current.delayGeneration &+= 1
-            enqueue { [callbacks] in callbacks.onTap(instant) }
-            return nil
-        case .cancelTap:
-            current.recentTapDeadline = nil
-            current.delayGeneration &+= 1
-            enqueue(callbacks.onCancelTap)
+            enqueue { [callbacks] in callbacks.onTap(instant, isDouble) }
             return nil
         case nil:
-            if resolved == .otherKey || resolved == .reset { cancelRecentTapIfNeeded(&current) }
+            if resolved == .otherKey || resolved == .reset { current.recentTapDeadline = nil }
             if resolved != .delayElapsed, resolved != .down { current.delayGeneration &+= 1 }
             return nil
         }
@@ -490,8 +479,7 @@ final class ModifierKeyPTT {
         var onPress: @MainActor (ContinuousClock.Instant) -> Void
         var onRelease: @MainActor (ContinuousClock.Instant) -> Void
         var onChord: @MainActor (ContinuousClock.Instant) -> Void
-        var onTap: @MainActor (ContinuousClock.Instant) -> Void = { _ in }
-        var onCancelTap: @MainActor () -> Void = {}
+        var onTap: @MainActor (ContinuousClock.Instant, Bool) -> Void = { _, _ in }
     }
 
     private let router: ModifierKeyTapRouter
@@ -511,8 +499,7 @@ final class ModifierKeyPTT {
                 onPress: { instant in MainActor.assumeIsolated { handlers.onPress(instant) } },
                 onRelease: { instant in MainActor.assumeIsolated { handlers.onRelease(instant) } },
                 onChord: { instant in MainActor.assumeIsolated { handlers.onChord(instant) } },
-                onTap: { instant in MainActor.assumeIsolated { handlers.onTap(instant) } },
-                onCancelTap: { MainActor.assumeIsolated { handlers.onCancelTap() } }))
+                onTap: { instant, isDouble in MainActor.assumeIsolated { handlers.onTap(instant, isDouble) } }))
         let handles = ModifierTapHandles(router: router)
         guard handles.installAndStart() else { return nil }
         self.router = router

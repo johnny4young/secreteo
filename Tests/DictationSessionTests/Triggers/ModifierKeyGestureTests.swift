@@ -219,7 +219,7 @@ final class ModifierKeyGestureTests: XCTestCase {
         router.invalidate()
     }
 
-    func testDoubleTapGestureEmitsTapAndCancelTapOnlyWhenEnabled() {
+    func testDoubleTapGestureEmitsTapOnlyWhenEnabled() {
         var disabled = ModifierKeyGesture(allowsDoubleTap: false)
         XCTAssertEqual(disabled.handle(.down), .scheduleStart)
         XCTAssertNil(disabled.handle(.up))
@@ -232,9 +232,9 @@ final class ModifierKeyGestureTests: XCTestCase {
         XCTAssertEqual(enabled.handle(.up), .tap, "short press emits one tap")
         XCTAssertNil(enabled.handle(.delayElapsed), "late timer after tap opens nothing")
 
-        // Typing accented letters with Right Option (down -> otherKey -> up) cancels tap cleanly.
+        // Typing accented letters with Right Option (down -> otherKey -> up) is never a tap.
         XCTAssertEqual(enabled.handle(.down), .scheduleStart)
-        XCTAssertEqual(enabled.handle(.otherKey), .cancelTap)
+        XCTAssertNil(enabled.handle(.otherKey))
         XCTAssertNil(enabled.handle(.up))
 
         // Tap-disabled reset during pending never fabricates a tap; during held it still releases.
@@ -263,11 +263,10 @@ final class ModifierKeyGestureTests: XCTestCase {
                 onPress: { _ in events.withLock { $0.append("press") } },
                 onRelease: { _ in events.withLock { $0.append("release") } },
                 onChord: { _ in events.withLock { $0.append("chord") } },
-                onTap: { instant in
-                    events.withLock { $0.append("tap") }
+                onTap: { instant, isDoubleTap in
+                    events.withLock { $0.append(isDoubleTap ? "double" : "tap") }
                     tapInstants.withLock { $0.append(instant) }
-                },
-                onCancelTap: { events.withLock { $0.append("cancelTap") } }))
+                }))
         let rightOpt = CGEventFlags.maskAlternate.rawValue | ModifierKeySetting.rightOption.flag
 
         // Normal typing while idle with no recent tap stays on the zero-callback fast path.
@@ -288,47 +287,52 @@ final class ModifierKeyGestureTests: XCTestCase {
         clock.withLock { $0 += .seconds(1) }
         delivery.resume()
         delivery.sync {}
-        XCTAssertEqual(events.withLock { $0 }, ["tap", "tap"])
+        XCTAssertEqual(events.withLock { $0 }, ["tap", "double"])
         XCTAssertEqual(tapInstants.withLock { $0 }, [t0 + .milliseconds(30), t0 + .milliseconds(175)])
         events.withLock { $0.removeAll() }
 
-        // An intervening key within 300 ms cancels the recent tap once, then restores the idle fast path.
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
-        clock.withLock { $0 += .milliseconds(20) }
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: 0))
+        let tap = {
+            XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
+            clock.withLock { $0 += .milliseconds(20) }
+            XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: 0))
+        }
+
+        // An intervening key within 300 ms drops the first tap, so the next tap starts over.
+        tap()
         clock.withLock { $0 += .milliseconds(50) }
         XCTAssertFalse(router.handleEvent(type: .keyDown, keyCode: Int64(kVK_ANSI_N), flags: 0))
-        XCTAssertFalse(router.handleEvent(type: .keyDown, keyCode: Int64(kVK_ANSI_A), flags: 0))
+        tap()
         delivery.sync {}
-        XCTAssertEqual(events.withLock { $0 }, ["tap", "cancelTap"])
+        XCTAssertEqual(events.withLock { $0 }, ["tap", "tap"])
         events.withLock { $0.removeAll() }
 
-        // Once the 300 ms window has already expired, normal typing clears the deadline silently.
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
-        clock.withLock { $0 += .milliseconds(20) }
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: 0))
+        // Taps further apart than the window never pair.
         clock.withLock { $0 += .milliseconds(400) }
-        XCTAssertFalse(router.handleEvent(type: .keyDown, keyCode: Int64(kVK_ANSI_A), flags: 0))
+        tap()
+        clock.withLock { $0 += .milliseconds(400) }
+        tap()
+        delivery.sync {}
+        XCTAssertEqual(events.withLock { $0 }, ["tap", "tap"])
+        events.withLock { $0.removeAll() }
+
+        // A hold lasting >= startDelay whose timer callback has not fired yet is not a tap and drops the first tap.
+        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
+        clock.withLock { $0 += .milliseconds(120) }
+        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: 0))
+        tap()
         delivery.sync {}
         XCTAssertEqual(events.withLock { $0 }, ["tap"])
         events.withLock { $0.removeAll() }
 
-        // A hold lasting >= startDelay whose timer callback has not fired yet must not masquerade as a tap.
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
-        clock.withLock { $0 += .milliseconds(120) }
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: 0))
-        delivery.sync {}
-        XCTAssertEqual(events.withLock { $0 }, [])
-
-        // Tap disable while pending never emits a synthetic tap, and cancels any armed recent tap.
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
-        clock.withLock { $0 += .milliseconds(20) }
-        XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: 0))
+        // Tap disable while pending never emits a synthetic tap and drops the first tap.
+        clock.withLock { $0 += .seconds(1) }
+        tap()
         clock.withLock { $0 += .milliseconds(40) }
         XCTAssertFalse(router.handleEvent(type: .flagsChanged, keyCode: Int64(kVK_RightOption), flags: rightOpt))
         XCTAssertTrue(router.handleEvent(type: .tapDisabledByTimeout, keyCode: 0, flags: 0))
+        tap()
         delivery.sync {}
-        XCTAssertEqual(events.withLock { $0 }, ["tap", "cancelTap"])
+        XCTAssertEqual(events.withLock { $0 }, ["tap", "tap"])
         router.invalidate()
     }
 }

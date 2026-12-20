@@ -39,7 +39,7 @@ extension DictationControllerTests {
         }
     }
 
-    func testDoubleTapStartsHandsFreeDictationAndRejectsWideOrInterruptedTaps() async {
+    func testDoubleTapStartsHandsFreeDictationAndAQuickTapAfterTheStopStartsNothing() async {
         let harness = DictationControllerHarness(text: "Dictado largo sin manos.")
         defer { harness.controller.cancel() }
         let toggle: @MainActor @Sendable () -> Void = {
@@ -47,22 +47,14 @@ extension DictationControllerTests {
         }
         let t0 = ContinuousClock.now
 
-        // Taps separated by > 300 ms do not start dictation.
-        harness.controller.handleModifierTap(at: t0, toggle: toggle)
-        harness.controller.handleModifierTap(at: t0 + .milliseconds(400), toggle: toggle)
+        // Single taps while idle never start dictation.
+        harness.controller.handleModifierTap(at: t0, isDoubleTap: false, toggle: toggle)
+        harness.controller.handleModifierTap(at: t0 + .milliseconds(400), isDoubleTap: false, toggle: toggle)
         XCTAssertFalse(harness.controller.isActive)
 
-        // An intervening key cancels the pending first tap even inside the 300 ms window.
-        let t1 = t0 + .seconds(1)
-        harness.controller.handleModifierTap(at: t1, toggle: toggle)
-        harness.controller.cancelPendingModifierTap()
-        harness.controller.handleModifierTap(at: t1 + .milliseconds(100), toggle: toggle)
-        XCTAssertFalse(harness.controller.isActive)
-
-        // Two clean taps within 300 ms latch a hands-free session (ownsSession == false).
+        // A double tap latches a hands-free session (ownsSession == false).
         let t2 = t0 + .seconds(2)
-        harness.controller.handleModifierTap(at: t2, toggle: toggle)
-        harness.controller.handleModifierTap(at: t2 + .milliseconds(120), toggle: toggle)
+        harness.controller.handleModifierTap(at: t2, isDoubleTap: true, toggle: toggle)
         XCTAssertTrue(harness.controller.isActive)
         XCTAssertFalse(harness.controller.modifierTrigger.ownsSession)
         XCTAssertEqual(harness.controller.modifierTrigger.latchedSessionID, harness.controller.activeSessionID)
@@ -72,10 +64,15 @@ extension DictationControllerTests {
         harness.now = harness.now.addingTimeInterval(1)
 
         // The next isolated tap stops and delivers the latched session.
-        harness.controller.handleModifierTap(at: t2 + .seconds(2), toggle: toggle)
-        let delivered = await awaitEventually { harness.insertions == [harness.text] }
+        let stopAt = t2 + .seconds(2)
+        harness.controller.handleModifierTap(at: stopAt, isDoubleTap: false, toggle: toggle)
+        let delivered = await awaitEventually { harness.insertions == [harness.text] && !harness.controller.isActive }
         XCTAssertTrue(delivered)
         XCTAssertNil(harness.controller.modifierTrigger.latchedSessionID)
+
+        // A second tap right after the stop pairs into a double tap but must not reopen dictation.
+        harness.controller.handleModifierTap(at: stopAt + .milliseconds(120), isDoubleTap: true, toggle: toggle)
+        XCTAssertFalse(harness.controller.isActive)
     }
 
     func testLatchedSessionIgnoresHoldChordAndPostReleaseTapThenStopsOnIsolatedTap() async {
@@ -86,8 +83,7 @@ extension DictationControllerTests {
         }
         let t0 = ContinuousClock.now
 
-        harness.controller.handleModifierTap(at: t0, toggle: toggle)
-        harness.controller.handleModifierTap(at: t0 + .milliseconds(100), toggle: toggle)
+        harness.controller.handleModifierTap(at: t0 + .milliseconds(100), isDoubleTap: true, toggle: toggle)
         let ready = await awaitEventually { harness.controller.partialText == harness.text }
         XCTAssertTrue(ready)
         XCTAssertFalse(harness.controller.modifierTrigger.ownsSession)
@@ -104,13 +100,13 @@ extension DictationControllerTests {
         let tRelease = tHold + .milliseconds(350)
         harness.controller.handleModifier(.press, at: tHold, start: toggle)
         harness.controller.handleModifier(.release, at: tRelease, start: toggle)
-        harness.controller.handleModifierTap(at: tRelease + .milliseconds(100), toggle: toggle)
+        harness.controller.handleModifierTap(at: tRelease + .milliseconds(100), isDoubleTap: false, toggle: toggle)
         XCTAssertTrue(harness.controller.isActive)
         XCTAssertTrue(harness.insertions.isEmpty)
 
         // An isolated tap later (> 300 ms after release) stops and delivers the latched session.
         harness.now = harness.now.addingTimeInterval(1)
-        harness.controller.handleModifierTap(at: tRelease + .milliseconds(450), toggle: toggle)
+        harness.controller.handleModifierTap(at: tRelease + .milliseconds(450), isDoubleTap: false, toggle: toggle)
         let delivered = await awaitEventually { harness.insertions == [harness.text] }
         XCTAssertTrue(delivered)
     }
@@ -124,12 +120,10 @@ extension DictationControllerTests {
         let t0 = ContinuousClock.now
 
         // Ending a latched session externally (Escape / cancel) leaves no stale state for hold-to-talk.
-        harness.controller.handleModifierTap(at: t0, toggle: toggle)
-        harness.controller.handleModifierTap(at: t0 + .milliseconds(90), toggle: toggle)
+        harness.controller.handleModifierTap(at: t0 + .milliseconds(90), isDoubleTap: true, toggle: toggle)
         XCTAssertTrue(harness.controller.isActive)
         harness.controller.cancel()
         XCTAssertNil(harness.controller.modifierTrigger.latchedSessionID)
-        XCTAssertNil(harness.controller.modifierTrigger.lastTapInstant)
 
         harness.controller.handleModifier(.press, at: t0 + .seconds(1), start: toggle)
         let held = await awaitEventually { harness.controller.partialText == harness.text }
@@ -184,14 +178,9 @@ extension DictationControllerTests {
                 onPress: { _ in },
                 onRelease: { _ in },
                 onChord: { _ in },
-                onTap: { instant in
+                onTap: { instant, isDoubleTap in
                     Task { @MainActor in
-                        harness.controller.handleModifierTap(at: instant, toggle: toggle)
-                    }
-                },
-                onCancelTap: {
-                    Task { @MainActor in
-                        harness.controller.cancelPendingModifierTap()
+                        harness.controller.handleModifierTap(at: instant, isDoubleTap: isDoubleTap, toggle: toggle)
                     }
                 }))
         defer { router.invalidate() }
@@ -229,11 +218,11 @@ extension DictationControllerTests {
 
         // If a stop callback declines to stop while the session stays active, latchedSessionID survives.
         let stopAt = clock.withLock { $0 + .seconds(1) }
-        harness.controller.handleModifierTap(at: stopAt, toggle: {})
+        harness.controller.handleModifierTap(at: stopAt, isDoubleTap: false, toggle: {})
         XCTAssertEqual(harness.controller.modifierTrigger.latchedSessionID, harness.controller.activeSessionID)
 
         harness.now = harness.now.addingTimeInterval(1)
-        harness.controller.handleModifierTap(at: stopAt + .milliseconds(400), toggle: toggle)
+        harness.controller.handleModifierTap(at: stopAt + .milliseconds(400), isDoubleTap: false, toggle: toggle)
         let delivered = await awaitEventually { harness.insertions == [harness.text] }
         XCTAssertTrue(delivered)
     }
@@ -254,8 +243,7 @@ extension DictationControllerTests {
         feature.practiceWindowChanged(holder, isKey: true)
 
         let t0 = ContinuousClock.now
-        feature.handlePracticeTap(at: t0)
-        feature.handlePracticeTap(at: t0 + .milliseconds(100))
+        feature.handlePracticeTap(at: t0 + .milliseconds(100), isDoubleTap: true)
         XCTAssertTrue(feature.controller.isActive)
         XCTAssertFalse(feature.controller.modifierTrigger.ownsSession)
         XCTAssertEqual(feature.controller.modifierTrigger.latchedSessionID, feature.controller.activeSessionID)
