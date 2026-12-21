@@ -111,145 +111,18 @@ final class MouseButtonTapRouter: Sendable {
     }
 }
 
-/// Core Foundation handles handed once to the dedicated tap thread and stopped via
-/// thread-safe `CGEvent.tapEnable` and `CFRunLoopStop`; released after `CFRunLoopRun` exits.
-/// Unchecked because every mutable field is read and written only under `lock`.
-final class MouseTapHandles: @unchecked Sendable {
-    let router: MouseButtonTapRouter
-    private let lock = NSLock()
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
-    private var runLoop: CFRunLoop?
-    private var started = false
-    private var stopped = false
-
-    init(router: MouseButtonTapRouter) {
-        self.router = router
-    }
-
-    /// C event-tap callback kept outside `@MainActor` so Swift 6 does not assert
-    /// main-queue isolation when SkyLight invokes it on the background tap thread.
-    static let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-        guard let userInfo else { return Unmanaged.passUnretained(event) }
-        let handles = Unmanaged<MouseTapHandles>.fromOpaque(userInfo).takeUnretainedValue()
-        let button = event.getIntegerValueField(.mouseEventButtonNumber)
-        switch handles.router.handleEvent(type: type, button: button) {
-        case .consume:
-            return nil
-        case .reenableTap:
-            handles.reenableTap()
-            return Unmanaged.passUnretained(event)
-        case .passThrough:
-            return Unmanaged.passUnretained(event)
-        }
-    }
-
-    func installAndStart() -> Bool {
-        lock.lock()
-        guard !started, !stopped else {
-            lock.unlock()
-            return false
-        }
-        started = true
-        lock.unlock()
-
-        let mask = (1 << CGEventType.otherMouseDown.rawValue)
-            | (1 << CGEventType.otherMouseUp.rawValue)
-        let handlesPointer = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: CGEventMask(mask),
-            callback: Self.eventTapCallback,
-            userInfo: handlesPointer)
-        else { return false }
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            return false
-        }
-
-        install(tap: tap, source: source)
-        let ready = DispatchSemaphore(value: 0)
-        // The thread closure retains self until CFMachPortInvalidate finishes.
-        let thread = Thread {
-            self.runOnCurrentThread(ready: ready)
-        }
-        thread.name = "com.johnny4young.secreteo.mouse-ptt"
-        thread.qualityOfService = .userInteractive
-        thread.start()
-        ready.wait()
-        return true
-    }
-
-    private func install(tap: CFMachPort, source: CFRunLoopSource) {
-        lock.lock()
-        self.tap = tap
-        self.source = source
-        lock.unlock()
-    }
-
-    private func reenableTap() {
-        lock.lock()
-        if !stopped, let activeTap = tap {
-            CGEvent.tapEnable(tap: activeTap, enable: true)
-        }
-        lock.unlock()
-    }
-
-    private func runOnCurrentThread(ready: DispatchSemaphore) {
-        guard let runLoop = CFRunLoopGetCurrent() else {
-            ready.signal()
-            return
-        }
-        lock.lock()
-        let activeTap = tap
-        let activeSource = source
-        let canStart = !stopped && activeTap != nil && activeSource != nil
-        if canStart { self.runLoop = runLoop }
-        lock.unlock()
-        if canStart, let activeTap, let activeSource {
-            CFRunLoopAddSource(runLoop, activeSource, .commonModes)
-            CGEvent.tapEnable(tap: activeTap, enable: true)
-            // Signal once CFRunLoopRun has entered its loop so stop() cannot miss it.
-            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
-                ready.signal()
+extension EventTapThread {
+    /// Consumes only the configured button's press and release.
+    static func mousePTT(router: MouseButtonTapRouter) -> EventTapThread {
+        EventTapThread(
+            threadName: "com.johnny4young.secreteo.mouse-ptt",
+            events: [.otherMouseDown, .otherMouseUp]
+        ) { _, type, event in
+            switch router.handleEvent(type: type, button: event.getIntegerValueField(.mouseEventButtonNumber)) {
+            case .consume: Response(passThrough: false, reenableTap: false)
+            case .reenableTap: Response(passThrough: true, reenableTap: true)
+            case .passThrough: Response(passThrough: true, reenableTap: false)
             }
-            CFRunLoopRun()
-            CFRunLoopRemoveSource(runLoop, activeSource, .commonModes)
-        } else {
-            ready.signal()
-        }
-        if let activeTap {
-            CGEvent.tapEnable(tap: activeTap, enable: false)
-            CFMachPortInvalidate(activeTap)
-        }
-        lock.lock()
-        tap = nil
-        source = nil
-        self.runLoop = nil
-        lock.unlock()
-    }
-
-    func stop() {
-        lock.lock()
-        guard !stopped else {
-            lock.unlock()
-            return
-        }
-        stopped = true
-        let activeTap = tap
-        let loop = runLoop
-        runLoop = nil
-        lock.unlock()
-        if let activeTap { CGEvent.tapEnable(tap: activeTap, enable: false) }
-        if let loop {
-            CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) {
-                CFRunLoopStop(loop)
-            }
-            CFRunLoopStop(loop)
-            CFRunLoopWakeUp(loop)
         }
     }
 }
@@ -263,7 +136,7 @@ final class MouseTapHandles: @unchecked Sendable {
 @MainActor
 final class MouseButtonPTT {
     private let router: MouseButtonTapRouter
-    private let handles: MouseTapHandles
+    private let handles: EventTapThread
 
     init?(
         button: Int,
@@ -272,7 +145,7 @@ final class MouseButtonPTT {
     ) {
         guard MouseButtonSetting.isEligible(button) else { return nil }
         let router = MouseButtonTapRouter(button: Int64(button), onPress: onPress, onRelease: onRelease)
-        let handles = MouseTapHandles(router: router)
+        let handles = EventTapThread.mousePTT(router: router)
         guard handles.installAndStart() else { return nil }
         self.router = router
         self.handles = handles
