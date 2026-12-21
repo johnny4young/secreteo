@@ -2,7 +2,6 @@ import AppKit
 import MicCapture
 import Foundation
 import LiveSpeech
-import os
 import SpeechCore
 import DictationKit
 
@@ -299,7 +298,6 @@ final class DictationUITestFixture {
 
 private actor DictationFixtureMicrophone: AudioCaptureSource {
     nonisolated let channel = AudioChannel.microphone
-    nonisolated private let mutedState = OSAllocatedUnfairLock(initialState: false)
     private var continuation: AsyncThrowingStream<AudioChunk, Error>.Continuation?
     private let emitsAudio: Bool
 
@@ -310,9 +308,7 @@ private actor DictationFixtureMicrophone: AudioCaptureSource {
         self.finishesImmediately = finishesImmediately
     }
 
-    nonisolated func setMuted(_ value: Bool) {
-        mutedState.withLock { $0 = value }
-    }
+    nonisolated func setMuted(_ value: Bool) {}
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: AudioChunk.self)

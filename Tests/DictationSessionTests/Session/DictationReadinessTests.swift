@@ -583,7 +583,6 @@ private final class ReadinessHarness {
 
 private actor ReadinessMicrophone: AudioCaptureSource {
     nonisolated let channel = AudioChannel.microphone
-    private nonisolated let mutedState = Mutex(false)
     private var queued: [AudioChunk] = []
     private var waiting: CheckedContinuation<AudioChunk?, Error>?
     private var ended = false
@@ -597,9 +596,7 @@ private actor ReadinessMicrophone: AudioCaptureSource {
 
     func failOpening() { openingFails = true }
 
-    nonisolated func setMuted(_ value: Bool) {
-        mutedState.withLock { $0 = value }
-    }
+    nonisolated func setMuted(_ value: Bool) {}
 
     func holdStart(until signal: ReadinessSignal) { startGate = signal }
 
