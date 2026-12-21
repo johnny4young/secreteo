@@ -221,14 +221,20 @@ final class DictationSpaceMuteSessionTests: XCTestCase {
         XCTAssertFalse(harness.controller.isSpaceMuted, "visual mute clears immediately on stop")
         XCTAssertTrue(harness.microphone.isMuted, "microphone stays muted during stopTail so muted noise is not taped")
         XCTAssertTrue(harness.controller.spaceMute.drainingMonitor === secondMonitor)
-        secondMonitor.finishDraining()
-        XCTAssertNil(harness.controller.spaceMute.drainingMonitor, "drainingMonitor clears as soon as keyUp drains")
+        harness.controller.syncSpaceMuteForActiveSession()
+        XCTAssertTrue(harness.microphone.isMuted, "a trigger re-sync during the stop tail keeps the mute")
 
         releaseStopTail.release()
         let delivered = await TestPolling.untilAsync { harness.insertions == ["Mantén silencio."] }
         XCTAssertTrue(delivered)
         XCTAssertFalse(harness.microphone.isMuted)
         XCTAssertNotEqual(harness.controller.activeSessionID, sessionID)
+
+        // Space still held after delivery: the draining tap keeps swallowing it until keyUp.
+        XCTAssertEqual(secondMonitor.invalidateCalls, 0)
+        XCTAssertTrue(harness.controller.spaceMute.drainingMonitor === secondMonitor)
+        secondMonitor.finishDraining()
+        XCTAssertNil(harness.controller.spaceMute.drainingMonitor, "drainingMonitor clears as soon as keyUp drains")
     }
 
     func testSuppressedPauseDuringSpaceMuteRearmsAutoStopForRestOfSession() async throws {

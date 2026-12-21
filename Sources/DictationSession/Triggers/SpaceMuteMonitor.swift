@@ -81,7 +81,8 @@ struct SpaceMuteGesture: Sendable {
     ) -> Input? {
         switch type {
         case .keyDown:
-            if keyCode == SpaceMuteSetting.spaceKeyCode, !SpaceMuteSetting.hasBlockingModifier(flags) {
+            // A held Space keeps repeating after a modifier joins it; only a fresh press needs Space alone.
+            if keyCode == SpaceMuteSetting.spaceKeyCode, autorepeat || !SpaceMuteSetting.hasBlockingModifier(flags) {
                 return .spaceDown(autorepeat: autorepeat)
             }
             return .otherInput
@@ -147,10 +148,10 @@ struct SpaceMuteGesture: Sendable {
             return StepResult(disposition: .replaySpaceTap, transitions: [.exitMute(delayAudioUnmute: false)])
         case .keyReleasedByReconciliation:
             state = .idle
-            return StepResult(transitions: [.exitMute(delayAudioUnmute: false)])
+            return StepResult(disposition: .replaySpaceTap, transitions: [.exitMute(delayAudioUnmute: false)])
         case .tapDisabled(let spaceStillDown):
             state = spaceStillDown ? .flushedUntilKeyUp : .idle
-            return StepResult(transitions: [.exitMute(delayAudioUnmute: false)])
+            return StepResult(disposition: .replaySpaceTap, transitions: [.exitMute(delayAudioUnmute: false)])
         }
     }
 
@@ -455,7 +456,8 @@ final class SpaceMuteTapRouter: Sendable {
             work.passThrough = false
             let pair = (current.retainedSpaceDown?.makeTapPair() ?? []).map(RetainedSpaceEventPayload.init(event:))
             current.retainedSpaceDown = nil
-            if resolvedInput == .endCapture {
+            // Without an incoming event there is no tap proxy to post from.
+            if incoming == nil {
                 work.sessionEventsToPost = pair
             } else {
                 work.tapEventsToPost = pair

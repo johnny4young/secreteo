@@ -48,7 +48,7 @@ extension DictationController {
               dependencies.triggersMayArm(),
               SpaceMuteSetting.isEnabled(in: dependencies.defaults)
         else {
-            disarmSpaceMuteForCaptureEnd()
+            disarmSpaceMuteForCaptureEnd(keepAudioMutedForStopTail: stopTask != nil)
             return
         }
         if spaceMute.monitor != nil, spaceMute.armedSessionID == sessionID { return }
@@ -96,10 +96,9 @@ extension DictationController {
         }
     }
 
+    /// A draining monitor outlives the session so a still-held Space never reaches the app; it ends at keyUp.
     func retireSpaceMute() {
         disarmSpaceMuteForCaptureEnd(keepAudioMutedForStopTail: false)
-        spaceMute.drainingMonitor?.invalidate()
-        spaceMute.drainingMonitor = nil
         microphone?.setMuted(false)
     }
 

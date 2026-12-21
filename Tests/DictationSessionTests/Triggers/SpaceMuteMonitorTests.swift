@@ -127,6 +127,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
         XCTAssertTrue(endHolding.isFinishedDraining)
 
         // tapDisabled checks real key state: held -> flushedUntilKeyUp without mute; released -> idle.
+        // A Space still pending is replayed rather than dropped.
         var disabledHeld = SpaceMuteGesture()
         _ = disabledHeld.step(.spaceDown(autorepeat: false))
         _ = disabledHeld.step(.holdThresholdElapsed)
@@ -139,7 +140,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
         _ = disabledUp.step(.spaceDown(autorepeat: false))
         XCTAssertEqual(
             disabledUp.step(.tapDisabled(spaceStillDown: false)),
-            .init(disposition: .passThrough, transitions: [.exitMute(delayAudioUnmute: false)]))
+            .init(disposition: .replaySpaceTap, transitions: [.exitMute(delayAudioUnmute: false)]))
         XCTAssertEqual(disabledUp.state, .idle)
     }
 
@@ -367,5 +368,64 @@ final class SpaceMuteMonitorTests: XCTestCase {
         delivery.sync {}
         let recorded = muteEvents.withLock { $0 }
         XCTAssertFalse(recorded.contains(.setAudioMuted(false)))
+    }
+
+    func testPendingSpaceSurvivesTapLossAndModifiedRepeatsStayConsumedWhileHeld() async throws {
+        let sessionPosted = Mutex<[CGEventType]>([])
+        let spaceDownPhysical = Mutex(true)
+        func makeRouter(reconcile: DispatchTimeInterval) -> SpaceMuteTapRouter {
+            SpaceMuteTapRouter(
+                timing: SpaceMuteTapRouter.Timing(
+                    holdInterval: .seconds(10),
+                    holdDuration: .seconds(10),
+                    reconcileInterval: reconcile,
+                    releaseUnmuteInterval: .milliseconds(50),
+                    isSpacePhysicallyDown: { spaceDownPhysical.withLock { $0 } }),
+                poster: SpaceMuteTapRouter.EventPoster(
+                    postFromTap: { _, _ in },
+                    postToSession: { events in
+                        sessionPosted.withLock { $0.append(contentsOf: events.map(\.type)) }
+                    }),
+                deliveryQueue: DispatchQueue(label: "test.space-mute.loss"),
+                onEvent: { _ in })
+        }
+        func send(_ router: SpaceMuteTapRouter, _ type: CGEventType, _ keyCode: Int,
+                  flags: CGEventFlags = [], autorepeat: Bool = false) throws -> Bool {
+            router.handleTapEvent(
+                proxy: nil, type: type,
+                event: try makeKeyEvent(type: type, keyCode: keyCode, flags: flags, autorepeat: autorepeat)
+            ).passThrough
+        }
+
+        // A typed Space still pending when the tap times out is replayed, not dropped.
+        let disabled = makeRouter(reconcile: .seconds(10))
+        defer { disabled.invalidate() }
+        XCTAssertFalse(try send(disabled, .keyDown, kVK_Space))
+        _ = disabled.handleTapEvent(
+            proxy: nil, type: .tapDisabledByTimeout, event: try makeKeyEvent(type: .keyDown, keyCode: kVK_Space))
+        XCTAssertEqual(sessionPosted.withLock { $0 }, [.keyDown, .keyUp])
+        XCTAssertFalse(try send(disabled, .keyUp, kVK_Space))
+
+        // A pending Space whose keyUp was hidden is replayed by reconciliation.
+        sessionPosted.withLock { $0.removeAll() }
+        let reconciled = makeRouter(reconcile: .milliseconds(20))
+        defer { reconciled.invalidate() }
+        XCTAssertFalse(try send(reconciled, .keyDown, kVK_Space))
+        spaceDownPhysical.withLock { $0 = false }
+        let replayed = await TestPolling.until { sessionPosted.withLock { $0 } == [.keyDown, .keyUp] }
+        XCTAssertTrue(replayed)
+
+        // While holding, repeats that pick up Command or Shift stay swallowed; the modifier itself passes.
+        spaceDownPhysical.withLock { $0 = true }
+        let holding = makeRouter(reconcile: .seconds(10))
+        defer { holding.invalidate() }
+        XCTAssertFalse(try send(holding, .keyDown, kVK_Space))
+        XCTAssertFalse(try send(holding, .keyDown, kVK_Space, autorepeat: true))
+        XCTAssertTrue(try send(holding, .flagsChanged, kVK_Command, flags: .maskCommand))
+        XCTAssertFalse(try send(holding, .keyDown, kVK_Space, flags: .maskCommand, autorepeat: true))
+        XCTAssertFalse(try send(holding, .keyDown, kVK_Space, flags: .maskShift, autorepeat: true))
+        XCTAssertFalse(try send(holding, .keyUp, kVK_Space, flags: .maskCommand))
+        // A fresh modified press from idle is never intercepted.
+        XCTAssertTrue(try send(holding, .keyDown, kVK_Space, flags: .maskCommand))
     }
 }
