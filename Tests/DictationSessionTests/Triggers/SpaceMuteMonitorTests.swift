@@ -144,14 +144,24 @@ final class SpaceMuteMonitorTests: XCTestCase {
         XCTAssertEqual(disabledUp.state, .idle)
     }
 
+    func testHoldThresholdHasOneSourceAndDispatchIntervalIsDerivedFromIt() {
+        XCTAssertEqual(SpaceMuteSetting.holdThreshold, .milliseconds(250))
+        XCTAssertEqual(SpaceMuteTapRouter.Timing().holdThreshold, SpaceMuteSetting.holdThreshold)
+        XCTAssertEqual(SpaceMuteTapRouter(onEvent: { _ in }).holdInterval, .milliseconds(250))
+        let custom = SpaceMuteTapRouter(
+            timing: SpaceMuteTapRouter.Timing(holdThreshold: .milliseconds(35)), onEvent: { _ in })
+        XCTAssertEqual(custom.holdInterval, .milliseconds(35))
+        XCTAssertEqual(SpaceMuteTapRouter.dispatchInterval(for: .seconds(10)), .seconds(10))
+        XCTAssertEqual(SpaceMuteTapRouter.dispatchInterval(for: .seconds(Int64.max)), .never)
+    }
+
     func testTapRouterDeterministicFIFOFlushAcrossShiftCommandLetterMouseAndEscape() throws {
         let tapPosted = Mutex<[RecordedEvent]>([])
         let muteEvents = Mutex<[SpaceMuteEvent]>([])
         let delivery = DispatchQueue(label: "test.space-mute.fifo")
         let router = SpaceMuteTapRouter(
             timing: SpaceMuteTapRouter.Timing(
-                holdInterval: .milliseconds(250),
-                holdDuration: .milliseconds(250),
+                holdThreshold: .milliseconds(250),
                 reconcileInterval: .seconds(10),
                 releaseUnmuteInterval: .milliseconds(50)),
             poster: SpaceMuteTapRouter.EventPoster(
@@ -226,8 +236,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
 
         let router = SpaceMuteTapRouter(
             timing: SpaceMuteTapRouter.Timing(
-                holdInterval: .milliseconds(35),
-                holdDuration: .milliseconds(35),
+                holdThreshold: .milliseconds(35),
                 reconcileInterval: .milliseconds(35),
                 releaseUnmuteInterval: .milliseconds(250),
                 now: { clock.withLock { $0 } },
@@ -346,8 +355,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
         let delivery = DispatchQueue(label: "test.space-mute.end-unmute")
         let router = SpaceMuteTapRouter(
             timing: SpaceMuteTapRouter.Timing(
-                holdInterval: .milliseconds(20),
-                holdDuration: .milliseconds(20),
+                holdThreshold: .milliseconds(20),
                 reconcileInterval: .seconds(10),
                 releaseUnmuteInterval: .milliseconds(80),
                 now: { clock.withLock { $0 } },
@@ -376,8 +384,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
         func makeRouter(reconcile: DispatchTimeInterval) -> SpaceMuteTapRouter {
             SpaceMuteTapRouter(
                 timing: SpaceMuteTapRouter.Timing(
-                    holdInterval: .seconds(10),
-                    holdDuration: .seconds(10),
+                    holdThreshold: .seconds(10),
                     reconcileInterval: reconcile,
                     releaseUnmuteInterval: .milliseconds(50),
                     isSpacePhysicallyDown: { spaceDownPhysical.withLock { $0 } }),

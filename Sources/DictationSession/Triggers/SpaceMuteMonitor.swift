@@ -8,7 +8,6 @@ enum SpaceMuteSetting {
     static let defaultsKey = "dictationHoldSpaceToMute"
     static let spaceKeyCode = Int64(kVK_Space)
     static let holdThreshold: Duration = .milliseconds(250)
-    static let holdDispatchInterval: DispatchTimeInterval = .milliseconds(250)
     static let reconcileDispatchInterval: DispatchTimeInterval = .milliseconds(250)
     static let releaseUnmuteDispatchInterval: DispatchTimeInterval = .milliseconds(50)
     /// Marks events posted by `SpaceMuteMonitor` so its own tap passes them straight through.
@@ -243,8 +242,7 @@ private struct RetainedSpaceEvent: @unchecked Sendable {
 /// Thread-safe event-tap router for Hold Space to Mute.
 final class SpaceMuteTapRouter: Sendable {
     struct Timing: Sendable {
-        var holdInterval: DispatchTimeInterval = SpaceMuteSetting.holdDispatchInterval
-        var holdDuration: Duration = SpaceMuteSetting.holdThreshold
+        var holdThreshold: Duration = SpaceMuteSetting.holdThreshold
         var reconcileInterval: DispatchTimeInterval = SpaceMuteSetting.reconcileDispatchInterval
         var releaseUnmuteInterval: DispatchTimeInterval = SpaceMuteSetting.releaseUnmuteDispatchInterval
         var now: @Sendable () -> ContinuousClock.Instant = { .now }
@@ -298,6 +296,7 @@ final class SpaceMuteTapRouter: Sendable {
     }
 
     private let timing: Timing
+    let holdInterval: DispatchTimeInterval
     private let poster: EventPoster
     private let timerQueue: DispatchQueue
     private let deliveryQueue: DispatchQueue
@@ -313,11 +312,19 @@ final class SpaceMuteTapRouter: Sendable {
         onDrained: (@Sendable () -> Void)? = nil
     ) {
         self.timing = timing
+        holdInterval = Self.dispatchInterval(for: timing.holdThreshold)
         self.poster = poster
         timerQueue = DispatchQueue(label: "com.johnny4young.secreteo.space-mute-timer", qos: .userInteractive)
         self.deliveryQueue = deliveryQueue
         self.onEvent = onEvent
         self.onDrained = Mutex(onDrained.map { [$0] } ?? [])
+    }
+
+    static func dispatchInterval(for duration: Duration) -> DispatchTimeInterval {
+        let (seconds, attoseconds) = duration.components
+        let (scaled, overflow) = seconds.multipliedReportingOverflow(by: 1_000_000_000)
+        guard !overflow, let nanoseconds = Int(exactly: scaled + attoseconds / 1_000_000_000) else { return .never }
+        return .nanoseconds(nanoseconds)
     }
 
     func addOnDrained(_ handler: @escaping @Sendable () -> Void) {
@@ -481,7 +488,7 @@ final class SpaceMuteTapRouter: Sendable {
         current: inout RouterState
     ) -> SpaceMuteGesture.Input {
         if input == .spaceUp, current.gesture.state == .pending, let downAt = current.pendingDownInstant {
-            if timing.now() - downAt >= timing.holdDuration {
+            if timing.now() - downAt >= timing.holdThreshold {
                 // Held >= 250 ms before timerQueue acquired the lock: promote to hold first so release types no space.
                 _ = current.gesture.step(.holdThresholdElapsed)
             }
@@ -557,7 +564,7 @@ final class SpaceMuteTapRouter: Sendable {
     }
 
     private func scheduleHoldTimer(generation: UInt64) {
-        timerQueue.asyncAfter(deadline: .now() + timing.holdInterval) { [weak self] in
+        timerQueue.asyncAfter(deadline: .now() + holdInterval) { [weak self] in
             guard let self else { return }
             let work = self.state.withLock { current -> ScheduledWork in
                 guard !current.invalidated, current.holdGeneration == generation else { return ScheduledWork() }
