@@ -154,7 +154,7 @@ final class ModifierKeyGestureTests: XCTestCase {
             onPress: { events.withLock { $0.append("press") } },
             onRelease: { events.withLock { $0.append("release") } },
             onChord: { events.withLock { $0.append("chord") } })
-        let handles = ModifierTapHandles(router: router)
+        let handles = EventTapThread.modifierPTT(router: router)
 
         func dispatchOnBackgroundThread(
             type: CGEventType,
@@ -178,7 +178,7 @@ final class ModifierKeyGestureTests: XCTestCase {
                 event.type = type
                 event.flags = flags
                 let userInfo = passUserInfo ? Unmanaged.passUnretained(handles).toOpaque() : nil
-                let returned = ModifierTapHandles.eventTapCallback(proxy, type, event, userInfo)
+                let returned = EventTapThread.eventTapCallback(proxy, type, event, userInfo)
                 passedThrough.withLock { $0 = (returned?.takeUnretainedValue() === event) }
                 done.signal()
             }

@@ -186,9 +186,9 @@ final class MousePTTGestureTests: XCTestCase {
         XCTAssertEqual(queuedEvents.withLock { $0 }, ["release"])
     }
 
-    func testMouseTapHandlesStopIsIdempotentAndBlocksLaterStart() {
+    func testMouseTapThreadStopIsIdempotentAndBlocksLaterStart() {
         let router = MouseButtonTapRouter(button: 3, onPress: {}, onRelease: {})
-        let handles = MouseTapHandles(router: router)
+        let handles = EventTapThread.mousePTT(router: router)
         handles.stop()
         handles.stop()
         XCTAssertFalse(handles.installAndStart())

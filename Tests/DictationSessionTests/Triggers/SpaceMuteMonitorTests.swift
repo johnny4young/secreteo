@@ -240,7 +240,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
             deliveryQueue: delivery,
             onEvent: { event in muteEvents.withLock { $0.append(event) } },
             onDrained: { drained.withLock { $0 = true } })
-        let handles = SpaceMuteTapHandles(router: router)
+        let handles = EventTapThread.spaceMute(router: router)
 
         func invokeCCallback(
             type: CGEventType,
@@ -269,7 +269,7 @@ final class SpaceMuteMonitorTests: XCTestCase {
                     event.setIntegerValueField(.eventSourceUserData, value: tag)
                 }
                 let userInfo = Unmanaged.passUnretained(handles).toOpaque()
-                let result = SpaceMuteTapHandles.eventTapCallback(proxy, type, event, userInfo)
+                let result = EventTapThread.eventTapCallback(proxy, type, event, userInfo)
                 passed.withLock { $0 = (result != nil) }
                 done.signal()
             }
