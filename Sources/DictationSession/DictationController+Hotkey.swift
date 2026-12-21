@@ -50,7 +50,11 @@ extension DictationController {
         let heldLongEnough = pressedAtUptime.map { uptime - $0 > Self.holdThreshold } ?? false
         pressedAtUptime = nil
         pressedSessionID = nil
-        guard ownsSession, isActive, heldLongEnough else { return }
+        guard ownsSession, isActive else { return }
+        guard heldLongEnough else {
+            syncSpaceMuteForActiveSession()
+            return
+        }
         finishAndInsert(isHeld: true)
     }
 }

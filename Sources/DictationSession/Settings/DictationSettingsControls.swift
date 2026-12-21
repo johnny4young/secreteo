@@ -33,6 +33,7 @@ struct DictationSettingsControls: View {
                     button: dictation.mouseButton,
                     onRecord: { dictation.recordMouseButton($0) },
                     onRecordingChange: { dictation.shortcutRecording($0) })
+                spaceMuteControls
                 autoStopControls
             }
         }
@@ -288,6 +289,24 @@ struct DictationSettingsControls: View {
                     .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityIdentifier("settings-dictation-modifier-fn-settings")
             }
+        }
+    }
+
+    @ViewBuilder private var spaceMuteControls: some View {
+        let holdSpace = dictation.preference(SpaceMuteSetting.defaultsKey, default: false)
+        SettingsSwitch(
+            Text("Hold Space to Mute"),
+            identifier: "settings-dictation-hold-space-mute",
+            isOn: Binding(
+                get: { holdSpace.wrappedValue },
+                set: {
+                    holdSpace.wrappedValue = $0
+                    dictation.triggersChanged(promptIfNeeded: $0)
+                }))
+        if holdSpace.wrappedValue, !dictation.accessibilityIsGranted || dictation.controller.spaceMute.unavailable {
+            Text("Holding Space to mute needs Accessibility permission.")
+                .foregroundStyle(SecreteoDesign.notSent)
+                .accessibilityIdentifier("settings-dictation-hold-space-mute-unavailable")
         }
     }
 

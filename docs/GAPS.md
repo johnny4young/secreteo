@@ -84,6 +84,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - Microphone capture: engine start and route changes on a real device. The recovery limits, 8 retries within 5 s, are estimates: no slow Bluetooth headset has been timed against them.
 - The global shortcut, pressed in another app.
 - Push to talk with Fn, a modifier or a mouse button, held in another app.
+- Hold Space to Mute in another app, including Secure Input fields.
 - Selection Rewrite on a real selection in another app.
 - Cancel during prepare and during Stop, with a real capture.
 - A microphone or Accessibility permission revoked while Secreteo runs.

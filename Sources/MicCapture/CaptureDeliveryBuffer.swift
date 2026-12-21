@@ -21,6 +21,7 @@ final class CaptureDeliveryBuffer: Sendable {
         let timestamp: TimeInterval
         let paddingTimestamp: TimeInterval
         let padding: Int
+        let isMuted: Bool
         var paddingOffset = 0
         var offset = 0
     }
@@ -44,7 +45,7 @@ final class CaptureDeliveryBuffer: Sendable {
     }
 
     private enum Pull {
-        case samples([Float], Range<Int>, Double, TimeInterval)
+        case samples([Float], Range<Int>, Double, TimeInterval, Bool)
         case silence(Int, Double, TimeInterval)
         case finished(CaptureFailure?)
         case wait
@@ -135,7 +136,13 @@ final class CaptureDeliveryBuffer: Sendable {
     }
 
     @discardableResult
-    func append(samples: [Float], rate: Double, timestamp: TimeInterval, plan: CapturePCMGeometry.Delivery) -> Bool {
+    func append(
+        samples: [Float],
+        rate: Double,
+        timestamp: TimeInterval,
+        plan: CapturePCMGeometry.Delivery,
+        isMuted: Bool = false
+    ) -> Bool {
         let result = state.withLock { state -> (Bool, CheckedContinuation<Void, Never>?) in
             guard !state.finished, state.count < limits.packets,
                   samples.count <= limits.frames - state.retainedFrames
@@ -146,7 +153,7 @@ final class CaptureDeliveryBuffer: Sendable {
             let index = (state.head + state.count) % limits.packets
             state.ring[index] = Packet(
                 samples: samples, sampleRate: rate, timestamp: timestamp,
-                paddingTimestamp: plan.paddingTimestamp, padding: plan.paddingFrameCount)
+                paddingTimestamp: plan.paddingTimestamp, padding: plan.paddingFrameCount, isMuted: isMuted)
             state.count += 1
             state.retainedFrames += samples.count
             state.peakFrames = max(state.peakFrames, state.retainedFrames)
@@ -190,10 +197,10 @@ final class CaptureDeliveryBuffer: Sendable {
             while true {
                 try Task.checkCancellation()
                 switch pull() {
-                case .samples(let samples, let range, let rate, let time):
+                case .samples(let samples, let range, let rate, let time, let isMuted):
                     return AudioChunk(
                         channel: channel, samples: range == samples.indices ? samples : Array(samples[range]),
-                        sampleRate: rate, timestamp: time)
+                        sampleRate: rate, timestamp: time, isMuted: isMuted)
                 case .silence(let count, let rate, let time):
                     return AudioChunk(
                         channel: channel, samples: Array(repeating: 0, count: count),
@@ -233,7 +240,7 @@ final class CaptureDeliveryBuffer: Sendable {
             } else {
                 let end = min(packet.samples.count, packet.offset + limits.chunkFrames)
                 result = .samples(packet.samples, packet.offset..<end, packet.sampleRate,
-                                  packet.timestamp + Double(packet.offset) / packet.sampleRate)
+                                  packet.timestamp + Double(packet.offset) / packet.sampleRate, packet.isMuted)
                 packet.offset = end
             }
             if packet.paddingOffset == packet.padding && packet.offset == packet.samples.count {

@@ -7,6 +7,8 @@ public protocol AudioCaptureSource: Sendable {
     /// Starts capture. The stream finishes on `stop()` and throws on device errors.
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error>
     func stop() async
+    /// Mutes or unmutes capture locally; takes effect on the next buffer.
+    func setMuted(_ value: Bool)
 }
 
 /// Optional producer-side authority. Legacy/external sources remain valid but

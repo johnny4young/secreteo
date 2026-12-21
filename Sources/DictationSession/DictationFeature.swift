@@ -352,7 +352,8 @@ public final class DictationFeature: AppServices {
 
     private func fixtureDependencies() -> DictationSessionDependencies {
         var dependencies = DictationUITestFixture.dependencies(
-            fixture: fixture, admission: dictationAdmission, beginCapture: { {} })
+            fixture: fixture, admission: dictationAdmission, beginCapture: { {} },
+            onSpaceMute: DictationUITestFixture.spaceMuteAction(for: controller))
         dependencies.waitForFeedbackDismissal = DictationUITestFixture.waitHoldingFeedback
         dependencies.storesPreferencesTemporarily = true
         dependencies.polishDictation = DictationUITestFixture.polishing(fixture)
@@ -452,6 +453,7 @@ public final class DictationFeature: AppServices {
     private func syncEventTaps(promptIfNeeded: Bool = false) {
         controller.syncMousePTT(services: self, promptIfNeeded: promptIfNeeded)
         controller.syncModifierPTT(services: self, promptIfNeeded: promptIfNeeded)
+        controller.syncSpaceMute(services: self, promptIfNeeded: promptIfNeeded)
     }
 
     func refreshReadiness() async {

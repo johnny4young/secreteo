@@ -284,6 +284,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             var samples: [Float]
             let elapsed: TimeInterval
             let plan: CapturePCMGeometry.Delivery
+            let muted: Bool
             do {
                 samples = try Downmix.mono(from: buffer) { frames in
                     try continuation.admitNativeFrames(frames, sourceRate: native, targetRate: target)
@@ -291,7 +292,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
                 guard !samples.isEmpty else { return }
                 elapsed = clock.elapsed(hostTime: when.hostTime)
                 // Local mute preserves the raw file's timeline, not the call's input.
-                let muted = self.isMuted
+                muted = self.isMuted
                 if muted { samples = [Float](repeating: 0, count: samples.count) }
                 samples = try self.resampled(samples, from: native, to: target, muted: muted)
                 plan = try CapturePCMGeometry.delivery(
@@ -307,7 +308,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
                 continuation.finish(failure: .invalidFormat)
                 return
             }
-            if continuation.append(samples: samples, rate: target, timestamp: elapsed, plan: plan) {
+            if continuation.append(samples: samples, rate: target, timestamp: elapsed, plan: plan, isMuted: muted) {
                 self.setDelivered(plan.deliveredFrameCount)
             }
         }

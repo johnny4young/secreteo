@@ -2,6 +2,7 @@ import AppKit
 import MicCapture
 import Foundation
 import LiveSpeech
+import os
 import SpeechCore
 import DictationKit
 
@@ -28,6 +29,8 @@ final class DictationUITestFixture {
     /// Listening starts but the model never arrives, so the strip stays in its loading state.
     let holdsModel: Bool
     let captureFailure: Bool
+    let spaceMuted: Bool
+    let omitsWords: Bool
     /// A deterministic voice detector that never hears speech; no model is loaded.
     let simulatesNoSpeech: Bool
     /// The polish rewrite: a punctuation-only change, one that never answers, or one that drops the negation.
@@ -55,6 +58,8 @@ final class DictationUITestFixture {
         holdsPermission = arguments.contains("-seed-dictation-preparation-held")
         holdsModel = arguments.contains("-seed-dictation-model-loading")
         captureFailure = arguments.contains("-seed-dictation-capture-failure")
+        spaceMuted = arguments.contains("-seed-dictation-space-muted")
+        omitsWords = arguments.contains("-seed-dictation-no-words")
         exerciseClipboard = arguments.contains("-seed-dictation-clipboard")
         simulatesNoSpeech = arguments.contains("-seed-dictation-no-speech")
         polish = arguments.contains("-seed-dictation-polish-held") ? .holds
@@ -101,9 +106,19 @@ final class DictationUITestFixture {
     }
 
     @MainActor
+    static func spaceMuteAction(for controller: DictationController) -> @MainActor () async -> Void {
+        { [weak controller] in
+            guard let controller else { return }
+            while controller.phase == .preparing { await Task.yield() }
+            controller.applySpaceMute(.enterVisualMute)
+        }
+    }
+
+    @MainActor
     static func dependencies(
         fixture: DictationUITestFixture?, admission: DictationAdmission,
         beginCapture: @escaping () -> () -> Void,
+        onSpaceMute: @escaping @MainActor () async -> Void = {},
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> DictationSessionDependencies {
         let boardName = DictationNativeUITestFixture.validPasteboardName(
@@ -137,8 +152,11 @@ final class DictationUITestFixture {
                 return LiveTranscriptionRuntime(
                     engine: DictationFixtureEngine(
                         text: fixture.nextSessionText(), streamsDeltas: fixture.streamsDeltas,
-                        yieldsCaption: !fixture.captureFailure,
-                        onFirstCaption: { await fixture.triggerCaptureFailure() }),
+                        yieldsCaption: !fixture.captureFailure && !fixture.omitsWords,
+                        onFirstCaption: {
+                            await fixture.triggerCaptureFailure()
+                            if fixture.spaceMuted { await onSpaceMute() }
+                        }),
                     completion: {})
             },
             canInsert: { fixture != nil },
@@ -281,6 +299,7 @@ final class DictationUITestFixture {
 
 private actor DictationFixtureMicrophone: AudioCaptureSource {
     nonisolated let channel = AudioChannel.microphone
+    nonisolated private let mutedState = OSAllocatedUnfairLock(initialState: false)
     private var continuation: AsyncThrowingStream<AudioChunk, Error>.Continuation?
     private let emitsAudio: Bool
 
@@ -289,6 +308,10 @@ private actor DictationFixtureMicrophone: AudioCaptureSource {
     init(emitsAudio: Bool, finishesImmediately: Bool) {
         self.emitsAudio = emitsAudio
         self.finishesImmediately = finishesImmediately
+    }
+
+    nonisolated func setMuted(_ value: Bool) {
+        mutedState.withLock { $0 = value }
     }
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {

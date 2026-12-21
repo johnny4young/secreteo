@@ -262,6 +262,8 @@ final class DictationSessionMeasurementTests: XCTestCase {
 private actor EndedDictationMicrophone: AudioCaptureSource {
     nonisolated let channel = AudioChannel.microphone
 
+    nonisolated func setMuted(_ value: Bool) {}
+
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: AudioChunk.self)
         continuation.finish()

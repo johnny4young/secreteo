@@ -197,6 +197,10 @@ private actor ReportingMicrophone: CaptureReportingSource {
         wrapped.setCaptureFailureHandler(handler)
     }
 
+    nonisolated func setMuted(_ value: Bool) {
+        wrapped.setMuted(value)
+    }
+
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> { try await wrapped.start() }
     func stop() async { await wrapped.stop() }
 }

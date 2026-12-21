@@ -552,6 +552,53 @@ final class DictationUITests: SecreteoUITestCase {
         XCTAssertFalse(app.buttons["dictation-recovery-paste-direct"].exists)
     }
 
+    @MainActor
+    func testSpaceMutedDictationShowsMutedStateBeforeAndAfterWordsArrive() throws {
+        let title = UITestLocale.environmentLocale == "es" ? "Silenciado" : "Muted"
+
+        let emptyApp = try XCUIApplication.secreteo(showMenuBarContent: true)
+        emptyApp.launchArguments += ["-seed-dictation", "-seed-dictation-space-muted", "-seed-dictation-no-words"]
+        emptyApp.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
+        emptyApp.launchSecreteo()
+        XCTAssertTrue(emptyApp.prepareForInteraction())
+        let emptyDictate = emptyApp.buttons["menu-bar-dictate"]
+        XCTAssertTrue(emptyDictate.waitForStableFrame(timeout: 5))
+        emptyDictate.click()
+        let emptyState = emptyApp.staticTexts["dictation-panel-state"]
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: emptyState) == title })
+        XCTAssertTrue(emptyApp.descendants(matching: .any)["dictation-panel-muted"].exists)
+        XCTAssertFalse(emptyApp.staticTexts["dictation-panel-hint"].exists, "muted shows no Listening hint")
+        XCTAssertFalse(emptyApp.staticTexts["dictation-panel-transcript"].exists)
+        let emptyCancel = emptyApp.buttons["dictation-panel-cancel"]
+        XCTAssertTrue(emptyCancel.waitForStableFrame(timeout: 5))
+        emptyCancel.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !emptyCancel.exists })
+        finishUITestApplication(emptyApp)
+
+        let wordsApp = try XCUIApplication.secreteo(showMenuBarContent: true)
+        wordsApp.launchArguments += ["-seed-dictation", "-seed-dictation-space-muted"]
+        wordsApp.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
+        wordsApp.launchSecreteo()
+        defer { finishUITestApplication(wordsApp) }
+        XCTAssertTrue(wordsApp.prepareForInteraction())
+        let dictate = wordsApp.buttons["menu-bar-dictate"]
+        XCTAssertTrue(dictate.waitForStableFrame(timeout: 5))
+        dictate.click()
+        let transcript = wordsApp.staticTexts["dictation-panel-transcript"]
+        XCTAssertTrue(transcript.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            renderedText(of: transcript).contains("No borres estas notas.")
+        })
+        let state = wordsApp.staticTexts["dictation-panel-state"]
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: state) == title })
+        XCTAssertTrue(wordsApp.descendants(matching: .any)["dictation-panel-muted"].exists)
+        XCTAssertTrue(wordsApp.descendants(matching: .any)["dictation-panel-meter"].exists)
+        let cancel = wordsApp.buttons["dictation-panel-cancel"]
+        XCTAssertTrue(cancel.waitForStableFrame(timeout: 5))
+        cancel.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !cancel.exists })
+    }
+
 }
 
 private extension DictationUITests {

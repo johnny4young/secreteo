@@ -4,7 +4,7 @@ import SwiftUI
 /// The capsule's face: what sits between the two parentheses. The menu bar, the capsule, the
 /// small indicator and History all draw from this one set.
 public enum SecreteoGlyphFace: String, CaseIterable, Sendable {
-    case ready, listening, loading, polishing, inserted, sent, notSent, notSaved, noSpeech, notOwner
+    case ready, listening, muted, loading, polishing, inserted, sent, notSent, notSaved, noSpeech, notOwner
 }
 
 /// The glyph's geometry in a 24 × 22 box, shared by SwiftUI and the template image.
@@ -34,6 +34,7 @@ enum SecreteoGlyphGeometry {
         switch face {
         case .ready: [Mark(path: disc(12, 11, 1.7), filled: true)]
         case .listening: [Mark(path: listeningBars(), filled: false, ink: .voice)]
+        case .muted: [Mark(path: mutedBars, filled: false)]
         case .loading: [9.3, 12, 14.7].map { Mark(path: disc($0, 11, 1), filled: true) }
         case .polishing: [Mark(path: spark, filled: true)]
         case .inserted: [Mark(path: check, filled: false)]
@@ -72,6 +73,16 @@ enum SecreteoGlyphGeometry {
             let half = height * scale / 2
             path.move(to: CGPoint(x: x, y: 11 - half))
             path.addLine(to: CGPoint(x: x, y: 11 + half))
+        }
+        return path
+    }
+
+    /// Two equal-height pause bars in ink (no amber, no diagonal) for Hold Space to Mute.
+    private static var mutedBars: CGPath {
+        let path = CGMutablePath()
+        for x in [10.3, 13.7] as [CGFloat] {
+            path.move(to: pt(x, 7.5))
+            path.addLine(to: pt(x, 14.5))
         }
         return path
     }

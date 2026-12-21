@@ -142,6 +142,7 @@ extension DictationController {
         let playCue = dependencies.playCue
         let waitForTail = dependencies.waitForStopTail
         let silence = analysis.tail
+        disarmSpaceMuteForCaptureEnd(keepAudioMutedForStopTail: true)
         silence.finishRequested()
         // A stopping session is past preparing, so a later press or handoff cannot discard its words.
         if phase == .preparing { phase = .listening }
@@ -150,6 +151,7 @@ extension DictationController {
             guard let self, self.activeSessionID == sessionID else { return }
             self.measurement?.noteTail(silence.report)
             self.stopIssuedSessionID = sessionID
+            self.unmuteSpaceMuteAfterStopTail()
             await microphone?.stop()
             playCue(.stop)
         }
@@ -470,8 +472,11 @@ extension DictationController {
 
     /// A tap-started dictation ends itself after a pause; a held trigger never does.
     func stopAfterPause(sessionID: UUID) {
-        guard activeSessionID == sessionID, phase == .listening, !isLoadingModel, stopTask == nil, !mouseOwnsSession,
-              !modifierTrigger.ownsSession, pressedSessionID != sessionID else { return }
+        guard isHandsFreeListening(sessionID: sessionID) else { return }
+        if spaceMute.isAudioMuted || spaceMute.isVisuallyMuted {
+            analysis.pause?.rearm()
+            return
+        }
         finishAndInsert()
     }
 

@@ -19,15 +19,23 @@ public struct AudioChunk: Sendable {
     public let timestamp: TimeInterval
     /// Silence that fills a capture gap, such as a device change, and not something the microphone heard.
     public let isPadding: Bool
+    /// Silence produced while the microphone is locally muted for this session.
+    public let isMuted: Bool
 
     public init(
-        channel: AudioChannel, samples: [Float], sampleRate: Double, timestamp: TimeInterval, isPadding: Bool = false
+        channel: AudioChannel,
+        samples: [Float],
+        sampleRate: Double,
+        timestamp: TimeInterval,
+        isPadding: Bool = false,
+        isMuted: Bool = false
     ) {
         self.channel = channel
         self.samples = samples
         self.sampleRate = sampleRate
         self.timestamp = timestamp
         self.isPadding = isPadding
+        self.isMuted = isMuted
     }
 
     public var duration: TimeInterval {

@@ -13,6 +13,7 @@ actor DictationControllerPCMSource: AudioCaptureSource {
     private var input: AsyncThrowingStream<AudioChunk, Error>.Continuation?
     private var producer: Task<Void, Never>?
     private let fedFrames = OSAllocatedUnfairLock(initialState: 0)
+    private nonisolated let mutedState = OSAllocatedUnfairLock(initialState: false)
     private(set) var starts = 0
     private(set) var stops = 0
 
@@ -20,6 +21,10 @@ actor DictationControllerPCMSource: AudioCaptureSource {
         self.samples = samples
         self.pace = pace
         (completion, completed) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingOldest(1))
+    }
+
+    nonisolated func setMuted(_ value: Bool) {
+        mutedState.withLock { $0 = value }
     }
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {

@@ -72,6 +72,7 @@ A separate target exists only where it isolates compilation or tests. The dictat
 - The panel lives in `DictationSession` because it reads the controller's internal state.
 - The session reaches Polish through the `DictationTextPolishing` port ([D24](DECISIONS.md#d24-polish-runs-only-on-this-mac-and-keeps-no-journal)).
 - `ModifierKeyPTT` runs its session event tap on a dedicated background run loop with an idle fast path, so main-thread stalls never delay typing.
+- `SpaceMuteMonitor` runs a session event tap on its own background run loop only while an opted-in hands-free dictation is listening ([D39](DECISIONS.md#d39-holding-space-mutes-a-hands-free-dictation-only-when-asked)), deferring `Space` for up to 250 ms, flushing pending spaces in FIFO order ahead of any other input, and marking muted capture chunks with `AudioChunk.isMuted`.
 - System sleep cancels a dictation still preparing, listening, or delivering before its insert or correction edit is dispatched (speech check, polish, translation). Recognized global words stay available for Copy without renewing Paste last. Native Stop and the session lease drain through the existing cancellation path. An insert or edit already dispatched keeps its clipboard restoration; display sleep and text expiry do not cancel capture.
 
 ### What dictation reads from other apps

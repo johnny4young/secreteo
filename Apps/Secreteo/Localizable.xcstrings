@@ -3127,6 +3127,22 @@
         }
       }
     },
+    "Hold Space to Mute" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold Space to Mute"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener Espacio para silenciar"
+          }
+        }
+      }
+    },
     "Holding a key needs Accessibility permission." : {
       "localizations" : {
         "en" : {
@@ -3139,6 +3155,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mantener una tecla requiere el permiso de Accesibilidad."
+          }
+        }
+      }
+    },
+    "Holding Space to mute needs Accessibility permission." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holding Space to mute needs Accessibility permission."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener Espacio para silenciar requiere el permiso de Accesibilidad."
           }
         }
       }
@@ -3861,6 +3893,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mover a Aplicaciones"
+          }
+        }
+      }
+    },
+    "Muted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silenciado"
           }
         }
       }
