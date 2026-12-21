@@ -193,4 +193,35 @@ final class MousePTTGestureTests: XCTestCase {
         handles.stop()
         XCTAssertFalse(handles.installAndStart())
     }
+
+    func testMouseTapCallbackConsumesOnlyTheConfiguredButton() {
+        let pressed = expectation(description: "press reaches main")
+        let released = expectation(description: "release reaches main")
+        let router = MouseButtonTapRouter(
+            button: 3, onPress: { pressed.fulfill() }, onRelease: { released.fulfill() })
+        let handles = EventTapThread.mousePTT(router: router)
+
+        func passesThrough(_ type: CGEventType, button: Int64) -> Bool {
+            DispatchQueue.global(qos: .userInteractive).sync {
+                guard let proxy = OpaquePointer(bitPattern: 1),
+                      let event = CGEvent(
+                          mouseEventSource: nil, mouseType: .otherMouseDown,
+                          mouseCursorPosition: .zero, mouseButton: .center)
+                else { return false }
+                event.type = type
+                event.setIntegerValueField(.mouseEventButtonNumber, value: button)
+                let userInfo = Unmanaged.passUnretained(handles).toOpaque()
+                let returned = EventTapThread.eventTapCallback(proxy, type, event, userInfo)
+                return returned?.takeUnretainedValue() === event
+            }
+        }
+
+        XCTAssertFalse(passesThrough(.otherMouseDown, button: 3))
+        XCTAssertFalse(passesThrough(.otherMouseUp, button: 3))
+        wait(for: [pressed, released], timeout: 2, enforceOrder: true)
+        XCTAssertTrue(passesThrough(.otherMouseDown, button: 4))
+        XCTAssertTrue(passesThrough(.otherMouseUp, button: 4))
+        XCTAssertTrue(passesThrough(.tapDisabledByTimeout, button: 0))
+        router.invalidate()
+    }
 }
