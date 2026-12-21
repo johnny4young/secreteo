@@ -22,6 +22,8 @@ actor DictationControllerPCMSource: AudioCaptureSource {
         (completion, completed) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingOldest(1))
     }
 
+    nonisolated func setMuted(_ value: Bool) {}
+
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         guard starts == 0 else { throw DictationModelProbe.Failure.invalidInput }
         starts += 1

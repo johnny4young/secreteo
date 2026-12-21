@@ -186,7 +186,9 @@ struct DictationAsideBody: View {
                         colors: [SecreteoPalette.capsuleHighlight.color, SecreteoPalette.asideOutline.color],
                         startPoint: .top, endPoint: .bottom))
                     .overlay {
-                        if ring { Capsule().strokeBorder(SecreteoPalette.capsuleAmber.color.opacity(0.55)) }
+                        if ring, face != .muted {
+                            Capsule().strokeBorder(SecreteoPalette.capsuleAmber.color.opacity(0.55))
+                        }
                     }
             }
         }
@@ -261,8 +263,9 @@ struct DictationAsideView: View {
     }
 
     private func indicator(time: String?) -> some View {
-        DictationAsideBody(
-            face: controller.statusFace, level: controller.micLevel, live: DictationWaveform.animates(for: controller),
+        let voiceIsLive = DictationWaveform.animates(for: controller) && !controller.isSpaceMuted
+        return DictationAsideBody(
+            face: controller.statusFace, level: controller.micLevel, live: voiceIsLive,
             time: time, bead: options.showsBackdrop)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(DictationCompactIndicator.accessibilityLabel(face: controller.statusFace, time: time))

@@ -178,4 +178,55 @@ final class CaptureDeliveryBufferTests: XCTestCase {
             XCTAssertEqual(buffer.highWater.frames, 1)
         }
     }
+
+    func testMutedPacketsPropagateIsMutedAcrossSplitChunksAndMicrophoneTap() async throws {
+        let buffer = buffer(frames: 16, packets: 4, chunk: 3)
+        XCTAssertTrue(buffer.append(
+            samples: [1, 2], rate: 10, timestamp: 0,
+            plan: .init(paddingFrameCount: 0, paddingTimestamp: 0, deliveredFrameCount: 2),
+            isMuted: false))
+        XCTAssertTrue(buffer.append(
+            samples: [0, 0, 0, 0, 0], rate: 10, timestamp: 0.4,
+            plan: .init(paddingFrameCount: 2, paddingTimestamp: 0.2, deliveredFrameCount: 9),
+            isMuted: true))
+        XCTAssertTrue(buffer.append(
+            samples: [3, 4], rate: 10, timestamp: 0.9,
+            plan: .init(paddingFrameCount: 0, paddingTimestamp: 0.9, deliveredFrameCount: 11),
+            isMuted: false))
+        buffer.finish()
+
+        var descriptors: [(samples: [Float], isPadding: Bool, isMuted: Bool)] = []
+        for try await chunk in buffer.stream() {
+            descriptors.append((chunk.samples, chunk.isPadding, chunk.isMuted))
+        }
+        XCTAssertEqual(descriptors.count, 5)
+        XCTAssertEqual(descriptors.map(\.isPadding), [false, true, false, false, false])
+        XCTAssertEqual(descriptors.map(\.isMuted), [false, false, true, true, false])
+
+        // MicrophoneSource.makeInputTap zeroes samples and marks AudioChunk.isMuted from the same local flag.
+        let source = MicrophoneSource()
+        let tapDelivery = CaptureDeliveryBuffer(channel: .microphone)
+        let tap = source.makeInputTap(target: 16_000, continuation: tapDelivery)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+        pcm.frameLength = 160
+        if let data = pcm.floatChannelData?[0] {
+            for index in 0..<160 { data[index] = 0.4 }
+        }
+        source.setMuted(true)
+        tap(pcm, AVAudioTime(hostTime: 1_000))
+        source.setMuted(false)
+        tap(pcm, AVAudioTime(hostTime: 1_000))
+        tapDelivery.finish()
+
+        var tapChunks: [AudioChunk] = []
+        for try await chunk in tapDelivery.stream() where !chunk.isPadding {
+            tapChunks.append(chunk)
+        }
+        XCTAssertEqual(tapChunks.count, 2)
+        XCTAssertTrue(tapChunks[0].isMuted)
+        XCTAssertTrue(tapChunks[0].samples.allSatisfy { $0 == 0 })
+        XCTAssertFalse(tapChunks[1].isMuted)
+        XCTAssertTrue(tapChunks[1].samples.contains { $0 > 0 })
+    }
 }

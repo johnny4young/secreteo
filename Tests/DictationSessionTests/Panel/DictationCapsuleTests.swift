@@ -62,7 +62,7 @@ struct DictationCapsuleTests {
         for rim: DictationCapsuleRim in [.quiet, .loading, .polish, .rewrite, .notSent, .verified, .sent] {
             #expect(!rim.isOpen, "every other phase lights both ends alike")
         }
-        for face: SecreteoGlyphFace in [.ready, .noSpeech, .notOwner] {
+        for face: SecreteoGlyphFace in [.ready, .muted, .noSpeech, .notOwner] {
             #expect(DictationCapsuleRim(face: face) == .quiet)
         }
     }

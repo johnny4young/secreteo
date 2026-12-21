@@ -90,11 +90,13 @@ final class DictationSettingsUITests: SecreteoUITestCase {
             "settings-dictation-compact-elapsed", "settings-dictation-compact-backdrop",
             "settings-dictation-panel-surface", "settings-dictation-panel-surface-glass",
             "settings-dictation-panel-surface-solid",
-            "settings-dictation-auto-stop", "settings-dictation-engine", "settings-dictation-language",
+            "settings-dictation-hold-space-mute", "settings-dictation-auto-stop", "settings-dictation-engine",
+            "settings-dictation-language",
             "settings-dictation-microphone-device"
         ], in: app)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-paste-last-taken").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-mouse-clear").exists, "No button is set")
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-hold-space-mute-unavailable").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-auto-stop-pause").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-modifier-unavailable").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-modifier-double-tap-conflict").exists)
@@ -840,5 +842,37 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
         XCTAssertTrue(app.revealInSettings(unavailable))
         XCTAssertFalse(app.buttons["settings-dictation-apple-speech-prepare-en"].exists)
+    }
+
+    func testHoldSpaceToMuteTogglesAndShowsMissingAccessibilityNotice() throws {
+        let grantedApp = try launchEnabled()
+        XCTAssertTrue(grantedApp.prepareForInteraction())
+        let grantedToggle = grantedApp.control(withIdentifier: "settings-dictation-hold-space-mute")
+        XCTAssertTrue(grantedApp.revealInSettings(grantedToggle))
+        XCTAssertFalse(switchIsOn(grantedToggle), "Hold Space to Mute is opt-in and off by default")
+        XCTAssertFalse(grantedApp.control(withIdentifier: "settings-dictation-hold-space-mute-unavailable").exists)
+
+        grantedToggle.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.switchIsOn(grantedToggle) })
+        XCTAssertFalse(grantedApp.control(withIdentifier: "settings-dictation-hold-space-mute-unavailable").exists)
+
+        grantedToggle.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !self.switchIsOn(grantedToggle) })
+        finishUITestApplication(grantedApp)
+
+        let missingApp = try launchEnabled(arguments: ["-seed-dictation-permissions-missing"])
+        defer { finishUITestApplication(missingApp) }
+        XCTAssertTrue(missingApp.prepareForInteraction())
+        let toggle = missingApp.control(withIdentifier: "settings-dictation-hold-space-mute")
+        let notice = missingApp.control(withIdentifier: "settings-dictation-hold-space-mute-unavailable")
+        XCTAssertTrue(missingApp.revealInSettings(toggle))
+        XCTAssertFalse(notice.exists)
+
+        toggle.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.switchIsOn(toggle) })
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+
+        toggle.click()
+        XCTAssertTrue(notice.waitForDisappearance(timeout: 5))
     }
 }

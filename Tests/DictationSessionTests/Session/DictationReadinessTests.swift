@@ -596,6 +596,8 @@ private actor ReadinessMicrophone: AudioCaptureSource {
 
     func failOpening() { openingFails = true }
 
+    nonisolated func setMuted(_ value: Bool) {}
+
     func holdStart(until signal: ReadinessSignal) { startGate = signal }
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {

@@ -28,6 +28,8 @@ final class DictationUITestFixture {
     /// Listening starts but the model never arrives, so the strip stays in its loading state.
     let holdsModel: Bool
     let captureFailure: Bool
+    let spaceMuted: Bool
+    let omitsWords: Bool
     /// A deterministic voice detector that never hears speech; no model is loaded.
     let simulatesNoSpeech: Bool
     /// The polish rewrite: a punctuation-only change, one that never answers, or one that drops the negation.
@@ -55,6 +57,8 @@ final class DictationUITestFixture {
         holdsPermission = arguments.contains("-seed-dictation-preparation-held")
         holdsModel = arguments.contains("-seed-dictation-model-loading")
         captureFailure = arguments.contains("-seed-dictation-capture-failure")
+        spaceMuted = arguments.contains("-seed-dictation-space-muted")
+        omitsWords = arguments.contains("-seed-dictation-no-words")
         exerciseClipboard = arguments.contains("-seed-dictation-clipboard")
         simulatesNoSpeech = arguments.contains("-seed-dictation-no-speech")
         polish = arguments.contains("-seed-dictation-polish-held") ? .holds
@@ -101,9 +105,19 @@ final class DictationUITestFixture {
     }
 
     @MainActor
+    static func spaceMuteAction(for controller: DictationController) -> @MainActor () async -> Void {
+        { [weak controller] in
+            guard let controller else { return }
+            while controller.phase == .preparing { await Task.yield() }
+            controller.applySpaceMute(.enterVisualMute)
+        }
+    }
+
+    @MainActor
     static func dependencies(
         fixture: DictationUITestFixture?, admission: DictationAdmission,
         beginCapture: @escaping () -> () -> Void,
+        onSpaceMute: @escaping @MainActor () async -> Void = {},
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> DictationSessionDependencies {
         let boardName = DictationNativeUITestFixture.validPasteboardName(
@@ -137,8 +151,11 @@ final class DictationUITestFixture {
                 return LiveTranscriptionRuntime(
                     engine: DictationFixtureEngine(
                         text: fixture.nextSessionText(), streamsDeltas: fixture.streamsDeltas,
-                        yieldsCaption: !fixture.captureFailure,
-                        onFirstCaption: { await fixture.triggerCaptureFailure() }),
+                        yieldsCaption: !fixture.captureFailure && !fixture.omitsWords,
+                        onFirstCaption: {
+                            await fixture.triggerCaptureFailure()
+                            if fixture.spaceMuted { await onSpaceMute() }
+                        }),
                     completion: {})
             },
             canInsert: { fixture != nil },
@@ -290,6 +307,8 @@ private actor DictationFixtureMicrophone: AudioCaptureSource {
         self.emitsAudio = emitsAudio
         self.finishesImmediately = finishesImmediately
     }
+
+    nonisolated func setMuted(_ value: Bool) {}
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: AudioChunk.self)

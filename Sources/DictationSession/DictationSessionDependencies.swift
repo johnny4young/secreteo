@@ -63,6 +63,12 @@ struct DictationSessionDependencies {
     var locatePanelAnchor: @MainActor () -> DictationPanelAnchor? = { nil }
     /// Claims Escape system-wide while capture runs; nil leaves cancel to the panel.
     var registerCancelKey: (@escaping () -> Void) -> (any GlobalHotkeyRegistration)? = { _ in nil }
+    /// Whether global triggers may arm for this session.
+    var triggersMayArm: () -> Bool = { true }
+    /// Arms Hold Space to Mute while a hands-free session listens; nil in disposable tests.
+    var makeSpaceMuteMonitor: (@escaping @MainActor (SpaceMuteEvent) -> Void) -> (any SpaceMuteMonitoring)? = { _ in
+        nil
+    }
 
     func authorizedMicrophone() async throws -> Microphone {
         guard await authorizeMicrophone() else { throw DictationMicrophoneReadiness.Failure.permissionRequired }
@@ -192,6 +198,11 @@ struct DictationSessionDependencies {
             beginCapture: beginCapture,
             locatePanelAnchor: { DictationPanelAnchor.current() },
             registerCancelKey: { GlobalHotkey(keyCode: UInt32(kVK_Escape), modifiers: 0, onPress: $0) },
+            triggersMayArm: { [weak services] in services?.dictationTriggersMayArm == true },
+            makeSpaceMuteMonitor: { [weak services] handler in
+                guard let services, !services.usesTemporaryMeetingStore else { return nil }
+                return SpaceMuteMonitor(onEvent: handler)
+            },
             playCue: DictationSoundCue.player(defaults: services.defaults),
             makeSpeechGate: { [weak services, defaults = services.defaults] in
                 guard DictationSpeechGate.isEnabled(in: defaults), services != nil else { return nil }

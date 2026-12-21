@@ -22,11 +22,16 @@ final class DictationPauseDetector: Sendable {
 
     static let capacity = DictationSpeechGate.capacity
 
+    private struct ClockState: Sendable {
+        var offered: TimeInterval = 0
+        var armedAt: TimeInterval?
+        var reported = false
+    }
+
     private let continuation: AsyncStream<AudioChunk>.Continuation
     private let dropped = OSAllocatedUnfairLock(initialState: false)
-    /// Audio time offered so far, and where the pause clock may start.
-    private let clock = OSAllocatedUnfairLock<(offered: TimeInterval, armedAt: TimeInterval?)>(
-        initialState: (0, nil))
+    /// Audio time offered so far, where the pause clock may start, and whether a pause already fired.
+    private let clock = OSAllocatedUnfairLock(initialState: ClockState())
     private let analysis: Task<Void, Never>
 
     init(
@@ -47,8 +52,10 @@ final class DictationPauseDetector: Sendable {
                     try Task.checkCancellation()
                     guard !dropped.withLock({ $0 }), chunk.sampleRate > 0 else { return }
                     let end = chunk.timestamp + Double(chunk.samples.count) / chunk.sampleRate
-                    // Capture fills a device change with silence on a continuous clock, so the detector cannot see it.
-                    guard let heard = chunk.isPadding ? .reset : try await detect(chunk) else { continue }
+                    // Device-change padding and locally muted holds carry zeroed samples on a continuous clock.
+                    guard let heard = (chunk.isPadding || chunk.isMuted) ? .reset : try await detect(chunk) else {
+                        continue
+                    }
                     switch heard {
                     case .speech:
                         lastSpeechEnd = end
@@ -56,11 +63,15 @@ final class DictationPauseDetector: Sendable {
                         // The pause is counted again from here, and still only after speech.
                         if lastSpeechEnd != nil { lastSpeechEnd = end }
                     case .silence:
-                        if let lastSpeechEnd, let armedAt = clock.withLock({ $0.armedAt }),
-                           end - max(lastSpeechEnd, armedAt) >= pause {
-                            onPause()
-                            return
+                        guard let lastSpeechEnd else { continue }
+                        let shouldNotify = clock.withLock { state -> Bool in
+                            guard !state.reported, let armedAt = state.armedAt,
+                                  end - max(lastSpeechEnd, armedAt) >= pause
+                            else { return false }
+                            state.reported = true
+                            return true
                         }
+                        if shouldNotify { onPause() }
                     }
                 }
             } catch {
@@ -85,6 +96,15 @@ final class DictationPauseDetector: Sendable {
     /// Starts the pause clock at the audio offered so far; earlier silence never counts.
     func arm() {
         clock.withLock { if $0.armedAt == nil { $0.armedAt = $0.offered } }
+    }
+
+    /// Restarts the pause clock from the audio offered so far when a pause was suppressed while muted.
+    func rearm() {
+        clock.withLock { state in
+            guard state.armedAt != nil else { return }
+            state.armedAt = state.offered
+            state.reported = false
+        }
     }
 
     func cancel() {

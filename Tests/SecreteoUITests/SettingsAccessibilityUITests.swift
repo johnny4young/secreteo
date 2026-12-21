@@ -45,6 +45,7 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         for (identifier, expectedLabel) in [
             ("settings-dictation-modifier-key", "Hold a Key to Dictate"),
             ("settings-dictation-modifier-double-tap", "Double-Tap for Hands-Free Dictation"),
+            ("settings-dictation-hold-space-mute", "Hold Space to Mute"),
             ("settings-dictation-auto-stop-pause", "Pause Length"),
             ("settings-dictation-language", "Language"),
             ("settings-dictation-microphone-device", "Microphone")

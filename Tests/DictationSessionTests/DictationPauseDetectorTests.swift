@@ -156,6 +156,54 @@ final class DictationPauseDetectorTests: XCTestCase {
         XCTAssertEqual(pauses.withLock { $0 }, 0, "the person was still talking across the device change")
     }
 
+    func testMutedChunksResetPauseCountdownWithoutAsyncQueueRace() async {
+        let pauses = OSAllocatedUnfairLock(initialState: 0)
+        let evaluated = OSAllocatedUnfairLock(initialState: 0)
+        let resumedChunks = OSAllocatedUnfairLock(initialState: 0)
+        let detector = DictationPauseDetector(pause: 1.5, load: {
+            { chunk in
+                // Simulate async inference backlog so pre-mute speech chunks are still draining
+                // while muted chunks are already queued behind them.
+                try await Task.sleep(for: .milliseconds(15))
+                evaluated.withLock { $0 += 1 }
+                if chunk.timestamp >= 15 * 0.256, chunk.samples.contains(where: { $0 > 0 }) {
+                    resumedChunks.withLock { $0 += 1 }
+                }
+                return .init(speech: chunk.samples.contains { $0 > 0 })
+            }
+        }, onPause: { pauses.withLock { $0 += 1 } })
+        detector.arm()
+
+        // 3 spoken chunks (~0.77 s), 12 muted chunks (~3.07 s > 1.5 s pause), then 2 spoken chunks.
+        for index in 0..<3 { detector.offer(chunk(index)) }
+        for index in 3..<15 {
+            detector.offer(AudioChunk(
+                channel: .microphone,
+                samples: [Float](repeating: 0, count: 4_096),
+                sampleRate: 16_000,
+                timestamp: Double(index) * 0.256,
+                isMuted: true))
+        }
+        for index in 15..<17 { detector.offer(chunk(index)) }
+
+        let drained = await TestPolling.until { resumedChunks.withLock { $0 } == 2 || pauses.withLock { $0 } > 0 }
+        XCTAssertTrue(drained)
+        XCTAssertEqual(pauses.withLock { $0 }, 0, "muted thinking time must never trigger auto-stop")
+        XCTAssertEqual(evaluated.withLock { $0 }, 5, "muted chunks bypass the detector just like padding")
+
+        // Real unmuted silence >= 1.5 s after resuming speech still ends the dictation once.
+        for index in 17..<25 {
+            detector.offer(AudioChunk(
+                channel: .microphone,
+                samples: [Float](repeating: 0, count: 4_096),
+                sampleRate: 16_000,
+                timestamp: Double(index) * 0.256))
+        }
+        let stopped = await TestPolling.until { pauses.withLock { $0 } == 1 }
+        detector.cancel()
+        XCTAssertTrue(stopped)
+    }
+
     func testABatchSaysSpeechSilenceResetOrNothing() {
         func batch(reset: Bool, probabilities: [Float]) -> VoiceActivityBatch {
             VoiceActivityBatch(didResetForDiscontinuity: reset, observations: probabilities.map {
@@ -181,5 +229,30 @@ final class DictationPauseDetectorTests: XCTestCase {
         XCTAssertEqual(DictationAutoStop.pause(in: defaults), 2)
         defaults.set(3.0, forKey: DictationAutoStop.pauseKey)
         XCTAssertEqual(DictationAutoStop.pause(in: defaults), 3)
+    }
+
+    func testRearmAfterSuppressedPauseRequiresFreshSilenceWindowAndFiresOnce() async {
+        let pauses = OSAllocatedUnfairLock(initialState: 0)
+        let detector = DictationPauseDetector(pause: 1.5, load: {
+            { chunk in .init(speech: chunk.timestamp < 0.7) }
+        }, onPause: { pauses.withLock { $0 += 1 } })
+        detector.arm()
+
+        for index in 0..<12 { detector.offer(chunk(index)) }
+        let firstFired = await TestPolling.until { pauses.withLock { $0 } == 1 }
+        XCTAssertTrue(firstFired)
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(pauses.withLock { $0 }, 1, "without rearm(), detector reports at most once")
+
+        // Suppressed by Space mute at offered=3.072 s: rearm() restarts the pause clock at 3.072 s.
+        detector.rearm()
+        for index in 12..<16 { detector.offer(chunk(index)) }  // 1.024 s < 1.5 s
+        try? await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(pauses.withLock { $0 }, 1, "silence shorter than pause after rearm() never cuts early")
+
+        for index in 16..<20 { detector.offer(chunk(index)) }  // reaches >= 1.5 s past 3.072 s
+        let secondFired = await TestPolling.until { pauses.withLock { $0 } == 2 }
+        detector.cancel()
+        XCTAssertTrue(secondFired, "rearm() keeps Stop After a Pause alive for the rest of the session")
     }
 }

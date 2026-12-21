@@ -202,6 +202,11 @@ struct DictationCapsuleView: View {
                         .accessibilityElement()
                         .accessibilityLabel(L10n.text("Loading the speech model"))
                         .accessibilityIdentifier("dictation-panel-loading")
+                } else if showsSpaceMuted {
+                    Color.clear
+                        .accessibilityElement()
+                        .accessibilityLabel(L10n.text("Muted"))
+                        .accessibilityIdentifier("dictation-panel-muted")
                 }
             }
     }
@@ -250,7 +255,7 @@ struct DictationCapsuleView: View {
 
     private func chips(_ density: DictationCapsuleBudget.Density) -> some View {
         HStack(spacing: density == .tight || density == .minimal ? 4 : 6) {
-            if hasWords, controller.phase == .delivering || showsModelLoading {
+            if hasWords, controller.phase == .delivering || showsModelLoading || showsSpaceMuted {
                 stateTitle(size: 12, ink: SecreteoPalette.capsuleSecondaryText.color)
             }
             if let target = controller.targetApp, controller.isActive {
@@ -385,10 +390,11 @@ struct DictationCapsuleView: View {
     @ViewBuilder private var glass: some View {
         DictationLacquer()
         if controller.phase == .listening {
+            let voiceIsLive = microphoneIsOpen && !showsSpaceMuted
             DictationCapsuleVoice(
                 controller: controller,
-                motion: DictationLiquidShape.motion(microphoneIsOpen: microphoneIsOpen, reduceMotion: reduceMotion),
-                paused: !microphoneIsOpen, dimmed: showsModelLoading,
+                motion: DictationLiquidShape.motion(microphoneIsOpen: voiceIsLive, reduceMotion: reduceMotion),
+                paused: !voiceIsLive, dimmed: showsModelLoading || showsSpaceMuted,
                 opaque: DictationPanelSurface.isOpaque(reduceTransparency: reduceTransparency, contrast: contrast))
             // Kept under the controls so it never covers one for assistive tech.
             Color.clear
@@ -409,6 +415,8 @@ struct DictationCapsuleView: View {
 
     private var showsModelLoading: Bool { controller.phase == .listening && controller.isLoadingModel }
 
+    private var showsSpaceMuted: Bool { controller.isSpaceMuted }
+
     private var microphoneIsOpen: Bool { DictationWaveform.animates(for: controller) }
 
     private var hasWords: Bool { !controller.confirmedText.isEmpty || !controller.partialText.isEmpty }
@@ -424,6 +432,8 @@ struct DictationCapsuleView: View {
         case .preparing: L10n.text("Preparing microphone…")
         case .listening where showsModelLoading:
             L10n.text("Keep talking. Your words appear once the model is ready.")
+        case .listening where showsSpaceMuted:
+            nil
         case .listening: L10n.text("Listening…")
         default: nil
         }
@@ -434,7 +444,8 @@ struct DictationCapsuleView: View {
         case .preparing:
             return L10n.text("Preparing dictation…")
         case .listening:
-            return showsModelLoading ? L10n.text("Loading speech model…") : L10n.text("Dictating")
+            if showsModelLoading { return L10n.text("Loading speech model…") }
+            return showsSpaceMuted ? L10n.text("Muted") : L10n.text("Dictating")
         case .delivering:
             if controller.isTranslating { return L10n.text("Translating…") }
             return controller.isPolishing ? L10n.text("Polishing…") : L10n.text("Inserting…")

@@ -38,6 +38,36 @@ final class DictationBatchFinalizeTests: XCTestCase {
         XCTAssertNil(overflow.takeSamples(), "exceeding the cap disables batch finalize and releases buffered PCM")
     }
 
+    func testFinalAudioBufferCapsEachMutedSpanAtQuarterSecondBridgeWithoutOverflowingCap() {
+        let buffer = DictationFinalAudioBuffer(maximumSeconds: 45)
+        // Three 2 s spoken stretches separated by two 30 s muted holds (66 s wall-clock total).
+        for span in 0..<3 {
+            buffer.offer(AudioChunk(
+                channel: .microphone,
+                samples: [Float](repeating: 0.25, count: 96_000),
+                sampleRate: 48_000,
+                timestamp: Double(span * 32)))
+            if span < 2 {
+                for second in 0..<30 {
+                    buffer.offer(AudioChunk(
+                        channel: .microphone,
+                        samples: [Float](repeating: 0, count: 48_000),
+                        sampleRate: 48_000,
+                        timestamp: Double(span * 32 + 2 + second),
+                        isMuted: true))
+                }
+            }
+        }
+        let samples = buffer.takeSamples()
+        // 3 * 32,000 spoken samples + 2 * 4,000 (250 ms) zero bridges = 104,000 samples (6.5 s <= 45 s).
+        XCTAssertEqual(samples?.count, 104_000)
+        if let samples, samples.count == 104_000 {
+            XCTAssertTrue(samples[32_000..<36_000].allSatisfy { $0 == 0 })
+            XCTAssertEqual(samples[36_000], 0.25, accuracy: 0.0001, "resampler resets cleanly across muted discard")
+            XCTAssertTrue(samples[68_000..<72_000].allSatisfy { $0 == 0 })
+        }
+    }
+
     func testBatchFinalizationReplacesLivePreviewOnStopAndFallsBackOnErrorOrEmptyBatch() async throws {
         let recordedSamples = Mutex<Int?>(nil)
         let success = BatchFinalizeFixture(batchResult: .success("Revisemos el pull request ahora.")) { samples in

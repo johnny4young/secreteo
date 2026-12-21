@@ -617,8 +617,14 @@ actor ControlledDictationMicrophone: CaptureReportingSource {
         var handler: (@Sendable () -> Void)?
     }
 
+    private struct MuteLog: Sendable {
+        var isMuted = false
+        var transitions: [Bool] = []
+    }
+
     nonisolated let channel = AudioChannel.microphone
     private nonisolated let health = OSAllocatedUnfairLock(initialState: Health())
+    private nonisolated let muteLog = OSAllocatedUnfairLock(initialState: MuteLog())
     private(set) var starts = 0
     private(set) var stops = 0
     private var continuation: AsyncThrowingStream<AudioChunk, Error>.Continuation?
@@ -639,6 +645,16 @@ actor ControlledDictationMicrophone: CaptureReportingSource {
         }
         if failed { handler() }
     }
+
+    nonisolated func setMuted(_ value: Bool) {
+        muteLog.withLock {
+            $0.isMuted = value
+            $0.transitions.append(value)
+        }
+    }
+
+    nonisolated var isMuted: Bool { muteLog.withLock(\.isMuted) }
+    nonisolated var muteTransitions: [Bool] { muteLog.withLock(\.transitions) }
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         starts += 1
@@ -704,6 +720,10 @@ actor ControlledMicrophoneSession: CaptureReportingSource {
 
     nonisolated func setCaptureFailureHandler(_ handler: @escaping @Sendable () -> Void) {
         shared.setCaptureFailureHandler(handler)
+    }
+
+    nonisolated func setMuted(_ value: Bool) {
+        shared.setMuted(value)
     }
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {

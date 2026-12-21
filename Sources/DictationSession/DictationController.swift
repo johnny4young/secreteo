@@ -50,8 +50,8 @@ final class DictationController {
     /// The still-changing tail of what's being said.
     private(set) var partialText = ""
     /// Mic peak with fast attack and slow decay, like a VU meter.
-    private(set) var micLevel: Float = 0
-    private(set) var microphoneNotice: String?
+    var micLevel: Float = 0
+    var microphoneNotice: String?
     var loadingModelSessionID: UUID?
     /// Why the last delivery kept its clean text; nil when it was polished or not asked to be.
     var polishNotice: String?
@@ -91,6 +91,7 @@ final class DictationController {
     /// only that button's release may deliver (`MousePTTGesture`).
     var mouseOwnsSession = false
     var modifierTrigger = ModifierTriggerState()
+    var spaceMute = SpaceMuteTriggerState()
     var microphone: (any AudioCaptureSource)?
     private var feed: AsyncStream<AudioChunk>.Continuation?
     private var session: Task<Void, Never>?
@@ -321,10 +322,7 @@ final class DictationController {
             let input = try await dependencies.authorizedMicrophone()
             guard activeSessionID == id else { return }
             microphone = input.source
-            self.microphone = input.source
-            measurement?.observeCapture(input.source)
-            measurement?.noteInput(input.transport, replacedBluetooth: input.replacesBluetooth)
-            microphoneNotice = input.notice
+            adoptSessionMicrophone(input, measurement: measurement)
             // Audio-first: speech during a cold load waits in the bounded relay.
             acquisition.start()
             let readiness = makeMicrophoneReadiness(id: id, dependencies: dependencies, measurement: measurement)
@@ -355,6 +353,7 @@ final class DictationController {
 
             let runtime = try await awaitRuntime(acquisition, id: id, measurement: measurement)
             analysis.pause?.arm()
+            syncSpaceMuteForActiveSession()
             let hints = dependencies.transcriptionHints(language: sessionLanguage)
             try await consumeCaptions(
                 from: runtime.engine.transcribe(audio, hints: hints),
@@ -413,6 +412,7 @@ final class DictationController {
         partialText = ""
         micLevel = 0
         retireMicrophoneReadiness()
+        retireSpaceMute()
         mouseOwnsSession = false
         modifierTrigger.resetSessionState()
         stopTask?.cancel()
@@ -437,6 +437,7 @@ final class DictationController {
     }
 
     func retireStopBookkeeping() {
+        retireSpaceMute()
         microphone = nil
         feed = nil
         stopTask = nil
@@ -458,6 +459,7 @@ extension DictationController {
         pressedSessionID = nil
         sessionFeedbackWait = nil
         session = nil
+        retireSpaceMute()
         microphone = nil
         feed = nil
         stopTask = nil
@@ -654,6 +656,7 @@ private extension DictationController {
         let readiness = DictationMicrophoneReadiness(now: dependencies.now, frameLag: lag, onReady: { [weak self] in
             guard let self, activeSessionID == id, phase == .preparing else { return }
             phase = .listening
+            syncSpaceMuteForActiveSession()
         }, onFailure: { [weak self] failure in
             guard let self, activeSessionID == id else { return }
             // The session task then unwinds as cancelled; keep the real outcome.
@@ -712,7 +715,7 @@ private extension DictationController {
                 guard let self, activeSessionID == sessionID else { return }
                 measurement?.record(.firstBufferHandled)
                 measurement?.noteBuffer(peak: peak)
-                micLevel = max(peak, micLevel * 0.8)
+                micLevel = spaceMute.isVisuallyMuted ? 0 : max(peak, micLevel * 0.8)
             })
     }
 
