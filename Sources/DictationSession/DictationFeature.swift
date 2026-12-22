@@ -684,7 +684,11 @@ extension DictationFeature {
         if let semantic = history.semantic {
             pressure.onPressure { Task { await semantic.invalidate() } }
         }
-        pressure.whenItEnds { [weak self] in self?.prewarmIfConfigured() }
+        // Always Ready also owes the prewarm it skipped under pressure, and the voice detector.
+        let staysResident: @MainActor () -> Bool = { [defaults] in
+            DictationModelMemory.current(in: defaults) == .alwaysReady
+        }
+        pressure.whenItEnds(always: staysResident) { [weak self] in self?.prewarmIfConfigured() }
     }
 
     fileprivate func watchMemoryPressure() {
@@ -733,11 +737,12 @@ extension DictationFeature {
     func prewarmIfConfigured() {
         let conditions = prewarmConditions
         let engine = conditions.engine
+        let retry: @MainActor () -> Void = { [weak self] in self?.prewarmIfConfigured() }
         if DictationPrewarmPolicy.shouldWarmDetector(conditions) {
-            warmSpeechDetector.prewarm()
+            warmSpeechDetector.prewarm(retry: retry)
         }
         if DictationPrewarmPolicy.shouldWarm(conditions) {
-            guard let prewarm = warmEngine.prewarm() else { return }
+            guard let prewarm = warmEngine.prewarm(retry: retry) else { return }
             Task {
                 await prewarm.value
                 if warmEngine.isHoldingModel { compiledEngines.insert(engine) }

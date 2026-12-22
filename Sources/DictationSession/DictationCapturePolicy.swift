@@ -36,14 +36,18 @@ enum DictationRelayPolicy {
     /// Counts the frames of each queued chunk, since one hardware callback can arrive split unevenly.
     struct Backlog {
         private var frames: [Int] = []
+        private var total = 0
 
         mutating func admits(
             _ result: AsyncStream<AudioChunk>.Continuation.YieldResult, chunk: AudioChunk
         ) -> Bool {
             guard case .enqueued(let remaining) = result else { return false }
             frames.append(chunk.samples.count)
-            frames.removeFirst(max(0, frames.count - (capacity - remaining)))
-            return Double(frames.reduce(0, +)) / chunk.sampleRate <= backlogLimit
+            total += chunk.samples.count
+            let taken = max(0, frames.count - (capacity - remaining))
+            total -= frames.prefix(taken).reduce(0, +)
+            frames.removeFirst(taken)
+            return Double(total) / chunk.sampleRate <= backlogLimit
         }
     }
 

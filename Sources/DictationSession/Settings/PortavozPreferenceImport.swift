@@ -143,21 +143,25 @@ struct PortavozPreferenceImport {
                 source[DictationController.languageKey] = DictationFeature.preferredConcreteLanguage()
             }
         }
-        let sourcePrewarms = source[DictationPrewarmPolicy.defaultsKey] as? Bool == true
+        let sourcePrewarm = source[DictationPrewarmPolicy.defaultsKey] as? Bool
+        let sourcePrewarms = sourcePrewarm == true
         let currentMemory = DictationModelMemory.current(in: defaults)
         let savedProfile = (source[DictationModelMemory.key] as? String).flatMap(DictationModelMemory.init)
         let effectiveMemory: DictationModelMemory
         if let savedProfile {
             effectiveMemory = savedProfile == .balanced && sourcePrewarms ? .alwaysReady : savedProfile
+        } else if let sourcePrewarm, sourcePrewarm || currentMemory == .alwaysReady {
+            effectiveMemory = sourcePrewarm ? .alwaysReady : .balanced
         } else {
-            effectiveMemory = sourcePrewarms ? .alwaysReady : currentMemory
+            effectiveMemory = currentMemory
         }
         if effectiveMemory == .alwaysReady, source[DictationModelMemory.key] != nil || sourcePrewarms {
             source[DictationModelMemory.key] = DictationModelMemory.alwaysReady.rawValue
             source[DictationPrewarmPolicy.defaultsKey] = true
         } else if effectiveMemory == .lightweight, source[DictationPrewarmPolicy.defaultsKey] != nil {
             source[DictationPrewarmPolicy.defaultsKey] = false
-        } else if effectiveMemory == .balanced, source[DictationModelMemory.key] != nil {
+        } else if effectiveMemory == .balanced, source[DictationModelMemory.key] != nil || sourcePrewarm != nil {
+            source[DictationModelMemory.key] = DictationModelMemory.balanced.rawValue
             source[DictationPrewarmPolicy.defaultsKey] = false
         }
         return source

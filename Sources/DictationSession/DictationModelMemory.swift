@@ -72,11 +72,16 @@ final class DictationMemoryPressure {
         let action: @MainActor () -> Void
     }
 
+    private struct EndAction {
+        let always: @MainActor () -> Bool
+        let action: @MainActor () -> Void
+    }
+
     private(set) var level = Level.normal
     var isActive: Bool { level != .normal }
     private var releasers: [Releaser] = []
     private var pressureActions: [PressureAction] = []
-    private var afterEnd: [@MainActor () -> Void] = []
+    private var afterEnd: [EndAction] = []
     private var tookSomething = false
 
     /// Pressure at or above `threshold` gives an idle model back at once; a session in use keeps its copy.
@@ -111,9 +116,12 @@ final class DictationMemoryPressure {
         pressureActions.append(PressureAction(threshold: threshold, action: action))
     }
 
-    /// Runs when pressure that gave something back ends, not on every report of normal memory.
-    func whenItEnds(_ action: @escaping @MainActor () -> Void) {
-        afterEnd.append(action)
+    /// Runs when pressure that gave something back ends, or any pressure while `always` holds.
+    func whenItEnds(
+        always: @escaping @MainActor () -> Bool = { false },
+        _ action: @escaping @MainActor () -> Void
+    ) {
+        afterEnd.append(EndAction(always: always, action: action))
     }
 
     func changed(level next: Level) {
@@ -127,9 +135,10 @@ final class DictationMemoryPressure {
                 entry.action()
             }
         }
-        guard ended, tookSomething else { return }
+        guard ended else { return }
+        let restores = tookSomething
         tookSomething = false
-        afterEnd.forEach { $0() }
+        for entry in afterEnd where restores || entry.always() { entry.action() }
     }
 }
 

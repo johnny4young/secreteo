@@ -38,6 +38,25 @@ final class DictationMemoryPressureTests: XCTestCase {
         XCTAssertTrue(ends.reports.isEmpty, "a model that idled out stays out")
     }
 
+    func testAProfileThatStaysResidentRestoresAfterAnyPressure() {
+        let pressure = DictationMemoryPressure()
+        let ends = EndLog()
+        let staysResident = GiveBack()
+        staysResident.answers = [true]
+        pressure.releases { false }
+        pressure.whenItEnds(always: { staysResident.next() }) { ends.record(stillActive: pressure.isActive) }
+
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
+        pressure.changed(level: .normal)
+        XCTAssertEqual(ends.reports, [false], "a prewarm skipped under pressure runs once it ends")
+
+        staysResident.answers = [false]
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
+        XCTAssertEqual(ends.reports, [false])
+    }
+
     func testEachEpisodeAnswersForItself() {
         let pressure = DictationMemoryPressure()
         let ends = EndLog()

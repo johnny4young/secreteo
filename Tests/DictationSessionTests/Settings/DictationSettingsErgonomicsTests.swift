@@ -197,6 +197,24 @@ struct DictationSettingsErgonomicsTests {
         #expect(legacy.values[DictationPrewarmPolicy.defaultsKey] as? Bool == true)
     }
 
+    @Test(arguments: [nil, DictationModelMemory.alwaysReady, .balanced, .lightweight])
+    func importingAPrewarmOptOutOnlyTurnsAlwaysReadyIntoBalanced(_ saved: DictationModelMemory?) {
+        let suite = ScratchDefaults("DictationSettingsErgonomicsTests.importOptOut")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        if let saved {
+            defaults.set(saved.rawValue, forKey: DictationModelMemory.key)
+            defaults.set(saved == .alwaysReady, forKey: DictationPrewarmPolicy.defaultsKey)
+        }
+        let source = [DictationPrewarmPolicy.defaultsKey: false]
+        let plan = PortavozPreferenceImport(portavoz: source, current: defaults)
+        #expect(plan.changes.isEmpty == (saved == .balanced || saved == .lightweight))
+
+        for (key, value) in plan.values { defaults.set(value, forKey: key) }
+        #expect(DictationModelMemory.current(in: defaults) == (saved == .lightweight ? .lightweight : .balanced))
+        #expect(PortavozPreferenceImport(portavoz: source, current: defaults).changes.isEmpty)
+    }
+
     @Test
     func vocabularyEditorMergingRecasesInPlaceAndDeduplicatesMultiTermPastes() {
         #expect(DictationVocabularyEditor.merging("FastAPI", into: "Secreteo, fastapi") == "Secreteo, FastAPI")

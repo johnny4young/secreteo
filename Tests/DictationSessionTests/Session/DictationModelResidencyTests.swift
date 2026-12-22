@@ -344,6 +344,108 @@ final class DictationModelResidencyTests: XCTestCase {
         warm.releaseWhenIdle()
     }
 
+    func testAForgottenLoadNeverRunsBesideTheNextOne() async throws {
+        let gate = PreparationGate()
+        let loads = LoadCount()
+        let census = ModelCensus()
+        let warm = WarmModel<SyntheticModel>(
+            idleLimit: { nil },
+            mayKeep: { true },
+            load: {
+                if await loads.begin() == 1 { await gate.wait() }
+                await loads.end()
+                return SyntheticModel(census: census)
+            })
+
+        let forgotten = Task { try await warm.acquire() }
+        let started = await TestPolling.until { gate.started }
+        XCTAssertTrue(started)
+        forgotten.cancel()
+        _ = await forgotten.result
+        warm.release()
+
+        let queued = Task { try await warm.acquire() }
+        let isQueued = await TestPolling.until { warm.isLoading }
+        XCTAssertTrue(isQueued)
+        queued.cancel()
+        _ = await queued.result
+        warm.release()
+
+        let prewarm = try XCTUnwrap(warm.prewarm())
+        let joined = await TestPolling.until { warm.isLoading }
+        XCTAssertTrue(joined)
+        for _ in 0..<20 { await Task.yield() }
+        gate.release()
+        await prewarm.value
+
+        XCTAssertTrue(warm.isHoldingModel)
+        XCTAssertEqual(loads.peak, 1, "Two copies must never load at once")
+        XCTAssertEqual(loads.total, 2, "A queued load nobody waits for never starts")
+        XCTAssertEqual(census.resident, 1)
+    }
+
+    func testAPrewarmRefusedDuringASessionRunsWhenItEnds() async throws {
+        let rig = makeRig(profile: .alwaysReady)
+        rig.pressure.whenItEnds { rig.warm.prewarm { rig.warm.prewarm() } }
+        _ = try await rig.warm.acquire()
+        rig.pressure.changed(level: .critical)
+        rig.pressure.changed(level: .normal)
+        XCTAssertFalse(rig.warm.isHoldingModel, "The session may still hold its copy")
+
+        rig.warm.releaseWhenIdle()
+
+        let restored = await TestPolling.until { rig.warm.isHoldingModel }
+        XCTAssertTrue(restored)
+        XCTAssertEqual(rig.census.loads, 2)
+    }
+
+    func testAPrewarmReleasedWhileLoadingRunsAgain() async throws {
+        let gate = PreparationGate()
+        let loads = LoadCount()
+        let census = ModelCensus()
+        let warm = WarmModel<SyntheticModel>(
+            idleLimit: { nil },
+            mayKeep: { true },
+            load: {
+                if await loads.begin() == 1 { await gate.wait() }
+                return SyntheticModel(census: census)
+            })
+        warm.prewarm()
+        let started = await TestPolling.until { gate.started }
+        XCTAssertTrue(started)
+
+        warm.release()
+        XCTAssertNil(warm.prewarm { warm.prewarm() })
+        gate.release()
+
+        let restored = await TestPolling.until { warm.isHoldingModel }
+        XCTAssertTrue(restored)
+        XCTAssertEqual(census.loads, 2)
+    }
+
+    func testAFailedPrewarmIsNotRetriedByItself() async throws {
+        let rig = makeRig(profile: .alwaysReady, loadFails: true)
+        var retries = 0
+        await rig.warm.prewarm { retries += 1 }?.value
+        XCTAssertEqual(retries, 0)
+    }
+
+    @MainActor
+    private final class LoadCount {
+        private var running = 0
+        private(set) var peak = 0
+        private(set) var total = 0
+
+        func begin() -> Int {
+            running += 1
+            total += 1
+            peak = max(peak, running)
+            return total
+        }
+
+        func end() { running -= 1 }
+    }
+
     // MARK: Rig
 
     private struct Rig {
