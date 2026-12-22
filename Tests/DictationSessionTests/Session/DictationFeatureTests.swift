@@ -444,14 +444,12 @@ final class DictationFeatureTests: XCTestCase {
         let feature = try makeFeature()
 
         feature.memoryPressureChanged(level: .warning)
-        XCTAssertTrue(feature.prewarmConditions.underPressure)
         XCTAssertEqual(feature.prewarmConditions.pressureLevel, .warning)
 
         feature.memoryPressureChanged(level: .critical)
         XCTAssertEqual(feature.prewarmConditions.pressureLevel, .critical)
 
         feature.memoryPressureChanged(level: .normal)
-        XCTAssertFalse(feature.prewarmConditions.underPressure)
         XCTAssertEqual(feature.prewarmConditions.pressureLevel, .normal)
     }
 

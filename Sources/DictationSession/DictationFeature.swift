@@ -656,10 +656,6 @@ extension DictationFeature {
         prewarmIfConfigured()
     }
 
-    func memoryPressureChanged(isUnderPressure: Bool) {
-        pressure.changed(isActive: isUnderPressure)
-    }
-
     func memoryPressureChanged(level: DictationMemoryPressure.Level) {
         pressure.changed(level: level)
     }

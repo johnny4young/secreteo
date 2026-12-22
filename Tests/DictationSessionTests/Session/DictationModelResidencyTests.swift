@@ -65,7 +65,7 @@ final class DictationModelResidencyTests: XCTestCase {
         for profile in [DictationModelMemory.balanced, .lightweight] {
             let rig = makeRig()
             rig.defaults.set(profile.rawValue, forKey: DictationModelMemory.key)
-            rig.pressure.changed(isActive: true)
+            rig.pressure.changed(level: .warning)
             _ = try await rig.warm.acquire()
             rig.warm.releaseWhenIdle()
 
@@ -87,7 +87,7 @@ final class DictationModelResidencyTests: XCTestCase {
         let started = await rig.clock.waitUntilCallCount(1)
         XCTAssertTrue(started)
 
-        rig.pressure.changed(isActive: true)
+        rig.pressure.changed(level: .warning)
 
         XCTAssertFalse(rig.warm.isHoldingModel, "Pressure does not wait for the window")
         await assertGivenBack(rig)
@@ -98,7 +98,7 @@ final class DictationModelResidencyTests: XCTestCase {
     func testAModelInUseHasNoIdleClock() async throws {
         let rig = makeRig()
         rig.defaults.set(DictationModelMemory.lightweight.rawValue, forKey: DictationModelMemory.key)
-        rig.pressure.changed(isActive: true)
+        rig.pressure.changed(level: .warning)
         _ = try await rig.warm.acquire()
         _ = try await rig.warm.acquire()
 
@@ -123,7 +123,7 @@ final class DictationModelResidencyTests: XCTestCase {
         var session: SyntheticModel? = try await rig.warm.acquire()
         let identity = session.map(ObjectIdentifier.init)
 
-        rig.pressure.changed(isActive: true)
+        rig.pressure.changed(level: .warning)
 
         XCTAssertFalse(rig.warm.isHoldingModel)
         XCTAssertEqual(rig.census.resident, 1, "The session keeps working with the model it was given")
@@ -143,9 +143,9 @@ final class DictationModelResidencyTests: XCTestCase {
         rig.warm.releaseWhenIdle()
         let started = await rig.clock.waitUntilCallCount(1)
         XCTAssertTrue(started)
-        rig.pressure.changed(isActive: true)
+        rig.pressure.changed(level: .warning)
         await assertGivenBack(rig)
-        rig.pressure.changed(isActive: false)
+        rig.pressure.changed(level: .normal)
 
         let prewarm = try XCTUnwrap(rig.warm.prewarm())
         await prewarm.value
@@ -222,7 +222,7 @@ final class DictationModelResidencyTests: XCTestCase {
             let started = await rig.clock.waitUntilCallCount(1)
             XCTAssertTrue(started)
             if releasesUnderPressure {
-                rig.pressure.changed(isActive: true)
+                rig.pressure.changed(level: .warning)
             } else {
                 let ended = await rig.clock.resumeCall(at: 0)
                 XCTAssertTrue(ended)
@@ -297,17 +297,16 @@ final class DictationModelResidencyTests: XCTestCase {
                 return SyntheticModel(census: census)
             })
 
-        let first = Task { try await warm.acquire() }
+        var cancelled = false
+        let first = Task {
+            do { _ = try await warm.acquire() } catch is CancellationError { cancelled = true } catch {}
+        }
         let started = await TestPolling.until { gate.started }
         XCTAssertTrue(started)
 
         first.cancel()
-        do {
-            _ = try await first.value
-            XCTFail("Cancelling acquire must unwind immediately without waiting for Core ML")
-        } catch is CancellationError {
-            // Expected: the cancelled session unwinds while the background load continues.
-        }
+        let unwound = await TestPolling.until { cancelled }
+        XCTAssertTrue(unwound, "A cancelled session must not wait for Core ML")
 
         // A retry joins the exact same in-flight load instead of starting a second one.
         let second = Task { try await warm.acquire() }

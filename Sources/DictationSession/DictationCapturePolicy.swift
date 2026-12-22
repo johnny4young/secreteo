@@ -33,76 +33,18 @@ enum DictationRelayPolicy {
     static let capacity = 16_384
     static let backlogLimit: TimeInterval = 30
 
-    /// Tracks exact FIFO queued duration across mixed hardware buffer sizes (e.g. 4096 + 704 frames at 48 kHz).
-    struct Backlog: Sendable {
-        private var entries: [(frames: Int, sampleRate: Double)] = []
-        private var head = 0
-        private var fixedSampleRate: Double?
-        private var queuedFrames = 0
-        private var fallbackSeconds: TimeInterval = 0
+    /// Counts the frames of each queued chunk, since one hardware callback can arrive split unevenly.
+    struct Backlog {
+        private var frames: [Int] = []
 
-        var queuedSeconds: TimeInterval {
-            if let fixedSampleRate {
-                return Double(queuedFrames) / fixedSampleRate
-            }
-            return fallbackSeconds
-        }
-
-        mutating func admit(
+        mutating func admits(
             _ result: AsyncStream<AudioChunk>.Continuation.YieldResult, chunk: AudioChunk
         ) -> Bool {
             guard case .enqueued(let remaining) = result else { return false }
-            let queuedCount = max(1, capacity - remaining)
-            let previouslyQueued = entries.count - head
-            let retained = min(previouslyQueued, queuedCount - 1)
-            let consumed = previouslyQueued - retained
-            if consumed > 0 {
-                for index in head..<(head + consumed) {
-                    let removed = entries[index]
-                    if fixedSampleRate != nil {
-                        queuedFrames -= removed.frames
-                    } else {
-                        fallbackSeconds -= Double(removed.frames) / removed.sampleRate
-                    }
-                }
-                head += consumed
-                if head == entries.count {
-                    entries.removeAll(keepingCapacity: true)
-                    head = 0
-                    fixedSampleRate = nil
-                    queuedFrames = 0
-                    fallbackSeconds = 0
-                } else if head >= 1024, head * 2 >= entries.count {
-                    entries.removeFirst(head)
-                    head = 0
-                }
-            }
-            let entry = (frames: chunk.samples.count, sampleRate: chunk.sampleRate)
-            if entries.count == head {
-                fixedSampleRate = chunk.sampleRate
-                queuedFrames = entry.frames
-                fallbackSeconds = 0
-            } else if let rate = fixedSampleRate, rate == chunk.sampleRate {
-                queuedFrames += entry.frames
-            } else {
-                if let rate = fixedSampleRate {
-                    fallbackSeconds = Double(queuedFrames) / rate
-                    fixedSampleRate = nil
-                    queuedFrames = 0
-                }
-                fallbackSeconds += Double(entry.frames) / entry.sampleRate
-            }
-            entries.append(entry)
-            return queuedSeconds <= backlogLimit
+            frames.append(chunk.samples.count)
+            frames.removeFirst(max(0, frames.count - (capacity - remaining)))
+            return Double(frames.reduce(0, +)) / chunk.sampleRate <= backlogLimit
         }
-    }
-
-    static func admits(
-        _ result: AsyncStream<AudioChunk>.Continuation.YieldResult, chunk: AudioChunk
-    ) -> Bool {
-        guard case .enqueued(let remaining) = result else { return false }
-        let queued = Double(capacity - remaining) * Double(chunk.samples.count) / chunk.sampleRate
-        return queued <= backlogLimit
     }
 
     /// Frames a refused yield cost the session. A finished relay means it already ended.

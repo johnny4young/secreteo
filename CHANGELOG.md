@@ -4,8 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- ⚡ **Always-ready speech model and reliable recovery after slow loads**: **Keep Model in Memory** now defaults to **Always Ready** on every Mac (while 8 GB Macs still default to standard Parakeet and larger Macs to Parakeet Ultra), keeping the speech model and voice detector resident across idle periods and transient memory warnings, reloading on wake or after critical memory pressure, loading Parakeet's Core ML components in parallel, measuring real queued audio time in the cold-start relay across mixed buffer sizes, and immediately releasing the capture lease if a model load times out or cancels so the shortcut keeps working right away.
-
+- ⚡ **Speech model always ready**: **Keep Model in Memory** now defaults to **Always Ready**, which replaces **At Launch** and keeps the model loaded between dictations until memory runs critically low. If a load takes too long, your shortcut works again right away.
 - ⏸️ **Hold Space to mute hands-free dictation**: turn on **Hold Space to Mute** in Settings › Dictation › Triggers to pause microphone capture while thinking during a hands-free dictation without inserting spaces or triggering **Stop After a Pause**, while normal typing and quick taps keep their spaces.
 - 🌐 **Website rules in any browser**: Settings › Text › Application Profiles › Add Website… now discovers any installed HTTP/HTTPS browser, including beta, developer, and third-party builds outside the curated list.
 - ⚠️ **Warns when macOS Dictation shares your double-tap key**: Settings › Dictation › Triggers now warns when macOS Dictation's double-press shortcut uses the same key as **Double-Tap for Hands-Free Dictation**, with a link to Keyboard Settings.

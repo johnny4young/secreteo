@@ -245,30 +245,19 @@ final class DictationColdStartTests: XCTestCase {
     }
 
     func testMixedHardwareBufferSizesGetTheFullBacklogWindow() async {
-        // 48 kHz callbacks of 4800 frames (100 ms) split by CaptureDeliveryBuffer into 4096 + 704 frames.
-        let head = AudioChunk(channel: .microphone, samples: [Float](repeating: 0.1, count: 4096),
-                              sampleRate: 48_000, timestamp: 0)
-        let tail = AudioChunk(channel: .microphone, samples: [Float](repeating: 0.1, count: 704),
-                              sampleRate: 48_000, timestamp: 0)
-        var backlog = DictationRelayPolicy.Backlog()
-        var queued = 0
-        // 29.9 seconds = 299 pairs (598 chunks) must all be admitted.
-        for _ in 0..<299 {
-            queued += 1
-            XCTAssertTrue(
-                backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: head))
-            queued += 1
-            XCTAssertTrue(
-                backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: tail))
+        // One 100 ms callback at 48 kHz arrives split into 4096 + 704 frames.
+        let pair = [4_096, 704].map {
+            AudioChunk(channel: .microphone, samples: [Float](repeating: 0.1, count: $0),
+                       sampleRate: 48_000, timestamp: 0)
         }
-        XCTAssertEqual(backlog.queuedSeconds, 29.9, accuracy: 0.01)
-        // One more 100 ms pair reaches 30.0 s; the next 4096-frame chunk exceeds 30 s.
-        queued += 1
-        XCTAssertTrue(backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: head))
-        queued += 1
-        XCTAssertTrue(backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: tail))
-        queued += 1
-        XCTAssertFalse(backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: head))
+        let chunks = (0..<300).flatMap { _ in pair }
+        var backlog = DictationRelayPolicy.Backlog()
+        for (index, chunk) in chunks.enumerated() {
+            XCTAssertTrue(backlog.admits(queued(index + 1), chunk: chunk))
+        }
+        XCTAssertFalse(backlog.admits(queued(601), chunk: pair[0]), "30 s are already queued")
+        // The model took everything but the newest chunk.
+        XCTAssertTrue(backlog.admits(queued(2), chunk: pair[0]))
     }
 
     func testSoundsAreOffAndAlwaysReadyPrewarmsByDefault() async {
@@ -333,23 +322,26 @@ final class DictationColdStartTests: XCTestCase {
     }
 
     func testRelayPolicyMeasuresQueuedAudioTime() async {
-        let capacity = DictationRelayPolicy.capacity
         let limit = DictationRelayPolicy.backlogLimit
         let second = chunk(seconds: 1)
-        XCTAssertTrue(DictationRelayPolicy.admits(.enqueued(remaining: capacity - Int(limit)), chunk: second))
-        XCTAssertFalse(DictationRelayPolicy.admits(.enqueued(remaining: capacity - Int(limit) - 1), chunk: second))
-        XCTAssertFalse(DictationRelayPolicy.admits(.dropped(second), chunk: second))
-        XCTAssertFalse(DictationRelayPolicy.admits(.terminated, chunk: second))
+        var backlog = DictationRelayPolicy.Backlog()
+        for count in 1...Int(limit) {
+            XCTAssertTrue(backlog.admits(queued(count), chunk: second))
+        }
+        XCTAssertFalse(backlog.admits(queued(Int(limit) + 1), chunk: second))
+        XCTAssertTrue(backlog.admits(queued(0), chunk: second), "a waiting consumer leaves nothing queued")
+        XCTAssertFalse(backlog.admits(.dropped(second), chunk: second))
+        XCTAssertFalse(backlog.admits(.terminated, chunk: second))
         let evicted = chunk(seconds: 0.5)
         XCTAssertEqual(DictationRelayPolicy.lostFrames(.dropped(evicted), chunk: second), 8_000)
         XCTAssertEqual(DictationRelayPolicy.lostFrames(.enqueued(remaining: 0), chunk: second), second.samples.count)
         XCTAssertNil(DictationRelayPolicy.lostFrames(.terminated, chunk: second))
         // Small hardware buffers reach the 30 s time bound before the chunk backstop.
-        let small = AudioChunk(channel: .microphone, samples: [Float](repeating: 0, count: 128),
-                               sampleRate: 48_000, timestamp: 0)
-        let chunksFor30Seconds = Int(limit * 48_000 / 128)
-        XCTAssertLessThanOrEqual(chunksFor30Seconds, capacity)
-        XCTAssertTrue(DictationRelayPolicy.admits(.enqueued(remaining: capacity - chunksFor30Seconds), chunk: small))
+        XCTAssertLessThanOrEqual(Int(limit * 48_000 / 128), DictationRelayPolicy.capacity)
+    }
+
+    private func queued(_ count: Int) -> AsyncStream<AudioChunk>.Continuation.YieldResult {
+        .enqueued(remaining: DictationRelayPolicy.capacity - count)
     }
 
     private func chunk(seconds: Double) -> AudioChunk {

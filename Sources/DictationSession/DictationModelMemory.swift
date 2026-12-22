@@ -1,4 +1,3 @@
-import CoreFoundation
 import Foundation
 
 /// These choices never select, download or replace a model, or take one from a running session.
@@ -38,13 +37,9 @@ enum DictationModelMemory: String, Equatable, Sendable {
             }
             return saved
         }
-        // Honor explicit legacy prewarm opt-outs when no profile key was written.
-        if let rawPrewarm = defaults.object(forKey: DictationPrewarmPolicy.defaultsKey),
-           CFGetTypeID(rawPrewarm as CFTypeRef) == CFBooleanGetTypeID(),
-           let prewarm = rawPrewarm as? Bool {
-            return prewarm ? .alwaysReady : .balanced
-        }
-        return defaultProfile
+        // Honor a legacy prewarm choice saved without a profile.
+        guard defaults.object(forKey: DictationPrewarmPolicy.defaultsKey) != nil else { return defaultProfile }
+        return defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey) ? .alwaysReady : .balanced
     }
 
     /// Read each time the warm model goes idle, so a changed profile or pressure applies to the next wait.
@@ -121,10 +116,6 @@ final class DictationMemoryPressure {
         afterEnd.append(action)
     }
 
-    func changed(isActive: Bool) {
-        changed(level: isActive ? .warning : .normal)
-    }
-
     func changed(level next: Level) {
         let ended = self.level != .normal && next == .normal
         self.level = next
@@ -154,8 +145,6 @@ enum DictationPrewarmPolicy {
         var pressureLevel: DictationMemoryPressure.Level
         var lowPowerMode: Bool
         var temporaryStore: Bool
-
-        var underPressure: Bool { pressureLevel != .normal }
     }
 
     static func shouldWarm(_ conditions: Conditions) -> Bool {

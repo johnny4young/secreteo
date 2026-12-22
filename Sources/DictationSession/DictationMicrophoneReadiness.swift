@@ -141,7 +141,7 @@ final class DictationMicrophoneReadiness {
                     guard await accept(arrivedAt: arrivedAt, peak: peak, seconds: chunk.duration), !Task.isCancelled
                     else { break }
                     let relayed = feed.yield(chunk)
-                    guard backlog.admit(relayed, chunk: chunk) else {
+                    guard backlog.admits(relayed, chunk: chunk) else {
                         if let lost = DictationRelayPolicy.lostFrames(relayed, chunk: chunk) { await onRelayDrop(lost) }
                         if !Task.isCancelled { await failCapture() }
                         feed.finish()

@@ -8,8 +8,7 @@ final class WarmModel<Model: Sendable> {
     private let load: @Sendable () async throws -> Model
     private let sleep: @Sendable (Duration) async throws -> Void
     private var model: Model?
-    private var loading: Task<Void, Never>?
-    private var waitersByGeneration: [Int: [UUID: CheckedContinuation<Model, Error>]] = [:]
+    private var loading: Task<Model, Error>?
     private var idleRelease: Task<Void, Never>?
     /// Each `acquire` not yet matched by `releaseWhenIdle`. A model in use has no idle clock.
     private var users = 0
@@ -53,68 +52,20 @@ final class WarmModel<Model: Sendable> {
     private func loadedModel() async throws -> Model {
         if let model { return model }
         try Task.checkCancellation()
-        let loadGeneration = ensureLoading()
-        let waiterID = UUID()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                if let model, generation == loadGeneration {
-                    continuation.resume(returning: model)
-                    return
-                }
-                if Task.isCancelled {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                waitersByGeneration[loadGeneration, default: [:]][waiterID] = continuation
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in
-                self?.cancelWaiter(waiterID, generation: loadGeneration)
-            }
-        }
-    }
-
-    private func ensureLoading() -> Int {
+        if let loading { return try await loading.valueUnlessCancelled() }
         let started = generation
-        guard loading == nil else { return started }
-        loading = Task { [weak self, load] in
-            do {
-                let loaded = try await load()
-                self?.finishLoad(.success(loaded), generation: started)
-            } catch {
-                self?.finishLoad(.failure(error), generation: started)
-            }
-        }
-        return started
-    }
-
-    private func finishLoad(_ result: Result<Model, Error>, generation started: Int) {
-        let pending = waitersByGeneration.removeValue(forKey: started) ?? [:]
-        let isCurrent = generation == started
-        if isCurrent { loading = nil }
-        switch result {
-        case .success(let loaded):
+        let task = Task { [load] in
+            defer { if generation == started { loading = nil } }
+            let loaded = try await load()
             // The right to hold it can end during a load, and nothing later would release it.
-            if isCurrent, mayKeep() {
+            if mayKeep(), generation == started {
                 model = loaded
                 scheduleIdleRelease()
             }
-            for continuation in pending.values {
-                continuation.resume(returning: loaded)
-            }
-        case .failure(let error):
-            for continuation in pending.values {
-                continuation.resume(throwing: error)
-            }
+            return loaded
         }
-    }
-
-    private func cancelWaiter(_ id: UUID, generation loadGeneration: Int) {
-        guard let continuation = waitersByGeneration[loadGeneration]?.removeValue(forKey: id) else { return }
-        if waitersByGeneration[loadGeneration]?.isEmpty == true {
-            waitersByGeneration.removeValue(forKey: loadGeneration)
-        }
-        continuation.resume(throwing: CancellationError())
+        loading = task
+        return try await task.valueUnlessCancelled()
     }
 
     func releaseWhenIdle() {

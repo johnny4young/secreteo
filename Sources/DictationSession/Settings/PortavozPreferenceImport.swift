@@ -30,7 +30,7 @@ struct PortavozPreferenceImport {
         portavoz domain: [String: Any], current defaults: UserDefaults,
         physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) {
-        let source = Self.normalizedSource(domain, current: defaults, physicalMemory: physicalMemory)
+        let source = Self.normalizedSource(domain, current: defaults)
         let legacyKeys = Self.legacyModeKeys
         var changes: [Change] = []
         var seenChangeNames: Set<String> = []
@@ -123,7 +123,7 @@ struct PortavozPreferenceImport {
     ]
 
     private static func normalizedSource(
-        _ domain: [String: Any], current defaults: UserDefaults, physicalMemory: UInt64
+        _ domain: [String: Any], current defaults: UserDefaults
     ) -> [String: Any] {
         var source = domain
         // Portavoz shows Clean when older settings exist but the mode was never saved.
