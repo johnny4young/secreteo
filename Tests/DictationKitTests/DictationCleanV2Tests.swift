@@ -127,6 +127,36 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func trailingSpanishImperativeCuesStayLiteralWithoutSentenceBoundary() {
+        let untouched = [
+            "Cuando termines, borra eso.",
+            "Cuando termines borra eso",
+            "Primero revisa. Cuando termines, borra eso.",
+            "Si no sirve, olvida eso.",
+            "Envía al Dr. borra eso."
+        ]
+        for input in untouched {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true)
+            #expect(actual == input, "must stay untouched: \(input)")
+        }
+        #expect(DictationCleanCommands.applyingSelfCorrections(to: "Cuando termines, borra eso.\n")
+                == "Cuando termines, borra eso.\n")
+
+        let repaired: [(String, String)] = [
+            ("Primero revisa. Envía eso. Borra eso.", "Primero revisa."),
+            ("Llama hoy, borra eso, borra eso.", ""),
+            ("Primero revisa. Llama hoy, borra eso, escribe mañana.", "Primero revisa. Escribe mañana."),
+            ("Send it today, scratch that, new line", "\n")
+        ]
+        for (input, expected) in repaired {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true)
+            #expect(actual == expected, "input: \(input)")
+        }
+    }
+
+    @Test
     func polishFidelityAllowsClauseDelimitedSelfCorrectionsAndBlocksNegationInversions() {
         // Explicit clause-delimited self-corrections pass (including long discarded clauses).
         #expect(DictationPolishFidelity.violation(

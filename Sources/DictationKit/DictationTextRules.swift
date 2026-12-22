@@ -32,6 +32,20 @@ public enum DictationTextRules {
     static let lineBreakCommands = ["new line", "nueva l\u{ED}nea", "nueva linea"]
     static let paragraphCommands = ["new paragraph", "nuevo p\u{E1}rrafo", "nuevo parrafo", "punto y aparte"]
 
+    /// Determiners and quantifiers that turn a spoken layout phrase into prose.
+    /// Demonstratives ("that", "this") stay excluded so clause-final pronouns still trigger breaks.
+    private static let layoutCommandDeterminers: Set<String> = [
+        "a", "an", "the", "my", "your", "his", "her", "its", "our", "their",
+        "each", "every", "another",
+        "un", "una", "el", "la", "del", "al", "mi", "tu", "su",
+        "nuestro", "nuestra", "cada", "otro", "otra"
+    ]
+
+    /// Prepositions that keep an immediately preceding layout phrase literal when unpunctuated.
+    private static let layoutCommandFollowers: Set<String> = [
+        "de", "del", "of", "sobre", "for", "para"
+    ]
+
     public static func apply(
         _ text: String,
         replacements: [DictationReplacement],
@@ -50,7 +64,10 @@ public enum DictationTextRules {
         let claimed = claims(triggers)
         var keepsBreaks = false
         if spokenCommands {
-            let commanded = applyingSpokenCommands(to: result, except: triggers)
+            result = result.precomposedStringWithCanonicalMapping
+            let commandExcluded = replacementRanges(for: ordered, in: result)
+            let commanded = applyingSpokenCommands(
+                to: result, except: triggers, excludedRanges: commandExcluded)
             keepsBreaks = commanded != result
             let punctExcluded = replacementRanges(for: ordered, in: commanded)
             result = DictationCleanCommands.applyingSpokenPunctuation(
@@ -82,22 +99,97 @@ public enum DictationTextRules {
         return result.trimmingCharacters(in: keepsBreaks ? .whitespaces : .whitespacesAndNewlines)
     }
 
-    /// The phrase becomes a line or paragraph break. The commas and closing
-    /// punctuation the recognizer adds around a command are dropped; sentence
-    /// punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").
-    static func applyingSpokenCommands(to text: String, except triggers: [String]) -> String {
+    /// The phrase becomes a line or paragraph break when not framed as prose.
+    /// Recognizer commas and closing punctuation around a command are dropped;
+    /// sentence punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").
+    static func applyingSpokenCommands(
+        to text: String,
+        except triggers: [String],
+        excludedRanges: [Range<String.Index>] = []
+    ) -> String {
         let claimed = claims(triggers)
         // Decomposed accents (i + U+0301) must match the precomposed phrases.
         var result = text.precomposedStringWithCanonicalMapping
+        var exclusions = DictationCleanCommands.mapRanges(excludedRanges, from: text, to: result)
         for (phrases, replacement) in [(paragraphCommands, "\n\n"), (lineBreakCommands, "\n")] {
             let active = phrases.filter { !claimed($0) }.sorted { $0.count > $1.count }
-            guard !active.isEmpty else { continue }
-            let alternatives = active.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-            let pattern = "[ \\t]*[,;]?[ \\t]*(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])[.,;:!?]*[ \\t]*"
-            result = result.replacingOccurrences(
-                of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
+            guard let expression = wholeWordExpression(for: active) else { continue }
+            let matches = expression.matches(in: result, range: NSRange(result.startIndex..., in: result))
+            for match in matches.reversed() {
+                guard let phraseRange = Range(match.range, in: result),
+                      !shouldKeepSpokenLayoutPhrase(phraseRange, in: result, exclusions: exclusions) else { continue }
+                let fullRange = layoutCommandSpan(for: phraseRange, in: result)
+                DictationCleanCommands.replace(fullRange, with: replacement, in: &result, shifting: &exclusions)
+            }
         }
         return result
+    }
+
+    private static func shouldKeepSpokenLayoutPhrase(
+        _ phraseRange: Range<String.Index>,
+        in text: String,
+        exclusions: [Range<String.Index>]
+    ) -> Bool {
+        if exclusions.contains(where: { $0.overlaps(phraseRange) }) { return true }
+        if phraseRange.lowerBound > text.startIndex,
+           DictationCleanCommands.openingQuotes.contains(text[text.index(before: phraseRange.lowerBound)]) {
+            return true
+        }
+        if let before = DictationCleanCommands.previousWord(before: phraseRange.lowerBound, in: text),
+           layoutCommandDeterminers.contains(before) {
+            return true
+        }
+        if let after = nextWord(after: phraseRange.upperBound, in: text),
+           layoutCommandFollowers.contains(after) {
+            return true
+        }
+        return false
+    }
+
+    private static func nextWord(after index: String.Index, in text: String) -> String? {
+        var cursor = index
+        while cursor < text.endIndex, text[cursor] == " " || text[cursor] == "\t" {
+            cursor = text.index(after: cursor)
+        }
+        let start = cursor
+        while cursor < text.endIndex {
+            let char = text[cursor]
+            if char.isLetter || char.isNumber || char == "'" || char == "\u{2019}" {
+                cursor = text.index(after: cursor)
+            } else {
+                break
+            }
+        }
+        guard start < cursor else { return nil }
+        return text[start..<cursor].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+    }
+
+    private static func layoutCommandSpan(
+        for phraseRange: Range<String.Index>, in text: String
+    ) -> Range<String.Index> {
+        var start = phraseRange.lowerBound
+        while start > text.startIndex {
+            let prev = text.index(before: start)
+            if text[prev] == " " || text[prev] == "\t" { start = prev } else { break }
+        }
+        if start > text.startIndex {
+            let prev = text.index(before: start)
+            if text[prev] == "," || text[prev] == ";" {
+                start = prev
+                while start > text.startIndex {
+                    let beforePunct = text.index(before: start)
+                    if text[beforePunct] == " " || text[beforePunct] == "\t" { start = beforePunct } else { break }
+                }
+            }
+        }
+        var end = phraseRange.upperBound
+        while end < text.endIndex, ".,;:!?".contains(text[end]) {
+            end = text.index(after: end)
+        }
+        while end < text.endIndex, text[end] == " " || text[end] == "\t" {
+            end = text.index(after: end)
+        }
+        return start..<end
     }
 
     /// Any user trigger inside a phrase, as whole words, keeps that phrase literal.

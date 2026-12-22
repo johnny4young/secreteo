@@ -92,9 +92,12 @@ public enum DictationCleanCommands {
             let leadingInverter = isRepeatedCue
                 ? repeatedAfterCollapseAt?.inverter
                 : leadingSpanishInverter(in: precedingClause)
-            var afterEnd = range.upperBound
-            while afterEnd < text.endIndex, ",;:.!?\u{2026} \t".contains(text[afterEnd]) {
-                afterEnd = text.index(after: afterEnd)
+            var afterEnd = trailingPunctuationEnd(from: range.upperBound, in: text)
+            if shouldKeepTrailingSpanishCue(
+                range: range, isRepeatedCue: isRepeatedCue, afterEnd: afterEnd, in: text) {
+                repeatedAfterCollapseAt = nil
+                searchStart = range.upperBound
+                continue
             }
             if afterEnd == text.endIndex {
                 let trimStart = trimmingTrailingSpaces(before: clauseStart, in: text)
@@ -378,7 +381,7 @@ public enum DictationCleanCommands {
     }
 
     /// Applies one edit and moves the exclusions with it, so a protected trigger later in the text stays protected.
-    private static func replace(
+    static func replace(
         _ range: Range<String.Index>, with replacement: String,
         in text: inout String, shifting exclusions: inout [Range<String.Index>],
         preservingFrom preservedStart: String.Index? = nil, leadingUTF16: Int = 0
@@ -414,5 +417,43 @@ public enum DictationCleanCommands {
             return String.Index(utf16Offset: lower + delta, in: text)
                 ..< String.Index(utf16Offset: upper + delta, in: text)
         }
+    }
+}
+
+private extension DictationCleanCommands {
+    static let trailingSpanishCues: Set<String> = ["borra eso", "olvida eso"]
+
+    static func trailingPunctuationEnd(from index: String.Index, in text: String) -> String.Index {
+        var cursor = index
+        while cursor < text.endIndex, ",;:.!?\u{2026} \t".contains(text[cursor]) {
+            cursor = text.index(after: cursor)
+        }
+        return cursor
+    }
+
+    /// Keeps trailing Spanish imperative cues literal unless preceded by a sentence boundary or chained collapse.
+    static func shouldKeepTrailingSpanishCue(
+        range: Range<String.Index>,
+        isRepeatedCue: Bool,
+        afterEnd: String.Index,
+        in text: String
+    ) -> Bool {
+        guard !isRepeatedCue,
+              trailingSpanishCues.contains(text[range].lowercased()),
+              text[afterEnd...].allSatisfy(\.isWhitespace) else {
+            return false
+        }
+        var cursor = range.lowerBound
+        while cursor > text.startIndex {
+            let prev = text.index(before: cursor)
+            if text[prev] == " " || text[prev] == "\t" {
+                cursor = prev
+            } else {
+                let isSentenceEnd = sentenceEnders.contains(text[prev])
+                    && !(text[prev] == "." && isNonSentencePeriod(at: prev, in: text))
+                return !isSentenceEnd
+            }
+        }
+        return true
     }
 }
