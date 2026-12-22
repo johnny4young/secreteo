@@ -30,7 +30,7 @@ struct PortavozPreferenceImport {
         portavoz domain: [String: Any], current defaults: UserDefaults,
         physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) {
-        let source = Self.normalizedSource(domain, current: defaults, physicalMemory: physicalMemory)
+        let source = Self.normalizedSource(domain, current: defaults)
         let legacyKeys = Self.legacyModeKeys
         var changes: [Change] = []
         var seenChangeNames: Set<String> = []
@@ -123,7 +123,7 @@ struct PortavozPreferenceImport {
     ]
 
     private static func normalizedSource(
-        _ domain: [String: Any], current defaults: UserDefaults, physicalMemory: UInt64
+        _ domain: [String: Any], current defaults: UserDefaults
     ) -> [String: Any] {
         var source = domain
         // Portavoz shows Clean when older settings exist but the mode was never saved.
@@ -143,14 +143,25 @@ struct PortavozPreferenceImport {
                 source[DictationController.languageKey] = DictationFeature.preferredConcreteLanguage()
             }
         }
-        let sourcePrewarms = source[DictationPrewarmPolicy.defaultsKey] as? Bool == true
-        let currentMemory = DictationModelMemory.current(in: defaults, physicalMemory: physicalMemory)
-        if sourcePrewarms, source[DictationModelMemory.key] == nil, currentMemory == .lightweight {
-            source[DictationModelMemory.key] = DictationModelMemory.balanced.rawValue
+        let sourcePrewarm = source[DictationPrewarmPolicy.defaultsKey] as? Bool
+        let sourcePrewarms = sourcePrewarm == true
+        let currentMemory = DictationModelMemory.current(in: defaults)
+        let savedProfile = (source[DictationModelMemory.key] as? String).flatMap(DictationModelMemory.init)
+        let effectiveMemory: DictationModelMemory
+        if let savedProfile {
+            effectiveMemory = savedProfile == .balanced && sourcePrewarms ? .alwaysReady : savedProfile
+        } else if let sourcePrewarm, sourcePrewarm || currentMemory == .alwaysReady {
+            effectiveMemory = sourcePrewarm ? .alwaysReady : .balanced
+        } else {
+            effectiveMemory = currentMemory
         }
-        let effectiveMemory = (source[DictationModelMemory.key] as? String).flatMap(DictationModelMemory.init)
-            ?? (sourcePrewarms ? .balanced : currentMemory)
-        if effectiveMemory == .lightweight, source[DictationPrewarmPolicy.defaultsKey] != nil {
+        if effectiveMemory == .alwaysReady, source[DictationModelMemory.key] != nil || sourcePrewarms {
+            source[DictationModelMemory.key] = DictationModelMemory.alwaysReady.rawValue
+            source[DictationPrewarmPolicy.defaultsKey] = true
+        } else if effectiveMemory == .lightweight, source[DictationPrewarmPolicy.defaultsKey] != nil {
+            source[DictationPrewarmPolicy.defaultsKey] = false
+        } else if effectiveMemory == .balanced, source[DictationModelMemory.key] != nil || sourcePrewarm != nil {
+            source[DictationModelMemory.key] = DictationModelMemory.balanced.rawValue
             source[DictationPrewarmPolicy.defaultsKey] = false
         }
         return source
@@ -180,9 +191,11 @@ struct PortavozPreferenceImport {
             flag(DictationCorrections.defaultsKey, L10n.text("Correct the Last Dictation by Voice")),
             flag(DictationCaretCase.defaultsKey, L10n.text("Match Capitalization to the Cursor")),
             choice(DictationModelMemory.key, L10n.text("Keep Model in Memory"),
-                   [DictationModelMemory.balanced.rawValue, DictationModelMemory.lightweight.rawValue],
-                   DictationModelMemory.current(in: defaults, physicalMemory: physicalMemory).rawValue),
-            flag(DictationPrewarmPolicy.defaultsKey, L10n.text("Keep Model in Memory")),
+                   [DictationModelMemory.lightweight.rawValue, DictationModelMemory.balanced.rawValue,
+                    DictationModelMemory.alwaysReady.rawValue],
+                   DictationModelMemory.current(in: defaults).rawValue),
+            flag(DictationPrewarmPolicy.defaultsKey, L10n.text("Keep Model in Memory"),
+                 DictationModelMemory.current(in: defaults) == .alwaysReady),
             // Copied without downloading or loading anything: Ultra still needs its own Download.
             choice(LiveSpeechSelection.dictationKey, L10n.text("Speech Engine"),
                    LiveSpeechSelection.selectable().map(\.rawValue),

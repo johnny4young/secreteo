@@ -289,19 +289,22 @@ final class DictationController {
         measurement: DictationSessionMeasurementRecorder?, capture: DictationCaptureOwnership
     ) async {
         var microphone: (any AudioCaptureSource)?
-        // The recognizer binds one language, so a website rule's language settles first; the mic does not wait.
+        // Fixed-locale engines bind one language before loading; multilingual engines load immediately
+        // and apply any website rule's language right before transcription hints are built.
         let acquisition = DictationRuntimeAcquisition { [weak self] in
             guard let self else { throw CancellationError() }
-            await self.settleBrowserLanguage(sessionID: id, dependencies: dependencies)
-            guard self.activeSessionID == id else { throw CancellationError() }
-            self.recognizerLanguageBound = true
+            if dependencies.acquireRuntimeForLanguage != nil {
+                await self.settleBrowserLanguage(sessionID: id, dependencies: dependencies)
+                guard self.activeSessionID == id else { throw CancellationError() }
+                self.recognizerLanguageBound = true
+            }
             return try await dependencies.runtimeAcquirer(language: self.sessionLanguage)()
         }
         await runCapture(
             id: id, dependencies: dependencies, measurement: measurement,
             acquisition: acquisition, capture: capture, microphone: &microphone)
         // The lease outlives catch-path native cleanup, never the session.
-        await acquisition.settle()
+        acquisition.settle()
         // EOF can precede native teardown, and a cancelled session can overlap
         // its replacement. Retire only this source before releasing its owner.
         await microphone?.stop()
@@ -352,6 +355,7 @@ final class DictationController {
                 mirror: analysis.offer)
 
             let runtime = try await awaitRuntime(acquisition, id: id, measurement: measurement)
+            try await ensureRecognizerLanguageBound(sessionID: id, dependencies: dependencies)
             analysis.pause?.arm()
             syncSpaceMuteForActiveSession()
             let hints = dependencies.transcriptionHints(language: sessionLanguage)
@@ -599,6 +603,16 @@ extension DictationController {
 }
 
 private extension DictationController {
+    func ensureRecognizerLanguageBound(
+        sessionID: UUID, dependencies: DictationSessionDependencies
+    ) async throws {
+        guard !recognizerLanguageBound else { return }
+        await settleBrowserLanguage(sessionID: sessionID, dependencies: dependencies)
+        try Task.checkCancellation()
+        guard activeSessionID == sessionID else { throw CancellationError() }
+        recognizerLanguageBound = true
+    }
+
     func awaitRuntime(
         _ acquisition: DictationRuntimeAcquisition, id: UUID,
         measurement: DictationSessionMeasurementRecorder?
