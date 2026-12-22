@@ -119,6 +119,7 @@ final class DictationMicrophoneReadiness {
         updateMeter: @escaping @MainActor @Sendable (Float) -> Void
     ) -> Task<Void, Never> {
         Task.detached { [self] in
+            var backlog = DictationRelayPolicy.Backlog()
             do {
                 for try await chunk in stream {
                     try Task.checkCancellation()
@@ -140,7 +141,7 @@ final class DictationMicrophoneReadiness {
                     guard await accept(arrivedAt: arrivedAt, peak: peak, seconds: chunk.duration), !Task.isCancelled
                     else { break }
                     let relayed = feed.yield(chunk)
-                    guard DictationRelayPolicy.admits(relayed, chunk: chunk) else {
+                    guard backlog.admit(relayed, chunk: chunk) else {
                         if let lost = DictationRelayPolicy.lostFrames(relayed, chunk: chunk) { await onRelayDrop(lost) }
                         if !Task.isCancelled { await failCapture() }
                         feed.finish()

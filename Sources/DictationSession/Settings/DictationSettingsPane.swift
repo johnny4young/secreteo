@@ -44,7 +44,7 @@ public struct DictationSettingsPane: View {
                             options: [
                                 .init(value: .lightweight, title: Text("Lightweight"), suffix: "lightweight"),
                                 .init(value: .balanced, title: Text("Balanced"), suffix: "balanced"),
-                                .init(value: .prewarmed, title: Text("At Launch"), suffix: "launch")
+                                .init(value: .alwaysReady, title: Text("Always Ready"), suffix: "always-ready")
                             ])
                     }
                 }

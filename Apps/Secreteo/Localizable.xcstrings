@@ -1028,19 +1028,19 @@
         }
       }
     },
-    "At Launch" : {
+    "Always Ready" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "At Launch"
+            "value" : "Always Ready"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al iniciar"
+            "value" : "Siempre listo"
           }
         }
       }

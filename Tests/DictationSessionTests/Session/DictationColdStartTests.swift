@@ -192,31 +192,117 @@ final class DictationColdStartTests: XCTestCase {
         XCTAssertEqual(cues, [.start], "Cancel closes silently")
     }
 
-    func testSoundsAndPrewarmAreOffByDefault() async {
+    func testShortcutRecoversImmediatelyAfterLoadTimeoutEvenWhileStalledLoadRuns() async {
+        let stalledGate = PreparationGate()
+        let harness = DictationControllerHarness(text: "Recovered")
+        var working = false
+        var attempt = 0
+        var dependencies = harness.dependencies
+        dependencies.admission = DictationAdmission(
+            acquire: { _ in
+                guard !working else { return .failure(.busy) }
+                working = true
+                return .success(DictationLease(finishWork: { working = false }))
+            },
+            isEligible: { true })
+        let baseLoad = dependencies.acquireRuntime
+        dependencies.acquireRuntime = {
+            attempt += 1
+            if attempt == 1 {
+                await stalledGate.wait()
+            }
+            return try await baseLoad()
+        }
+
+        harness.controller.toggle(using: dependencies)
+        let listening = await eventually { harness.controller.phase == .listening }
+        XCTAssertTrue(listening)
+        for _ in 0...Int(DictationRelayPolicy.backlogLimit) {
+            await harness.microphone.send(chunk(seconds: 1))
+        }
+        let timedOut = await eventually {
+            harness.controller.phase == .failed(L10n.text(
+                "The speech model took too long to load. Nothing was inserted. Try again in a moment."))
+        }
+        XCTAssertTrue(timedOut)
+
+        // The session lease must already be free BEFORE the stalled loader ever returns.
+        let leaseFreed = await eventually { !working }
+        XCTAssertTrue(leaseFreed, "A stalled loader must not hold the capture lease after timeout")
+
+        harness.controller.toggle(using: dependencies)
+        let restarted = await eventually { harness.controller.phase == .listening }
+        XCTAssertTrue(restarted, "Pressing the shortcut again immediately starts a fresh dictation")
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: dependencies)
+        let delivered = await eventually { harness.insertions == ["Recovered"] }
+        XCTAssertTrue(delivered)
+
+        // Releasing the original stalled loader still retires its late runtime cleanly.
+        stalledGate.release()
+        let bothFinished = await eventually { harness.finishes == 2 }
+        XCTAssertTrue(bothFinished)
+    }
+
+    func testMixedHardwareBufferSizesGetTheFullBacklogWindow() async {
+        // 48 kHz callbacks of 4800 frames (100 ms) split by CaptureDeliveryBuffer into 4096 + 704 frames.
+        let head = AudioChunk(channel: .microphone, samples: [Float](repeating: 0.1, count: 4096),
+                              sampleRate: 48_000, timestamp: 0)
+        let tail = AudioChunk(channel: .microphone, samples: [Float](repeating: 0.1, count: 704),
+                              sampleRate: 48_000, timestamp: 0)
+        var backlog = DictationRelayPolicy.Backlog()
+        var queued = 0
+        // 29.9 seconds = 299 pairs (598 chunks) must all be admitted.
+        for _ in 0..<299 {
+            queued += 1
+            XCTAssertTrue(
+                backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: head))
+            queued += 1
+            XCTAssertTrue(
+                backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: tail))
+        }
+        XCTAssertEqual(backlog.queuedSeconds, 29.9, accuracy: 0.01)
+        // One more 100 ms pair reaches 30.0 s; the next 4096-frame chunk exceeds 30 s.
+        queued += 1
+        XCTAssertTrue(backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: head))
+        queued += 1
+        XCTAssertTrue(backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: tail))
+        queued += 1
+        XCTAssertFalse(backlog.admit(.enqueued(remaining: DictationRelayPolicy.capacity - queued), chunk: head))
+    }
+
+    func testSoundsAreOffAndAlwaysReadyPrewarmsByDefault() async {
         let suite = ScratchDefaults("dictation-cues")
         defer { suite.remove() }
         let defaults = suite.defaults
         XCTAssertFalse(defaults.bool(forKey: DictationSoundCue.defaultsKey))
-        XCTAssertFalse(DictationPrewarmPolicy.shouldWarm(.init(
-            dictationEnabled: true, prewarmEnabled: defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey),
-            profile: .balanced, engine: .parakeet, underPressure: false, lowPowerMode: false,
+        XCTAssertEqual(DictationModelMemory.current(in: defaults), .alwaysReady)
+        XCTAssertTrue(DictationPrewarmPolicy.shouldWarm(.init(
+            dictationEnabled: true, profile: DictationModelMemory.current(in: defaults),
+            engine: .parakeet, pressureLevel: .normal, lowPowerMode: false,
             temporaryStore: false)))
     }
 
     func testPrewarmRunsOnlyWhenEveryConditionAllowsIt() async {
         let allowed = DictationPrewarmPolicy.Conditions(
-            dictationEnabled: true, prewarmEnabled: true, profile: .balanced, engine: .parakeet,
-            underPressure: false, lowPowerMode: false, temporaryStore: false)
+            dictationEnabled: true, profile: .alwaysReady, engine: .parakeet,
+            pressureLevel: .normal, lowPowerMode: false, temporaryStore: false)
         XCTAssertTrue(DictationPrewarmPolicy.shouldWarm(allowed))
+        XCTAssertTrue(DictationPrewarmPolicy.shouldWarmDetector(allowed))
         var ultra = allowed
         ultra.engine = .parakeetUltra
         XCTAssertTrue(DictationPrewarmPolicy.shouldWarm(ultra), "the selected Ultra checkpoint warms too")
+        var appleSpeech = allowed
+        appleSpeech.engine = .appleSpeech
+        XCTAssertFalse(DictationPrewarmPolicy.shouldWarm(appleSpeech))
+        XCTAssertTrue(DictationPrewarmPolicy.shouldWarmDetector(appleSpeech), "Apple Speech still warms Silero VAD")
         let blocked: [(String, (inout DictationPrewarmPolicy.Conditions) -> Void)] = [
             ("dictation off", { $0.dictationEnabled = false }),
-            ("setting off", { $0.prewarmEnabled = false }),
+            ("balanced", { $0.profile = .balanced }),
             ("lightweight", { $0.profile = .lightweight }),
             ("apple speech", { $0.engine = .appleSpeech }),
-            ("pressure", { $0.underPressure = true }),
+            ("warning pressure", { $0.pressureLevel = .warning }),
+            ("critical pressure", { $0.pressureLevel = .critical }),
             ("low power", { $0.lowPowerMode = true }),
             ("temporary store", { $0.temporaryStore = true })
         ]
@@ -229,13 +315,13 @@ final class DictationColdStartTests: XCTestCase {
 
     func testCompilingAtLaunchIgnoresThePrewarmChoiceButNotTheMac() async {
         let allowed = DictationPrewarmPolicy.Conditions(
-            dictationEnabled: true, prewarmEnabled: false, profile: .lightweight, engine: .parakeetUltra,
-            underPressure: false, lowPowerMode: false, temporaryStore: false)
+            dictationEnabled: true, profile: .lightweight, engine: .parakeetUltra,
+            pressureLevel: .normal, lowPowerMode: false, temporaryStore: false)
         XCTAssertTrue(DictationPrewarmPolicy.shouldCompile(allowed))
         let blocked: [(String, (inout DictationPrewarmPolicy.Conditions) -> Void)] = [
             ("dictation off", { $0.dictationEnabled = false }),
             ("apple speech", { $0.engine = .appleSpeech }),
-            ("pressure", { $0.underPressure = true }),
+            ("pressure", { $0.pressureLevel = .warning }),
             ("low power", { $0.lowPowerMode = true }),
             ("temporary store", { $0.temporaryStore = true })
         ]

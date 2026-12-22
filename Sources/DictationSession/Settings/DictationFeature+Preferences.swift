@@ -7,7 +7,7 @@ import SwiftUI
 enum DictationModelMemoryChoice: String, Equatable, Sendable {
     case lightweight
     case balanced
-    case prewarmed
+    case alwaysReady
 }
 
 /// Lets a view outside Settings, such as the open dictation panel, follow a saved value.
@@ -111,8 +111,11 @@ extension DictationFeature {
         Binding(
             get: {
                 _ = self.preferenceRevision
-                if DictationModelMemory.current(in: self.defaults) == .lightweight { return .lightweight }
-                return self.defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey) ? .prewarmed : .balanced
+                switch DictationModelMemory.current(in: self.defaults) {
+                case .lightweight: return .lightweight
+                case .balanced: return .balanced
+                case .alwaysReady: return .alwaysReady
+                }
             },
             set: { choice in
                 switch choice {
@@ -126,9 +129,9 @@ extension DictationFeature {
                         DictationModelMemory.key: DictationModelMemory.balanced.rawValue,
                         DictationPrewarmPolicy.defaultsKey: false
                     ])
-                case .prewarmed:
+                case .alwaysReady:
                     self.store([
-                        DictationModelMemory.key: DictationModelMemory.balanced.rawValue,
+                        DictationModelMemory.key: DictationModelMemory.alwaysReady.rawValue,
                         DictationPrewarmPolicy.defaultsKey: true
                     ])
                 }

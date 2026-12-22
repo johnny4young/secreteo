@@ -432,79 +432,94 @@ final class DictationFeatureTests: XCTestCase {
     func testPrewarmReadsItsChoicesFromPreferences() throws {
         let defaults = makeDefaults()
         let feature = try makeFeature(defaults: defaults)
-        XCTAssertFalse(feature.prewarmConditions.prewarmEnabled)
-        XCTAssertEqual(feature.prewarmConditions.profile, DictationModelMemory.defaultProfile())
+        XCTAssertEqual(feature.prewarmConditions.profile, .alwaysReady)
         XCTAssertTrue(feature.prewarmConditions.temporaryStore)
 
-        defaults.set(true, forKey: DictationPrewarmPolicy.defaultsKey)
         defaults.set(DictationModelMemory.lightweight.rawValue, forKey: DictationModelMemory.key)
 
-        XCTAssertTrue(feature.prewarmConditions.prewarmEnabled)
         XCTAssertEqual(feature.prewarmConditions.profile, .lightweight)
     }
 
     func testMemoryPressureHoldsOffPrewarmUntilItEnds() throws {
         let feature = try makeFeature()
 
-        feature.memoryPressureChanged(isUnderPressure: true)
+        feature.memoryPressureChanged(level: .warning)
         XCTAssertTrue(feature.prewarmConditions.underPressure)
+        XCTAssertEqual(feature.prewarmConditions.pressureLevel, .warning)
 
-        feature.memoryPressureChanged(isUnderPressure: false)
+        feature.memoryPressureChanged(level: .critical)
+        XCTAssertEqual(feature.prewarmConditions.pressureLevel, .critical)
+
+        feature.memoryPressureChanged(level: .normal)
         XCTAssertFalse(feature.prewarmConditions.underPressure)
+        XCTAssertEqual(feature.prewarmConditions.pressureLevel, .normal)
     }
 
-    func testTheWarmModelWaitsByTheProfileAndGetsNoGraceUnderPressure() throws {
+    func testTheWarmModelWaitsByTheProfileAndRespectsPressureThresholds() throws {
         isolateArgumentDomain()
         let feature = try makeFeature()
+        XCTAssertNil(feature.warmEngine.currentIdleLimit, "Always Ready stays resident across idle periods")
+
+        feature.memoryPressureChanged(level: .warning)
+        XCTAssertNil(feature.warmEngine.currentIdleLimit, "Always Ready ignores transient warning pressure")
+
+        feature.memoryPressureChanged(level: .critical)
+        XCTAssertEqual(feature.warmEngine.currentIdleLimit, .zero)
+
+        feature.memoryPressureChanged(level: .normal)
         feature.defaults.set(DictationModelMemory.balanced.rawValue, forKey: DictationModelMemory.key)
+        feature.defaults.set(false, forKey: DictationPrewarmPolicy.defaultsKey)
         XCTAssertEqual(feature.warmEngine.currentIdleLimit, .seconds(600))
 
         feature.defaults.set(DictationModelMemory.lightweight.rawValue, forKey: DictationModelMemory.key)
         XCTAssertEqual(feature.warmEngine.currentIdleLimit, .seconds(60))
 
-        feature.memoryPressureChanged(isUnderPressure: true)
+        feature.memoryPressureChanged(level: .warning)
         XCTAssertEqual(feature.warmEngine.currentIdleLimit, .zero)
 
-        feature.memoryPressureChanged(isUnderPressure: false)
+        feature.memoryPressureChanged(level: .normal)
         XCTAssertEqual(feature.warmEngine.currentIdleLimit, .seconds(60))
     }
 
-    func testThePrewarmChoiceReadsAsOffWithTheLightweightProfileAndComesBack() throws {
+    func testLegacyPrewarmAndProfileKeysMapCleanlyToModelMemoryChoice() throws {
         let feature = try makeFeature()
         let defaults = feature.defaults
-        defaults.set(true, forKey: DictationPrewarmPolicy.defaultsKey)
-        XCTAssertEqual(feature.modelMemoryChoice.wrappedValue, .prewarmed)
+        XCTAssertEqual(feature.modelMemoryChoice.wrappedValue, .alwaysReady)
 
         defaults.set(DictationModelMemory.lightweight.rawValue, forKey: DictationModelMemory.key)
         XCTAssertEqual(feature.modelMemoryChoice.wrappedValue, .lightweight)
 
+        // Legacy At Launch stored balanced + dictationPrewarm = true and upgrades to Always Ready.
+        defaults.set(true, forKey: DictationPrewarmPolicy.defaultsKey)
         defaults.set(DictationModelMemory.balanced.rawValue, forKey: DictationModelMemory.key)
-        XCTAssertEqual(feature.modelMemoryChoice.wrappedValue, .prewarmed)
+        XCTAssertEqual(feature.modelMemoryChoice.wrappedValue, .alwaysReady)
+
+        defaults.set(false, forKey: DictationPrewarmPolicy.defaultsKey)
+        XCTAssertEqual(feature.modelMemoryChoice.wrappedValue, .balanced)
     }
 
-    func testAnUnknownMemoryProfileFallsBackToHardwareDefault() throws {
+    func testAnUnknownMemoryProfileFallsBackToAlwaysReady() throws {
         let defaults = makeDefaults()
-        let eightGB: UInt64 = 8 * 1_024 * 1_024 * 1_024
-        let sixteenGB: UInt64 = 16 * 1_024 * 1_024 * 1_024
-
-        XCTAssertEqual(DictationModelMemory.current(in: defaults, physicalMemory: eightGB), .lightweight)
-        XCTAssertEqual(DictationModelMemory.current(in: defaults, physicalMemory: sixteenGB), .balanced)
+        XCTAssertEqual(DictationModelMemory.current(in: defaults), .alwaysReady)
 
         defaults.set("not a profile", forKey: DictationModelMemory.key)
-        XCTAssertEqual(DictationModelMemory.current(in: defaults, physicalMemory: eightGB), .lightweight)
-        XCTAssertEqual(DictationModelMemory.current(in: defaults, physicalMemory: sixteenGB), .balanced)
+        XCTAssertEqual(DictationModelMemory.current(in: defaults), .alwaysReady)
 
-        // Pre-1.4 explicit prewarm opt-in stays Balanced even on 8 GB Macs.
+        // Explicit legacy prewarm opt-out without a profile key stays Balanced.
         defaults.removeObject(forKey: DictationModelMemory.key)
+        defaults.set(false, forKey: DictationPrewarmPolicy.defaultsKey)
+        XCTAssertEqual(DictationModelMemory.current(in: defaults), .balanced)
+
         defaults.set(true, forKey: DictationPrewarmPolicy.defaultsKey)
-        XCTAssertEqual(DictationModelMemory.current(in: defaults, physicalMemory: eightGB), .balanced)
+        XCTAssertEqual(DictationModelMemory.current(in: defaults), .alwaysReady)
 
         defaults.set(false, forKey: DictationPrewarmPolicy.defaultsKey)
         defaults.set(DictationModelMemory.balanced.rawValue, forKey: DictationModelMemory.key)
-        XCTAssertEqual(DictationModelMemory.current(in: defaults, physicalMemory: eightGB), .balanced)
+        XCTAssertEqual(DictationModelMemory.current(in: defaults), .balanced)
         XCTAssertLessThan(
-            DictationModelMemory.lightweight.idleLimit(underPressure: false),
-            DictationModelMemory.balanced.idleLimit(underPressure: false))
+            try XCTUnwrap(DictationModelMemory.lightweight.idleLimit(underPressure: .normal)),
+            try XCTUnwrap(DictationModelMemory.balanced.idleLimit(underPressure: .normal)))
+        XCTAssertNil(DictationModelMemory.alwaysReady.idleLimit(underPressure: .normal))
     }
 
     func testPracticeWaitsForTheSpeechModelButNotTheDetector() async throws {

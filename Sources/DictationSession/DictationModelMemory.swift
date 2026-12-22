@@ -1,76 +1,119 @@
+import CoreFoundation
 import Foundation
 
 /// These choices never select, download or replace a model, or take one from a running session.
-enum DictationModelMemory: String {
-    case balanced
+enum DictationModelMemory: String, Equatable, Sendable {
     case lightweight
+    case balanced
+    case alwaysReady
 
     static let key = "modelMemoryProfile"
-    /// Macs with 8 GiB or less default to Lightweight so speech weights unload quickly when idle.
+    /// Macs at or below 8 GiB default to Parakeet v3 instead of Parakeet Ultra.
     static let lightweightMemoryFloorBytes: UInt64 = 8 * 1_024 * 1_024 * 1_024
+    static let defaultProfile: Self = .alwaysReady
 
-    /// Lightweight keeps a short grace so dictations in a row reuse a loaded model.
-    /// A Mac short of memory gets no grace at all.
-    func idleLimit(underPressure: Bool) -> Duration {
-        if underPressure { return .zero }
+    /// Memory pressure level that evicts an idle model for this profile.
+    var evictionLevel: DictationMemoryPressure.Level {
         switch self {
+        case .alwaysReady: .critical
+        case .balanced, .lightweight: .warning
+        }
+    }
+
+    /// Nil keeps the model resident across idle periods while this app owns dictation.
+    /// A Mac at or above the profile's eviction pressure gets no idle grace.
+    func idleLimit(underPressure level: DictationMemoryPressure.Level) -> Duration? {
+        if level >= evictionLevel { return .zero }
+        switch self {
+        case .alwaysReady: return nil
         case .balanced: return .seconds(600)
         case .lightweight: return .seconds(60)
         }
     }
 
-    static func defaultProfile(physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Self {
-        physicalMemory <= lightweightMemoryFloorBytes ? .lightweight : .balanced
-    }
-
-    static func current(
-        in defaults: UserDefaults,
-        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
-    ) -> Self {
+    static func current(in defaults: UserDefaults) -> Self {
         if let saved = defaults.string(forKey: key).flatMap(Self.init(rawValue:)) {
+            if saved == .balanced, defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey) {
+                return .alwaysReady
+            }
             return saved
         }
-        // Pre-1.4 Prewarm opt-ins wrote only dictationPrewarm without modelMemoryProfile; honor them on 8 GB Macs.
-        if defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey) {
-            return .balanced
+        // Honor explicit legacy prewarm opt-outs when no profile key was written.
+        if let rawPrewarm = defaults.object(forKey: DictationPrewarmPolicy.defaultsKey),
+           CFGetTypeID(rawPrewarm as CFTypeRef) == CFBooleanGetTypeID(),
+           let prewarm = rawPrewarm as? Bool {
+            return prewarm ? .alwaysReady : .balanced
         }
-        return defaultProfile(physicalMemory: physicalMemory)
+        return defaultProfile
     }
 
     /// Read each time the warm model goes idle, so a changed profile or pressure applies to the next wait.
     @MainActor
-    static func idleLimit(in defaults: UserDefaults, pressure: DictationMemoryPressure) -> Duration {
-        current(in: defaults).idleLimit(underPressure: pressure.isActive)
+    static func idleLimit(in defaults: UserDefaults, pressure: DictationMemoryPressure) -> Duration? {
+        current(in: defaults).idleLimit(underPressure: pressure.level)
     }
 }
 
 /// The system's last word on memory, which `WarmModel` reads before the feature exists.
 @MainActor
 final class DictationMemoryPressure {
-    private(set) var isActive = false
-    private var releasers: [@MainActor () -> Bool] = []
-    private var pressureActions: [@MainActor () -> Void] = []
+    enum Level: Int, Equatable, Comparable, Sendable {
+        case normal = 0
+        case warning = 1
+        case critical = 2
+
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    private struct Releaser {
+        let threshold: @MainActor () -> Level
+        let release: @MainActor () -> Bool
+    }
+
+    private struct PressureAction {
+        let threshold: @MainActor () -> Level
+        let action: @MainActor () -> Void
+    }
+
+    private(set) var level = Level.normal
+    var isActive: Bool { level != .normal }
+    private var releasers: [Releaser] = []
+    private var pressureActions: [PressureAction] = []
     private var afterEnd: [@MainActor () -> Void] = []
     private var tookSomething = false
 
-    /// Pressure gives an idle model back at once; a session in use keeps the one it holds.
-    func releases<Model>(_ warm: WarmModel<Model>) {
-        releases { [weak warm] in warm?.release() ?? false }
+    /// Pressure at or above `threshold` gives an idle model back at once; a session in use keeps its copy.
+    func releases<Model>(
+        _ warm: WarmModel<Model>,
+        at threshold: @escaping @MainActor () -> Level = { .warning }
+    ) {
+        releases(at: threshold) { [weak warm] in warm?.release() ?? false }
     }
 
-    /// Pressure gives an idle model back, and its end restores nothing: the model reloads on next use.
-    func evicts<Model>(_ warm: WarmModel<Model>) {
-        onPressure { [weak warm] in warm?.release() }
+    /// Pressure at or above `threshold` gives an idle model back, and its end restores nothing.
+    func evicts<Model>(
+        _ warm: WarmModel<Model>,
+        at threshold: @escaping @MainActor () -> Level = { .warning }
+    ) {
+        onPressure(at: threshold) { [weak warm] in warm?.release() }
     }
 
-    /// Runs on each report of pressure; returns whether it gave anything back.
-    func releases(_ release: @escaping @MainActor () -> Bool) {
-        releasers.append(release)
+    /// Runs on each report at or above `threshold`; returns whether it gave anything back.
+    func releases(
+        at threshold: @escaping @MainActor () -> Level = { .warning },
+        _ release: @escaping @MainActor () -> Bool
+    ) {
+        releasers.append(Releaser(threshold: threshold, release: release))
     }
 
-    /// Runs on pressure for caches that reload lazily and do not need prewarm restoration.
-    func onPressure(_ action: @escaping @MainActor () -> Void) {
-        pressureActions.append(action)
+    /// Runs on pressure at or above `threshold` for caches that reload lazily.
+    func onPressure(
+        at threshold: @escaping @MainActor () -> Level = { .warning },
+        _ action: @escaping @MainActor () -> Void
+    ) {
+        pressureActions.append(PressureAction(threshold: threshold, action: action))
     }
 
     /// Runs when pressure that gave something back ends, not on every report of normal memory.
@@ -79,11 +122,19 @@ final class DictationMemoryPressure {
     }
 
     func changed(isActive: Bool) {
-        let ended = self.isActive && !isActive
-        self.isActive = isActive
-        if isActive {
-            for release in releasers where release() { tookSomething = true }
-            pressureActions.forEach { $0() }
+        changed(level: isActive ? .warning : .normal)
+    }
+
+    func changed(level next: Level) {
+        let ended = self.level != .normal && next == .normal
+        self.level = next
+        if next != .normal {
+            for entry in releasers where next >= entry.threshold() {
+                if entry.release() { tookSomething = true }
+            }
+            for entry in pressureActions where next >= entry.threshold() {
+                entry.action()
+            }
         }
         guard ended, tookSomething else { return }
         tookSomething = false
@@ -91,30 +142,38 @@ final class DictationMemoryPressure {
     }
 }
 
-/// When dictation loads its model ahead of use: an opt-in warm load, or a load at launch
-/// that lets go at once. Neither pins the model, so idle and pressure release still apply.
+/// When dictation loads its model ahead of use: kept resident in Always Ready,
+/// or compiled once at launch in Balanced and Lightweight.
 enum DictationPrewarmPolicy {
     static let defaultsKey = "dictationPrewarm"
 
     struct Conditions: Equatable {
         var dictationEnabled: Bool
-        var prewarmEnabled: Bool
         var profile: DictationModelMemory
         var engine: LiveSpeechSelection
-        var underPressure: Bool
+        var pressureLevel: DictationMemoryPressure.Level
         var lowPowerMode: Bool
         var temporaryStore: Bool
+
+        var underPressure: Bool { pressureLevel != .normal }
     }
 
     static func shouldWarm(_ conditions: Conditions) -> Bool {
-        conditions.prewarmEnabled && conditions.profile == .balanced && shouldCompile(conditions)
+        conditions.profile == .alwaysReady && shouldCompile(conditions)
+    }
+
+    /// Keeps the lightweight voice detector warm alongside Always Ready, including on Apple Speech.
+    static func shouldWarmDetector(_ conditions: Conditions) -> Bool {
+        conditions.dictationEnabled && conditions.profile == .alwaysReady
+            && conditions.pressureLevel == .normal && !conditions.lowPowerMode
+            && !conditions.temporaryStore
     }
 
     /// Core ML keeps its compiled model per macOS build, so the first load after a macOS
     /// update takes seconds. Loading once at launch moves that wait off the first dictation.
     static func shouldCompile(_ conditions: Conditions) -> Bool {
         conditions.dictationEnabled && [.parakeet, .parakeetUltra].contains(conditions.engine)
-            && !conditions.underPressure && !conditions.lowPowerMode
+            && conditions.pressureLevel == .normal && !conditions.lowPowerMode
             && !conditions.temporaryStore
     }
 }

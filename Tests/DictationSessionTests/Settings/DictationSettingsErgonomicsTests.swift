@@ -124,14 +124,7 @@ struct DictationSettingsErgonomicsTests {
         let (feature, defaults, suite) = try makeFeature()
         defer { suite.remove() }
 
-        let expectedDefault: DictationModelMemoryChoice =
-            DictationModelMemory.defaultProfile() == .lightweight ? .lightweight : .balanced
-        #expect(feature.modelMemoryChoice.wrappedValue == expectedDefault)
-
-        feature.modelMemoryChoice.wrappedValue = .prewarmed
-        #expect(feature.modelMemoryChoice.wrappedValue == .prewarmed)
-        #expect(DictationModelMemory.current(in: defaults) == .balanced)
-        #expect(defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey))
+        #expect(feature.modelMemoryChoice.wrappedValue == .alwaysReady)
 
         feature.modelMemoryChoice.wrappedValue = .lightweight
         #expect(feature.modelMemoryChoice.wrappedValue == .lightweight)
@@ -142,6 +135,11 @@ struct DictationSettingsErgonomicsTests {
         #expect(feature.modelMemoryChoice.wrappedValue == .balanced)
         #expect(DictationModelMemory.current(in: defaults) == .balanced)
         #expect(!defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey))
+
+        feature.modelMemoryChoice.wrappedValue = .alwaysReady
+        #expect(feature.modelMemoryChoice.wrappedValue == .alwaysReady)
+        #expect(DictationModelMemory.current(in: defaults) == .alwaysReady)
+        #expect(defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey))
     }
 
     @Test
@@ -159,7 +157,7 @@ struct DictationSettingsErgonomicsTests {
         let sixteenGB: UInt64 = 16 * 1_024 * 1_024 * 1_024
         let first = PortavozPreferenceImport(portavoz: portavoz, current: defaults, physicalMemory: sixteenGB)
         #expect(first.values[DictationController.languageKey] as? String == DictationFeature.preferredConcreteLanguage())
-        #expect(first.values[DictationPrewarmPolicy.defaultsKey] == nil, "lightweight clears prewarm to default false")
+        #expect(first.values[DictationPrewarmPolicy.defaultsKey] as? Bool == false)
         #expect(first.changes.filter { $0.name == L10n.text("Keep Model in Memory") }.count == 1)
 
         for (key, value) in first.values { defaults.set(value, forKey: key) }
@@ -168,40 +166,35 @@ struct DictationSettingsErgonomicsTests {
     }
 
     @Test
-    func portavozImportUsesEightGigabyteLightweightFallbackAccurately() throws {
+    func portavozImportMapsMemoryProfilesCoherentlyWithAlwaysReadyDefault() throws {
         let suite = ScratchDefaults("DictationSettingsErgonomicsTests.import8gb")
         defer { suite.remove() }
         let defaults = suite.defaults
         let eightGB: UInt64 = 8 * 1_024 * 1_024 * 1_024
 
-        // Already running Lightweight on 8 GB: importing lightweight is a no-op.
-        let same = PortavozPreferenceImport(
-            portavoz: [DictationModelMemory.key: DictationModelMemory.lightweight.rawValue],
-            current: defaults, physicalMemory: eightGB)
-        #expect(same.changes.isEmpty)
-
-        // Importing Balanced + Prewarm on 8 GB writes both keys so At Launch sticks.
-        let launch = PortavozPreferenceImport(
+        // Default is Always Ready: importing Balanced + Prewarm or legacy Prewarm is a no-op.
+        let sameAlwaysReady = PortavozPreferenceImport(
             portavoz: [
                 DictationModelMemory.key: DictationModelMemory.balanced.rawValue,
                 DictationPrewarmPolicy.defaultsKey: true
             ],
             current: defaults, physicalMemory: eightGB)
-        #expect(launch.values[DictationModelMemory.key] as? String == DictationModelMemory.balanced.rawValue)
-        #expect(launch.values[DictationPrewarmPolicy.defaultsKey] as? Bool == true)
+        #expect(sameAlwaysReady.changes.isEmpty)
 
-        // A pre-1.4 Prewarm opt-in has no profile key and must keep Prewarm on 8 GB.
-        let legacy = PortavozPreferenceImport(
-            portavoz: [DictationPrewarmPolicy.defaultsKey: true],
-            current: defaults, physicalMemory: eightGB)
-        #expect(legacy.values[DictationPrewarmPolicy.defaultsKey] as? Bool == true)
-
-        // A local pre-1.4 Prewarm opt-in runs Balanced, so importing Lightweight is a change.
-        defaults.set(true, forKey: DictationPrewarmPolicy.defaultsKey)
+        // Importing Lightweight from Always Ready writes lightweight + prewarm = false.
         let toLightweight = PortavozPreferenceImport(
             portavoz: [DictationModelMemory.key: DictationModelMemory.lightweight.rawValue],
             current: defaults, physicalMemory: eightGB)
         #expect(toLightweight.values[DictationModelMemory.key] as? String == DictationModelMemory.lightweight.rawValue)
+
+        // From an explicit Lightweight install, importing legacy Prewarm restores Always Ready.
+        defaults.set(DictationModelMemory.lightweight.rawValue, forKey: DictationModelMemory.key)
+        defaults.set(false, forKey: DictationPrewarmPolicy.defaultsKey)
+        let legacy = PortavozPreferenceImport(
+            portavoz: [DictationPrewarmPolicy.defaultsKey: true],
+            current: defaults, physicalMemory: eightGB)
+        #expect(legacy.values[DictationModelMemory.key] as? String == DictationModelMemory.alwaysReady.rawValue)
+        #expect(legacy.values[DictationPrewarmPolicy.defaultsKey] as? Bool == true)
     }
 
     @Test

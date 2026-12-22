@@ -1,4 +1,5 @@
 import AVFoundation
+@preconcurrency import CoreML
 import FluidAudio
 import Foundation
 import LocalModelStore
@@ -37,10 +38,68 @@ public final class ParakeetEngine: TranscriptionEngine, Sendable {
         guard !FileManager.default.fileExists(atPath: optionalHead.path) else {
             throw VerifiedLoadFailure.unexpectedOptionalModel
         }
-        let models = try AsrModels.loadLocal(
-            from: directory, version: checkpoint == .ultra ? .ultra : .v3, encoderPrecision: .int8)
+        let models = try await loadVerifiedModels(from: directory, checkpoint: checkpoint)
         try Task.checkCancellation()
         return ParakeetEngine(models: models, checkpoint: checkpoint)
+    }
+
+    /// Loads all four verified `.mlmodelc` components concurrently via async Core ML APIs
+    /// so cold loads avoid serial component waits and never block Swift cooperative threads.
+    private static func loadVerifiedModels(
+        from directory: URL, checkpoint: ParakeetCheckpoint
+    ) async throws -> AsrModels {
+        let version: AsrModelVersion = checkpoint == .ultra ? .ultra : .v3
+        let config = AsrModels.defaultConfiguration()
+        let vocabularyURL = directory.appendingPathComponent(ModelNames.ASR.vocabularyFile)
+        let vocabulary = try parseVerifiedVocabulary(at: vocabularyURL, blankId: version.blankId)
+
+        let encoderUnits = config.computeUnits
+        let allowLowPrecision = config.allowLowPrecisionAccumulationOnGPU
+        @Sendable func loadComponent(_ name: String, units: MLComputeUnits) async throws -> MLModel {
+            let url = directory.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw AsrModelsError.modelNotFound(name, url)
+            }
+            let modelConfig = MLModelConfiguration()
+            modelConfig.computeUnits = units
+            modelConfig.allowLowPrecisionAccumulationOnGPU = allowLowPrecision
+            return try await MLModel.load(contentsOf: url, configuration: modelConfig)
+        }
+
+        async let encoder = loadComponent(ModelNames.ASR.encoderFile, units: encoderUnits)
+        async let preprocessor = loadComponent(ModelNames.ASR.preprocessorFile, units: .cpuOnly)
+        async let decoder = loadComponent(ModelNames.ASR.decoderFile, units: encoderUnits)
+        async let joint = loadComponent(ModelNames.ASR.jointV3File, units: encoderUnits)
+
+        return try await AsrModels(
+            encoder: encoder,
+            preprocessor: preprocessor,
+            decoder: decoder,
+            joint: joint,
+            ctcHead: nil,
+            configuration: config,
+            vocabulary: vocabulary,
+            version: version)
+    }
+
+    private static func parseVerifiedVocabulary(at url: URL, blankId: Int) throws -> [Int: String] {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw AsrModelsError.modelNotFound(url.lastPathComponent, url)
+        }
+        let data = try Data(contentsOf: url)
+        let json = try JSONSerialization.jsonObject(with: data)
+        var vocabulary: [Int: String] = [:]
+        if let dict = json as? [String: String] {
+            for (key, value) in dict {
+                if let tokenID = Int(key) { vocabulary[tokenID] = value }
+            }
+        } else if let array = json as? [String] {
+            for (index, token) in array.enumerated() { vocabulary[index] = token }
+        }
+        guard (0..<blankId).allSatisfy({ vocabulary[$0] != nil }) else {
+            throw AsrModelsError.loadingFailed("Local vocabulary must contain every token before the blank ID")
+        }
+        return vocabulary
     }
 
     enum VerifiedLoadFailure: Error {

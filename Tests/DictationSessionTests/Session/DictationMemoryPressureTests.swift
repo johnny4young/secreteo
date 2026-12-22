@@ -127,6 +127,29 @@ final class DictationMemoryPressureTests: XCTestCase {
         XCTAssertTrue(cachedAfter)
     }
 
+    func testCriticalThresholdIgnoresWarningAndRestoresAfterCriticalEnds() {
+        let pressure = DictationMemoryPressure()
+        let ends = EndLog()
+        var released = 0
+        pressure.releases(at: { .critical }) {
+            released += 1
+            return true
+        }
+        pressure.whenItEnds { ends.record(stillActive: pressure.isActive) }
+
+        pressure.changed(level: .warning)
+        XCTAssertEqual(released, 0, "Warning must not trigger a critical-only releaser")
+        pressure.changed(level: .normal)
+        XCTAssertTrue(ends.reports.isEmpty)
+
+        pressure.changed(level: .critical)
+        XCTAssertEqual(released, 1)
+        pressure.changed(level: .warning)
+        XCTAssertTrue(ends.reports.isEmpty, "Restoration waits until pressure returns to normal")
+        pressure.changed(level: .normal)
+        XCTAssertEqual(ends.reports, [false])
+    }
+
     func testSpeechDetectorReleaseRunsExactlyOnceOnFinishOrDeinit() {
         let count = Mutex(0)
         var token: SpeechDetectorRelease? = SpeechDetectorRelease { count.withLock { $0 += 1 } }

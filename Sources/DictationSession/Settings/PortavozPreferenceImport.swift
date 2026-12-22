@@ -144,13 +144,20 @@ struct PortavozPreferenceImport {
             }
         }
         let sourcePrewarms = source[DictationPrewarmPolicy.defaultsKey] as? Bool == true
-        let currentMemory = DictationModelMemory.current(in: defaults, physicalMemory: physicalMemory)
-        if sourcePrewarms, source[DictationModelMemory.key] == nil, currentMemory == .lightweight {
-            source[DictationModelMemory.key] = DictationModelMemory.balanced.rawValue
+        let currentMemory = DictationModelMemory.current(in: defaults)
+        let savedProfile = (source[DictationModelMemory.key] as? String).flatMap(DictationModelMemory.init)
+        let effectiveMemory: DictationModelMemory
+        if let savedProfile {
+            effectiveMemory = savedProfile == .balanced && sourcePrewarms ? .alwaysReady : savedProfile
+        } else {
+            effectiveMemory = sourcePrewarms ? .alwaysReady : currentMemory
         }
-        let effectiveMemory = (source[DictationModelMemory.key] as? String).flatMap(DictationModelMemory.init)
-            ?? (sourcePrewarms ? .balanced : currentMemory)
-        if effectiveMemory == .lightweight, source[DictationPrewarmPolicy.defaultsKey] != nil {
+        if effectiveMemory == .alwaysReady, source[DictationModelMemory.key] != nil || sourcePrewarms {
+            source[DictationModelMemory.key] = DictationModelMemory.alwaysReady.rawValue
+            source[DictationPrewarmPolicy.defaultsKey] = true
+        } else if effectiveMemory == .lightweight, source[DictationPrewarmPolicy.defaultsKey] != nil {
+            source[DictationPrewarmPolicy.defaultsKey] = false
+        } else if effectiveMemory == .balanced, source[DictationModelMemory.key] != nil {
             source[DictationPrewarmPolicy.defaultsKey] = false
         }
         return source
@@ -180,9 +187,11 @@ struct PortavozPreferenceImport {
             flag(DictationCorrections.defaultsKey, L10n.text("Correct the Last Dictation by Voice")),
             flag(DictationCaretCase.defaultsKey, L10n.text("Match Capitalization to the Cursor")),
             choice(DictationModelMemory.key, L10n.text("Keep Model in Memory"),
-                   [DictationModelMemory.balanced.rawValue, DictationModelMemory.lightweight.rawValue],
-                   DictationModelMemory.current(in: defaults, physicalMemory: physicalMemory).rawValue),
-            flag(DictationPrewarmPolicy.defaultsKey, L10n.text("Keep Model in Memory")),
+                   [DictationModelMemory.lightweight.rawValue, DictationModelMemory.balanced.rawValue,
+                    DictationModelMemory.alwaysReady.rawValue],
+                   DictationModelMemory.current(in: defaults).rawValue),
+            flag(DictationPrewarmPolicy.defaultsKey, L10n.text("Keep Model in Memory"),
+                 DictationModelMemory.current(in: defaults) == .alwaysReady),
             // Copied without downloading or loading anything: Ultra still needs its own Download.
             choice(LiveSpeechSelection.dictationKey, L10n.text("Speech Engine"),
                    LiveSpeechSelection.selectable().map(\.rawValue),
