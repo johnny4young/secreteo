@@ -9,9 +9,9 @@ final class WarmModel<Model: Sendable> {
     private let sleep: @Sendable (Duration) async throws -> Void
     private var model: Model?
     private var loading: Task<Model, Error>?
-    /// Ends when every load started so far has, including those `release()` forgot.
-    private var runningLoads: Task<Void, Never>?
-    /// A prewarm refused beside a user, asked again once nobody has the model.
+    /// Loads still in memory, including any that `release()` let go of.
+    private var runningLoads = 0
+    /// A prewarm refused while busy, asked again once it would not make a second copy.
     private var refusedPrewarm: (@MainActor () -> Void)?
     private var idleRelease: Task<Void, Never>?
     /// Each `acquire` not yet matched by `releaseWhenIdle`. A model in use has no idle clock.
@@ -22,7 +22,8 @@ final class WarmModel<Model: Sendable> {
     private var acquisitions = 0
 
     var isHoldingModel: Bool { model != nil }
-    var isLoading: Bool { loading != nil }
+    /// No user, and no load running that a new one could not share.
+    private var isFree: Bool { users == 0 && runningLoads == (loading == nil ? 0 : 1) }
     /// The wait the next idle period would get, or nil when the model stays resident.
     var currentIdleLimit: Duration? { idleLimit() }
 
@@ -58,34 +59,39 @@ final class WarmModel<Model: Sendable> {
         try Task.checkCancellation()
         if let loading { return try await loading.valueUnlessCancelled() }
         let started = generation
-        // A load its callers abandoned still fills memory, so the next one waits instead of doubling it.
-        let abandoned = users == 1 ? runningLoads : nil
+        runningLoads += 1
         let task = Task { [load] in
-            defer { if generation == started { loading = nil } }
-            await abandoned?.value
-            try Task.checkCancellation()
-            let loaded = try await load()
-            // The right to hold it can end during a load, and nothing later would release it.
-            if mayKeep(), generation == started {
-                model = loaded
-                scheduleIdleRelease()
+            defer {
+                runningLoads -= 1
+                if generation == started { loading = nil }
+                retryRefusedPrewarm()
             }
-            return loaded
+            do {
+                let loaded = try await load()
+                // The right to hold it can end during a load, and nothing later would release it.
+                if mayKeep(), generation == started {
+                    model = loaded
+                    scheduleIdleRelease()
+                }
+                return loaded
+            } catch {
+                // The same load would fail again; one asked for after a release may not.
+                if generation == started, !(error is CancellationError) { refusedPrewarm = nil }
+                throw error
+            }
         }
         loading = task
-        // Its own task, so waiting for an older load never keeps this model alive.
-        let ended = Task { _ = try? await task.value }
-        runningLoads = Task { [runningLoads] in
-            await runningLoads?.value
-            await ended.value
-        }
         return try await task.valueUnlessCancelled()
     }
 
     func releaseWhenIdle() {
         users = max(0, users - 1)
         scheduleIdleRelease()
-        guard users == 0, let retry = refusedPrewarm else { return }
+        retryRefusedPrewarm()
+    }
+
+    private func retryRefusedPrewarm() {
+        guard isFree, let retry = refusedPrewarm else { return }
         refusedPrewarm = nil
         if model == nil { retry() }
     }
@@ -114,19 +120,17 @@ final class WarmModel<Model: Sendable> {
         idleRelease?.cancel()
         idleRelease = nil
         model = nil
-        // Nobody waits for it, so a load still queued behind another never starts.
-        if users == 0 { loading?.cancel() }
         loading = nil
         generation += 1
         return held
     }
 
-    /// Loads ahead of the next use and starts its idle clock when configured. Nil beside a session in use,
-    /// which may hold a model `release()` let go: a load would make a second copy. `retry` then runs
-    /// when the last user leaves no model behind.
+    /// Loads ahead of the next use and starts its idle clock when configured. Nil beside a session or a load
+    /// that `release()` let go of: this one would make a second copy. `retry` then runs once both are gone,
+    /// unless a model is held. Only a prewarm holds back; a session always loads at once.
     @discardableResult
     func prewarm(retry: (@MainActor () -> Void)? = nil) -> Task<Void, Never>? {
-        guard users == 0 else {
+        guard isFree else {
             refusedPrewarm = retry
             return nil
         }
@@ -142,7 +146,7 @@ final class WarmModel<Model: Sendable> {
     /// The task says whether the load finished.
     @discardableResult
     func compileAhead() -> Task<Bool, Never>? {
-        guard users == 0, model == nil, loading == nil else { return nil }
+        guard isFree, model == nil, loading == nil else { return nil }
         let before = acquisitions
         return Task {
             guard mayKeep(), (try? await acquire()) != nil else { return false }

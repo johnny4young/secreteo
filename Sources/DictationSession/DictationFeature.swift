@@ -735,13 +735,20 @@ extension DictationFeature {
 
     /// Loads only an installed, verified model, because `warmEngine` never downloads.
     func prewarmIfConfigured() {
+        prewarmSpeechDetector()
+        prewarmSpeechEngine()
+    }
+
+    private func prewarmSpeechDetector() {
+        guard DictationPrewarmPolicy.shouldWarmDetector(prewarmConditions) else { return }
+        warmSpeechDetector.prewarm { [weak self] in self?.prewarmSpeechDetector() }
+    }
+
+    private func prewarmSpeechEngine() {
         let conditions = prewarmConditions
         let engine = conditions.engine
-        let retry: @MainActor () -> Void = { [weak self] in self?.prewarmIfConfigured() }
-        if DictationPrewarmPolicy.shouldWarmDetector(conditions) {
-            warmSpeechDetector.prewarm(retry: retry)
-        }
         if DictationPrewarmPolicy.shouldWarm(conditions) {
+            let retry: @MainActor () -> Void = { [weak self] in self?.prewarmSpeechEngine() }
             guard let prewarm = warmEngine.prewarm(retry: retry) else { return }
             Task {
                 await prewarm.value
@@ -753,7 +760,7 @@ extension DictationFeature {
                 guard await compile.value else { return }
                 compiledEngines.insert(engine)
                 // A prewarm asked for during the load found the model busy.
-                prewarmIfConfigured()
+                prewarmSpeechEngine()
             }
         }
     }

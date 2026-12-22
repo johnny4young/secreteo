@@ -344,44 +344,44 @@ final class DictationModelResidencyTests: XCTestCase {
         warm.releaseWhenIdle()
     }
 
-    func testAForgottenLoadNeverRunsBesideTheNextOne() async throws {
-        let gate = PreparationGate()
-        let loads = LoadCount()
-        let census = ModelCensus()
-        let warm = WarmModel<SyntheticModel>(
-            idleLimit: { nil },
-            mayKeep: { true },
-            load: {
-                if await loads.begin() == 1 { await gate.wait() }
-                await loads.end()
-                return SyntheticModel(census: census)
-            })
+    func testAPrewarmWaitsForAnAbandonedLoadAndASessionDoesNot() async throws {
+        for sessionArrives in [false, true] {
+            let gate = PreparationGate()
+            let loads = LoadCount()
+            let census = ModelCensus()
+            let warm = WarmModel<SyntheticModel>(
+                idleLimit: { nil },
+                mayKeep: { true },
+                load: {
+                    if await loads.begin() == 1 { await gate.wait() }
+                    await loads.end()
+                    return SyntheticModel(census: census)
+                })
+            let abandoned = Task { try await warm.acquire() }
+            let started = await TestPolling.until { gate.started }
+            XCTAssertTrue(started)
+            abandoned.cancel()
+            _ = await abandoned.result
+            warm.release()
 
-        let forgotten = Task { try await warm.acquire() }
-        let started = await TestPolling.until { gate.started }
-        XCTAssertTrue(started)
-        forgotten.cancel()
-        _ = await forgotten.result
-        warm.release()
+            XCTAssertNil(warm.prewarm { warm.prewarm() }, "Two copies must not load for a prewarm")
+            if sessionArrives {
+                let session = Task { try await warm.acquire() }
+                let loaded = await TestPolling.until { warm.isHoldingModel }
+                XCTAssertTrue(loaded, "A session must not wait for a load that may never end")
+                session.cancel()
+                _ = await session.result
+                warm.releaseWhenIdle()
+            }
+            gate.release()
 
-        let queued = Task { try await warm.acquire() }
-        let isQueued = await TestPolling.until { warm.isLoading }
-        XCTAssertTrue(isQueued)
-        queued.cancel()
-        _ = await queued.result
-        warm.release()
-
-        let prewarm = try XCTUnwrap(warm.prewarm())
-        let joined = await TestPolling.until { warm.isLoading }
-        XCTAssertTrue(joined)
-        for _ in 0..<20 { await Task.yield() }
-        gate.release()
-        await prewarm.value
-
-        XCTAssertTrue(warm.isHoldingModel)
-        XCTAssertEqual(loads.peak, 1, "Two copies must never load at once")
-        XCTAssertEqual(loads.total, 2, "A queued load nobody waits for never starts")
-        XCTAssertEqual(census.resident, 1)
+            let ended = await TestPolling.until { warm.isHoldingModel && loads.running == 0 }
+            XCTAssertTrue(ended)
+            XCTAssertEqual(loads.peak, sessionArrives ? 2 : 1)
+            XCTAssertEqual(loads.total, 2)
+            let settled = await TestPolling.until { census.resident == 1 }
+            XCTAssertTrue(settled)
+        }
     }
 
     func testAPrewarmRefusedDuringASessionRunsWhenItEnds() async throws {
@@ -423,16 +423,31 @@ final class DictationModelResidencyTests: XCTestCase {
         XCTAssertEqual(census.loads, 2)
     }
 
-    func testAFailedPrewarmIsNotRetriedByItself() async throws {
-        let rig = makeRig(profile: .alwaysReady, loadFails: true)
-        var retries = 0
-        await rig.warm.prewarm { retries += 1 }?.value
-        XCTAssertEqual(retries, 0)
+    func testARefusedPrewarmIsRetriedAfterAFailureOnlyIfTheLoadWasReleased() async throws {
+        for released in [false, true] {
+            let gate = PreparationGate()
+            let warm = WarmModel<SyntheticModel>(
+                idleLimit: { nil },
+                mayKeep: { true },
+                load: {
+                    await gate.wait()
+                    throw CocoaError(.fileNoSuchFile)
+                })
+            var retries = 0
+            let first = try XCTUnwrap(warm.prewarm())
+            let started = await TestPolling.until { gate.started }
+            XCTAssertTrue(started)
+            if released { warm.release() }
+            XCTAssertNil(warm.prewarm { retries += 1 })
+            gate.release()
+            await first.value
+            XCTAssertEqual(retries, released ? 1 : 0)
+        }
     }
 
     @MainActor
     private final class LoadCount {
-        private var running = 0
+        private(set) var running = 0
         private(set) var peak = 0
         private(set) var total = 0
 
