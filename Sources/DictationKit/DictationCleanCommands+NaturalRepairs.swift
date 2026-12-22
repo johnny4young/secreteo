@@ -18,7 +18,7 @@ extension DictationCleanCommands {
     }()
 
     /// Cues that collide with ordinary prose ("el jefe no espera el reporte", "no wait at the counter")
-    /// require either a comma before/inside the cue or a prepositional anchor rather than a bare article.
+    /// require a pause delimiter before or inside the cue for both prepositional and article anchors.
     private static let proseAmbiguousCues: Set<String> = ["no espera", "no wait"]
 
     private static let repairPrepositions: Set<String> = [
@@ -43,6 +43,9 @@ extension DictationCleanCommands {
     /// and the cue is ordinary multi-clause prose rather than a discarded noun phrase.
     private static let repairSpanBreakers: Set<String> = [
         "and", "or", "but", "was", "is", "were", "are", "has", "have", "had", "there", "with", "without",
+        "there's", "here's", "it's", "that's", "he's", "she's",
+        "isn't", "aren't", "wasn't", "weren't", "hasn't", "haven't", "hadn't",
+        "don't", "doesn't", "didn't", "won't", "can't",
         "sin", "y", "e", "o", "u", "pero", "que", "quien", "nadie", "alguien",
         "hay", "hab\u{ED}a", "hubo", "nunca", "jam\u{E1}s", "tampoco"
     ]
@@ -229,7 +232,14 @@ extension DictationCleanCommands {
             if text[prev] == " " || text[prev] == "\t" {
                 cursor = prev
             } else {
-                return text[prev] == ","
+                let ch = text[prev]
+                if ch == "," || ch == ";" || ch == "\u{2014}" || ch == "\u{2013}" {
+                    return true
+                }
+                if ch == "-" {
+                    return prev == text.startIndex || text[text.index(before: prev)].isWhitespace
+                }
+                return false
             }
         }
         return false
@@ -272,13 +282,13 @@ extension DictationCleanCommands {
             return RepairEdit(range: replaceRange, replacement: "")
         }
 
+        if proseAmbiguousCues.contains(cueKey), !hasDelimiterBeforeOrInsideCue(cueRange, in: text) {
+            return nil
+        }
         let maxWrongWords: Int
         if repairPrepositions.contains(firstWord) {
             maxWrongWords = 4
         } else if repairArticles.contains(firstWord) {
-            if proseAmbiguousCues.contains(cueKey), !hasDelimiterBeforeOrInsideCue(cueRange, in: text) {
-                return nil
-            }
             maxWrongWords = 2
         } else {
             return nil
@@ -310,7 +320,8 @@ extension DictationCleanCommands {
             let range = tokens[idx]
             guard predicate(text[range].lowercased()) else { continue }
             let wrongSpanHasBreaker = tokens[(idx + 1)..<tokens.count].contains {
-                repairSpanBreakers.contains(text[$0].lowercased())
+                let normalized = text[$0].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+                return repairSpanBreakers.contains(normalized)
             }
             if wrongSpanHasBreaker { continue }
             var afterSpaces = range.upperBound

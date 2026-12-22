@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🩹 **Clean mode keeps ordinary “no espera” and “no wait” sentences**: ambiguous parallel repair cues now require a pause mark (comma, semicolon, or dash) before or inside the cue even when a preposition repeats, and English contractions such as “there’s” stop unrelated clauses from being collapsed.
 - ⏸️ **Hold Space to mute hands-free dictation**: turn on **Hold Space to Mute** in Settings › Dictation › Triggers to pause microphone capture while thinking during a hands-free dictation without inserting spaces or triggering **Stop After a Pause**, while normal typing and quick taps keep their spaces.
 - 🌐 **Website rules in any browser**: Settings › Text › Application Profiles › Add Website… now discovers any installed HTTP/HTTPS browser, including beta, developer, and third-party builds outside the curated list.
 - ⚠️ **Warns when macOS Dictation shares your double-tap key**: Settings › Dictation › Triggers now warns when macOS Dictation's double-press shortcut uses the same key as **Double-Tap for Hands-Free Dictation**, with a link to Keyboard Settings.
