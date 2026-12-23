@@ -4,7 +4,9 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🧹 **Spoken layout phrases stay literal inside sentences**: Clean and Polish modes no longer turn phrases like “una nueva línea de crédito”, “un nuevo párrafo sobre los riesgos”, “each new line of code”, or trailing Spanish instructions like “Cuando termines, borra eso.” into unintended line breaks or deletions, while explicit break commands and chained self-corrections keep working.
+- 🧹 **Spoken layout phrases stay literal inside sentences**: Clean and Polish modes no longer break the line at “una nueva línea de crédito” or “each new line of code”, and a closing “Cuando termines, borra eso.” stays as said.
+- 🩹 **Clean mode keeps ordinary “no espera” and “no wait” sentences**: before a repeated preposition or article they now count as a self-correction only after a pause (a comma, or before a preposition also a semicolon, dash or ellipsis).
+- ⚡ **Speech model always ready**: **Keep Model in Memory** now defaults to **Always Ready**, which replaces **At Launch** and keeps the model loaded between dictations until memory runs critically low. If a load takes too long, your shortcut works again right away.
 - ⏸️ **Hold Space to mute hands-free dictation**: turn on **Hold Space to Mute** in Settings › Dictation › Triggers to pause microphone capture while thinking during a hands-free dictation without inserting spaces or triggering **Stop After a Pause**, while normal typing and quick taps keep their spaces.
 - 🌐 **Website rules in any browser**: Settings › Text › Application Profiles › Add Website… now discovers any installed HTTP/HTTPS browser, including beta, developer, and third-party builds outside the curated list.
 - ⚠️ **Warns when macOS Dictation shares your double-tap key**: Settings › Dictation › Triggers now warns when macOS Dictation's double-press shortcut uses the same key as **Double-Tap for Hands-Free Dictation**, with a link to Keyboard Settings.

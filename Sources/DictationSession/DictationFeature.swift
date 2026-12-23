@@ -48,6 +48,7 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored private var modelInstallParts: Set<DictationModels.Part> = []
     @ObservationIgnored private(set) var modelInstallGeneration = 0
     @ObservationIgnored private var memoryPressure: (any DispatchSourceMemoryPressure)?
+    @ObservationIgnored private var wakeObserver: (any NSObjectProtocol)?
     @ObservationIgnored let pressure = DictationMemoryPressure()
     /// Registers the fixed shortcuts, Paste Last and Rewrite; tests inject one.
     @ObservationIgnored var fixedShortcutRegistrar: DictationShortcut.Registrar?
@@ -199,6 +200,7 @@ public final class DictationFeature: AppServices {
             }
         }
         watchMemoryPressure()
+        watchSystemWake()
         prewarmIfConfigured()
     }
 
@@ -393,27 +395,6 @@ public final class DictationFeature: AppServices {
             warmSpeechDetector.release()
         }
         if previous != .owned, ownership.state == .owned { prewarmIfConfigured() }
-    }
-
-    var prewarmConditions: DictationPrewarmPolicy.Conditions {
-        DictationPrewarmPolicy.Conditions(
-            dictationEnabled: dictationAdmission.isEligible(),
-            prewarmEnabled: defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey),
-            profile: DictationModelMemory.current(in: defaults),
-            engine: LiveSpeechPurpose.dictation.selectedEngine(in: defaults),
-            underPressure: pressure.isActive,
-            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
-            temporaryStore: usesTemporaryMeetingStore)
-    }
-
-    func modelMemoryChanged() {
-        warmEngine.idleLimitChanged()
-        warmSpeechDetector.idleLimitChanged()
-        prewarmIfConfigured()
-    }
-
-    func memoryPressureChanged(isUnderPressure: Bool) {
-        pressure.changed(isActive: isUnderPressure)
     }
 
     func triggersChanged(promptIfNeeded: Bool = false) {
@@ -659,6 +640,31 @@ extension DictationFeature {
 }
 
 extension DictationFeature {
+    var prewarmConditions: DictationPrewarmPolicy.Conditions {
+        DictationPrewarmPolicy.Conditions(
+            dictationEnabled: dictationAdmission.isEligible(),
+            profile: DictationModelMemory.current(in: defaults),
+            engine: LiveSpeechPurpose.dictation.selectedEngine(in: defaults),
+            pressureLevel: pressure.level,
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            temporaryStore: usesTemporaryMeetingStore)
+    }
+
+    func modelMemoryChanged() {
+        warmEngine.idleLimitChanged()
+        warmSpeechDetector.idleLimitChanged()
+        prewarmIfConfigured()
+    }
+
+    func memoryPressureChanged(level: DictationMemoryPressure.Level) {
+        pressure.changed(level: level)
+    }
+
+    func systemDidWake() {
+        guard ownership.state == .owned else { return }
+        prewarmIfConfigured()
+    }
+
     static func makeWarmSpeechDetector(
         store: LocalModelStore, defaults: UserDefaults, pressure: DictationMemoryPressure,
         ownership: DictationOwnershipCoordinator
@@ -670,12 +676,19 @@ extension DictationFeature {
     }
 
     func wireMemoryPressure() {
-        pressure.releases(warmEngine)
-        pressure.evicts(warmSpeechDetector)
+        let evictionLevel: @MainActor () -> DictationMemoryPressure.Level = { [defaults] in
+            DictationModelMemory.current(in: defaults).evictionLevel
+        }
+        pressure.releases(warmEngine, at: evictionLevel)
+        pressure.evicts(warmSpeechDetector, at: evictionLevel)
         if let semantic = history.semantic {
             pressure.onPressure { Task { await semantic.invalidate() } }
         }
-        pressure.whenItEnds { [weak self] in self?.prewarmIfConfigured() }
+        // Always Ready also owes the prewarm it skipped under pressure, and the voice detector.
+        let staysResident: @MainActor () -> Bool = { [defaults] in
+            DictationModelMemory.current(in: defaults) == .alwaysReady
+        }
+        pressure.whenItEnds(always: staysResident) { [weak self] in self?.prewarmIfConfigured() }
     }
 
     fileprivate func watchMemoryPressure() {
@@ -683,10 +696,21 @@ extension DictationFeature {
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
         source.setEventHandler { [weak self, weak source] in
             guard let event = source?.data else { return }
-            MainActor.assumeIsolated { self?.memoryPressureChanged(isUnderPressure: event != .normal) }
+            let level: DictationMemoryPressure.Level = event.contains(.critical)
+                ? .critical : (event.contains(.warning) ? .warning : .normal)
+            MainActor.assumeIsolated { self?.memoryPressureChanged(level: level) }
         }
         source.activate()
         memoryPressure = source
+    }
+
+    fileprivate func watchSystemWake() {
+        guard wakeObserver == nil, !usesTemporaryMeetingStore else { return }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemDidWake() }
+        }
     }
 
     func acquireSpeechDetector(channel: AudioChannel) async throws -> AcquiredSpeechDetector {
@@ -711,10 +735,21 @@ extension DictationFeature {
 
     /// Loads only an installed, verified model, because `warmEngine` never downloads.
     func prewarmIfConfigured() {
+        prewarmSpeechDetector()
+        prewarmSpeechEngine()
+    }
+
+    private func prewarmSpeechDetector() {
+        guard DictationPrewarmPolicy.shouldWarmDetector(prewarmConditions) else { return }
+        warmSpeechDetector.prewarm { [weak self] in self?.prewarmSpeechDetector() }
+    }
+
+    private func prewarmSpeechEngine() {
         let conditions = prewarmConditions
         let engine = conditions.engine
         if DictationPrewarmPolicy.shouldWarm(conditions) {
-            guard let prewarm = warmEngine.prewarm() else { return }
+            let retry: @MainActor () -> Void = { [weak self] in self?.prewarmSpeechEngine() }
+            guard let prewarm = warmEngine.prewarm(retry: retry) else { return }
             Task {
                 await prewarm.value
                 if warmEngine.isHoldingModel { compiledEngines.insert(engine) }
@@ -725,7 +760,7 @@ extension DictationFeature {
                 guard await compile.value else { return }
                 compiledEngines.insert(engine)
                 // A prewarm asked for during the load found the model busy.
-                prewarmIfConfigured()
+                prewarmSpeechEngine()
             }
         }
     }

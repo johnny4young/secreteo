@@ -472,6 +472,38 @@ struct DictationBrowserDomainSessionTests {
     }
 
     @Test
+    func aMultilingualEngineLoadsWhileTheWebsitesLanguageIsPending() async throws {
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        harness.controller.browserDomainAwaitBudget = .seconds(60)
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(
+                bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .literal, language: .english)
+        ], in: harness.defaults, temporary: true)
+        let gate = PreparationGate()
+        var loads = 0
+        var deps = harness.dependencies
+        let acquire = deps.acquireRuntime
+        deps.acquireRuntime = {
+            loads += 1
+            return try await acquire()
+        }
+        deps.captureDestination = { [weak harness] in
+            Self.safari(harness, domain: Task {
+                await gate.wait()
+                return "github.com"
+            })
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { loads == 1 }
+        #expect(harness.controller.textPolicy.languageOverride == nil)
+        gate.release()
+        try await eventually { harness.controller.partialText == harness.text }
+        #expect(harness.controller.textPolicy.languageOverride == .english)
+    }
+
+    @Test
     func choosingOnlyATranslationTargetStillTakesTheWebsitesMode() async throws {
         let harness = DictationControllerHarness(text: "um check the build")
         defer { harness.controller.cancel() }

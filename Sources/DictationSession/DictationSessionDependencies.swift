@@ -185,11 +185,13 @@ struct DictationSessionDependencies {
                 guard let services else { throw CancellationError() }
                 return try await services.acquireLiveTranscriptionRuntime(for: .dictation)
             },
-            acquireRuntimeForLanguage: { [weak services] language in
-                guard let services else { throw CancellationError() }
-                return try await services.acquireLiveTranscriptionRuntime(
-                    for: .dictation, languageOverride: language)
-            },
+            acquireRuntimeForLanguage: LiveSpeechPurpose.dictation.selectedEngine(in: services.defaults) == .appleSpeech
+                ? { [weak services] language in
+                    guard let services else { throw CancellationError() }
+                    return try await services.acquireLiveTranscriptionRuntime(
+                        for: .dictation, languageOverride: language)
+                }
+                : nil,
             canInsert: { TextInserter.canInsert(promptIfNeeded: true) },
             captureDestination: { [defaults = services.defaults] in liveCaptureDestination(defaults: defaults) },
             copyText: { TextInserter.copy($0) },
