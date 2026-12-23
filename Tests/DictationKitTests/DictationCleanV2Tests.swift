@@ -266,6 +266,8 @@ struct DictationCleanV2Tests {
             // Contractions only stop the two cues that collide with prose.
             ("Meet at the place that's downtown, no sorry, at the office.", "Meet at the office."),
             ("In the room that's blue, no sorry, in the room that's red.", "In the room that's red."),
+            ("On the day it's due, no wait, on Friday.", "On Friday."),
+            ("In the room that's blue, no wait, in the red one.", "In the red one."),
             ("Deploy to staging, wait no, to production.", "Deploy to production."),
             ("Let's ship on Tuesday, actually wait, make it Wednesday.", "Let's ship on Wednesday."),
             ("Meet at three thirty, no sorry, make it four.", "Meet at four."),
@@ -341,7 +343,19 @@ struct DictationCleanV2Tests {
             ("On Tuesday um, no wait on Wednesday.", "On Wednesday."),
             ("En martes eh, no espera en miércoles.", "En miércoles."),
             ("On Tuesday um, uh, no wait on Wednesday.", "On Wednesday."),
-            ("Llegó el jefe eh, no espera el reporte.", "Llegó el jefe no espera el reporte.")
+            ("Llegó el jefe eh, no espera el reporte.", "Llegó el jefe no espera el reporte."),
+            // Without a repair the filler takes its comma with it, as usual.
+            ("El cliente eh, no espera a nadie.", "El cliente no espera a nadie."),
+            ("The store um, no wait at the counter.", "The store no wait at the counter."),
+            ("On Tuesday um, no wait, um, on Wednesday.", "On Wednesday."),
+            ("On Tuesday um, no wait uh on Wednesday.", "On Wednesday."),
+            ("On Tuesday um; no wait on Wednesday.", "On Wednesday."),
+            ("On Tuesday no um, wait on Wednesday.", "On Wednesday."),
+            ("On 5% um, no wait on 6%.", "On 6%."),
+            ("On the \"beta\" um, no wait on the stable.", "On the stable."),
+            // One correction's pause never carries over to another cue.
+            ("On Tuesday um, no wait on Wednesday, and on Friday no wait on Saturday.",
+             "On Wednesday, and on Friday no wait on Saturday.")
         ]
         for (input, expected) in cases {
             let actual = DictationTextRules.apply(

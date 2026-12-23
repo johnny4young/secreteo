@@ -23,7 +23,7 @@ Copied from an export (`git archive`) of one frozen commit of [`johnny4young/por
 | `Sources/DictationKit/DictationCorrectionCommand.swift` | `Sources/TranscriptionKit/DictationCorrectionCommand.swift` | Renames |
 | `Sources/DictationKit/DictationDictionaryTerms.swift` | `Sources/TranscriptionKit/DictationDictionaryTerms.swift` | Renames. Later: a comment names the separators the field really splits on |
 | `Sources/DictationKit/DictationPolishFidelity.swift` | `Sources/TranscriptionKit/DictationPolishFidelity.swift` | Renames |
-| `Sources/DictationKit/DictationTextRules.swift` | `Sources/TranscriptionKit/DictationTextRules.swift` | Renames. Later: spoken web addresses become their dotted form through `DictationSpokenDomains.swift`; fillers keep acronyms, hyphenated words and tag questions, and every trigger check shares one compiled expression; a filler's comma stays when a self-correction needs it as its pause |
+| `Sources/DictationKit/DictationTextRules.swift` | `Sources/TranscriptionKit/DictationTextRules.swift` | Renames. Later: spoken web addresses become their dotted form through `DictationSpokenDomains.swift`; fillers keep acronyms, hyphenated words and tag questions, and every trigger check shares one compiled expression; a self-correction still sees the pause a removed filler carried |
 | `Sources/SpeechCore/Identifiers.swift` | `Sources/PortavozCore/Identifiers.swift` | Seam: only the four identifiers used so far. Later: `PersonID`, unused, is gone |
 | `Tests/DictationKitTests/DictationDictionaryTermsTests.swift` | `Tests/PortavozKitTests/DictationDictionaryTermsTests.swift` | Renames |
 | `Tests/DictationKitTests/DictationPolishFidelityTests.swift` | `Tests/PortavozKitTests/DictationPolishFidelityTests.swift` | Renames |

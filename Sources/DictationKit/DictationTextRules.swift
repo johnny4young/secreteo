@@ -43,7 +43,7 @@ public enum DictationTextRules {
     ) -> String {
         var result = text
         if removeFillers {
-            result = strippingFillers(result, keepingRepairPause: spokenCommands)
+            result = strippingFillers(result)
         }
         let ordered = canonical(replacements)
         let triggers = ordered.map(\.trigger)
@@ -60,7 +60,8 @@ public enum DictationTextRules {
                 to: result, claimed: claimed, excludedRanges: correctionExcluded)
             let parallelExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingParallelRepairs(
-                to: result, claimed: claimed, excludedRanges: parallelExcluded)
+                to: result, claimed: claimed, excludedRanges: parallelExcluded,
+                heard: removeFillers ? droppingFillerWords(text) : nil)
             result = DictationSpokenDomains.applying(
                 to: result,
                 claimed: claimed,
@@ -118,27 +119,31 @@ public enum DictationTextRules {
             pattern: "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
     }
 
+    /// A standalone filler, lowercase or capitalized only, so "ER" stays; a hyphen or a
+    /// question keeps the word too ("uh-huh", "\u{BF}eh?").
+    private static let fillerPattern: String = {
+        let alternation = fillers.sorted { $0.count > $1.count }
+            .map { "[\($0.prefix(1).uppercased())\($0.prefix(1))]\($0.dropFirst())" }
+            .joined(separator: "|")
+        return "(?<![\\p{L}\\p{N}\u{BF}-])(?:\(alternation))(?![\\p{L}\\p{N}-]|[ \\t]*\\?)"
+    }()
+
     /// Removes standalone fillers plus one trailing comma/semicolon each
     /// ("um, hello" → "hello"), then repairs the seams: collapsed spaces
     /// and no space left hanging before closing punctuation ("hello um."
     /// → "hello.").
-    static func strippingFillers(_ text: String, keepingRepairPause: Bool = false) -> String {
-        // Lowercase or capitalized only, so "ER" stays; a hyphen or a question keeps
-        // the word too ("uh-huh", "\u{BF}eh?").
-        let alternation = fillers.sorted { $0.count > $1.count }
-            .map { "[\($0.prefix(1).uppercased())\($0.prefix(1))]\($0.dropFirst())" }
-            .joined(separator: "|")
-        let pattern =
-            "(?<![\\p{L}\\p{N}\u{BF}-])(?:\(alternation))(?![\\p{L}\\p{N}-]|[ \\t]*\\?)[,;]?\\s*"
-        var result = keepingRepairPause
-            ? DictationCleanCommands.keepingPauseBeforeAmbiguousRepair(in: text, filler: alternation)
-            : text
-        result = result.replacingOccurrences(
-            of: pattern, with: "", options: [.regularExpression])
+    static func strippingFillers(_ text: String) -> String {
+        var result = text.replacingOccurrences(
+            of: fillerPattern + "[,;]?\\s*", with: "", options: [.regularExpression])
         result = result.replacingOccurrences(
             of: "\\s+(?=[.,;:!?…])", with: "", options: [.regularExpression])
         return result.replacingOccurrences(
             of: "\\s{2,}", with: " ", options: [.regularExpression])
+    }
+
+    /// Removes only the filler words; their punctuation stays and still reads as a pause.
+    static func droppingFillerWords(_ text: String) -> String {
+        text.replacingOccurrences(of: fillerPattern, with: "", options: [.regularExpression])
     }
 
     /// One regex pass prevents replacements from cascading into later rules:

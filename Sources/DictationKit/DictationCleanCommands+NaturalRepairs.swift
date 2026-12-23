@@ -47,8 +47,8 @@ extension DictationCleanCommands {
         "hay", "hab\u{ED}a", "hubo", "nunca", "jam\u{E1}s", "tampoco"
     ]
 
-    /// Extra breakers for the prose-ambiguous cues only; the other cues still repair across them.
-    private static let contractionSpanBreakers: Set<String> = [
+    /// Right before a prose-ambiguous cue, one of these makes it a negation ("there's, no wait, ...").
+    private static let proseContractions: Set<String> = [
         "there's", "here's", "it's", "that's", "he's", "she's",
         "isn't", "aren't", "wasn't", "weren't", "hasn't", "haven't", "hadn't",
         "don't", "doesn't", "didn't", "won't", "can't"
@@ -110,7 +110,8 @@ extension DictationCleanCommands {
     public static func applyingParallelRepairs(
         to rawText: String,
         claimed: (String) -> Bool = { _ in false },
-        excludedRanges: [Range<String.Index>] = []
+        excludedRanges: [Range<String.Index>] = [],
+        heard: String? = nil
     ) -> String {
         let active = parallelRepairCues.filter { !claimed($0.canonical) }
         guard !active.isEmpty, !rawText.isEmpty else { return rawText }
@@ -140,8 +141,8 @@ extension DictationCleanCommands {
                   !".!?;:\u{2026}\n\r".contains(text[afterCue]),
                   !openingQuotes.contains(text[afterCue]),
                   let repair = locateParallelRepair(
-                      cueRange: cueRange, afterCue: afterCue, in: text,
-                      claimed: claimed, exclusions: exclusions)
+                      cue: (cueRange, afterCue), in: text, claimed: claimed, exclusions: exclusions,
+                      pausedAsHeard: hadPauseAsHeard(cueRange, in: text, heard: heard, cues: expression))
             else {
                 searchStart = cueRange.upperBound
                 continue
@@ -244,22 +245,32 @@ extension DictationCleanCommands {
         return text[last] == "-" && text.index(after: last) < cueRange.lowerBound
     }
 
-    /// Filler removal eats "um," whole; keeps that comma when a prepositional repair needs it as its pause.
-    static func keepingPauseBeforeAmbiguousRepair(in text: String, filler: String) -> String {
-        let cues = proseAmbiguousCues.map { $0.replacingOccurrences(of: " ", with: ",?[ \\t]+") }
-        let cue = "(?:\(cues.joined(separator: "|"))),?[ \\t]+(?:\(repairPrepositions.joined(separator: "|")))"
-        return text.replacingOccurrences(
-            of: "(?<=[\\p{L}\\p{N}])(?:[ \\t]+(?:\(filler))[,;]?)*[ \\t]+(?:\(filler)),"
-                + "(?=[ \\t]+(?i:\(cue))(?![\\p{L}\\p{N}]))",
-            with: ",", options: .regularExpression)
+    /// Filler removal can take a cue's pause with it, so this looks for that pause in the words as heard.
+    private static func hadPauseAsHeard(
+        _ cueRange: Range<String.Index>, in text: String, heard: String?, cues: NSRegularExpression
+    ) -> Bool {
+        guard let heard else { return false }
+        let words = words(around: cueRange, in: text)
+        return cues.matches(in: heard, range: NSRange(heard.startIndex..., in: heard)).contains {
+            guard let twin = Range($0.range, in: heard) else { return false }
+            return Self.words(around: twin, in: heard) == words && hasPauseBeforeOrInsideCue(twin, in: heard)
+        }
+    }
+
+    /// The cue with one word on each side, which identifies it across the two texts.
+    private static func words(around cueRange: Range<String.Index>, in text: String) -> [String] {
+        let tokens = wordTokens(in: text[..<cueRange.lowerBound]).suffix(1) + wordTokens(in: text[cueRange])
+            + wordTokens(in: text[cueRange.upperBound...]).prefix(1)
+        return tokens.map { text[$0].lowercased() }
     }
 
     /// How many discarded words the repeated anchor may reach across; nil when it cannot anchor a repair.
     private static func anchorReach(
-        _ anchor: String, after cueRange: Range<String.Index>, isAmbiguous: Bool, in text: String
+        _ anchor: String, after cueRange: Range<String.Index>, isAmbiguous: Bool, pausedAsHeard: Bool,
+        in text: String
     ) -> Int? {
         if repairPrepositions.contains(anchor) {
-            return !isAmbiguous || hasPauseBeforeOrInsideCue(cueRange, in: text) ? 4 : nil
+            return !isAmbiguous || pausedAsHeard || hasPauseBeforeOrInsideCue(cueRange, in: text) ? 4 : nil
         }
         guard repairArticles.contains(anchor) else { return nil }
         return !isAmbiguous || hasCommaBeforeOrInsideCue(cueRange, in: text) ? 2 : nil
@@ -270,9 +281,10 @@ extension DictationCleanCommands {
     }
 
     private static func locateParallelRepair(
-        cueRange: Range<String.Index>, afterCue: String.Index, in text: String,
-        claimed: (String) -> Bool, exclusions: [Range<String.Index>]
+        cue: (range: Range<String.Index>, end: String.Index), in text: String,
+        claimed: (String) -> Bool, exclusions: [Range<String.Index>], pausedAsHeard: Bool
     ) -> RepairEdit? {
+        let (cueRange, afterCue) = cue
         let cueStart = cueRange.lowerBound
         let clauseStart = startOfClauseOrColon(before: cueStart, in: text)
         let prefixTokens = wordTokens(in: text[clauseStart..<cueStart])
@@ -289,13 +301,15 @@ extension DictationCleanCommands {
         }
 
         let isAmbiguous = proseAmbiguousCues.contains(cueKey)
-        let breakers = isAmbiguous ? repairSpanBreakers.union(contractionSpanBreakers) : repairSpanBreakers
+        if isAmbiguous, let last = prefixTokens.last,
+           proseContractions.contains(text[last].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")) {
+            return nil
+        }
         // English "<prep> <wrong>, <cue>, make it <right>" keeps the earlier preposition.
         if firstWord == "make", postTokens.count >= 3,
            text[postTokens[1]].lowercased() == "it", !claimed("make it"),
            let match = lastMatchingAnchor(
-               in: prefixTokens, text: text, matching: { makeItPrepositions.contains($0) },
-               maxWrongWords: 2, breakers: breakers) {
+               in: prefixTokens, text: text, matching: { makeItPrepositions.contains($0) }, maxWrongWords: 2) {
             var afterIt = postTokens[1].upperBound
             while afterIt < postEnd, ", \t".contains(text[afterIt]) {
                 afterIt = text.index(after: afterIt)
@@ -305,11 +319,11 @@ extension DictationCleanCommands {
             return RepairEdit(range: replaceRange, replacement: "")
         }
 
-        guard let maxWrongWords = anchorReach(firstWord, after: cueRange, isAmbiguous: isAmbiguous, in: text)
+        guard let maxWrongWords = anchorReach(
+            firstWord, after: cueRange, isAmbiguous: isAmbiguous, pausedAsHeard: pausedAsHeard, in: text)
         else { return nil }
         guard let match = lastMatchingAnchor(
-            in: prefixTokens, text: text, matching: { $0 == firstWord },
-            maxWrongWords: maxWrongWords, breakers: breakers)
+            in: prefixTokens, text: text, matching: { $0 == firstWord }, maxWrongWords: maxWrongWords)
         else { return nil }
         let replaceRange = match.range.lowerBound..<firstPost.upperBound
         guard !exclusions.contains(where: { $0.overlaps(replaceRange) }) else { return nil }
@@ -327,7 +341,7 @@ extension DictationCleanCommands {
 
     private static func lastMatchingAnchor(
         in tokens: [Range<String.Index>], text: String,
-        matching predicate: (String) -> Bool, maxWrongWords: Int, breakers: Set<String>
+        matching predicate: (String) -> Bool, maxWrongWords: Int
     ) -> AnchorMatch? {
         guard tokens.count >= 2 else { return nil }
         let minIndex = max(0, tokens.count - 1 - maxWrongWords)
@@ -335,8 +349,7 @@ extension DictationCleanCommands {
             let range = tokens[idx]
             guard predicate(text[range].lowercased()) else { continue }
             let wrongSpanHasBreaker = tokens[(idx + 1)..<tokens.count].contains {
-                let normalized = text[$0].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-                return breakers.contains(normalized)
+                repairSpanBreakers.contains(text[$0].lowercased())
             }
             if wrongSpanHasBreaker { continue }
             var afterSpaces = range.upperBound
