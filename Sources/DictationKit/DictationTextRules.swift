@@ -64,10 +64,7 @@ public enum DictationTextRules {
         let claimed = claims(triggers)
         var keepsBreaks = false
         if spokenCommands {
-            result = result.precomposedStringWithCanonicalMapping
-            let commandExcluded = replacementRanges(for: ordered, in: result)
-            let commanded = applyingSpokenCommands(
-                to: result, except: triggers, excludedRanges: commandExcluded)
+            let commanded = applyingSpokenCommands(to: result, except: triggers)
             keepsBreaks = commanded != result
             let punctExcluded = replacementRanges(for: ordered, in: commanded)
             result = DictationCleanCommands.applyingSpokenPunctuation(
@@ -103,94 +100,51 @@ public enum DictationTextRules {
     /// The phrase becomes a line or paragraph break when not framed as prose.
     /// Recognizer commas and closing punctuation around a command are dropped;
     /// sentence punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").
-    static func applyingSpokenCommands(
-        to text: String,
-        except triggers: [String],
-        excludedRanges: [Range<String.Index>] = []
-    ) -> String {
+    static func applyingSpokenCommands(to text: String, except triggers: [String]) -> String {
         let claimed = claims(triggers)
+        let longestFirst = wholeWordExpression(for: triggers.sorted { $0.count > $1.count })
         // Decomposed accents (i + U+0301) must match the precomposed phrases.
         var result = text.precomposedStringWithCanonicalMapping
-        var exclusions = DictationCleanCommands.mapRanges(excludedRanges, from: text, to: result)
         for (phrases, replacement) in [(paragraphCommands, "\n\n"), (lineBreakCommands, "\n")] {
             let active = phrases.filter { !claimed($0) }.sorted { $0.count > $1.count }
             guard let expression = wholeWordExpression(for: active) else { continue }
+            // A longer user trigger keeps the command inside it; found anew after each pass's edits.
+            let userRanges = longestFirst?.matches(in: result, range: NSRange(result.startIndex..., in: result))
+                .compactMap { Range($0.range, in: result) } ?? []
             let matches = expression.matches(in: result, range: NSRange(result.startIndex..., in: result))
             for match in matches.reversed() {
-                guard let phraseRange = Range(match.range, in: result),
-                      !shouldKeepSpokenLayoutPhrase(phraseRange, in: result, exclusions: exclusions) else { continue }
-                let fullRange = layoutCommandSpan(for: phraseRange, in: result)
-                DictationCleanCommands.replace(fullRange, with: replacement, in: &result, shifting: &exclusions)
+                guard let phrase = Range(match.range, in: result),
+                      !userRanges.contains(where: { $0.overlaps(phrase) }),
+                      !readsAsProse(phrase, in: result) else { continue }
+                result.replaceSubrange(layoutCommandSpan(for: phrase, in: result), with: replacement)
             }
         }
         return result
     }
 
-    private static func shouldKeepSpokenLayoutPhrase(
-        _ phraseRange: Range<String.Index>,
-        in text: String,
-        exclusions: [Range<String.Index>]
-    ) -> Bool {
-        if exclusions.contains(where: { $0.overlaps(phraseRange) }) { return true }
-        if phraseRange.lowerBound > text.startIndex,
-           DictationCleanCommands.openingQuotes.contains(text[text.index(before: phraseRange.lowerBound)]) {
+    private static func readsAsProse(_ phrase: Range<String.Index>, in text: String) -> Bool {
+        if phrase.lowerBound > text.startIndex,
+           DictationCleanCommands.openingQuotes.contains(text[text.index(before: phrase.lowerBound)]) {
             return true
         }
-        if let before = DictationCleanCommands.previousWord(before: phraseRange.lowerBound, in: text),
+        if let before = DictationCleanCommands.previousWord(before: phrase.lowerBound, in: text),
            layoutCommandDeterminers.contains(before) {
             return true
         }
-        if let after = nextWord(after: phraseRange.upperBound, in: text),
-           layoutCommandFollowers.contains(after) {
-            return true
-        }
-        return false
+        let next = text[phrase.upperBound...].drop { $0 == " " || $0 == "\t" }.prefix(while: \.isLetter)
+        return layoutCommandFollowers.contains(next.lowercased())
     }
 
-    private static func nextWord(after index: String.Index, in text: String) -> String? {
-        var cursor = index
-        while cursor < text.endIndex, text[cursor] == " " || text[cursor] == "\t" {
-            cursor = text.index(after: cursor)
-        }
-        let start = cursor
-        while cursor < text.endIndex {
-            let char = text[cursor]
-            if char.isLetter || char.isNumber || char == "'" || char == "\u{2019}" {
-                cursor = text.index(after: cursor)
-            } else {
-                break
-            }
-        }
-        guard start < cursor else { return nil }
-        return text[start..<cursor].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-    }
-
+    /// The phrase plus the spaces and recognizer punctuation that belong to the command.
     private static func layoutCommandSpan(
-        for phraseRange: Range<String.Index>, in text: String
+        for phrase: Range<String.Index>, in text: String
     ) -> Range<String.Index> {
-        var start = phraseRange.lowerBound
-        while start > text.startIndex {
-            let prev = text.index(before: start)
-            if text[prev] == " " || text[prev] == "\t" { start = prev } else { break }
-        }
-        if start > text.startIndex {
-            let prev = text.index(before: start)
-            if text[prev] == "," || text[prev] == ";" {
-                start = prev
-                while start > text.startIndex {
-                    let beforePunct = text.index(before: start)
-                    if text[beforePunct] == " " || text[beforePunct] == "\t" { start = beforePunct } else { break }
-                }
-            }
-        }
-        var end = phraseRange.upperBound
-        while end < text.endIndex, ".,;:!?".contains(text[end]) {
-            end = text.index(after: end)
-        }
-        while end < text.endIndex, text[end] == " " || text[end] == "\t" {
-            end = text.index(after: end)
-        }
-        return start..<end
+        let leading = text[..<phrase.lowerBound].range(
+            of: "[ \\t]*[,;]?[ \\t]*\\z", options: .regularExpression)
+        let trailing = text.range(
+            of: "[.,;:!?]*[ \\t]*", options: [.regularExpression, .anchored],
+            range: phrase.upperBound..<text.endIndex)
+        return (leading?.lowerBound ?? phrase.lowerBound)..<(trailing?.upperBound ?? phrase.upperBound)
     }
 
     /// Any user trigger inside a phrase, as whole words, keeps that phrase literal.

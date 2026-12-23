@@ -381,7 +381,7 @@ public enum DictationCleanCommands {
     }
 
     /// Applies one edit and moves the exclusions with it, so a protected trigger later in the text stays protected.
-    static func replace(
+    private static func replace(
         _ range: Range<String.Index>, with replacement: String,
         in text: inout String, shifting exclusions: inout [Range<String.Index>],
         preservingFrom preservedStart: String.Index? = nil, leadingUTF16: Int = 0
@@ -431,7 +431,7 @@ private extension DictationCleanCommands {
         return cursor
     }
 
-    /// Keeps trailing Spanish imperative cues literal unless preceded by a sentence boundary or chained collapse.
+    /// A trailing Spanish cue stays literal unless it opens its own sentence or repeats one.
     static func shouldKeepTrailingSpanishCue(
         range: Range<String.Index>,
         isRepeatedCue: Bool,
@@ -440,20 +440,9 @@ private extension DictationCleanCommands {
     ) -> Bool {
         guard !isRepeatedCue,
               trailingSpanishCues.contains(text[range].lowercased()),
-              text[afterEnd...].allSatisfy(\.isWhitespace) else {
-            return false
-        }
-        var cursor = range.lowerBound
-        while cursor > text.startIndex {
-            let prev = text.index(before: cursor)
-            if text[prev] == " " || text[prev] == "\t" {
-                cursor = prev
-            } else {
-                let isSentenceEnd = sentenceEnders.contains(text[prev])
-                    && !(text[prev] == "." && isNonSentencePeriod(at: prev, in: text))
-                return !isSentenceEnd
-            }
-        }
-        return true
+              text[afterEnd...].allSatisfy(\.isWhitespace),
+              let last = text[..<range.lowerBound].lastIndex(where: { $0 != " " && $0 != "\t" })
+        else { return false }
+        return !sentenceEnders.contains(text[last]) || (text[last] == "." && isNonSentencePeriod(at: last, in: text))
     }
 }

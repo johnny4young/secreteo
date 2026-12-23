@@ -209,7 +209,8 @@ final class DictationTextRulesTests: XCTestCase {
             ("Nuevo párrafo. Listo", "\n\nListo"),
             ("Primero punto y aparte segundo", "Primero\n\nsegundo"),
             ("Hola nueva li\u{301}nea mundo", "Hola\nmundo"),
-            ("Hola, nueva línea, para mañana.", "Hola\npara mañana.")
+            ("Hola, nueva línea, para mañana.", "Hola\npara mañana."),
+            ("Uno new paragraph new line dos", "Uno\n\n\ndos")
         ]
         for (heard, typed) in active {
             XCTAssertEqual(
@@ -218,28 +219,21 @@ final class DictationTextRulesTests: XCTestCase {
         }
     }
 
-    func testSpokenCommandsShiftAndPreserveMultiWordAndNFDUserTriggers() {
-        let englishRule = [DictationReplacement(trigger: "new line test", replacement: "NL_TEST")]
-        XCTAssertEqual(
-            DictationTextRules.apply(
-                "Intro new paragraph new line test", replacements: englishRule,
-                removeFillers: false, spokenCommands: true),
-            "Intro\n\nNL_TEST")
-
-        let spanishRules = [
-            DictationReplacement(trigger: "nueva línea roja", replacement: "LINEA_ROJA"),
-            DictationReplacement(trigger: "signo de interrogación doble", replacement: "DOBLE_Q")
+    func testSpokenCommandsStayInsideLongerUserTriggers() {
+        let rules = [
+            DictationReplacement(trigger: "intro", replacement: "Hi"),
+            DictationReplacement(trigger: "intro new line test", replacement: "INTRO"),
+            DictationReplacement(trigger: "nueva línea roja", replacement: "LINEA_ROJA")
         ]
-        XCTAssertEqual(
-            DictationTextRules.apply(
-                "Intro nuevo pa\u{301}rrafo nueva li\u{301}nea roja", replacements: spanishRules,
-                removeFillers: false, spokenCommands: true),
-            "Intro\n\nLINEA_ROJA")
-        XCTAssertEqual(
-            DictationTextRules.apply(
-                "Mira nueva li\u{301}nea roja y signo de interrogacio\u{301}n doble hoy",
-                replacements: spanishRules, removeFillers: false, spokenCommands: true),
-            "Mira LINEA_ROJA y DOBLE_Q hoy")
+        let cases = [
+            ("Intro new line test", "INTRO"),
+            ("Intro nuevo pa\u{301}rrafo nueva li\u{301}nea roja", "Hi\n\nLINEA_ROJA")
+        ]
+        for (heard, typed) in cases {
+            XCTAssertEqual(
+                DictationTextRules.apply(heard, replacements: rules, removeFillers: false, spokenCommands: true),
+                typed, heard)
+        }
     }
 
     func testSpokenDomainsBecomeAddressesInBothLanguages() {
