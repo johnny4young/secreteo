@@ -97,7 +97,60 @@ struct DictationPolishFidelityTests {
         Case(original: "No. No le mandes el contrato.", candidate: "No. Mándale el contrato.", expected: .negation)
     ]
 
-    @Test(arguments: cases + numericAndNegationCases)
+    static let faithfulRewrites: [Case] = [
+        // A spelled number may go; digits may not.
+        Case(original: "Pick this one. Meet at 3, actually no, at 4.", candidate: "Pick this. Meet at 4.",
+             expected: nil),
+        Case(original: "son cinco mil, cinco mil pesos en total", candidate: "Son cinco mil pesos en total.",
+             expected: nil),
+        Case(original: "nos vemos a las tres, digo, a las cuatro en la oficina",
+             candidate: "Nos vemos a las cuatro en la oficina.", expected: nil),
+        Case(original: "let's meet at three, actually no, let's cancel it", candidate: "Let's cancel it.",
+             expected: nil),
+        Case(original: "once you finish please pick it", candidate: "When you finish, please pick one.",
+             expected: nil),
+        Case(original: "this one should ship once it is ready", candidate: "Once it is ready, this one should ship.",
+             expected: nil),
+
+        // The same amount, time or date in another notation.
+        Case(original: "Lo vendió por ciento veinte euros ayer", candidate: "Lo vendió por 120 euros ayer.",
+             expected: nil),
+        Case(original: "we raised 5 million dollars last year", candidate: "We raised $5M last year.", expected: nil),
+        Case(original: "en 2026 mil personas usaron la app", candidate: "En 2026, mil personas usaron la app.",
+             expected: nil),
+        Case(original: "nos vemos a las 10.30 en la oficina", candidate: "Nos vemos a las 10:30 en la oficina.",
+             expected: nil),
+        Case(original: "vence el 12.05.2026 sin falta", candidate: "Vence el 12/05/2026 sin falta.", expected: nil),
+
+        // The same negation, said once.
+        Case(original: "No, no, that's wrong in the contract", candidate: "No, that's wrong in the contract.",
+             expected: nil),
+        Case(original: "no le… no le mandes el contrato", candidate: "No le mandes el contrato.", expected: nil),
+        Case(original: "I don't think we, I don't think we should go", candidate: "I don't think we should go.",
+             expected: nil),
+        Case(original: "don't, don't send the contract", candidate: "Don\u{2019}t send the contract.", expected: nil),
+        Case(original: "no, no envíes el contrato", candidate: "No envi\u{301}es el contrato.", expected: nil),
+        Case(original: "no quiero ni pan ni agua hoy", candidate: "No quiero pan ni agua hoy.", expected: nil),
+        Case(original: "no quiero pan ni agua hoy", candidate: "No quiero ni pan ni agua hoy.", expected: nil)
+    ]
+
+    static let changedFacts: [Case] = [
+        Case(original: "Transfiere quinientos a Ana y trescientos a Luis",
+             candidate: "Transfiere trescientos a Ana y quinientos a Luis", expected: .numbers),
+        Case(original: "Lo vendió por ciento veinte euros ayer", candidate: "Lo vendió por 20 euros ayer.",
+             expected: .numbers),
+        Case(original: "nos vemos a las doce", candidate: "Nos vemos a las once.", expected: .numbers),
+        Case(original: "call at 3, actually no, once you are ready", candidate: "Call once you are ready.",
+             expected: .numbers),
+        Case(original: String(repeating: "9", count: 45) + " mil pesos",
+             candidate: String(repeating: "9", count: 44) + "8 mil pesos", expected: .numbers),
+        Case(original: "No canceles la reunión y llama a Ana, espera no, a Luis y no olvides el anexo",
+             candidate: "Cancela la reunión y llama a Luis y no olvides el anexo.", expected: .negation),
+        Case(original: "No, no 5 cajas sino 6 cajas", candidate: "No, 5 cajas sino 6 cajas.", expected: .negation),
+        Case(original: "no quiero pan ni agua hoy", candidate: "No quiero pan y agua hoy.", expected: .negation)
+    ]
+
+    @Test(arguments: cases + numericAndNegationCases + faithfulRewrites + changedFacts)
     func rewritesKeepFactsAndOnlyChangeForm(_ example: Case) {
         #expect(DictationPolishFidelity.violation(
             original: example.original, candidate: example.candidate, protectedTerms: example.terms)
@@ -108,13 +161,18 @@ struct DictationPolishFidelityTests {
         ("500 y trescientos", ["500", "300"]),
         ("1.000.000 y 250.000", ["1000000", "250000"]),
         ("0,05 0.500 1.10 1234.567", ["0.05", "0.500", "1.10", "1234.567"]),
-        ("v1.2 3pm 192.168.1.1 10:30 12/05/2026", ["1.2", "3", "192.168.1.1", "10:30", "12/05/2026"]),
+        ("v1.2 3pm 192.168.1.1 10:30 12/05/2026", ["1.2", "3", "192.168.1.1", "10.30", "12.05.2026"]),
         ("5 mil y 2.5 million", ["5000", "2500000"]),
         ("dos mil veintiséis y ciento una", ["2026", "101"]),
         ("dos mil quinientos millones", ["2500000000"]),
         ("un millón doscientos mil trescientas", ["1200300"]),
         ("twenty-one, a billion, nineteen hundred", ["21", "1000000000", "1900"]),
         ("three and four, cinco y seis, one two", ["3", "4", "5", "6", "1", "2"]),
+        ("between one hundred and two hundred", ["100", "200"]),
+        ("two hundred and fifty thousand", ["250000"]),
+        ("treinta y cinco mil, dos mil veinte una", ["35000", "2020"]),
+        ("$5M, $10K y 2026 mil", ["5000000", "10000", "2026", "1000"]),
+        ("5\u{A0}millones, twenty\u{2011}one", ["5000000", "21"]),
         ("un día y una casa", [])
     ])
     func numbersKeepTheirOrderPrecisionAndValue(_ text: String, _ expected: [String]) {

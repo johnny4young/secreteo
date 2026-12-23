@@ -24,6 +24,7 @@ public enum DictationPolishFidelity {
         "no", "not", "never", "none", "nobody", "nothing", "neither", "nor", "without", "cannot",
         "nunca", "jam\u{E1}s", "nada", "nadie", "ninguno", "ninguna", "ning\u{FA}n", "tampoco", "ni", "sin"
     ]
+    private static let negativeConjunctions: Set<String> = ["ni", "nor"]
     private static let preambles = [
         "here is", "here's", "sure", "certainly", "rewritten", "polished", "corrected",
         "aqu\u{ED} est\u{E1}", "aqu\u{ED} tienes", "claro", "por supuesto", "texto corregido", "texto pulido"
@@ -77,7 +78,8 @@ public enum DictationPolishFidelity {
         return nil
     }
 
-    /// Amounts keep their order, because swapping two of them changes facts; a recipe may move them.
+    /// Every number in the rewrite was said, in that order unless a recipe moves them, and every digit is kept.
+    /// A spelled number may go, because fillers, lists and corrections drop it.
     private static func numbersMatch(original: String, candidate: String, allowsRestructuring: Bool) -> Bool {
         let covers = allowsRestructuring ? multisetContains : isSubsequence
         let before = numbers(in: original)
@@ -85,17 +87,23 @@ public enum DictationPolishFidelity {
         let said = before.map(\.value)
         let written = after.map(\.value)
         let inventsNothing = covers(said, written)
-        if inventsNothing, covers(written, before.filter { !$0.isAmbiguous }.map(\.value)) { return true }
-        if covers(written, said), covers(said, after.filter { !$0.isAmbiguous }.map(\.value)) { return true }
+        if inventsNothing, covers(written, before.filter(\.isDigits).map(\.value)) { return true }
+        // "pick it" may become "pick one" when no number went missing. The English "once" is not one.
+        let amounts = before.filter { $0.proseWord != "once" }.map(\.value)
+        let rewritten = after.filter { $0.proseWord != "once" }
+        if covers(rewritten.map(\.value), amounts),
+           covers(amounts, rewritten.filter { $0.proseWord == nil }.map(\.value)) { return true }
         // When the speaker explicitly self-corrected ("at 3, actually no, at 4"),
         // Polish may drop superseded numbers inside the discarded clause right before the cue,
         // never numbers in earlier sentences or after the cue, and never invent new ones.
         let normalized = original.precomposedStringWithCanonicalMapping
         guard inventsNothing, let cue = lastSelfCorrectionCueRange(in: normalized) else { return false }
         let discardedStart = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: normalized)
-        let requiredBefore = numbers(in: String(normalized[..<discardedStart])).map(\.value)
-        let requiredAfter = numbers(in: String(normalized[cue.upperBound...])).map(\.value)
-        return !requiredAfter.isEmpty && covers(written, requiredBefore + requiredAfter)
+        let requiredBefore = numbers(in: String(normalized[..<discardedStart])).filter(\.isDigits)
+        let replacement = numbers(in: String(normalized[cue.upperBound...])).filter { $0.proseWord == nil }
+        let digits = replacement.filter(\.isDigits)
+        let requiredAfter = digits.isEmpty ? replacement : digits
+        return !requiredAfter.isEmpty && covers(written, (requiredBefore + requiredAfter).map(\.value))
     }
 
     private static func negationsMatch(
@@ -113,33 +121,46 @@ public enum DictationPolishFidelity {
         return multisetContains(after, sub: negationMarkers(in: kept))
     }
 
-    /// The clause a self-correction discards and its cue, when the replacement says its negations again.
+    /// The clause a self-correction discards and its cue, when the replacement negates the same words again
+    /// or opens with the only negation of the clause.
     private static func restatedNegationRange(in text: String) -> Range<String.Index>? {
         guard let cue = lastSelfCorrectionCueRange(in: text) else { return nil }
         let start = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: text)
         let replacementStart = text[cue.upperBound...].firstIndex { $0.isLetter || $0.isNumber } ?? text.endIndex
         let replacementEnd = DictationCleanCommands.endOfPostClause(from: replacementStart, in: text)
         let discarded = strippingSelfCorrectionCues(from: String(text[start..<cue.lowerBound]))
-        let restated = negationMarkers(in: String(text[replacementStart..<replacementEnd]))
-        return multisetContains(restated, sub: negationMarkers(in: discarded)) ? start..<cue.upperBound : nil
+        let replacement = String(text[replacementStart..<replacementEnd])
+        let isRestated = multisetContains(negatedWords(in: replacement), sub: negatedWords(in: discarded))
+            || negationMarkers(in: discarded) == words(in: replacement).prefix(1).map { negationMarker(for: $0) }
+        return isRestated ? start..<cue.upperBound : nil
     }
 
-    /// "I don't, I don't think so" negates once. A lone "no, no" may also be an answer followed by a
-    /// negation, so it collapses only when the candidate still negates the same word.
+    /// Each negation with the word after it: "no canceles".
+    private static func negatedWords(in text: String) -> [String] {
+        let words = words(in: text)
+        return zip(words, words.dropFirst() + [""]).compactMap { word, next in
+            negationMarker(for: word).map { $0 + " " + next }
+        }
+    }
+
+    /// "I don't, I don't think so" negates once. In "no, no canceles" the first "no" may be an answer,
+    /// so a lone negation before a word collapses only when the candidate still negates that word.
     private static func collapsingNegatedFalseStarts(in text: String, candidate: String) -> String {
-        let word = #"[\p{L}'\x{2019}]+"#
-        let pattern = #"(?<![\p{L}\p{N}'\x{2019}])((?:\#(word)[ \t]+){0,2}\#(word))"#
-            + #"(?:[ \t,;\x{2013}\x{2014}-]+\1)+(?![\p{L}\p{N}'\x{2019}])(?:[ \t]+(\p{L}+))?"#
+        let candidate = candidate.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\u{2019}", with: "'")
+        var collapsed = text.replacingOccurrences(of: "\u{2019}", with: "'")
+        let pattern = #"(?<![\p{L}\p{N}'])((?:[\p{L}']++[ \t]+){0,7}[\p{L}']++)"#
+            + #"(?:(?:[ \t,;\x{2026}\x{2013}\x{2014}-]|\.{2,}+)++\1)+(?![\p{L}\p{N}'])"#
+            + #"(?:[ \t]+[^\p{L}\p{N}\s,;.:!?\x{2026}\x{2013}\x{2014}-]*([\p{L}\p{N}]+))?"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
-        var collapsed = text
-        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+        let matches = regex.matches(in: collapsed, range: NSRange(collapsed.startIndex..., in: collapsed))
+        for match in matches.reversed() {
             guard let full = Range(match.range, in: collapsed),
                   let start = Range(match.range(at: 1), in: collapsed) else { continue }
             let phrase = String(collapsed[start])
             guard !negationMarkers(in: phrase).isEmpty else { continue }
             let next = Range(match.range(at: 2), in: collapsed).map { " " + collapsed[$0] } ?? ""
             if words(in: phrase).count == 1,
-               next.isEmpty || !containsWord(phrase + next, in: candidate, caseSensitive: false) { continue }
+               !containsWord(phrase + next, in: candidate, caseSensitive: false) { continue }
             collapsed.replaceSubrange(full, with: phrase + next)
         }
         return collapsed
@@ -292,11 +313,17 @@ public enum DictationPolishFidelity {
             of: #"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*\x{2022}])[ \t]+"#, with: "", options: .regularExpression)
     }
 
+    /// "ni" and "nor" count once, because "ni pan ni agua" and "pan ni agua" negate the same.
     static func negationMarkers(in text: String) -> [String] {
-        words(in: text).compactMap { word in
-            if word.hasSuffix("n't") || word == "cannot" { return "not" }
-            return negations.contains(word) ? word : nil
+        var seenConjunctions: Set<String> = []
+        return words(in: text).compactMap(negationMarker).filter { marker in
+            !negativeConjunctions.contains(marker) || seenConjunctions.insert(marker).inserted
         }
+    }
+
+    private static func negationMarker(for word: String) -> String? {
+        if word.hasSuffix("n't") || word == "cannot" { return "not" }
+        return negations.contains(word) ? word : nil
     }
 
     public static func words(in text: String) -> [String] {

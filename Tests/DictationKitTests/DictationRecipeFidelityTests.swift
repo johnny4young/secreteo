@@ -29,6 +29,11 @@ struct DictationRecipeFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: transfers, candidate: altered, allowsRestructuring: true) == .numbers)
 
+        let spokenList = "tengo tareas, uno, llamar a Ana, dos, enviar el contrato, tres, pagar la factura"
+        #expect(DictationPolishFidelity.violation(
+            original: spokenList, candidate: "- Llamar a Ana\n- Enviar el contrato\n- Pagar la factura",
+            allowsRestructuring: true) == nil)
+
         let twoNegations = "No le mandes el contrato a Ana y no canceles la reunión"
         let droppedOne = "- Mándale el contrato a Ana.\n- No canceles la reunión."
         #expect(DictationPolishFidelity.violation(
