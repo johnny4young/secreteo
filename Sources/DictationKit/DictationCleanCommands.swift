@@ -431,7 +431,7 @@ private extension DictationCleanCommands {
         return cursor
     }
 
-    /// A trailing Spanish cue stays literal unless it opens its own sentence or repeats one.
+    /// A trailing Spanish cue stays literal unless a sentence break, semicolon or dash precedes it.
     static func shouldKeepTrailingSpanishCue(
         range: Range<String.Index>,
         isRepeatedCue: Bool,
@@ -440,9 +440,12 @@ private extension DictationCleanCommands {
     ) -> Bool {
         guard !isRepeatedCue,
               trailingSpanishCues.contains(text[range].lowercased()),
-              text[afterEnd...].allSatisfy(\.isWhitespace),
+              afterEnd == text.endIndex,
               let last = text[..<range.lowerBound].lastIndex(where: { $0 != " " && $0 != "\t" })
         else { return false }
-        return !sentenceEnders.contains(text[last]) || (text[last] == "." && isNonSentencePeriod(at: last, in: text))
+        if ";\u{2014}\u{2013}-".contains(text[last]) { return false }
+        guard sentenceEnders.contains(text[last]) else { return true }
+        // "Dr. borra eso" reads on; a capital after the same period starts a sentence.
+        return text[last] == "." && text[range.lowerBound].isLowercase && isNonSentencePeriod(at: last, in: text)
     }
 }
