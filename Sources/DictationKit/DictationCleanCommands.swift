@@ -92,9 +92,12 @@ public enum DictationCleanCommands {
             let leadingInverter = isRepeatedCue
                 ? repeatedAfterCollapseAt?.inverter
                 : leadingSpanishInverter(in: precedingClause)
-            var afterEnd = range.upperBound
-            while afterEnd < text.endIndex, ",;:.!?\u{2026} \t".contains(text[afterEnd]) {
-                afterEnd = text.index(after: afterEnd)
+            var afterEnd = trailingPunctuationEnd(from: range.upperBound, in: text)
+            if shouldKeepTrailingSpanishCue(
+                range: range, isRepeatedCue: isRepeatedCue, afterEnd: afterEnd, in: text) {
+                repeatedAfterCollapseAt = nil
+                searchStart = range.upperBound
+                continue
             }
             if afterEnd == text.endIndex {
                 let trimStart = trimmingTrailingSpaces(before: clauseStart, in: text)
@@ -414,5 +417,35 @@ public enum DictationCleanCommands {
             return String.Index(utf16Offset: lower + delta, in: text)
                 ..< String.Index(utf16Offset: upper + delta, in: text)
         }
+    }
+}
+
+private extension DictationCleanCommands {
+    static let trailingSpanishCues: Set<String> = ["borra eso", "olvida eso"]
+
+    static func trailingPunctuationEnd(from index: String.Index, in text: String) -> String.Index {
+        var cursor = index
+        while cursor < text.endIndex, ",;:.!?\u{2026} \t".contains(text[cursor]) {
+            cursor = text.index(after: cursor)
+        }
+        return cursor
+    }
+
+    /// A trailing Spanish cue stays literal unless a sentence break, semicolon or dash precedes it.
+    static func shouldKeepTrailingSpanishCue(
+        range: Range<String.Index>,
+        isRepeatedCue: Bool,
+        afterEnd: String.Index,
+        in text: String
+    ) -> Bool {
+        guard !isRepeatedCue,
+              trailingSpanishCues.contains(text[range].lowercased()),
+              afterEnd == text.endIndex,
+              let last = text[..<range.lowerBound].lastIndex(where: { $0 != " " && $0 != "\t" })
+        else { return false }
+        if ";\u{2014}\u{2013}-".contains(text[last]) { return false }
+        guard sentenceEnders.contains(text[last]) else { return true }
+        // "Dr. borra eso" reads on; a capital after the same period starts a sentence.
+        return text[last] == "." && text[range.lowerBound].isLowercase && isNonSentencePeriod(at: last, in: text)
     }
 }
