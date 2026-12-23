@@ -43,7 +43,7 @@ public enum DictationTextRules {
     ) -> String {
         var result = text
         if removeFillers {
-            result = strippingFillers(result)
+            result = strippingFillers(result, keepingRepairPause: spokenCommands)
         }
         let ordered = canonical(replacements)
         let triggers = ordered.map(\.trigger)
@@ -122,7 +122,7 @@ public enum DictationTextRules {
     /// ("um, hello" → "hello"), then repairs the seams: collapsed spaces
     /// and no space left hanging before closing punctuation ("hello um."
     /// → "hello.").
-    static func strippingFillers(_ text: String) -> String {
+    static func strippingFillers(_ text: String, keepingRepairPause: Bool = false) -> String {
         // Lowercase or capitalized only, so "ER" stays; a hyphen or a question keeps
         // the word too ("uh-huh", "\u{BF}eh?").
         let alternation = fillers.sorted { $0.count > $1.count }
@@ -130,7 +130,10 @@ public enum DictationTextRules {
             .joined(separator: "|")
         let pattern =
             "(?<![\\p{L}\\p{N}\u{BF}-])(?:\(alternation))(?![\\p{L}\\p{N}-]|[ \\t]*\\?)[,;]?\\s*"
-        var result = text.replacingOccurrences(
+        var result = keepingRepairPause
+            ? DictationCleanCommands.keepingPauseBeforeAmbiguousRepair(in: text, filler: alternation)
+            : text
+        result = result.replacingOccurrences(
             of: pattern, with: "", options: [.regularExpression])
         result = result.replacingOccurrences(
             of: "\\s+(?=[.,;:!?…])", with: "", options: [.regularExpression])

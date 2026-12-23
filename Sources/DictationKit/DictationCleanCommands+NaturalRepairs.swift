@@ -18,7 +18,7 @@ extension DictationCleanCommands {
     }()
 
     /// Cues that collide with ordinary prose ("el jefe no espera el reporte", "no wait at the counter")
-    /// require a pause delimiter before or inside the cue for both prepositional and article anchors.
+    /// need a pause before or inside the cue; before a bare article only a comma counts.
     private static let proseAmbiguousCues: Set<String> = ["no espera", "no wait"]
 
     private static let repairPrepositions: Set<String> = [
@@ -43,11 +43,15 @@ extension DictationCleanCommands {
     /// and the cue is ordinary multi-clause prose rather than a discarded noun phrase.
     private static let repairSpanBreakers: Set<String> = [
         "and", "or", "but", "was", "is", "were", "are", "has", "have", "had", "there", "with", "without",
-        "there's", "here's", "it's", "that's", "he's", "she's",
-        "isn't", "aren't", "wasn't", "weren't", "hasn't", "haven't", "hadn't",
-        "don't", "doesn't", "didn't", "won't", "can't",
         "sin", "y", "e", "o", "u", "pero", "que", "quien", "nadie", "alguien",
         "hay", "hab\u{ED}a", "hubo", "nunca", "jam\u{E1}s", "tampoco"
+    ]
+
+    /// Extra breakers for the prose-ambiguous cues only; the other cues still repair across them.
+    private static let contractionSpanBreakers: Set<String> = [
+        "there's", "here's", "it's", "that's", "he's", "she's",
+        "isn't", "aren't", "wasn't", "weren't", "hasn't", "haven't", "hadn't",
+        "don't", "doesn't", "didn't", "won't", "can't"
     ]
 
     private static let spanishDirectQuestionOpeners: Set<String> = [
@@ -224,25 +228,41 @@ extension DictationCleanCommands {
         return cursor > text.startIndex && text[text.index(before: cursor)] == ":"
     }
 
-    private static func hasDelimiterBeforeOrInsideCue(_ cueRange: Range<String.Index>, in text: String) -> Bool {
-        if text[cueRange].contains(",") { return true }
-        var cursor = cueRange.lowerBound
-        while cursor > text.startIndex {
-            let prev = text.index(before: cursor)
-            if text[prev] == " " || text[prev] == "\t" {
-                cursor = prev
-            } else {
-                let ch = text[prev]
-                if ch == "," || ch == ";" || ch == "\u{2014}" || ch == "\u{2013}" {
-                    return true
-                }
-                if ch == "-" {
-                    return prev == text.startIndex || text[text.index(before: prev)].isWhitespace
-                }
-                return false
-            }
+    private static func hasCommaBeforeOrInsideCue(_ cueRange: Range<String.Index>, in text: String) -> Bool {
+        text[cueRange].contains(",") || text[..<cueRange.lowerBound].last { $0 != " " && $0 != "\t" } == ","
+    }
+
+    private static func hasPauseBeforeOrInsideCue(_ cueRange: Range<String.Index>, in text: String) -> Bool {
+        if hasCommaBeforeOrInsideCue(cueRange, in: text) { return true }
+        let head = text[..<cueRange.lowerBound]
+        guard let last = head.lastIndex(where: { $0 != " " && $0 != "\t" }) else { return false }
+        let mark = head[...last]
+        if ";\u{2014}\u{2013}\u{2026}".contains(text[last]) || mark.hasSuffix("...") || mark.hasSuffix("--") {
+            return true
         }
-        return false
+        // A lone hyphen needs a space after it, so "anti-no" stays one word.
+        return text[last] == "-" && text.index(after: last) < cueRange.lowerBound
+    }
+
+    /// Filler removal eats "um," whole; keeps that comma when a prepositional repair needs it as its pause.
+    static func keepingPauseBeforeAmbiguousRepair(in text: String, filler: String) -> String {
+        let cues = proseAmbiguousCues.map { $0.replacingOccurrences(of: " ", with: ",?[ \\t]+") }
+        let cue = "(?:\(cues.joined(separator: "|"))),?[ \\t]+(?:\(repairPrepositions.joined(separator: "|")))"
+        return text.replacingOccurrences(
+            of: "(?<=[\\p{L}\\p{N}])(?:[ \\t]+(?:\(filler))[,;]?)*[ \\t]+(?:\(filler)),"
+                + "(?=[ \\t]+(?i:\(cue))(?![\\p{L}\\p{N}]))",
+            with: ",", options: .regularExpression)
+    }
+
+    /// How many discarded words the repeated anchor may reach across; nil when it cannot anchor a repair.
+    private static func anchorReach(
+        _ anchor: String, after cueRange: Range<String.Index>, isAmbiguous: Bool, in text: String
+    ) -> Int? {
+        if repairPrepositions.contains(anchor) {
+            return !isAmbiguous || hasPauseBeforeOrInsideCue(cueRange, in: text) ? 4 : nil
+        }
+        guard repairArticles.contains(anchor) else { return nil }
+        return !isAmbiguous || hasCommaBeforeOrInsideCue(cueRange, in: text) ? 2 : nil
     }
 
     private static func canonicalCueKey(for cueSlice: Substring) -> String {
@@ -268,11 +288,14 @@ extension DictationCleanCommands {
             return nil
         }
 
+        let isAmbiguous = proseAmbiguousCues.contains(cueKey)
+        let breakers = isAmbiguous ? repairSpanBreakers.union(contractionSpanBreakers) : repairSpanBreakers
         // English "<prep> <wrong>, <cue>, make it <right>" keeps the earlier preposition.
         if firstWord == "make", postTokens.count >= 3,
            text[postTokens[1]].lowercased() == "it", !claimed("make it"),
            let match = lastMatchingAnchor(
-               in: prefixTokens, text: text, matching: { makeItPrepositions.contains($0) }, maxWrongWords: 2) {
+               in: prefixTokens, text: text, matching: { makeItPrepositions.contains($0) },
+               maxWrongWords: 2, breakers: breakers) {
             var afterIt = postTokens[1].upperBound
             while afterIt < postEnd, ", \t".contains(text[afterIt]) {
                 afterIt = text.index(after: afterIt)
@@ -282,19 +305,11 @@ extension DictationCleanCommands {
             return RepairEdit(range: replaceRange, replacement: "")
         }
 
-        if proseAmbiguousCues.contains(cueKey), !hasDelimiterBeforeOrInsideCue(cueRange, in: text) {
-            return nil
-        }
-        let maxWrongWords: Int
-        if repairPrepositions.contains(firstWord) {
-            maxWrongWords = 4
-        } else if repairArticles.contains(firstWord) {
-            maxWrongWords = 2
-        } else {
-            return nil
-        }
+        guard let maxWrongWords = anchorReach(firstWord, after: cueRange, isAmbiguous: isAmbiguous, in: text)
+        else { return nil }
         guard let match = lastMatchingAnchor(
-            in: prefixTokens, text: text, matching: { $0 == firstWord }, maxWrongWords: maxWrongWords)
+            in: prefixTokens, text: text, matching: { $0 == firstWord },
+            maxWrongWords: maxWrongWords, breakers: breakers)
         else { return nil }
         let replaceRange = match.range.lowerBound..<firstPost.upperBound
         guard !exclusions.contains(where: { $0.overlaps(replaceRange) }) else { return nil }
@@ -312,7 +327,7 @@ extension DictationCleanCommands {
 
     private static func lastMatchingAnchor(
         in tokens: [Range<String.Index>], text: String,
-        matching predicate: (String) -> Bool, maxWrongWords: Int
+        matching predicate: (String) -> Bool, maxWrongWords: Int, breakers: Set<String>
     ) -> AnchorMatch? {
         guard tokens.count >= 2 else { return nil }
         let minIndex = max(0, tokens.count - 1 - maxWrongWords)
@@ -321,7 +336,7 @@ extension DictationCleanCommands {
             guard predicate(text[range].lowercased()) else { continue }
             let wrongSpanHasBreaker = tokens[(idx + 1)..<tokens.count].contains {
                 let normalized = text[$0].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-                return repairSpanBreakers.contains(normalized)
+                return breakers.contains(normalized)
             }
             if wrongSpanHasBreaker { continue }
             var afterSpaces = range.upperBound
