@@ -129,6 +129,11 @@ final class DictationPolishRouterTests: XCTestCase {
         await assertUnavailable(
             makeRouter(selected: ollama, built: built, ollamaModels: { throw URLError(.timedOut) }),
             "Ollama is not responding on localhost:11434. Install it and run “ollama serve”.")
+        await assertUnavailable(
+            makeRouter(
+                selected: ollama, built: built,
+                ollamaModels: { throw PolishProviderError.providerFailed("HTTP 500") }),
+            "Ollama's model list could not be read.")
         XCTAssertEqual(built.count, 0)
     }
 

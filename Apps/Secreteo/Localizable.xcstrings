@@ -4345,6 +4345,22 @@
         }
       }
     },
+    "Ollama's model list could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama's model list could not be read."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la lista de modelos de Ollama."
+          }
+        }
+      }
+    },
     "On" : {
       "localizations" : {
         "en" : {

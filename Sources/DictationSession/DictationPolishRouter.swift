@@ -92,11 +92,19 @@ struct DictationPolishRouter: DictationTextPolishing {
         }
         guard !OllamaService.isRemoteModelName(model) else { throw Self.remoteModelRefusal }
         // A renamed cloud model shows only in the list's metadata.
-        guard let listed = OllamaService.model(named: model, in: try await ollamaModels()) else {
+        guard let listed = OllamaService.model(named: model, in: try await listedModels()) else {
             throw DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
         }
         guard !listed.isRemote else { throw Self.remoteModelRefusal }
         return makeOllama(current.ollamaEndpoint, model)
+    }
+
+    private func listedModels() async throws -> [OllamaService.Model] {
+        do {
+            return try await ollamaModels()
+        } catch where !(error is URLError || error is CancellationError) {
+            throw DictationPolishUnavailable(reason: L10n.text("Ollama's model list could not be read."))
+        }
     }
 
     private static var remoteModelRefusal: DictationPolishUnavailable {
