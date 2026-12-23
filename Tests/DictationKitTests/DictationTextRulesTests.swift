@@ -176,6 +176,86 @@ final class DictationTextRulesTests: XCTestCase {
                        "Punto y Aparte", "a user trigger inside a phrase keeps it literal")
     }
 
+    func testSpokenCommandsStayLiteralInsideProseAndStillBreakWhenCommanded() {
+        let prose = [
+            "Lanzamos una nueva línea de crédito.",
+            "Lanzamos una nueva li\u{301}nea de cre\u{301}dito.",
+            "La nueva línea del metro abre en marzo.",
+            "La nueva li\u{301}nea del metro abre en marzo.",
+            "Agrega un nuevo párrafo sobre los riesgos.",
+            "Agrega un nuevo pa\u{301}rrafo sobre los riesgos.",
+            "Each new line of code needs a test.",
+            "Abre la nueva línea.",
+            "El título del nuevo párrafo es corto.",
+            "Every new paragraph matters.",
+            "Nueva línea de crédito.",
+            "Nuevo párrafo para el informe.",
+            "New line for billing.",
+            "Eso es un punto y aparte.",
+            "He said \"new line\" aloud.",
+            "A new line appears.",
+            "Done. A new line follows.",
+            "Listo. Nueva línea de crédito aprobada."
+        ]
+        for sentence in prose {
+            XCTAssertEqual(
+                DictationTextRules.apply(sentence, replacements: [], removeFillers: false, spokenCommands: true),
+                sentence, sentence)
+        }
+
+        let active = [
+            ("Hola, nueva línea, mundo", "Hola\nmundo"),
+            ("Hola. Nueva línea. Mundo.", "Hola.\nMundo."),
+            ("Ship it new line", "Ship it\n"),
+            ("I already told you that new line thanks", "I already told you that\nthanks"),
+            ("Una nueva línea, nueva línea", "Una nueva línea\n"),
+            ("Nuevo párrafo. Listo", "\n\nListo"),
+            ("Primero punto y aparte segundo", "Primero\n\nsegundo"),
+            ("Hola nueva li\u{301}nea mundo", "Hola\nmundo"),
+            ("Hola, nueva línea, para mañana.", "Hola\npara mañana."),
+            ("Uno new paragraph new line dos", "Uno\n\n\ndos"),
+            ("Gracias por venir punto y aparte para la próxima reunión", "Gracias por venir\n\npara la próxima reunión"),
+            ("Terminamos ayer, punto y aparte de momento no hay más", "Terminamos ayer\n\nde momento no hay más"),
+            ("Opción A nueva línea opción B nueva línea opción C", "Opción A\nopción B\nopción C"),
+            ("Option A new line option B new line option C", "Option A\noption B\noption C"),
+            ("Plan A nueva línea, plan B", "Plan A\nplan B"),
+            ("Opción a nueva línea opción b", "Opción a\nopción b"),
+            ("One after another new line next item", "One after another\nnext item"),
+            ("Dame otro nueva línea gracias", "Dame otro\ngracias"),
+            ("Nos vemos a la una nueva línea trae el informe", "Nos vemos a la una\ntrae el informe"),
+            ("Hola Juan, nueva línea para mañana", "Hola Juan\npara mañana"),
+            ("Dear team. New paragraph for the meeting", "Dear team.\n\nfor the meeting"),
+            ("Thanks, new paragraph for tomorrow", "Thanks\n\nfor tomorrow"),
+            ("Hola nueva línea nueva línea para mañana", "Hola\n\npara mañana")
+        ]
+        for (heard, typed) in active {
+            XCTAssertEqual(
+                DictationTextRules.apply(heard, replacements: [], removeFillers: false, spokenCommands: true),
+                typed, heard)
+        }
+    }
+
+    func testSpokenCommandsStayInsideLongerUserTriggers() {
+        let rules = [
+            DictationReplacement(trigger: "intro", replacement: "Hi"),
+            DictationReplacement(trigger: "intro new line test", replacement: "INTRO"),
+            DictationReplacement(trigger: "nueva línea roja", replacement: "LINEA_ROJA"),
+            DictationReplacement(trigger: "line items", replacement: "Line Items"),
+            DictationReplacement(trigger: "acme new", replacement: "AN")
+        ]
+        let cases = [
+            ("Intro new line test", "INTRO"),
+            ("Hola new line items for sale", "Hola\nitems for sale"),
+            ("Send to Acme new line thanks", "Send to Acme\nthanks"),
+            ("Intro nuevo pa\u{301}rrafo nueva li\u{301}nea roja", "Hi\n\nLINEA_ROJA")
+        ]
+        for (heard, typed) in cases {
+            XCTAssertEqual(
+                DictationTextRules.apply(heard, replacements: rules, removeFillers: false, spokenCommands: true),
+                typed, heard)
+        }
+    }
+
     func testSpokenDomainsBecomeAddressesInBothLanguages() {
         let cases = [
             ("x dot com", "x.com"),

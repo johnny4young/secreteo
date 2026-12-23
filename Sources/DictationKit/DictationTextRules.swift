@@ -32,6 +32,18 @@ public enum DictationTextRules {
     static let lineBreakCommands = ["new line", "nueva l\u{ED}nea", "nueva linea"]
     static let paragraphCommands = ["new paragraph", "nuevo p\u{E1}rrafo", "nuevo parrafo", "punto y aparte"]
 
+    /// Determiners and quantifiers that turn a spoken layout phrase into prose.
+    /// Words that often end a clause ("that", "another", "otro") stay out so they still break.
+    private static let layoutCommandDeterminers: Set<String> = [
+        "a", "an", "the", "my", "your", "his", "her", "its", "our", "their", "each", "every",
+        "un", "una", "el", "la", "del", "al", "mi", "tu", "su", "nuestro", "nuestra", "cada"
+    ]
+
+    /// Prepositions that keep an unpunctuated layout phrase literal; after a pause only
+    /// the partitive ones do, since "para" or "for" may start the next line.
+    private static let partitiveFollowers: Set<String> = ["de", "del", "of"]
+    private static let layoutCommandFollowers = partitiveFollowers.union(["sobre", "for", "para"])
+
     public static func apply(
         _ text: String,
         replacements: [DictationReplacement],
@@ -83,22 +95,82 @@ public enum DictationTextRules {
         return result.trimmingCharacters(in: keepsBreaks ? .whitespaces : .whitespacesAndNewlines)
     }
 
-    /// The phrase becomes a line or paragraph break. The commas and closing
-    /// punctuation the recognizer adds around a command are dropped; sentence
-    /// punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").
+    /// The phrase becomes a line or paragraph break when not framed as prose.
+    /// Recognizer commas and closing punctuation around a command are dropped;
+    /// sentence punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").
     static func applyingSpokenCommands(to text: String, except triggers: [String]) -> String {
         let claimed = claims(triggers)
+        let longestFirst = wholeWordExpression(for: triggers.sorted { $0.count > $1.count })
         // Decomposed accents (i + U+0301) must match the precomposed phrases.
         var result = text.precomposedStringWithCanonicalMapping
         for (phrases, replacement) in [(paragraphCommands, "\n\n"), (lineBreakCommands, "\n")] {
             let active = phrases.filter { !claimed($0) }.sorted { $0.count > $1.count }
-            guard !active.isEmpty else { continue }
-            let alternatives = active.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-            let pattern = "[ \\t]*[,;]?[ \\t]*(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])[.,;:!?]*[ \\t]*"
-            result = result.replacingOccurrences(
-                of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
+            guard let expression = wholeWordExpression(for: active) else { continue }
+            // A longer user trigger keeps the command inside it; found anew after each pass's edits.
+            let userRanges = longestFirst?.matches(in: result, range: NSRange(result.startIndex..., in: result))
+                .compactMap { Range($0.range, in: result) } ?? []
+            let matches = expression.matches(in: result, range: NSRange(result.startIndex..., in: result))
+            for match in matches.reversed() {
+                guard let phrase = Range(match.range, in: result),
+                      !userRanges.contains(where: { $0.clamped(to: phrase) == phrase }),
+                      !readsAsProse(phrase, in: result) else { continue }
+                result.replaceSubrange(layoutCommandSpan(for: phrase, in: result), with: replacement)
+            }
         }
         return result
+    }
+
+    private static func readsAsProse(_ phrase: Range<String.Index>, in text: String) -> Bool {
+        if phrase.lowerBound > text.startIndex,
+           DictationCleanCommands.openingQuotes.contains(text[text.index(before: phrase.lowerBound)]) {
+            return true
+        }
+        if followsDeterminer(phrase, in: text) { return true }
+        // "punto y aparte para..." is a command; only a determiner makes it prose.
+        guard text[phrase].lowercased() != "punto y aparte" else { return false }
+        let next = text[phrase.upperBound...].drop { $0 == " " || $0 == "\t" }.prefix(while: \.isLetter)
+        let followers = followsPause(phrase, in: text) ? partitiveFollowers : layoutCommandFollowers
+        return followers.contains(next.lowercased())
+    }
+
+    private static func followsDeterminer(_ phrase: Range<String.Index>, in text: String) -> Bool {
+        let head = text[..<phrase.lowerBound]
+        guard let word = DictationCleanCommands.previousWord(before: phrase.lowerBound, in: text),
+              layoutCommandDeterminers.contains(word),
+              let start = head.range(of: word, options: [.backwards, .caseInsensitive])?.lowerBound
+        else { return false }
+        switch word {
+        case "una": // "a la una" is a time.
+            return DictationCleanCommands.previousWord(before: start, in: text) != "la"
+        case "a": // English only, and a capital one inside a sentence is a label ("Plan A").
+            let previous = text[..<start].last { $0 != " " && $0 != "\t" }
+            let isLabel = text[start] == "A" && (previous?.isLetter == true || previous?.isNumber == true)
+            return !isLabel && text[phrase].lowercased().hasPrefix("new")
+        default:
+            return true
+        }
+    }
+
+    /// True after punctuation, a line break or another layout phrase.
+    private static func followsPause(_ phrase: Range<String.Index>, in text: String) -> Bool {
+        var head = text[..<phrase.lowerBound]
+        while head.last == " " || head.last == "\t" { head = head.dropLast() }
+        guard let last = head.last else { return false }
+        if ",;".contains(last) || DictationCleanCommands.sentenceEnders.contains(last) { return true }
+        let words = head.lowercased()
+        return (paragraphCommands + lineBreakCommands).contains { words.hasSuffix($0) }
+    }
+
+    /// The phrase plus the spaces and recognizer punctuation that belong to the command.
+    private static func layoutCommandSpan(
+        for phrase: Range<String.Index>, in text: String
+    ) -> Range<String.Index> {
+        let leading = text[..<phrase.lowerBound].range(
+            of: "[ \\t]*[,;]?[ \\t]*\\z", options: .regularExpression)
+        let trailing = text.range(
+            of: "[.,;:!?]*[ \\t]*", options: [.regularExpression, .anchored],
+            range: phrase.upperBound..<text.endIndex)
+        return (leading?.lowerBound ?? phrase.lowerBound)..<(trailing?.upperBound ?? phrase.upperBound)
     }
 
     /// Any user trigger inside a phrase, as whole words, keeps that phrase literal.
