@@ -252,6 +252,22 @@ struct DictationCleanV2Tests {
             ("El martes, no mejor el miércoles.", "El miércoles."),
             ("¿Vamos el martes, no mejor el miércoles?", "¿Vamos el miércoles?"),
             ("Let's meet on Tuesday, no wait, on Wednesday.", "Let's meet on Wednesday."),
+            ("On Tuesday, no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday — no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday – no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday - no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday; no wait, on Wednesday.", "On Wednesday."),
+            ("En martes no, espera en miércoles.", "En miércoles."),
+            ("On Tuesday... no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday… no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday -- no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday--no wait, on Wednesday.", "On Wednesday."),
+            ("On Tuesday- no wait, on Wednesday.", "On Wednesday."),
+            // Contractions only stop the two cues that collide with prose.
+            ("Meet at the place that's downtown, no sorry, at the office.", "Meet at the office."),
+            ("In the room that's blue, no sorry, in the room that's red.", "In the room that's red."),
+            ("On the day it's due, no wait, on Friday.", "On Friday."),
+            ("In the room that's blue, no wait, in the red one.", "In the red one."),
             ("Deploy to staging, wait no, to production.", "Deploy to production."),
             ("Let's ship on Tuesday, actually wait, make it Wednesday.", "Let's ship on Wednesday."),
             ("Meet at three thirty, no sorry, make it four.", "Meet at four."),
@@ -272,7 +288,28 @@ struct DictationCleanV2Tests {
             ("I want to go, no wait, make it a party.",
              "I want to go, no wait, make it a party."),
             ("El pipeline de CI falló en unit tests no espera en smoke tests.",
-             "El pipeline de CI falló en smoke tests."),
+             "El pipeline de CI falló en unit tests no espera en smoke tests."),
+            ("En Bogotá la gente no espera en la fila.",
+             "En Bogotá la gente no espera en la fila."),
+            ("A esta hora el banco no espera a nadie.",
+             "A esta hora el banco no espera a nadie."),
+            ("Para este proyecto el cliente no espera para pagar.",
+             "Para este proyecto el cliente no espera para pagar."),
+            ("At peak hours there's no wait at the counter.",
+             "At peak hours there's no wait at the counter."),
+            ("At peak hours there’s no wait at the counter.",
+             "At peak hours there’s no wait at the counter."),
+            ("At peak hours there's, no wait, at the counter.",
+             "At peak hours there's, no wait, at the counter."),
+            ("At peak hours there’s, no wait, at the counter.",
+             "At peak hours there’s, no wait, at the counter."),
+            ("En el proyecto anti-no espera en el otro.",
+             "En el proyecto anti-no espera en el otro."),
+            // Before an article only a comma counts as the pause.
+            ("Llegó el jefe; no espera el reporte.", "Llegó el jefe; no espera el reporte."),
+            ("Llegó el jefe — no espera el reporte.", "Llegó el jefe — no espera el reporte."),
+            ("El banco - no espera el cliente.", "El banco - no espera el cliente."),
+            ("I like the clinic; no wait, the staff is quick.", "I like the clinic; no wait, the staff is quick."),
             ("El jefe en Madrid no espera. En la oficina todos trabajan.",
              "El jefe en Madrid no espera. En la oficina todos trabajan."),
             ("We arrived at noon, no wait. At 1pm we ate.",
@@ -298,6 +335,36 @@ struct DictationCleanV2Tests {
             replacements: [.init(trigger: "no mejor", replacement: "O MEJOR")],
             removeFillers: false, spokenCommands: true)
         #expect(claimed == "Vamos el martes O MEJOR el miércoles")
+    }
+
+    @Test
+    func fillerRemovalKeepsThePauseBeforeAmbiguousRepairs() {
+        let cases: [(String, String)] = [
+            ("On Tuesday um, no wait on Wednesday.", "On Wednesday."),
+            ("En martes eh, no espera en miércoles.", "En miércoles."),
+            ("On Tuesday um, uh, no wait on Wednesday.", "On Wednesday."),
+            ("Llegó el jefe eh, no espera el reporte.", "Llegó el jefe no espera el reporte."),
+            // Without a repair the filler takes its comma with it, as usual.
+            ("El cliente eh, no espera a nadie.", "El cliente no espera a nadie."),
+            ("The store um, no wait at the counter.", "The store no wait at the counter."),
+            ("On Tuesday um, no wait, um, on Wednesday.", "On Wednesday."),
+            ("On Tuesday um, no wait uh on Wednesday.", "On Wednesday."),
+            ("On Tuesday um; no wait on Wednesday.", "On Wednesday."),
+            ("On Tuesday no um, wait on Wednesday.", "On Wednesday."),
+            ("On 5% um, no wait on 6%.", "On 6%."),
+            ("On the \"beta\" um, no wait on the stable.", "On the stable."),
+            // One correction's pause never carries over to another cue.
+            ("On Tuesday um, no wait on Wednesday, and on Friday no wait on Saturday.",
+             "On Wednesday, and on Friday no wait on Saturday.")
+        ]
+        for (input, expected) in cases {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: true, spokenCommands: true)
+            #expect(actual == expected, "input: \(input)")
+        }
+        #expect(DictationTextRules.apply(
+            "On Tuesday um, no wait on Wednesday.",
+            replacements: [], removeFillers: true) == "On Tuesday no wait on Wednesday.")
     }
 
     @Test
