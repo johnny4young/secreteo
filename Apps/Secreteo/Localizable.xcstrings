@@ -2626,7 +2626,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca dos veces para dictar sin manos"
+            "value" : "Tocar dos veces para dictar sin manos"
           }
         }
       }
@@ -5412,7 +5412,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulsa Espacio o Intro para grabar un nuevo atajo, o Escape para cancelar."
+            "value" : "Presiona Espacio o Intro para grabar un nuevo atajo, o Escape para cancelar."
           }
         }
       }
@@ -5428,7 +5428,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulsa Espacio o Intro y haz clic en un botón del ratón para asignarlo, o Escape para cancelar."
+            "value" : "Presiona Espacio o Intro y haz clic en un botón del mouse para asignarlo, o Escape para cancelar."
           }
         }
       }

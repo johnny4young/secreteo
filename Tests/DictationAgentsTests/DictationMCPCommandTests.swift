@@ -1,6 +1,7 @@
 import DictationKit
 import DictationStore
 import Foundation
+import SQLite3
 import SpeechCore
 import XCTest
 
@@ -87,5 +88,66 @@ final class DictationMCPCommandTests: XCTestCase {
         XCTAssertEqual(
             DictationMCPCommand.databaseURL(arguments: [], executable: URL(fileURLWithPath: "/usr/local/bin/x")),
             DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo"))
+    }
+
+    func testHelperReadsAfterWriterDeallocatesAndMapsNeedsReopenWhenSidecarsAreMissing() async throws {
+        let url = try scratch().appendingPathComponent(DictationStore.fileName)
+        let recordID = DictationRecordID()
+        weak var weakStore: DictationStore?
+        do {
+            let store = try DictationStore(databaseURL: url)
+            weakStore = store
+            let policy = try await store.setDictationHistoryPolicy(
+                isEnabled: true, keepsOriginal: false, retentionDays: 30, exposesToAgents: true)
+            _ = try await store.recordDictation(
+                DictationRecord(
+                    id: recordID, createdAt: Date(), duration: 1, text: "Lectura tras cierre.", originalText: nil,
+                    mode: .literal, language: nil, engine: "parakeet", applicationName: "Notes",
+                    applicationBundleID: nil, delivery: .verified),
+                admittedGeneration: policy.generation)
+        }
+        XCTAssertNil(weakStore)
+
+        do {
+            let tools = DictationToolbox.tools(reader: .opening(url, embedding: nil))
+            let listTool = try XCTUnwrap(tools.first { $0.name == "list_dictations" })
+            let searchTool = try XCTUnwrap(tools.first { $0.name == "search_dictations" })
+            let getTool = try XCTUnwrap(tools.first { $0.name == "get_dictation" })
+
+            let listed = try await listTool.handler(Data("{}".utf8))
+            let searched = try await searchTool.handler(Data(#"{"query":"cierre"}"#.utf8))
+            let fetched = try await getTool.handler(Data(#"{"id":"\#(recordID.rawValue.uuidString)"}"#.utf8))
+            XCTAssertTrue(listed.contains("Lectura tras cierre."))
+            XCTAssertTrue(searched.contains("Lectura tras cierre."))
+            XCTAssertTrue(fetched.contains("Lectura tras cierre."))
+        }
+
+        // Removing sidecars maps SQLITE_CANTOPEN to an actionable reopen error without mutating the file.
+        try? FileManager.default.removeItem(atPath: url.path + "-wal")
+        try? FileManager.default.removeItem(atPath: url.path + "-shm")
+        let freshListTool = try XCTUnwrap(
+            DictationToolbox.tools(reader: .opening(url, embedding: nil)).first { $0.name == "list_dictations" })
+        do {
+            _ = try await freshListTool.handler(Data("{}".utf8))
+            XCTFail("expected needsReopen when WAL sidecars are missing")
+        } catch {
+            XCTAssertEqual(error as? DictationMCPError, .needsReopen)
+        }
+
+        // A sidecarless database from a newer schema still maps to versionMismatch instead of needsReopen.
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, "INSERT INTO grdb_migrations VALUES ('v99'); PRAGMA wal_checkpoint(TRUNCATE);", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        try? FileManager.default.removeItem(atPath: url.path + "-wal")
+        try? FileManager.default.removeItem(atPath: url.path + "-shm")
+        let newerListTool = try XCTUnwrap(
+            DictationToolbox.tools(reader: .opening(url, embedding: nil)).first { $0.name == "list_dictations" })
+        do {
+            _ = try await newerListTool.handler(Data("{}".utf8))
+            XCTFail("expected versionMismatch for newer schema without sidecars")
+        } catch {
+            XCTAssertEqual(error as? DictationMCPError, .versionMismatch)
+        }
     }
 }
