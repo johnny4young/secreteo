@@ -78,12 +78,20 @@ final class DictationControllerModelProbeTests: XCTestCase {
     }
 
     func testPreparationFailureEndsTheParallelCaptureWithoutDelivery() async throws {
-        // Audio-first: the microphone may admit its frame before or after the load fails.
+        // Audio-first: the microphone may admit its first chunk before or after the load fails.
+        // The last chunk is held, or EOF could press Stop on a short capture and cancel first.
+        let (held, hold) = AsyncStream.makeStream(of: Never.self)
+        defer { hold.finish() }
+        let paced = OSAllocatedUnfairLock(initialState: 0)
         let result = try await DictationControllerModelProbe.run(
-            samples: [0], acquireRuntime: { throw Failure.synthetic }, usage: Self.usage)
-        XCTAssertLessThanOrEqual(result.frames, 1)
+            samples: Array(repeating: 0, count: 1_601), acquireRuntime: { throw Failure.synthetic },
+            pace: { _ in
+                if paced.withLock({ $0 += 1; return $0 }) > 1 { for await _ in held {} }
+            }, usage: Self.usage)
+        XCTAssertLessThanOrEqual(result.frames, 1_600)
         XCTAssertEqual(result.measurement.outcome, .pipelineFailed)
         XCTAssertTrue(result.proposedText.isEmpty)
+        XCTAssertNil(result.measurement.elapsedSeconds["stopRequested"])
         XCTAssertNil(result.measurement.elapsedSeconds["runtimeReady"])
         XCTAssertNil(result.measurement.elapsedSeconds["deliveryStarted"])
     }
