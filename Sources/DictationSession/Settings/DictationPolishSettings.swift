@@ -44,24 +44,19 @@ struct DictationPolishSettings: View {
         let model = dictation.polishOllamaModelBinding
         if let ollamaModels {
             let localModels = ollamaModels.filter { !$0.isRemote }
-            let hasCloudModels = ollamaModels.contains(where: \.isRemote)
-            let matchedLocal = OllamaService.matchingModel(named: model.wrappedValue, in: localModels)
-            let savedInLocal = matchedLocal != nil
-            let savedIsRemote = !model.wrappedValue.isEmpty
-                && OllamaService.isRemoteModel(model.wrappedValue, in: ollamaModels)
-            let pickerSelection = Binding<String>(
-                get: { matchedLocal?.name ?? model.wrappedValue },
-                set: { model.wrappedValue = $0 })
+            let savedIsRemote = OllamaService.isRemoteModelName(model.wrappedValue)
+                || OllamaService.model(named: model.wrappedValue, in: ollamaModels)?.isRemote == true
             if !localModels.isEmpty || !model.wrappedValue.isEmpty {
                 SettingsRow(Text("Ollama Model"), hidesTitleFromAccessibility: true) {
-                    Picker(selection: pickerSelection) {
+                    Picker(selection: model) {
                         if model.wrappedValue.isEmpty {
                             Text("None").tag("")
                         }
                         ForEach(localModels) { entry in
                             Text(verbatim: entry.name).tag(entry.name)
                         }
-                        if !model.wrappedValue.isEmpty, !savedInLocal {
+                        if !model.wrappedValue.isEmpty,
+                           !localModels.contains(where: { $0.name == model.wrappedValue }) {
                             if savedIsRemote {
                                 Text(L10n.format("%@ (Cloud)", model.wrappedValue)).tag(model.wrappedValue)
                             } else {
@@ -90,7 +85,7 @@ struct DictationPolishSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
             }
-            if hasCloudModels {
+            if ollamaModels.contains(where: \.isRemote) {
                 Text("Cloud models are not listed.")
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)

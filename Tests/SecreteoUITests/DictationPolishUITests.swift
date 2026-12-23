@@ -30,25 +30,28 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
-    func testCloudModelsAreExcludedFromOllamaPickerAndNoted() throws {
+    func testASavedCloudModelIsFlaggedAndNotOffered() throws {
         let app = try XCUIApplication.launchSettings(
-            #""dictationTextMode":"polish","dictationPolishEngine":"ollama""#,
+            #""dictationPolishEngine":"ollama","dictationPolishOllamaModel":"gemma4:cloud""#,
             arguments: ["-seed-ollama-cloud-models"])
         defer { finishUITestApplication(app) }
         let model = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
         XCTAssertTrue(app.revealInSettings(model, tab: .polish))
-        let cloudNote = app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden")
-        XCTAssertTrue(cloudNote.waitForExistence(timeout: 5))
-        XCTAssertTrue(renderedText(of: cloudNote).contains("Cloud models are not listed."))
-        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected").exists)
-        attachScreenshot(named: "pr-settings-polish-ollama-cloud-hidden")
+        XCTAssertTrue(renderedText(of: model).contains("gemma4:cloud (Cloud)"))
+        let warning = app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected")
+        XCTAssertTrue(renderedText(of: warning).contains("Polish only uses models on this Mac."))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-remote-selected")
 
         model.click()
-        XCTAssertTrue(app.menuItems["qwen3:8b"].waitForExistenceFast(timeout: 5))
-        XCTAssertTrue(app.menuItems["llama3.2:latest"].exists)
+        let qwen = app.menuItems["qwen3:8b"]
+        XCTAssertTrue(qwen.waitForExistenceFast(timeout: 5))
         XCTAssertFalse(app.menuItems["gemma4:cloud"].exists)
-        app.menuItems["qwen3:8b"].click()
+        qwen.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: model).contains("qwen3:8b") })
+        XCTAssertFalse(warning.exists)
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-cloud-hidden")
     }
 
     @MainActor
@@ -65,35 +68,6 @@ final class DictationPolishUITests: SecreteoUITestCase {
         XCTAssertTrue(cloudNote.exists)
         XCTAssertTrue(renderedText(of: cloudNote).contains("Cloud models are not listed."))
         attachScreenshot(named: "pr-settings-polish-ollama-cloud-only")
-    }
-
-    @MainActor
-    func testSavedCloudModelShowsCloudWarningInSettings() throws {
-        let app = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishOllamaModel":"gemma4:cloud""#,
-            arguments: ["-seed-ollama-cloud-models"])
-        defer { finishUITestApplication(app) }
-        let model = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
-        XCTAssertTrue(app.revealInSettings(model, tab: .polish))
-        XCTAssertTrue(renderedText(of: model).contains("gemma4:cloud (Cloud)"))
-        let warning = app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected")
-        XCTAssertTrue(warning.waitForExistence(timeout: 5))
-        XCTAssertTrue(renderedText(of: warning).contains("Polish only uses models on this Mac."))
-        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden").exists)
-        attachScreenshot(named: "pr-settings-polish-ollama-remote-selected")
-    }
-
-    @MainActor
-    func testUntaggedSavedLocalModelMatchesLatestTagInPicker() throws {
-        let app = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishOllamaModel":"llama3.2""#,
-            arguments: ["-seed-ollama-cloud-models"])
-        defer { finishUITestApplication(app) }
-        let model = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
-        XCTAssertTrue(app.revealInSettings(model, tab: .polish))
-        XCTAssertTrue(renderedText(of: model).contains("llama3.2:latest"))
-        XCTAssertFalse(renderedText(of: model).contains("Not Installed"))
-        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected").exists)
     }
 
     @MainActor

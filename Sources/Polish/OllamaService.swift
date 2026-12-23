@@ -21,93 +21,44 @@ public enum OllamaService {
         }
     }
 
-    public enum ModelsResult: Sendable, Equatable {
-        case models([Model])
-        case unreachable
-        case invalidResponse
-    }
-
-    public static func baseURL(fromOpenAIEndpoint endpoint: URL) -> URL {
-        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
-            return endpoint
-        }
-        var path = components.path
-        while path.hasSuffix("/") { path.removeLast() }
-        if path.lowercased().hasSuffix("/v1") {
-            path.removeLast(3)
-        }
-        components.path = path
-        components.query = nil
-        components.fragment = nil
-        return components.url ?? endpoint
-    }
-
-    /// Matches Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`), ignoring host ports.
+    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`). A colon before a slash is a registry port.
     public static func isRemoteModelName(_ name: String) -> Bool {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let colon = trimmed.lastIndex(of: ":") else { return false }
-        let tag = trimmed[trimmed.index(after: colon)...]
-        guard !tag.contains("/") else { return false }
-        return tag == "cloud" || tag.hasSuffix("-cloud")
+        guard let colon = name.lastIndex(of: ":") else { return false }
+        let tag = name[name.index(after: colon)...].lowercased()
+        return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
     }
 
-    public static func matchingModel(named name: String, in models: [Model]) -> Model? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let exact = models.first(where: { $0.name == trimmed }) { return exact }
-        guard !trimmed.contains(":") else { return nil }
-        return models.first { $0.name == "\(trimmed):latest" }
+    /// Ollama reads a name without a tag as `:latest`.
+    public static func model(named name: String, in models: [Model]) -> Model? {
+        models.first { $0.name == name } ?? models.first { $0.name == "\(name):latest" }
     }
 
-    public static func isRemoteModel(_ name: String, in models: [Model]) -> Bool {
-        isRemoteModelName(name) || matchingModel(named: name, in: models)?.isRemote == true
-    }
-
-    public static func fetchModels(
-        baseURL: URL = Self.baseURL,
-        timeout: TimeInterval = 1,
-        session: URLSession = .shared
-    ) async -> ModelsResult {
+    /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
+    public static func models(session: URLSession = .shared) async throws -> [Model] {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
-        request.timeoutInterval = timeout
+        request.timeoutInterval = 3
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        do {
-            let (bytes, response) = try await session.bytes(
-                for: request,
-                delegate: DataEgressRedirectBlocker())
-            guard let http = response as? HTTPURLResponse,
-                  http.statusCode == 200
-            else { return .invalidResponse }
-            let maximumBytes = URLSessionDataEgressGateway.maximumResponseBytes
-            guard http.expectedContentLength <= Int64(maximumBytes) else { return .invalidResponse }
-            var data = Data()
-            if http.expectedContentLength > 0 {
-                data.reserveCapacity(min(Int(clamping: http.expectedContentLength), maximumBytes))
-            }
-            for try await byte in bytes {
-                guard data.count < maximumBytes else { return .invalidResponse }
-                data.append(byte)
-            }
-            guard let parsed = parseModelsStrict(data) else { return .invalidResponse }
-            return .models(parsed)
-        } catch let error as URLError where unreachableCodes.contains(error.code) {
-            return .unreachable
-        } catch {
-            return .invalidResponse
+        let (bytes, response) = try await session.bytes(
+            for: request,
+            delegate: DataEgressRedirectBlocker())
+        let maximumBytes = URLSessionDataEgressGateway.maximumResponseBytes
+        guard let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              http.expectedContentLength <= Int64(maximumBytes)
+        else { throw unreadableList }
+        var data = Data()
+        if http.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(clamping: http.expectedContentLength), maximumBytes))
         }
+        for try await byte in bytes {
+            guard data.count < maximumBytes else { throw unreadableList }
+            data.append(byte)
+        }
+        return try parseModels(data)
     }
 
-    /// The models the user has pulled, or nil when Ollama does not answer.
-    public static func models(session: URLSession = .shared) async -> [Model]? {
-        guard case .models(let models) = await fetchModels(baseURL: Self.baseURL, timeout: 3, session: session)
-        else { return nil }
-        return models
-    }
-
-    private static let unreachableCodes: Set<URLError.Code> = [
-        .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .timedOut
-    ]
+    private static let unreadableList = PolishProviderError.providerFailed("unreadable Ollama model list")
 
     private struct Tags: Decodable {
         let models: [Entry]
@@ -123,23 +74,17 @@ public enum OllamaService {
         let parameterSize: String?
     }
 
-    static func parseModelsStrict(_ data: Data) -> [Model]? {
+    static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let tags = try? decoder.decode(Tags.self, from: data) else { return nil }
-        return tags.models.map { entry in
-            let hasRemoteHost = !(entry.remoteHost?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-            let hasRemoteModel = !(entry.remoteModel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-            return Model(
-                name: entry.name,
-                parameterSize: entry.details?.parameterSize ?? "",
-                bytes: entry.size ?? 0,
-                isRemote: hasRemoteHost || hasRemoteModel || isRemoteModelName(entry.name))
+        return try decoder.decode(Tags.self, from: data).models.map {
+            Model(
+                name: $0.name,
+                parameterSize: $0.details?.parameterSize ?? "",
+                bytes: $0.size ?? 0,
+                isRemote: $0.remoteHost?.isEmpty == false || $0.remoteModel?.isEmpty == false
+                    || isRemoteModelName($0.name))
         }
-    }
-
-    static func parseModels(_ data: Data) -> [Model] {
-        parseModelsStrict(data) ?? []
     }
 
     /// Pinned to the fixed loopback service.
