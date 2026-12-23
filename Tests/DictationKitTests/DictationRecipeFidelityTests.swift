@@ -18,6 +18,35 @@ struct DictationRecipeFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: original, candidate: lostNegation, allowsRestructuring: true) == .negation)
     }
+
+    @Test
+    func restructuringAllowsReorderedAmountsButStillChecksValuesAndNegationCounts() {
+        let transfers = "Transfiere 500 a Ana y 300 a Luis"
+        let reordered = "- Transfiere 300 a Luis.\n- Transfiere 500 a Ana."
+        #expect(DictationPolishFidelity.violation(
+            original: transfers, candidate: reordered, allowsRestructuring: true) == nil)
+        let altered = "- Transfiere 350 a Luis.\n- Transfiere 500 a Ana."
+        #expect(DictationPolishFidelity.violation(
+            original: transfers, candidate: altered, allowsRestructuring: true) == .numbers)
+
+        let spokenList = "tengo tareas, uno, llamar a Ana, dos, enviar el contrato, tres, pagar la factura"
+        #expect(DictationPolishFidelity.violation(
+            original: spokenList, candidate: "- Llamar a Ana\n- Enviar el contrato\n- Pagar la factura",
+            allowsRestructuring: true) == nil)
+
+        let repeatedAmounts = String(repeating: "x two ", count: 160) + String(repeating: "x three ", count: 120)
+        let reorderedAmounts = String(repeating: "x 3 ", count: 120) + String(repeating: "x 2 ", count: 160)
+        let elapsed = ContinuousClock().measure {
+            #expect(DictationPolishFidelity.violation(
+                original: repeatedAmounts + "x", candidate: reorderedAmounts + "x", allowsRestructuring: true) == nil)
+        }
+        #expect(elapsed < .seconds(5), "the check runs after Polish spent its deadline")
+
+        let twoNegations = "No le mandes el contrato a Ana y no canceles la reunión"
+        let droppedOne = "- Mándale el contrato a Ana.\n- No canceles la reunión."
+        #expect(DictationPolishFidelity.violation(
+            original: twoNegations, candidate: droppedOne, allowsRestructuring: true) == .negation)
+    }
 }
 
 struct PolishDictationRecipeTests {

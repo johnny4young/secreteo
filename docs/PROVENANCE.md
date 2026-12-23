@@ -22,15 +22,15 @@ Copied from an export (`git archive`) of one frozen commit of [`johnny4young/por
 | `Sources/DictationKit/DictationAssembler.swift` | `Sources/TranscriptionKit/DictationAssembler.swift` | Renames. Later: a comment no longer names meetings |
 | `Sources/DictationKit/DictationCorrectionCommand.swift` | `Sources/TranscriptionKit/DictationCorrectionCommand.swift` | Renames |
 | `Sources/DictationKit/DictationDictionaryTerms.swift` | `Sources/TranscriptionKit/DictationDictionaryTerms.swift` | Renames. Later: a comment names the separators the field really splits on |
-| `Sources/DictationKit/DictationPolishFidelity.swift` | `Sources/TranscriptionKit/DictationPolishFidelity.swift` | Renames |
+| `Sources/DictationKit/DictationPolishFidelity.swift` | `Sources/TranscriptionKit/DictationPolishFidelity.swift` | Renames. Later: numbers moved to `DictationPolishFidelity+Numbers.swift`, keep their decimal mark and order, and a rewrite may only use numbers that were said, as digits or English or Spanish words; negations other than "ni" and "nor" are counted, except those a self-correction or false start repeats |
 | `Sources/DictationKit/DictationTextRules.swift` | `Sources/TranscriptionKit/DictationTextRules.swift` | Renames. Later: spoken web addresses become their dotted form through `DictationSpokenDomains.swift`; fillers keep acronyms, hyphenated words and tag questions, and every trigger check shares one compiled expression; a self-correction still sees the pause a removed filler carried; spoken layout commands stay literal in prose and inside longer user triggers |
 | `Sources/SpeechCore/Identifiers.swift` | `Sources/PortavozCore/Identifiers.swift` | Seam: only the four identifiers used so far. Later: `PersonID`, unused, is gone |
 | `Tests/DictationKitTests/DictationDictionaryTermsTests.swift` | `Tests/PortavozKitTests/DictationDictionaryTermsTests.swift` | Renames |
-| `Tests/DictationKitTests/DictationPolishFidelityTests.swift` | `Tests/PortavozKitTests/DictationPolishFidelityTests.swift` | Renames |
+| `Tests/DictationKitTests/DictationPolishFidelityTests.swift` | `Tests/PortavozKitTests/DictationPolishFidelityTests.swift` | Renames. Later: covers decimals, number order, number words and counted negations |
 | `Tests/DictationKitTests/DictationTextRulesTests.swift` | `Tests/PortavozKitTests/DictationTextRulesTests.swift` | Renames. Later: covers spoken web addresses, prose-guarded layout commands and longer user triggers; a case for the fillers that must stay |
 | `Tests/DictationKitTests/DictationAssemblerTests.swift` | `Tests/PortavozAppTests/DictationTests.swift` | Extract: the tests with no app |
 | `Tests/DictationKitTests/DictationCorrectionCommandTests.swift` | `Tests/PortavozAppTests/DictationCorrectionTests.swift` | Extract: the tests with no app |
-| `Tests/DictationKitTests/DictationRecipeFidelityTests.swift` | `Tests/PortavozAppTests/DictationRecipeTests.swift` | Extract: the tests with no app |
+| `Tests/DictationKitTests/DictationRecipeFidelityTests.swift` | `Tests/PortavozAppTests/DictationRecipeTests.swift` | Extract: the tests with no app. Later: covers reordered amounts and counted negations under restructuring |
 | `Tests/DictationKitTests/DictationStatsTests.swift` | `Tests/PortavozAppTests/DictationStatsTests.swift` | Extract: the tests with no app |
 | `Sources/MicCapture/AudioDeviceCatalog.swift` | `Sources/AudioCaptureKit/AudioDeviceCatalog.swift` | Renames. Later: the default input, each input's transport and the Mac's own microphone; the unused output-device and Bluetooth lookups are gone |
 | `Sources/MicCapture/Support.swift` | `Sources/AudioCaptureKit/Support.swift` | Renames. Later: four unused capture-file errors are gone |

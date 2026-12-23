@@ -373,7 +373,7 @@ extension DictationCleanCommands {
         return base
     }
 
-    private static func endOfPostClause(from start: String.Index, in text: String) -> String.Index {
+    static func endOfPostClause(from start: String.Index, in text: String) -> String.Index {
         var idx = start
         while idx < text.endIndex {
             let ch = text[idx]
