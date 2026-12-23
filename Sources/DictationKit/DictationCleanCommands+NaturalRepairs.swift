@@ -18,7 +18,7 @@ extension DictationCleanCommands {
     }()
 
     /// Cues that collide with ordinary prose ("el jefe no espera el reporte", "no wait at the counter")
-    /// require either a comma before/inside the cue or a prepositional anchor rather than a bare article.
+    /// need a pause before or inside the cue; before a bare article only a comma counts.
     private static let proseAmbiguousCues: Set<String> = ["no espera", "no wait"]
 
     private static let repairPrepositions: Set<String> = [
@@ -45,6 +45,13 @@ extension DictationCleanCommands {
         "and", "or", "but", "was", "is", "were", "are", "has", "have", "had", "there", "with", "without",
         "sin", "y", "e", "o", "u", "pero", "que", "quien", "nadie", "alguien",
         "hay", "hab\u{ED}a", "hubo", "nunca", "jam\u{E1}s", "tampoco"
+    ]
+
+    /// Right before a prose-ambiguous cue, one of these makes it a negation ("there's, no wait, ...").
+    private static let proseContractions: Set<String> = [
+        "there's", "here's", "it's", "that's", "he's", "she's",
+        "isn't", "aren't", "wasn't", "weren't", "hasn't", "haven't", "hadn't",
+        "don't", "doesn't", "didn't", "won't", "can't"
     ]
 
     private static let spanishDirectQuestionOpeners: Set<String> = [
@@ -103,7 +110,8 @@ extension DictationCleanCommands {
     public static func applyingParallelRepairs(
         to rawText: String,
         claimed: (String) -> Bool = { _ in false },
-        excludedRanges: [Range<String.Index>] = []
+        excludedRanges: [Range<String.Index>] = [],
+        heard: String? = nil
     ) -> String {
         let active = parallelRepairCues.filter { !claimed($0.canonical) }
         guard !active.isEmpty, !rawText.isEmpty else { return rawText }
@@ -133,8 +141,8 @@ extension DictationCleanCommands {
                   !".!?;:\u{2026}\n\r".contains(text[afterCue]),
                   !openingQuotes.contains(text[afterCue]),
                   let repair = locateParallelRepair(
-                      cueRange: cueRange, afterCue: afterCue, in: text,
-                      claimed: claimed, exclusions: exclusions)
+                      cue: (cueRange, afterCue), in: text, claimed: claimed, exclusions: exclusions,
+                      pausedAsHeard: hadPauseAsHeard(cueRange, in: text, heard: heard, cues: expression))
             else {
                 searchStart = cueRange.upperBound
                 continue
@@ -221,18 +229,51 @@ extension DictationCleanCommands {
         return cursor > text.startIndex && text[text.index(before: cursor)] == ":"
     }
 
-    private static func hasDelimiterBeforeOrInsideCue(_ cueRange: Range<String.Index>, in text: String) -> Bool {
-        if text[cueRange].contains(",") { return true }
-        var cursor = cueRange.lowerBound
-        while cursor > text.startIndex {
-            let prev = text.index(before: cursor)
-            if text[prev] == " " || text[prev] == "\t" {
-                cursor = prev
-            } else {
-                return text[prev] == ","
-            }
+    private static func hasCommaBeforeOrInsideCue(_ cueRange: Range<String.Index>, in text: String) -> Bool {
+        text[cueRange].contains(",") || text[..<cueRange.lowerBound].last { $0 != " " && $0 != "\t" } == ","
+    }
+
+    private static func hasPauseBeforeOrInsideCue(_ cueRange: Range<String.Index>, in text: String) -> Bool {
+        if hasCommaBeforeOrInsideCue(cueRange, in: text) { return true }
+        let head = text[..<cueRange.lowerBound]
+        guard let last = head.lastIndex(where: { $0 != " " && $0 != "\t" }) else { return false }
+        let mark = head[...last]
+        if ";\u{2014}\u{2013}\u{2026}".contains(text[last]) || mark.hasSuffix("...") || mark.hasSuffix("--") {
+            return true
         }
-        return false
+        // A lone hyphen needs a space after it, so "anti-no" stays one word.
+        return text[last] == "-" && text.index(after: last) < cueRange.lowerBound
+    }
+
+    /// Filler removal can take a cue's pause with it, so this looks for that pause in the words as heard.
+    private static func hadPauseAsHeard(
+        _ cueRange: Range<String.Index>, in text: String, heard: String?, cues: NSRegularExpression
+    ) -> Bool {
+        guard let heard else { return false }
+        let words = words(around: cueRange, in: text)
+        return cues.matches(in: heard, range: NSRange(heard.startIndex..., in: heard)).contains {
+            guard let twin = Range($0.range, in: heard) else { return false }
+            return Self.words(around: twin, in: heard) == words && hasPauseBeforeOrInsideCue(twin, in: heard)
+        }
+    }
+
+    /// The cue with one word on each side, which identifies it across the two texts.
+    private static func words(around cueRange: Range<String.Index>, in text: String) -> [String] {
+        let tokens = wordTokens(in: text[..<cueRange.lowerBound]).suffix(1) + wordTokens(in: text[cueRange])
+            + wordTokens(in: text[cueRange.upperBound...]).prefix(1)
+        return tokens.map { text[$0].lowercased() }
+    }
+
+    /// How many discarded words the repeated anchor may reach across; nil when it cannot anchor a repair.
+    private static func anchorReach(
+        _ anchor: String, after cueRange: Range<String.Index>, isAmbiguous: Bool, pausedAsHeard: Bool,
+        in text: String
+    ) -> Int? {
+        if repairPrepositions.contains(anchor) {
+            return !isAmbiguous || pausedAsHeard || hasPauseBeforeOrInsideCue(cueRange, in: text) ? 4 : nil
+        }
+        guard repairArticles.contains(anchor) else { return nil }
+        return !isAmbiguous || hasCommaBeforeOrInsideCue(cueRange, in: text) ? 2 : nil
     }
 
     private static func canonicalCueKey(for cueSlice: Substring) -> String {
@@ -240,9 +281,10 @@ extension DictationCleanCommands {
     }
 
     private static func locateParallelRepair(
-        cueRange: Range<String.Index>, afterCue: String.Index, in text: String,
-        claimed: (String) -> Bool, exclusions: [Range<String.Index>]
+        cue: (range: Range<String.Index>, end: String.Index), in text: String,
+        claimed: (String) -> Bool, exclusions: [Range<String.Index>], pausedAsHeard: Bool
     ) -> RepairEdit? {
+        let (cueRange, afterCue) = cue
         let cueStart = cueRange.lowerBound
         let clauseStart = startOfClauseOrColon(before: cueStart, in: text)
         let prefixTokens = wordTokens(in: text[clauseStart..<cueStart])
@@ -258,6 +300,11 @@ extension DictationCleanCommands {
             return nil
         }
 
+        let isAmbiguous = proseAmbiguousCues.contains(cueKey)
+        if isAmbiguous, let last = prefixTokens.last,
+           proseContractions.contains(text[last].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")) {
+            return nil
+        }
         // English "<prep> <wrong>, <cue>, make it <right>" keeps the earlier preposition.
         if firstWord == "make", postTokens.count >= 3,
            text[postTokens[1]].lowercased() == "it", !claimed("make it"),
@@ -272,17 +319,9 @@ extension DictationCleanCommands {
             return RepairEdit(range: replaceRange, replacement: "")
         }
 
-        let maxWrongWords: Int
-        if repairPrepositions.contains(firstWord) {
-            maxWrongWords = 4
-        } else if repairArticles.contains(firstWord) {
-            if proseAmbiguousCues.contains(cueKey), !hasDelimiterBeforeOrInsideCue(cueRange, in: text) {
-                return nil
-            }
-            maxWrongWords = 2
-        } else {
-            return nil
-        }
+        guard let maxWrongWords = anchorReach(
+            firstWord, after: cueRange, isAmbiguous: isAmbiguous, pausedAsHeard: pausedAsHeard, in: text)
+        else { return nil }
         guard let match = lastMatchingAnchor(
             in: prefixTokens, text: text, matching: { $0 == firstWord }, maxWrongWords: maxWrongWords)
         else { return nil }

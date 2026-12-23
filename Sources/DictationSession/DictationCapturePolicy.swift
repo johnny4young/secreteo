@@ -33,12 +33,22 @@ enum DictationRelayPolicy {
     static let capacity = 16_384
     static let backlogLimit: TimeInterval = 30
 
-    static func admits(
-        _ result: AsyncStream<AudioChunk>.Continuation.YieldResult, chunk: AudioChunk
-    ) -> Bool {
-        guard case .enqueued(let remaining) = result else { return false }
-        let queued = Double(capacity - remaining) * Double(chunk.samples.count) / chunk.sampleRate
-        return queued <= backlogLimit
+    /// Counts the frames of each queued chunk, since one hardware callback can arrive split unevenly.
+    struct Backlog {
+        private var frames: [Int] = []
+        private var total = 0
+
+        mutating func admits(
+            _ result: AsyncStream<AudioChunk>.Continuation.YieldResult, chunk: AudioChunk
+        ) -> Bool {
+            guard case .enqueued(let remaining) = result else { return false }
+            frames.append(chunk.samples.count)
+            total += chunk.samples.count
+            let taken = max(0, frames.count - (capacity - remaining))
+            total -= frames.prefix(taken).reduce(0, +)
+            frames.removeFirst(taken)
+            return Double(total) / chunk.sampleRate <= backlogLimit
+        }
     }
 
     /// Frames a refused yield cost the session. A finished relay means it already ended.

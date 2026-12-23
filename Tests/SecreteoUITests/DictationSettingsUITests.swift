@@ -138,7 +138,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         app.openSettingsTab(.general)
         assertControlsExist([
             "settings-model-memory", "settings-model-memory-lightweight", "settings-model-memory-balanced",
-            "settings-model-memory-launch", "settings-launch-at-login", "settings-version"
+            "settings-model-memory-always-ready", "settings-launch-at-login", "settings-version"
         ], in: app)
     }
 
@@ -376,21 +376,23 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-language").exists)
     }
 
-    func testFreeingTheModelSoonRulesOutLoadingItAtLaunch() throws {
-        let app = try launchEnabled(defaults: #""dictationPrewarm":true"#)
+    func testFreeingTheModelSoonRulesOutAlwaysReady() throws {
+        let app = try launchEnabled()
         defer { finishUITestApplication(app) }
         let lightweight = app.control(withIdentifier: "settings-model-memory-lightweight")
         let balanced = app.control(withIdentifier: "settings-model-memory-balanced")
-        let launch = app.control(withIdentifier: "settings-model-memory-launch")
+        let alwaysReady = app.control(withIdentifier: "settings-model-memory-always-ready")
         XCTAssertTrue(app.revealInSettings(lightweight, tab: .general))
-        XCTAssertTrue(launch.isSelected)
+        XCTAssertTrue(alwaysReady.isSelected)
         XCTAssertFalse(lightweight.isSelected)
 
         lightweight.click()
 
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { lightweight.isSelected && !launch.isSelected })
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { lightweight.isSelected && !alwaysReady.isSelected })
         balanced.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { balanced.isSelected && !lightweight.isSelected })
+        alwaysReady.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { alwaysReady.isSelected && !balanced.isSelected })
     }
 
     func testChoosingAShortcutShowsItAndOffersTheDefaultBack() throws {

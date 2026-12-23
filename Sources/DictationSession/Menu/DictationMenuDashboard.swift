@@ -62,7 +62,7 @@ public struct DictationMenuDashboard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // Not offered mid-dictation, where it would throw away the words being spoken.
-            if dictation.menuState != .live {
+            if !dictation.isActive {
                 Toggle(isOn: Binding(get: { dictation.isEnabled }, set: { dictation.setEnabled($0) })) {
                     Text("Dictate Anywhere")
                 }

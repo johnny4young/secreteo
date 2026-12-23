@@ -14,15 +14,15 @@ final class DictationMemoryPressureTests: XCTestCase {
         pressure.releases { true }
         pressure.whenItEnds { ends.record(stillActive: pressure.isActive) }
 
-        pressure.changed(isActive: false)
+        pressure.changed(level: .normal)
         XCTAssertTrue(ends.reports.isEmpty, "no pressure has ended yet")
 
-        pressure.changed(isActive: true)
-        pressure.changed(isActive: true)
+        pressure.changed(level: .warning)
+        pressure.changed(level: .warning)
         XCTAssertTrue(ends.reports.isEmpty)
 
-        pressure.changed(isActive: false)
-        pressure.changed(isActive: false)
+        pressure.changed(level: .normal)
+        pressure.changed(level: .normal)
         XCTAssertEqual(ends.reports, [false], "once, and after the flag is down so a prewarm may run")
     }
 
@@ -32,10 +32,29 @@ final class DictationMemoryPressureTests: XCTestCase {
         pressure.releases { false }
         pressure.whenItEnds { ends.record(stillActive: pressure.isActive) }
 
-        pressure.changed(isActive: true)
-        pressure.changed(isActive: false)
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
 
         XCTAssertTrue(ends.reports.isEmpty, "a model that idled out stays out")
+    }
+
+    func testAProfileThatStaysResidentRestoresAfterAnyPressure() {
+        let pressure = DictationMemoryPressure()
+        let ends = EndLog()
+        let staysResident = GiveBack()
+        staysResident.answers = [true]
+        pressure.releases { false }
+        pressure.whenItEnds(always: { staysResident.next() }) { ends.record(stillActive: pressure.isActive) }
+
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
+        pressure.changed(level: .normal)
+        XCTAssertEqual(ends.reports, [false], "a prewarm skipped under pressure runs once it ends")
+
+        staysResident.answers = [false]
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
+        XCTAssertEqual(ends.reports, [false])
     }
 
     func testEachEpisodeAnswersForItself() {
@@ -46,11 +65,11 @@ final class DictationMemoryPressureTests: XCTestCase {
         pressure.whenItEnds { ends.record(stillActive: pressure.isActive) }
 
         gives.answers = [true]
-        pressure.changed(isActive: true)
-        pressure.changed(isActive: false)
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
         gives.answers = [false]
-        pressure.changed(isActive: true)
-        pressure.changed(isActive: false)
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
 
         XCTAssertEqual(ends.reports, [false], "the second episode gave nothing back")
     }
@@ -63,8 +82,8 @@ final class DictationMemoryPressureTests: XCTestCase {
         pressure.onPressure { evicted += 1 }
         pressure.whenItEnds { ends.record(stillActive: pressure.isActive) }
 
-        pressure.changed(isActive: true)
-        pressure.changed(isActive: false)
+        pressure.changed(level: .warning)
+        pressure.changed(level: .normal)
 
         XCTAssertEqual(evicted, 1)
         XCTAssertTrue(ends.reports.isEmpty, "cache eviction alone must not trigger a speech model prewarm")
@@ -80,9 +99,9 @@ final class DictationMemoryPressureTests: XCTestCase {
         warm.releaseWhenIdle()
         XCTAssertTrue(warm.isHoldingModel)
 
-        pressure.changed(isActive: true)
+        pressure.changed(level: .warning)
         XCTAssertFalse(warm.isHoldingModel)
-        pressure.changed(isActive: false)
+        pressure.changed(level: .normal)
 
         XCTAssertTrue(ends.reports.isEmpty, "a model that reloads on use must not prewarm the speech engine")
     }
@@ -110,7 +129,7 @@ final class DictationMemoryPressureTests: XCTestCase {
         let cachedBefore = await semantic.hasCachedLibrary
         XCTAssertTrue(cachedBefore)
 
-        feature.memoryPressureChanged(isUnderPressure: true)
+        feature.memoryPressureChanged(level: .warning)
         var evicted = false
         for _ in 0..<200 {
             if await !semantic.hasCachedLibrary {
@@ -125,6 +144,29 @@ final class DictationMemoryPressureTests: XCTestCase {
         XCTAssertEqual(reloaded, [record.id])
         let cachedAfter = await semantic.hasCachedLibrary
         XCTAssertTrue(cachedAfter)
+    }
+
+    func testCriticalThresholdIgnoresWarningAndRestoresAfterCriticalEnds() {
+        let pressure = DictationMemoryPressure()
+        let ends = EndLog()
+        var released = 0
+        pressure.releases(at: { .critical }) {
+            released += 1
+            return true
+        }
+        pressure.whenItEnds { ends.record(stillActive: pressure.isActive) }
+
+        pressure.changed(level: .warning)
+        XCTAssertEqual(released, 0, "Warning must not trigger a critical-only releaser")
+        pressure.changed(level: .normal)
+        XCTAssertTrue(ends.reports.isEmpty)
+
+        pressure.changed(level: .critical)
+        XCTAssertEqual(released, 1)
+        pressure.changed(level: .warning)
+        XCTAssertTrue(ends.reports.isEmpty, "Restoration waits until pressure returns to normal")
+        pressure.changed(level: .normal)
+        XCTAssertEqual(ends.reports, [false])
     }
 
     func testSpeechDetectorReleaseRunsExactlyOnceOnFinishOrDeinit() {

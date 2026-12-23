@@ -3,13 +3,6 @@ import Foundation
 import Polish
 import SwiftUI
 
-/// Three mutually exclusive retention presets backed by `DictationModelMemory` and `DictationPrewarmPolicy`.
-enum DictationModelMemoryChoice: String, Equatable, Sendable {
-    case lightweight
-    case balanced
-    case prewarmed
-}
-
 /// Lets a view outside Settings, such as the open dictation panel, follow a saved value.
 @MainActor
 @Observable
@@ -107,31 +100,17 @@ extension DictationFeature {
             })
     }
 
-    var modelMemoryChoice: Binding<DictationModelMemoryChoice> {
+    var modelMemoryChoice: Binding<DictationModelMemory> {
         Binding(
             get: {
                 _ = self.preferenceRevision
-                if DictationModelMemory.current(in: self.defaults) == .lightweight { return .lightweight }
-                return self.defaults.bool(forKey: DictationPrewarmPolicy.defaultsKey) ? .prewarmed : .balanced
+                return DictationModelMemory.current(in: self.defaults)
             },
-            set: { choice in
-                switch choice {
-                case .lightweight:
-                    self.store([
-                        DictationModelMemory.key: DictationModelMemory.lightweight.rawValue,
-                        DictationPrewarmPolicy.defaultsKey: false
-                    ])
-                case .balanced:
-                    self.store([
-                        DictationModelMemory.key: DictationModelMemory.balanced.rawValue,
-                        DictationPrewarmPolicy.defaultsKey: false
-                    ])
-                case .prewarmed:
-                    self.store([
-                        DictationModelMemory.key: DictationModelMemory.balanced.rawValue,
-                        DictationPrewarmPolicy.defaultsKey: true
-                    ])
-                }
+            set: {
+                self.store([
+                    DictationModelMemory.key: $0.rawValue,
+                    DictationPrewarmPolicy.defaultsKey: $0 == .alwaysReady
+                ])
                 self.modelMemoryChanged()
             })
     }
