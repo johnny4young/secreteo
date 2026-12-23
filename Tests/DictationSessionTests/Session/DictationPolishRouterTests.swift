@@ -93,11 +93,56 @@ final class DictationPolishRouterTests: XCTestCase {
         }
     }
 
+    func testACloudModelNameIsRefusedWithoutAskingOllama() async {
+        let built = BuildCounter()
+        let listed = BuildCounter()
+        let router = makeRouter(
+            selected: EngineSelectionBox(.ollama), ollamaModel: "gemma4:cloud", built: built,
+            ollamaModels: {
+                listed.increment()
+                return []
+            })
+
+        await assertUnavailable(router, "Polish only uses models on this Mac.")
+        XCTAssertEqual(built.count, 0)
+        XCTAssertEqual(listed.count, 0)
+    }
+
+    func testARenamedCloudModelIsRefused() async {
+        let built = BuildCounter()
+        let router = makeRouter(
+            selected: EngineSelectionBox(.ollama), built: built,
+            ollamaModels: {
+                [OllamaService.Model(name: "qwen-local:latest", parameterSize: "", bytes: 0, isRemote: true)]
+            })
+
+        await assertUnavailable(router, "Polish only uses models on this Mac.")
+        XCTAssertEqual(built.count, 0)
+    }
+
+    func testAModelThatCannotBeVerifiedIsRefused() async {
+        let built = BuildCounter()
+        let ollama = EngineSelectionBox(.ollama)
+        await assertUnavailable(
+            makeRouter(selected: ollama, built: built, ollamaModels: { [] }),
+            "Ollama model “qwen-local” is not installed.")
+        await assertUnavailable(
+            makeRouter(selected: ollama, built: built, ollamaModels: { throw URLError(.timedOut) }),
+            "Ollama is not responding on localhost:11434. Install it and run “ollama serve”.")
+        await assertUnavailable(
+            makeRouter(
+                selected: ollama, built: built,
+                ollamaModels: { throw PolishProviderError.providerFailed("HTTP 500") }),
+            "Ollama's model list could not be read.")
+        XCTAssertEqual(built.count, 0)
+    }
+
     func testMissingServicesAreUnavailable() async {
         let router = DictationPolishRouter(
             selection: { nil },
             makeApple: { FixedPolisher(text: "apple") },
-            makeOllama: { _, _ in FixedPolisher(text: "ollama") })
+            makeOllama: { _, _ in FixedPolisher(text: "ollama") },
+            ollamaModels: { [] })
 
         await assertUnavailable(router, "Polish is unavailable right now.")
     }
@@ -145,7 +190,10 @@ final class DictationPolishRouterTests: XCTestCase {
         ollamaEndpoint: URL = OllamaService.openAIEndpoint,
         capability: FoundationModelsCapability = .available,
         ollama: any DictationTextPolishing = FixedPolisher(text: "ollama"),
-        built: BuildCounter = BuildCounter()
+        built: BuildCounter = BuildCounter(),
+        ollamaModels: @escaping @Sendable () async throws -> [OllamaService.Model] = {
+            [OllamaService.Model(name: "qwen-local:latest", parameterSize: "", bytes: 1)]
+        }
     ) -> DictationPolishRouter {
         DictationPolishRouter(
             selection: {
@@ -161,7 +209,8 @@ final class DictationPolishRouterTests: XCTestCase {
                 XCTAssertEqual(endpoint, ollamaEndpoint)
                 XCTAssertEqual(model, ollamaModel)
                 return ollama
-            })
+            },
+            ollamaModels: ollamaModels)
     }
 
     private func assertUnavailable(

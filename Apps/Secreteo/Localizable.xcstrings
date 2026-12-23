@@ -17,6 +17,22 @@
         }
       }
     },
+    "%@ (Cloud)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (Cloud)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (nube)"
+          }
+        }
+      }
+    },
     "%@ (Not Installed)" : {
       "localizations" : {
         "en" : {
@@ -1523,6 +1539,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cercanos en significado"
+          }
+        }
+      }
+    },
+    "Cloud models are not listed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud models are not listed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los modelos en la nube no se muestran."
           }
         }
       }
@@ -4297,6 +4329,38 @@
         }
       }
     },
+    "Ollama model “%@” is not installed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama model “%@” is not installed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de Ollama “%@” no está instalado."
+          }
+        }
+      }
+    },
+    "Ollama's model list could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama's model list could not be read."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la lista de modelos de Ollama."
+          }
+        }
+      }
+    },
     "On" : {
       "localizations" : {
         "en" : {
@@ -5077,6 +5141,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pulir solo usa Ollama en esta Mac."
+          }
+        }
+      }
+    },
+    "Polish only uses models on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polish only uses models on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulir solo usa modelos en esta Mac."
           }
         }
       }

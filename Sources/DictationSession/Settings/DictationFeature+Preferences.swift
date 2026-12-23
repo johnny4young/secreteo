@@ -150,13 +150,16 @@ extension DictationFeature {
 
     /// A disposable launch never asks a real Ollama, so its tests see the same Mac everywhere.
     func ollamaModels() async -> [OllamaService.Model]? {
-        guard usesTemporaryMeetingStore else { return await OllamaService.models() }
+        guard usesTemporaryMeetingStore else { return try? await OllamaService.models() }
         if launchArguments.contains("-seed-ollama-empty") { return [] }
-        guard launchArguments.contains("-seed-ollama-models") else { return nil }
-        return [
+        let cloud = OllamaService.Model(name: "gemma4:cloud", parameterSize: "", bytes: 0, isRemote: true)
+        if launchArguments.contains("-seed-ollama-cloud-only") { return [cloud] }
+        let local = [
             OllamaService.Model(name: "llama3.2:3b", parameterSize: "3.2B", bytes: 2_019_393_189),
             OllamaService.Model(name: "qwen3:8b", parameterSize: "8.2B", bytes: 5_225_376_047)
         ]
+        if launchArguments.contains("-seed-ollama-cloud-models") { return local + [cloud] }
+        return launchArguments.contains("-seed-ollama-models") ? local : nil
     }
 
     var mouseButton: Int {

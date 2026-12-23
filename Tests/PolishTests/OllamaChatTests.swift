@@ -85,14 +85,14 @@ final class OpenAICompatibleChatCodecTests: XCTestCase {
 }
 
 final class OllamaServiceTests: XCTestCase {
-    func testParsesTagsResponse() {
+    func testParsesTagsResponse() throws {
         let json = """
             {"models":[
               {"name":"gpt-oss:20b","size":13793000000,"details":{"parameter_size":"20.9B"}},
               {"name":"bare","size":1,"details":{}}
             ]}
             """
-        let models = OllamaService.parseModels(Data(json.utf8))
+        let models = try OllamaService.parseModels(Data(json.utf8))
         XCTAssertEqual(models.count, 2)
         XCTAssertEqual(models.first?.name, "gpt-oss:20b")
         XCTAssertEqual(models.first?.parameterSize, "20.9B")
@@ -100,8 +100,24 @@ final class OllamaServiceTests: XCTestCase {
         XCTAssertEqual(models.last?.parameterSize, "", "missing details degrade to empty")
     }
 
-    func testEmptyOnGarbage() {
-        XCTAssertTrue(OllamaService.parseModels(Data("not json".utf8)).isEmpty)
+    func testAnUnreadableListThrows() {
+        XCTAssertThrowsError(try OllamaService.parseModels(Data("not json".utf8)))
+    }
+
+    func testCloudMetadataOrTagMarksAModelRemote() throws {
+        let json = """
+            {"models":[
+              {"name":"qwen3:8b"},
+              {"name":"my-cloud:latest","remote_host":"","remote_model":""},
+              {"name":"alias-host:latest","remote_host":"https://ollama.com"},
+              {"name":"alias-model:latest","remote_model":"gemma4"},
+              {"name":"gemma4:cloud"},
+              {"name":"deepseek-v3.1:671B-Cloud"}
+            ]}
+            """
+        let models = try OllamaService.parseModels(Data(json.utf8))
+        XCTAssertEqual(models.map(\.isRemote), [false, false, true, true, true, true])
+        XCTAssertFalse(OllamaService.isRemoteModelName("registry.local:5000/my-cloud"))
     }
 
     func testTheServiceIsOnLoopback() {
@@ -115,7 +131,7 @@ final class OllamaServiceTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 
-        let models = await OllamaService.models(session: session)
+        let models = try? await OllamaService.models(session: session)
         XCTAssertNil(models)
         XCTAssertEqual(
             OllamaRedirectStubProtocol.requestedURLs.withLock { $0 },

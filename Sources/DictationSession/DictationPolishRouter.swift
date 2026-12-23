@@ -44,6 +44,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     let selection: @MainActor @Sendable () -> DictationPolishSelection?
     let makeApple: @MainActor @Sendable () -> any DictationTextPolishing
     let makeOllama: @Sendable (_ endpoint: URL, _ model: String) -> any DictationTextPolishing
+    let ollamaModels: @Sendable () async throws -> [OllamaService.Model]
 
     func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
         try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
@@ -58,9 +59,8 @@ struct DictationPolishRouter: DictationTextPolishing {
         guard let current = await selection() else {
             throw DictationPolishUnavailable(reason: L10n.text("Polish is unavailable right now."))
         }
-        let polisher = try await resolve(current)
         do {
-            return try await polisher.polish(
+            return try await resolve(current).polish(
                 text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
         } catch {
             throw Self.presented(error)
@@ -70,14 +70,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     private func resolve(_ current: DictationPolishSelection) async throws -> any DictationTextPolishing {
         switch current.engine {
         case .ollama:
-            guard let model = current.ollamaModel else {
-                throw DictationPolishUnavailable(reason: L10n.text(
-                    "Choose an Ollama model in Settings to polish dictations."))
-            }
-            guard DataEgressDestination(url: current.ollamaEndpoint).scope == .localDevice else {
-                throw DictationPolishUnavailable(reason: L10n.text("Polish only uses Ollama on this Mac."))
-            }
-            return makeOllama(current.ollamaEndpoint, model)
+            return try await resolveOllama(current)
         case .appleOnDevice:
             switch current.foundationModelsCapability {
             case .unavailable(let reason):
@@ -87,6 +80,35 @@ struct DictationPolishRouter: DictationTextPolishing {
                 return await makeApple()
             }
         }
+    }
+
+    private func resolveOllama(_ current: DictationPolishSelection) async throws -> any DictationTextPolishing {
+        guard let model = current.ollamaModel else {
+            throw DictationPolishUnavailable(reason: L10n.text(
+                "Choose an Ollama model in Settings to polish dictations."))
+        }
+        guard DataEgressDestination(url: current.ollamaEndpoint).scope == .localDevice else {
+            throw DictationPolishUnavailable(reason: L10n.text("Polish only uses Ollama on this Mac."))
+        }
+        guard !OllamaService.isRemoteModelName(model) else { throw Self.remoteModelRefusal }
+        // A renamed cloud model shows only in the list's metadata.
+        guard let listed = OllamaService.model(named: model, in: try await listedModels()) else {
+            throw DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
+        }
+        guard !listed.isRemote else { throw Self.remoteModelRefusal }
+        return makeOllama(current.ollamaEndpoint, model)
+    }
+
+    private func listedModels() async throws -> [OllamaService.Model] {
+        do {
+            return try await ollamaModels()
+        } catch where !(error is URLError || error is CancellationError) {
+            throw DictationPolishUnavailable(reason: L10n.text("Ollama's model list could not be read."))
+        }
+    }
+
+    private static var remoteModelRefusal: DictationPolishUnavailable {
+        DictationPolishUnavailable(reason: L10n.text("Polish only uses models on this Mac."))
     }
 
     /// An unreachable engine becomes a short reason; cancellation and generation
@@ -101,7 +123,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     }
 
     private static let unreachableCodes: Set<URLError.Code> = [
-        .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet
+        .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .timedOut
     ]
 }
 
@@ -115,7 +137,8 @@ extension DictationPolishRouter {
             makeOllama: { endpoint, model in
                 OpenAICompatibleDictationPolisher(
                     endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway())
-            })
+            },
+            ollamaModels: { try await OllamaService.models() })
     }
 }
 

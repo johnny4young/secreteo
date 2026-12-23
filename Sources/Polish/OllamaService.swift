@@ -10,43 +10,55 @@ public enum OllamaService {
         public let name: String
         public let parameterSize: String
         public let bytes: Int64
+        public let isRemote: Bool
         public var id: String { name }
 
-        public init(name: String, parameterSize: String, bytes: Int64) {
+        public init(name: String, parameterSize: String, bytes: Int64, isRemote: Bool = false) {
             self.name = name
             self.parameterSize = parameterSize
             self.bytes = bytes
+            self.isRemote = isRemote
         }
     }
 
-    /// The models the user has pulled, or nil when Ollama does not answer.
-    public static func models(session: URLSession = .shared) async -> [Model]? {
+    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`). A colon before a slash is a registry port.
+    public static func isRemoteModelName(_ name: String) -> Bool {
+        guard let colon = name.lastIndex(of: ":") else { return false }
+        let tag = name[name.index(after: colon)...].lowercased()
+        return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
+    }
+
+    /// Ollama reads a name without a tag as `:latest`.
+    public static func model(named name: String, in models: [Model]) -> Model? {
+        models.first { $0.name == name } ?? models.first { $0.name == "\(name):latest" }
+    }
+
+    /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
+    public static func models(session: URLSession = .shared) async throws -> [Model] {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
         request.timeoutInterval = 3
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (bytes, response) = try? await session.bytes(
+        let (bytes, response) = try await session.bytes(
             for: request,
-            delegate: DataEgressRedirectBlocker()),
-              let http = response as? HTTPURLResponse,
-              http.statusCode == 200
-        else { return nil }
+            delegate: DataEgressRedirectBlocker())
         let maximumBytes = URLSessionDataEgressGateway.maximumResponseBytes
-        guard http.expectedContentLength <= Int64(maximumBytes) else { return nil }
+        guard let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              http.expectedContentLength <= Int64(maximumBytes)
+        else { throw unreadableList }
         var data = Data()
         if http.expectedContentLength > 0 {
             data.reserveCapacity(min(Int(clamping: http.expectedContentLength), maximumBytes))
         }
-        do {
-            for try await byte in bytes {
-                guard data.count < maximumBytes else { return nil }
-                data.append(byte)
-            }
-        } catch {
-            return nil
+        for try await byte in bytes {
+            guard data.count < maximumBytes else { throw unreadableList }
+            data.append(byte)
         }
-        return parseModels(data)
+        return try parseModels(data)
     }
+
+    private static let unreadableList = PolishProviderError.providerFailed("unreadable Ollama model list")
 
     private struct Tags: Decodable {
         let models: [Entry]
@@ -55,20 +67,23 @@ public enum OllamaService {
         let name: String
         let size: Int64?
         let details: Details?
+        let remoteHost: String?
+        let remoteModel: String?
     }
     private struct Details: Decodable {
         let parameterSize: String?
     }
 
-    static func parseModels(_ data: Data) -> [Model] {
+    static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let tags = try? decoder.decode(Tags.self, from: data) else { return [] }
-        return tags.models.map {
+        return try decoder.decode(Tags.self, from: data).models.map {
             Model(
                 name: $0.name,
                 parameterSize: $0.details?.parameterSize ?? "",
-                bytes: $0.size ?? 0)
+                bytes: $0.size ?? 0,
+                isRemote: $0.remoteHost?.isEmpty == false || $0.remoteModel?.isEmpty == false
+                    || isRemoteModelName($0.name))
         }
     }
 
