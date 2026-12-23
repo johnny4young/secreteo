@@ -115,10 +115,12 @@ struct SelectionRewriteUITestFixture {
     static let text = "Don't delete these notes."
     let selectsNothing: Bool
     let selectionChanges: Bool
+    let wholeLine: Bool
 
     init(arguments: [String]) {
         selectsNothing = arguments.contains("-seed-rewrite-nothing-selected")
         selectionChanges = arguments.contains("-seed-rewrite-selection-changes")
+        wholeLine = arguments.contains("-seed-rewrite-whole-line")
     }
 
     func dependencies(
@@ -126,15 +128,18 @@ struct SelectionRewriteUITestFixture {
     ) -> SelectionRewriteController.Dependencies {
         let selectsNothing = selectsNothing
         let selectionChanges = selectionChanges
+        let wholeLine = wholeLine
         return SelectionRewriteController.Dependencies(
             admission: admission,
             capture: {
                 guard !selectsNothing else { return .failure(.nothingSelected) }
+                let text = wholeLine ? Self.text + "\n" : Self.text
                 return .success(CapturedSelection(
-                    text: Self.text, applicationName: "Rewrite test receiver",
+                    text: text, applicationName: "Rewrite test receiver",
                     revalidate: { selectionChanges ? .selectionChanged : nil },
                     destination: CapturedDictationDestination(
-                        name: "Rewrite test receiver", canRetry: false) { _ in .verified }))
+                        name: "Rewrite test receiver", canRetry: false) { _ in .verified },
+                    requiresWholeLineConfirmation: wholeLine))
             },
             polish: { text, terms, recipe in
                 let replacements = terms.map { DictationReplacement(trigger: $0, replacement: $0) }

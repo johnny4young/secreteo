@@ -26,6 +26,7 @@ struct SelectionRewriteControllerTests {
     private func dependencies(
         _ recorder: Recorder,
         capture: Result<String, SelectionRewriteFailure> = .success("so we ship it tomorrow"),
+        requiresWholeLineConfirmation: Bool = false,
         polish: @escaping (String, String?) async -> DictationPolishOutcome
     ) -> SelectionRewriteController.Dependencies {
         SelectionRewriteController.Dependencies(
@@ -38,7 +39,8 @@ struct SelectionRewriteControllerTests {
                         destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                             recorder.insertions.append(text)
                             return .verified
-                        })
+                        },
+                        requiresWholeLineConfirmation: requiresWholeLineConfirmation)
                 }
             },
             polish: { text, _, recipe in
@@ -106,7 +108,9 @@ struct SelectionRewriteControllerTests {
         try await eventually { controller.result != nil }
         recorder.changed = true
         controller.replace()
-        #expect(controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged)))
+        try await eventually {
+            controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged))
+        }
         #expect(recorder.insertions.isEmpty)
         controller.copyResult()
         #expect(recorder.copies == ["So we ship it tomorrow."])
@@ -162,6 +166,60 @@ struct SelectionRewriteControllerTests {
         #expect(controller.result == nil)
         #expect(recorder.insertions.isEmpty)
     }
+
+    @Test
+    func aDoubtfulWholeLineIsConfirmedFirstAndOnlyCopied() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, requiresWholeLineConfirmation: true) { _, _ in
+            .polished("So we ship it tomorrow.")
+        })
+        try await eventually { controller.phase == .confirmWholeLine }
+        controller.choose(nil)
+        #expect(controller.phase == .confirmWholeLine)
+
+        let confirm = try #require(recorder.keys[UInt32(kVK_Return)])
+        confirm()
+        try await eventually { controller.phase == .choosing }
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil)
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
+
+        controller.replace()
+        #expect(controller.phase == .preview("So we ship it tomorrow."))
+        let copy = try #require(recorder.keys[UInt32(kVK_Return)])
+        copy()
+        try await eventually { controller.copied }
+        #expect(recorder.copies == ["So we ship it tomorrow."])
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil, "the editor gets Return back once it is copied")
+        #expect(recorder.keys[UInt32(kVK_Escape)] != nil)
+        #expect(recorder.insertions.isEmpty)
+    }
+
+    @Test
+    func aCardThatGaveUpItsGlobalKeysNeverTakesThemBack() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        let dependencies = dependencies(recorder, requiresWholeLineConfirmation: true) { _, _ in
+            .polished("So we ship it tomorrow.")
+        }
+        controller.start(using: dependencies)
+        try await eventually { controller.phase == .confirmWholeLine }
+
+        controller.releaseGlobalKeys()
+        controller.confirmWholeLine()
+        #expect(controller.phase == .choosing)
+        #expect(recorder.keys.isEmpty)
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
+        #expect(recorder.keys.isEmpty)
+
+        controller.start(using: dependencies)
+        try await eventually { controller.phase == .confirmWholeLine }
+        #expect(recorder.keys.count == 2)
+    }
 }
 
 @MainActor
@@ -181,7 +239,7 @@ struct SelectionCopyClipboardTests {
             board.clearContents()
             return board.setString("the selected words", forType: .string)
         }
-        #expect(copied == "the selected words")
+        #expect(copied == CopiedSelection(text: "the selected words"))
         #expect(board.string(forType: .string) == "The user's clipboard")
     }
 
@@ -195,6 +253,96 @@ struct SelectionCopyClipboardTests {
         #expect(board.changeCount == before)
         #expect(board.string(forType: .string) == "The user's clipboard")
     }
+
+    @Test(arguments: [true, false, nil], [true, false])
+    func theEditorSaysWhatWasSelected(marker: Bool?, severalCursors: Bool) async throws {
+        let board = board()
+        defer { board.releaseGlobally() }
+        // Copied text that quotes the field is escaped inside the JSON.
+        let quoted = #""mode":"\"isFromEmptySelection\":true,\"multicursorText\":[""#
+        let field = marker.map { #","isFromEmptySelection":\#($0)"# } ?? ""
+        let cursors = #""multicursorText":"# + (severalCursors ? #"["a\n","b\n"]"# : "null")
+        let metadata = "vscode-editor-data" + #"{"version":1\#(field),\#(cursors),\#(quoted)}"#
+        let blob = try Data([0, 0, 0, 0]) + #require(metadata.data(using: .utf16LittleEndian))
+
+        let copied = await DictationClipboard.shared.copySelection(on: board) {
+            board.clearContents()
+            return board.setString("let x = 1\n", forType: .string)
+                && board.setData(blob, forType: CopiedSelection.webCustomDataType)
+        }
+
+        #expect(copied == CopiedSelection(
+            text: "let x = 1\n", isFromEmptySelection: marker, hasSeveralCursors: severalCursors))
+        #expect(board.string(forType: .string) == "The user's clipboard")
+    }
+}
+
+@MainActor
+struct SelectionCaptureClipboardTests {
+    /// What the frontmost app would answer; the first copy is the capture, the next one the check.
+    @MainActor
+    private final class Editor {
+        var copies: [CopiedSelection?]
+        var isFocused = true
+        var isSecure = false
+
+        init(_ copies: CopiedSelection?...) { self.copies = copies }
+
+        func capture() async -> Result<CapturedSelection, SelectionRewriteFailure> {
+            await TextInserter.captureClipboardSelection(
+                applicationName: "Editor",
+                destination: CapturedDictationDestination(name: "Editor", canRetry: false) { _ in .verified },
+                probe: TextInserter.ClipboardSelectionProbe(
+                    focusIsUnchanged: { self.isFocused },
+                    fieldIsSecure: { self.isSecure },
+                    waitForModifiers: { true },
+                    copySelection: { self.copies.removeFirst() }))
+        }
+    }
+
+    @Test
+    func aLineCopiedFromAnEmptySelectionIsNotASelection() async {
+        let editor = Editor(CopiedSelection(text: "let x = 1\n", isFromEmptySelection: true))
+        guard case .failure(.nothingSelected) = await editor.capture() else {
+            Issue.record("An empty selection was offered for a rewrite")
+            return
+        }
+    }
+
+    @Test(arguments: [
+        (CopiedSelection(text: "let x = 1\n"), true),
+        (CopiedSelection(text: "let x = 1\r\n"), true),
+        (CopiedSelection(text: "let x = 1\n", isFromEmptySelection: false), false),
+        (CopiedSelection(text: "let x = 1"), false),
+        (CopiedSelection(text: "a\nb\n"), false),
+        (CopiedSelection(text: "a\n\nb\n", isFromEmptySelection: false, hasSeveralCursors: true), true),
+        (CopiedSelection(text: "a\nb", isFromEmptySelection: false, hasSeveralCursors: true), false)
+    ])
+    func onlyLinesNobodyMayHaveSelectedAreDoubtful(copied: CopiedSelection, doubtful: Bool) async throws {
+        #expect(try await Editor(copied).capture().get().requiresWholeLineConfirmation == doubtful)
+    }
+
+    @Test(arguments: [
+        (CopiedSelection(text: "selected"), nil),
+        (CopiedSelection(text: "something else"), .selectionChanged),
+        (CopiedSelection(text: "selected", isFromEmptySelection: true), .selectionChanged),
+        (nil, .selectionChanged)
+    ] as [(CopiedSelection?, SelectionRewriteFailure?)])
+    func aSecondCopyMustMatchTheFirst(second: CopiedSelection?, failure: SelectionRewriteFailure?) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), second)
+        #expect(try await editor.capture().get().revalidate() == failure)
+    }
+
+    @Test
+    func aFieldThatLostFocusOrTurnedSecureIsNotCopiedAgain() async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.isSecure = true
+        #expect(await captured.revalidate() == .secureField)
+        editor.isFocused = false
+        #expect(await captured.revalidate() == .selectionChanged)
+        #expect(editor.copies.count == 1)
+    }
 }
 
 @Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
@@ -207,7 +355,9 @@ struct SelectionRewriteSayHowTests {
         var capsuleIsShown = false
     }
 
-    private func dependencies(_ recorder: Recorder) -> SelectionRewriteController.Dependencies {
+    private func dependencies(
+        _ recorder: Recorder, requiresWholeLineConfirmation: Bool = false
+    ) -> SelectionRewriteController.Dependencies {
         var dependencies = SelectionRewriteController.Dependencies(
             admission: DictationAdmission.open,
             capture: {
@@ -217,7 +367,8 @@ struct SelectionRewriteSayHowTests {
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                         recorder.insertions.append(text)
                         return .verified
-                    }))
+                    },
+                    requiresWholeLineConfirmation: requiresWholeLineConfirmation))
             },
             polish: { text, _, recipe in
                 recorder.recipes.append(recipe)
@@ -258,6 +409,27 @@ struct SelectionRewriteSayHowTests {
         recorder.capsuleIsShown = false
         try await eventually { !rewrite.staysAboveCapsule }
         #expect(rewrite.phase == .choosing)
+    }
+
+    @Test
+    func sayingHowToRewriteADoubtfulLineConfirmsItAndStillOnlyCopies() async throws {
+        let recorder = Recorder()
+        let rewrite = SelectionRewriteController(presentsPanel: false)
+        defer { rewrite.cancel() }
+        rewrite.start(using: dependencies(recorder, requiresWholeLineConfirmation: true))
+        try await eventually { rewrite.phase == .confirmWholeLine }
+        #expect(rewrite.capturesInstruction, "the words must not be pasted over the line")
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = rewrite.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        #expect(rewrite.phase == .listening)
+        _ = await session.captureDestination().insert("make it shorter")
+
+        try await eventually { rewrite.phase == .preview("SO WE SHIP IT TOMORROW") }
+        #expect(recorder.recipes == ["make it shorter"])
+        #expect(!rewrite.canReplace)
     }
 
     @Test

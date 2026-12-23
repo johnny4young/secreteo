@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import DictationOwnership
 import Foundation
 import DictationKit
@@ -379,8 +380,15 @@ struct DictationAdmissionTests {
         var heldWhileReplacing: [Int] = []
     }
 
+    private final class KeyRegistration: GlobalHotkeyRegistration {
+        let onUnregister: () -> Void
+        init(onUnregister: @escaping () -> Void) { self.onUnregister = onUnregister }
+        func unregister() { onUnregister() }
+    }
+
     private func rewriteDependencies(
-        _ port: Port, _ recorder: RewriteRecorder
+        _ port: Port, _ recorder: RewriteRecorder,
+        revalidate: @escaping @MainActor () async -> SelectionRewriteFailure? = { nil }
     ) -> SelectionRewriteController.Dependencies {
         SelectionRewriteController.Dependencies(
             admission: port.admission,
@@ -389,7 +397,7 @@ struct DictationAdmissionTests {
                 recorder.heldWhileCapturing.append(port.held)
                 return .success(CapturedSelection(
                     text: "so we ship it tomorrow", applicationName: "Receiver",
-                    revalidate: { nil },
+                    revalidate: revalidate,
                     destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                         recorder.heldWhileReplacing.append(port.held)
                         recorder.insertions.append(text)
@@ -535,5 +543,67 @@ struct DictationAdmissionTests {
         guard case .failed = controller.phase else { throw CancellationError() }
         #expect(recorder.insertions.isEmpty)
         #expect(controller.result == "SO WE SHIP IT TOMORROW")
+    }
+
+    @Test
+    func aHandoffWhileTheSelectionIsReadAgainReplacesNothing() async throws {
+        let port = Port()
+        let recorder = RewriteRecorder()
+        let secondRead = PreparationGate()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: rewriteDependencies(port, recorder) {
+            await secondRead.wait()
+            return nil
+        })
+        try await eventually { controller.phase == .choosing }
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("SO WE SHIP IT TOMORROW") }
+
+        controller.replace()
+        try await eventually { secondRead.started }
+        #expect(port.held == 1)
+        controller.revokeReplace()
+        secondRead.release()
+
+        try await eventually { port.held == 0 }
+        guard case .failed = controller.phase else { throw CancellationError() }
+        #expect(recorder.insertions.isEmpty)
+    }
+
+    @Test
+    func aRewriteCancelledWhileTheSelectionIsReadAgainReplacesNothing() async throws {
+        let port = Port()
+        let recorder = RewriteRecorder()
+        let secondRead = PreparationGate()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        var dependencies = rewriteDependencies(port, recorder) {
+            await secondRead.wait()
+            return nil
+        }
+        var keys: [UInt32: () -> Void] = [:]
+        dependencies.registerKey = { keyCode, onPress in
+            keys[keyCode] = onPress
+            return KeyRegistration { keys[keyCode] = nil }
+        }
+        controller.start(using: dependencies)
+        try await eventually { controller.phase == .choosing }
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("SO WE SHIP IT TOMORROW") }
+
+        controller.replace()
+        try await eventually { secondRead.started }
+        let enter = try #require(keys[UInt32(kVK_Return)], "a second Return must not reach the editor")
+        enter()
+        let escape = try #require(keys[UInt32(kVK_Escape)])
+        escape()
+        try await eventually { controller.phase == .idle }
+        #expect(keys.isEmpty)
+        #expect(port.kinds.count == 2, "a second Return starts no second replace")
+        secondRead.release()
+
+        try await eventually { port.held == 0 }
+        #expect(controller.phase == .idle)
+        #expect(recorder.insertions.isEmpty)
     }
 }

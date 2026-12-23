@@ -27,8 +27,9 @@ final class DictationClipboard {
     }
 
     private var states: [NSPasteboard.Name: State] = [:]
-    /// Boards with a synthetic copy on its way, which a borrow would be mistaken for.
-    private var copying: Set<NSPasteboard.Name> = []
+    /// Boards with a synthetic copy on its way, which a borrow would be mistaken for,
+    /// and the contents each one goes back to.
+    private var copying: [NSPasteboard.Name: PasteboardSnapshot] = [:]
     var isMutating = false
     var pendingLoanCount: Int { states.count }
 
@@ -43,9 +44,9 @@ final class DictationClipboard {
     /// the board, and the loan is retired, so dictation can never hang behind
     /// it and the user's original clipboard is not left replaced.
     func waitForRestoration(on pasteboard: NSPasteboard) async -> Bool {
-        while copying.contains(pasteboard.name) || states[pasteboard.name]?.restoration != nil {
+        while copying[pasteboard.name] != nil || states[pasteboard.name]?.restoration != nil {
             // A mutation in progress would turn the restore into a no-op, so it waits too.
-            if !copying.contains(pasteboard.name), !isMutating, let state = states[pasteboard.name],
+            if copying[pasteboard.name] == nil, !isMutating, let state = states[pasteboard.name],
                let restoration = state.restoration, ContinuousClock.now >= restoration.deadline {
                 Self.logger.error("Clipboard restoration missed its window; restoring before retiring the loan.")
                 restore(state.loan, on: pasteboard)
@@ -58,7 +59,7 @@ final class DictationClipboard {
     }
 
     func borrow(_ text: String, on pasteboard: NSPasteboard) -> Loan? {
-        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, !copying.contains(pasteboard.name),
+        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
               let item = Self.item(text) else { return nil }
         isMutating = true
         defer { isMutating = false }
@@ -77,7 +78,7 @@ final class DictationClipboard {
     /// For a clipboard that cannot be backed up: a loan whose restoration clears the board,
     /// so the dictated text never outlives the paste. Nil when another loan is open or the write fails.
     func borrowClearing(_ text: String, on pasteboard: NSPasteboard) -> Loan? {
-        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, !copying.contains(pasteboard.name),
+        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
               let item = Self.item(text) else { return nil }
         isMutating = true
         defer { isMutating = false }
@@ -98,42 +99,46 @@ final class DictationClipboard {
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
         post: () -> Bool
-    ) async -> String? {
+    ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
-              !copying.contains(pasteboard.name),
+              copying[pasteboard.name] == nil,
               let original = PasteboardSnapshot(of: pasteboard), post() else { return nil }
-        copying.insert(pasteboard.name)
+        copying[pasteboard.name] = original
         // Copy is on its way: the board goes back even if the caller has given up.
         return await Task {
-            if let copied = await Self.change(of: pasteboard, from: original.changeCount, within: timeout) {
-                let text = pasteboard.string(forType: .string)
-                restore(original, after: copied, to: pasteboard)
-                copying.remove(pasteboard.name)
-                return text
+            if let copied = await changeByCopy(on: pasteboard, within: timeout) {
+                let selection = CopiedSelection(from: pasteboard)
+                endCopy(on: pasteboard, after: copied)
+                return selection
             }
             // A slow editor may still service the copy; it must not keep the user's clipboard.
             Task {
-                if let copied = await Self.change(of: pasteboard, from: original.changeCount, within: lateWindow) {
-                    restore(original, after: copied, to: pasteboard)
-                }
-                copying.remove(pasteboard.name)
+                endCopy(on: pasteboard, after: await changeByCopy(on: pasteboard, within: lateWindow))
             }
             return nil
         }.value
     }
 
     /// The count the copy produced, kept so a later owner can still be told apart from it.
-    private static func change(of pasteboard: NSPasteboard, from count: Int, within limit: Duration) async -> Int? {
+    private func changeByCopy(on pasteboard: NSPasteboard, within limit: Duration) async -> Int? {
         let deadline = ContinuousClock.now.advanced(by: limit)
-        while pasteboard.changeCount == count, ContinuousClock.now < deadline {
+        while pasteboard.changeCount == copying[pasteboard.name]?.changeCount, ContinuousClock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(20)) } catch { break }
         }
         let latest = pasteboard.changeCount
-        return latest == count ? nil : latest
+        return latest == copying[pasteboard.name]?.changeCount ? nil : latest
     }
 
-    private func restore(_ original: PasteboardSnapshot, after copied: Int, to pasteboard: NSPasteboard) {
+    /// Text the user copies from Secreteo while a synthetic copy is on its way becomes
+    /// what the board goes back to, so the copy is not mistaken for it.
+    func keepUserCopy(_ copy: PasteboardSnapshot, on pasteboard: NSPasteboard) {
+        guard copying[pasteboard.name] != nil else { return }
+        copying[pasteboard.name] = copy
+    }
+
+    private func endCopy(on pasteboard: NSPasteboard, after copied: Int?) {
+        guard let original = copying.removeValue(forKey: pasteboard.name), let copied else { return }
         if !original.restore(to: pasteboard, expectedChangeCount: copied) {
             Self.logger.error("The copied selection was not replaced by the original clipboard.")
         }

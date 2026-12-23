@@ -64,6 +64,12 @@ struct PasteboardSnapshot {
         self.changeCount = changeCount
     }
 
+    /// Text just written, kept without a read that another write could spoil.
+    init(text: String, changeCount: Int) {
+        self.items = [[Representation(type: .string, data: Data(text.utf8))]]
+        self.changeCount = changeCount
+    }
+
     @discardableResult
     func restore(to pasteboard: NSPasteboard, expectedChangeCount: Int? = nil) -> Bool {
         var restored: [NSPasteboardItem] = []
