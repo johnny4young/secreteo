@@ -98,15 +98,6 @@ final class DictationClipboard {
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
         post: () -> Bool
-    ) async -> String? {
-        await copySelectionMetadata(on: pasteboard, timeout: timeout, lateWindow: lateWindow, post: post)?.text
-    }
-
-    /// Reads both the copied text and empty-selection metadata while verifying the board
-    /// did not change mid-read (for example, through a lazy pasteboard provider).
-    func copySelectionMetadata(
-        on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
-        post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
@@ -116,7 +107,7 @@ final class DictationClipboard {
         // Copy is on its way: the board goes back even if the caller has given up.
         return await Task {
             if let copied = await Self.change(of: pasteboard, from: original.changeCount, within: timeout) {
-                let selection = Self.readCopiedSelection(from: pasteboard, expectedChangeCount: copied)
+                let selection = CopiedSelection(from: pasteboard)
                 restore(original, after: copied, to: pasteboard)
                 copying.remove(pasteboard.name)
                 return selection
@@ -130,17 +121,6 @@ final class DictationClipboard {
             }
             return nil
         }.value
-    }
-
-    private static func readCopiedSelection(
-        from pasteboard: NSPasteboard, expectedChangeCount: Int
-    ) -> CopiedSelection? {
-        guard pasteboard.changeCount == expectedChangeCount,
-              let text = pasteboard.string(forType: .string),
-              pasteboard.changeCount == expectedChangeCount else { return nil }
-        let isFromEmptySelection = ClipboardSelectionMetadata.isFromEmptySelection(on: pasteboard)
-        guard pasteboard.changeCount == expectedChangeCount else { return nil }
-        return CopiedSelection(text: text, isFromEmptySelection: isFromEmptySelection)
     }
 
     /// The count the copy produced, kept so a later owner can still be told apart from it.

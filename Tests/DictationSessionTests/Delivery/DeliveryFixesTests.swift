@@ -96,7 +96,7 @@ final class DeliveryFixesTests: XCTestCase {
             return board.writeObjects([item])
         }
 
-        XCTAssertEqual(board.string(forType: .string), "Later owner", "Read back: \(copied ?? "nothing")")
+        XCTAssertEqual(board.string(forType: .string), "Later owner", "Read back: \(copied?.text ?? "nothing")")
     }
 
     func testABorrowIsRefusedWhileACopyIsOnItsWay() async {

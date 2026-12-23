@@ -20,36 +20,22 @@ struct CapturedSelection {
     /// Nil while the same field still selects the same text.
     let revalidate: () async -> SelectionRewriteFailure?
     let destination: CapturedDictationDestination
+    /// The text may be a line the editor copied because nothing was selected.
     var requiresWholeLineConfirmation = false
-
-    var allowsReplace: Bool { !requiresWholeLineConfirmation }
 }
 
 extension TextInserter {
     @MainActor
     struct ClipboardSelectionProbe {
-        var hasPinnedElement: Bool
         var focusIsUnchanged: () -> Bool
-        var focusedFieldSecurity: () -> FocusedFieldSecurity
+        var fieldIsSecure: () -> Bool
         var waitForModifiers: () async -> Bool
         var copySelection: () async -> CopiedSelection?
     }
 
-    /// True when a ⌘C copy looks like an editor's copy-current-line fallback:
-    /// one non-empty line ending in a single line break (`\r\n`, `\n` or `\r`).
+    /// One line ending in a line break is what many editors copy when nothing is selected.
     static func looksLikeUnselectedWholeLine(_ text: String) -> Bool {
-        var scalars = text.unicodeScalars[...]
-        guard let last = scalars.last else { return false }
-        if last == "\n" {
-            scalars = scalars.dropLast()
-            if scalars.last == "\r" { scalars = scalars.dropLast() }
-        } else if last == "\r" {
-            scalars = scalars.dropLast()
-        } else {
-            return false
-        }
-        guard !scalars.contains("\n"), !scalars.contains("\r") else { return false }
-        return !String(scalars).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        text.last?.isNewline == true && !text.dropLast().contains(where: \.isNewline)
     }
 
     @MainActor
@@ -60,11 +46,12 @@ extension TextInserter {
         guard let application = NSWorkspace.shared.frontmostApplication,
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
         let element = focusedApplicationElement(application.processIdentifier)
-        if let element {
-            if fieldSecurity(of: element) == .secure { return .failure(.secureField) }
-        } else if sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier) == .secure {
-            return .failure(.secureField)
+        let fieldIsSecure = {
+            let security = element.map(fieldSecurity(of:))
+                ?? sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
+            return security == .secure
         }
+        guard !fieldIsSecure() else { return .failure(.secureField) }
         let destination = captureDestination(pasteboard: pasteboard)
         let focusIsUnchanged = {
             guard let current = NSWorkspace.shared.frontmostApplication, application.isEqual(current) else {
@@ -86,15 +73,11 @@ extension TextInserter {
                 destination: destination))
         }
         let probe = ClipboardSelectionProbe(
-            hasPinnedElement: element != nil,
             focusIsUnchanged: focusIsUnchanged,
-            focusedFieldSecurity: {
-                if let element { return fieldSecurity(of: element) }
-                return sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
-            },
+            fieldIsSecure: fieldIsSecure,
             waitForModifiers: waitForModifierRelease,
             copySelection: {
-                await DictationClipboard.shared.copySelectionMetadata(on: pasteboard) {
+                await DictationClipboard.shared.copySelection(on: pasteboard) {
                     postCommandC(to: application.processIdentifier)
                 }
             })
@@ -111,7 +94,7 @@ extension TextInserter {
         // The shortcut's own modifiers would turn the copy into another command.
         guard await probe.waitForModifiers() else { return .failure(.unavailable) }
         guard let copied = await probe.copySelection(),
-              !copied.isFromEmptySelection,
+              copied.isFromEmptySelection != true,
               !copied.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(.nothingSelected)
         }
@@ -121,25 +104,13 @@ extension TextInserter {
             text: text, applicationName: applicationName,
             revalidate: {
                 guard probe.focusIsUnchanged() else { return .selectionChanged }
-                switch probe.focusedFieldSecurity() {
-                case .regular:
-                    break
-                case .secure:
-                    return .secureField
-                case .unavailable:
-                    if probe.hasPinnedElement { return .selectionChanged }
-                }
-                guard await probe.waitForModifiers() else { return .selectionChanged }
-                guard let current = await probe.copySelection(),
-                      !current.isFromEmptySelection,
-                      current.text == text,
-                      probe.focusIsUnchanged() else {
-                    return .selectionChanged
-                }
+                guard !probe.fieldIsSecure() else { return .secureField }
+                guard await probe.waitForModifiers(), let current = await probe.copySelection(),
+                      current.isFromEmptySelection != true, current.text == text else { return .selectionChanged }
                 return nil
             },
             destination: destination,
-            requiresWholeLineConfirmation: looksLikeUnselectedWholeLine(text)))
+            requiresWholeLineConfirmation: copied.isFromEmptySelection == nil && looksLikeUnselectedWholeLine(text)))
     }
 
     /// The selected span and its text through Accessibility; nil when the field exposes neither.

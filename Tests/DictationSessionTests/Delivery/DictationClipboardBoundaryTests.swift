@@ -72,7 +72,7 @@ final class DictationClipboardBoundaryTests: XCTestCase {
         }
 
         XCTAssertEqual(contentsAtPost, "mine", "Dictated text must never be saved as the user's clipboard")
-        XCTAssertEqual(copied, "selected")
+        XCTAssertEqual(copied?.text, "selected")
         XCTAssertEqual(board.string(forType: .string), "mine")
     }
 

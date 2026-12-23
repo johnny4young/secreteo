@@ -142,13 +142,9 @@ enum SelectionRewriteLayout {
 
     static let quoteLineHeight = NSLayoutManager().defaultLineHeight(for: quoteFont)
 
-    /// Strips trailing line breaks for display and measurement while keeping the captured text intact.
+    /// The selection without the trailing line breaks that would show as empty lines.
     static func displayQuote(for text: String) -> String {
-        var scalars = text.unicodeScalars[...]
-        while let last = scalars.last, last == "\n" || last == "\r" {
-            scalars = scalars.dropLast()
-        }
-        return String(scalars)
+        String(text.reversed().drop(while: \.isNewline).reversed())
     }
 
     /// How many lines the quoted selection takes, clamped so a long one never pushes the actions away.

@@ -78,7 +78,8 @@ final class SelectionRewriteController {
 
     var isActive: Bool { phase != .idle }
 
-    var canReplace: Bool { selection?.allowsReplace ?? false }
+    /// A line nobody may have selected is offered as Copy only: pasting would duplicate it.
+    var canReplace: Bool { selection?.requiresWholeLineConfirmation == false }
 
     var liveInstruction: (confirmed: String, partial: String) { dependencies?.liveInstruction() ?? ("", "") }
 
@@ -113,7 +114,6 @@ final class SelectionRewriteController {
     func confirmWholeLine() {
         guard phase == .confirmWholeLine else { return }
         phase = .choosing
-        armKeys(replaces: false)
         show()
     }
 
@@ -222,7 +222,7 @@ final class SelectionRewriteController {
 
     /// Replaces only the exact selection the rewrite started from.
     func replace() {
-        guard case .preview(let text) = phase, let selection, selection.allowsReplace, let dependencies else { return }
+        guard case .preview(let text) = phase, canReplace, let selection, let dependencies else { return }
         guard case .success(let lease) = dependencies.admission.acquire(.global) else {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
@@ -238,23 +238,16 @@ final class SelectionRewriteController {
         show()
         let id = generation
         task = Task { [weak self] in
-            let revalidationFailure = await selection.revalidate()
-            guard !Task.isCancelled, let self, self.generation == id else {
-                await lease.releaseAfterDelivery()
-                return
+            let failure = await selection.revalidate()
+            if let self, self.generation == id {
+                if let failure {
+                    self.fail(Self.message(for: failure))
+                } else if self.replaceIsRevoked || !lease.revalidate() {
+                    self.fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
+                } else {
+                    self.finishReplacing(await selection.destination.insert(text), id: id)
+                }
             }
-            if let failure = revalidationFailure {
-                self.fail(Self.message(for: failure))
-                await lease.releaseAfterDelivery()
-                return
-            }
-            guard !self.replaceIsRevoked, lease.revalidate() else {
-                self.fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
-                await lease.releaseAfterDelivery()
-                return
-            }
-            let outcome = await selection.destination.insert(text)
-            self.finishReplacing(outcome, id: id)
             await lease.releaseAfterDelivery()
         }
     }
@@ -374,9 +367,7 @@ final class SelectionRewriteController {
         keys.forEach { $0.unregister() }
         keys = []
     }
-}
 
-extension SelectionRewriteController {
     static func message(for failure: SelectionRewriteFailure) -> String {
         switch failure {
         case .accessibilityRequired:

@@ -156,11 +156,7 @@ struct SelectionRewriteView: View {
                     .accessibilityIdentifier("rewrite-choose-again")
                 copyButton
             } trailing: {
-                if controller.canReplace {
-                    replaceButton
-                } else {
-                    EmptyView()
-                }
+                if controller.canReplace { replaceButton }
             }
         case .failed:
             if controller.result != nil {
