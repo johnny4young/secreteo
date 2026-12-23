@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🔒 **Ollama Polish blocks cloud models**: Settings hides Ollama cloud models, and Polish refuses saved cloud models, renamed cloud aliases, and unverified model lists before sending text.
 - 🛡️ **Polish keeps your amounts and negations**: a rewrite that loses a decimal mark, changes a number word (“cinco mil” to “seis mil”), drops one of several negations or, outside recipes, swaps two amounts is now refused, while “cinco mil” can become “5,000”.
 - 🧹 **Spoken layout phrases stay literal inside sentences**: Clean and Polish modes no longer break the line at “una nueva línea de crédito” or “each new line of code”, and a “borra eso” or “olvida eso” that ends the text after only a comma or no pause, as in “Llama hoy, borra eso.”, is now typed instead of deleting.
 - 🩹 **Clean mode keeps ordinary “no espera” and “no wait” sentences**: before a repeated preposition or article they now count as a self-correction only after a pause (a comma, or before a preposition also a semicolon, dash or ellipsis).

@@ -13,7 +13,7 @@ These apply from the first release:
 - A menu bar agent with microphone and Accessibility access never runs without a visible icon. If the icon goes away, the app cancels any active session and quits.
 - There is no URL scheme, so a web page cannot trigger the microphone.
 - Model downloads are verified against pinned SHA-256 checksums compiled into the signed binary.
-- Polish through Ollama is opt-in and goes only to the Ollama server on this Mac (`localhost:11434`). A request to any other host is refused.
+- Polish through Ollama is opt-in and uses only local models on this Mac (`localhost:11434`). Requests to other hosts and Ollama cloud or remote models are refused before any request is sent.
 - The MCP interface is a local process over stdio. It opens no network listener and is read-only.
 
 ## macOS containment boundary

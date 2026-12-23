@@ -30,6 +30,73 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testCloudModelsAreExcludedFromOllamaPickerAndNoted() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationTextMode":"polish","dictationPolishEngine":"ollama""#,
+            arguments: ["-seed-ollama-cloud-models"])
+        defer { finishUITestApplication(app) }
+        let model = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
+        XCTAssertTrue(app.revealInSettings(model, tab: .polish))
+        let cloudNote = app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden")
+        XCTAssertTrue(cloudNote.waitForExistence(timeout: 5))
+        XCTAssertTrue(renderedText(of: cloudNote).contains("Cloud models are not listed."))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-cloud-hidden")
+
+        model.click()
+        XCTAssertTrue(app.menuItems["qwen3:8b"].waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(app.menuItems["llama3.2:latest"].exists)
+        XCTAssertFalse(app.menuItems["gemma4:cloud"].exists)
+        app.menuItems["qwen3:8b"].click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: model).contains("qwen3:8b") })
+    }
+
+    @MainActor
+    func testCloudOnlyServerHidesPickerAndShowsEmptyHintAndCloudNote() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama""#,
+            arguments: ["-seed-ollama-cloud-only"])
+        defer { finishUITestApplication(app) }
+        let empty = app.control(withIdentifier: "settings-dictation-polish-ollama-empty")
+        XCTAssertTrue(app.revealInSettings(empty, tab: .polish))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-model").exists)
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-retry").exists)
+        let cloudNote = app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden")
+        XCTAssertTrue(cloudNote.exists)
+        XCTAssertTrue(renderedText(of: cloudNote).contains("Cloud models are not listed."))
+        attachScreenshot(named: "pr-settings-polish-ollama-cloud-only")
+    }
+
+    @MainActor
+    func testSavedCloudModelShowsCloudWarningInSettings() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama","dictationPolishOllamaModel":"gemma4:cloud""#,
+            arguments: ["-seed-ollama-cloud-models"])
+        defer { finishUITestApplication(app) }
+        let model = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
+        XCTAssertTrue(app.revealInSettings(model, tab: .polish))
+        XCTAssertTrue(renderedText(of: model).contains("gemma4:cloud (Cloud)"))
+        let warning = app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected")
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(renderedText(of: warning).contains("Polish only uses models on this Mac."))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-cloud-hidden").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-remote-selected")
+    }
+
+    @MainActor
+    func testUntaggedSavedLocalModelMatchesLatestTagInPicker() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama","dictationPolishOllamaModel":"llama3.2""#,
+            arguments: ["-seed-ollama-cloud-models"])
+        defer { finishUITestApplication(app) }
+        let model = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
+        XCTAssertTrue(app.revealInSettings(model, tab: .polish))
+        XCTAssertTrue(renderedText(of: model).contains("llama3.2:latest"))
+        XCTAssertFalse(renderedText(of: model).contains("Not Installed"))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-remote-selected").exists)
+    }
+
+    @MainActor
     func testARecipeCanBeCreatedAndChosenAsTheDefault() throws {
         let app = try XCUIApplication.launchSettings(#""dictationTextMode":"literal","dictationRecipes":"[]""#)
         defer { finishUITestApplication(app) }

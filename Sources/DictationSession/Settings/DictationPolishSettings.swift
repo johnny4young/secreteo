@@ -43,18 +43,30 @@ struct DictationPolishSettings: View {
     @ViewBuilder private var ollamaRows: some View {
         let model = dictation.polishOllamaModelBinding
         if let ollamaModels {
-            if !ollamaModels.isEmpty || !model.wrappedValue.isEmpty {
+            let localModels = ollamaModels.filter { !$0.isRemote }
+            let hasCloudModels = ollamaModels.contains(where: \.isRemote)
+            let matchedLocal = OllamaService.matchingModel(named: model.wrappedValue, in: localModels)
+            let savedInLocal = matchedLocal != nil
+            let savedIsRemote = !model.wrappedValue.isEmpty
+                && OllamaService.isRemoteModel(model.wrappedValue, in: ollamaModels)
+            let pickerSelection = Binding<String>(
+                get: { matchedLocal?.name ?? model.wrappedValue },
+                set: { model.wrappedValue = $0 })
+            if !localModels.isEmpty || !model.wrappedValue.isEmpty {
                 SettingsRow(Text("Ollama Model"), hidesTitleFromAccessibility: true) {
-                    Picker(selection: model) {
+                    Picker(selection: pickerSelection) {
                         if model.wrappedValue.isEmpty {
                             Text("None").tag("")
                         }
-                        ForEach(ollamaModels) { entry in
+                        ForEach(localModels) { entry in
                             Text(verbatim: entry.name).tag(entry.name)
                         }
-                        if !model.wrappedValue.isEmpty,
-                           !ollamaModels.contains(where: { $0.name == model.wrappedValue }) {
-                            Text(L10n.format("%@ (Not Installed)", model.wrappedValue)).tag(model.wrappedValue)
+                        if !model.wrappedValue.isEmpty, !savedInLocal {
+                            if savedIsRemote {
+                                Text(L10n.format("%@ (Cloud)", model.wrappedValue)).tag(model.wrappedValue)
+                            } else {
+                                Text(L10n.format("%@ (Not Installed)", model.wrappedValue)).tag(model.wrappedValue)
+                            }
                         }
                     } label: {
                         Text("Ollama Model")
@@ -64,13 +76,27 @@ struct DictationPolishSettings: View {
                     .accessibilityIdentifier("settings-dictation-polish-ollama-model")
                 }
             }
-            if ollamaModels.isEmpty {
+            if savedIsRemote {
+                Text("Polish only uses models on this Mac.")
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-polish-ollama-remote-selected")
+            }
+            if localModels.isEmpty {
                 Text(L10n.format(
                     "Ollama has no models yet. Pull one with “ollama pull %@”.",
                     Self.recommendedOllamaModel()))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
+            }
+            if hasCloudModels {
+                Text("Cloud models are not listed.")
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-polish-ollama-cloud-hidden")
+            }
+            if localModels.isEmpty {
                 checkAgain
             }
         } else if checkedOllama {

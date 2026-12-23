@@ -44,6 +44,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     let selection: @MainActor @Sendable () -> DictationPolishSelection?
     let makeApple: @MainActor @Sendable () -> any DictationTextPolishing
     let makeOllama: @Sendable (_ endpoint: URL, _ model: String) -> any DictationTextPolishing
+    let fetchOllamaModels: @Sendable (_ endpoint: URL) async -> OllamaService.ModelsResult
 
     func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
         try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
@@ -70,14 +71,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     private func resolve(_ current: DictationPolishSelection) async throws -> any DictationTextPolishing {
         switch current.engine {
         case .ollama:
-            guard let model = current.ollamaModel else {
-                throw DictationPolishUnavailable(reason: L10n.text(
-                    "Choose an Ollama model in Settings to polish dictations."))
-            }
-            guard DataEgressDestination(url: current.ollamaEndpoint).scope == .localDevice else {
-                throw DictationPolishUnavailable(reason: L10n.text("Polish only uses Ollama on this Mac."))
-            }
-            return makeOllama(current.ollamaEndpoint, model)
+            return try await resolveOllama(current)
         case .appleOnDevice:
             switch current.foundationModelsCapability {
             case .unavailable(let reason):
@@ -86,6 +80,36 @@ struct DictationPolishRouter: DictationTextPolishing {
             case .available:
                 return await makeApple()
             }
+        }
+    }
+
+    private func resolveOllama(_ current: DictationPolishSelection) async throws -> any DictationTextPolishing {
+        guard let model = current.ollamaModel else {
+            throw DictationPolishUnavailable(reason: L10n.text(
+                "Choose an Ollama model in Settings to polish dictations."))
+        }
+        guard DataEgressDestination(url: current.ollamaEndpoint).scope == .localDevice else {
+            throw DictationPolishUnavailable(reason: L10n.text("Polish only uses Ollama on this Mac."))
+        }
+        guard !OllamaService.isRemoteModelName(model) else {
+            throw DictationPolishUnavailable(reason: L10n.text("Polish only uses models on this Mac."))
+        }
+        let tagResult = await fetchOllamaModels(current.ollamaEndpoint)
+        try Task.checkCancellation()
+        switch tagResult {
+        case .unreachable:
+            throw DictationPolishUnavailable(reason: L10n.text(
+                "Ollama is not responding on localhost:11434. Install it and run “ollama serve”."))
+        case .invalidResponse:
+            throw DictationPolishUnavailable(reason: L10n.text("Ollama's model list could not be read."))
+        case .models(let listed):
+            guard let matched = OllamaService.matchingModel(named: model, in: listed) else {
+                throw DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
+            }
+            guard !matched.isRemote else {
+                throw DictationPolishUnavailable(reason: L10n.text("Polish only uses models on this Mac."))
+            }
+            return makeOllama(current.ollamaEndpoint, model)
         }
     }
 
@@ -115,6 +139,11 @@ extension DictationPolishRouter {
             makeOllama: { endpoint, model in
                 OpenAICompatibleDictationPolisher(
                     endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway())
+            },
+            fetchOllamaModels: { endpoint in
+                await OllamaService.fetchModels(
+                    baseURL: OllamaService.baseURL(fromOpenAIEndpoint: endpoint),
+                    timeout: 1)
             })
     }
 }

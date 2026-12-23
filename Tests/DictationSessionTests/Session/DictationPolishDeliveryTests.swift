@@ -1,7 +1,9 @@
 import Foundation
 import DictationKit
 import LiveSpeech
+import Polish
 import SpeechCore
+import Synchronization
 import Testing
 
 @testable import DictationSession
@@ -177,8 +179,47 @@ struct DictationPolishDeliveryTests {
         #expect(harness.controller.hasAlternateText, "pasting the same words again keeps Paste Without Polish")
     }
 
+    @Test
+    func testSavedCloudModelRefusalPastesOriginalCleanText() async throws {
+        let harness = DictationControllerHarness(text: "um so we ship it tomorrow")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let built = Mutex(0)
+        let router = DictationPolishRouter(
+            selection: {
+                DictationPolishSelection(
+                    engine: .ollama,
+                    ollamaModel: "gemma4:cloud",
+                    ollamaEndpoint: OllamaService.openAIEndpoint,
+                    foundationModelsCapability: .available)
+            },
+            makeApple: { UnexpectedPolisher() },
+            makeOllama: { _, _ in
+                built.withLock { $0 += 1 }
+                return UnexpectedPolisher()
+            },
+            fetchOllamaModels: { _ in .models([]) })
+        let recorder = Recorder()
+        let routed = dependencies(harness, recorder: recorder) { text in
+            await PolishDictation(polisher: router)(text, protectedTerms: [])
+        }
+        try await dictate(harness, routed)
+        try await eventually { harness.insertions.count == 1 && recorder.records.count == 1 }
+        #expect(built.withLock { $0 } == 0)
+        #expect(harness.insertions == ["so we ship it tomorrow"])
+        #expect(harness.controller.polishNotice == L10n.format(
+            "Pasted without polish: %@",
+            L10n.text("Polish only uses models on this Mac.")))
+        #expect(!harness.controller.hasAlternateText)
+        #expect(recorder.records.first?.mode == .clean)
+    }
+
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
         _ = await TestPolling.until(condition)
         try #require(condition(), "The real controller must reach the asserted lifecycle boundary")
     }
+}
+
+private struct UnexpectedPolisher: DictationTextPolishing {
+    func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String { text }
 }
