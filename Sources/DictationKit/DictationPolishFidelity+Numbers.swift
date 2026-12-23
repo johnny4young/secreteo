@@ -1,111 +1,151 @@
 import Foundation
 
 extension DictationPolishFidelity {
-    struct Number {
-        let value: String
-        let isDigits: Bool
-        /// Set when one of `proseNumberWords` stands alone, as in "this one" or "ten en cuenta".
-        var proseWord: String?
+    /// A digit token with its scale word, or a run of number words: "5 million", "dos mil quinientos".
+    struct Amount {
+        /// The digits as written, with grouping removed and one decimal mark.
+        var digits: String?
+        /// Folded number words with the connectors between them, except the "and" of "two hundred and five".
+        var run: [String] = []
+        /// What the digits and their scale add up to.
+        var value: String?
+        /// False when the words may not be the whole amount: after "between", or next to a sign or symbol.
+        var isExact = true
+        var neighbors: [String?] = []
+
+        var words: [String] { run.filter { !NumberWords.connectors.contains($0) } }
+        /// "one", "uno", "ten" and "once" are also ordinary words.
+        var isProse: Bool { [["one"], ["uno"], ["ten"], ["once"]].contains(run) }
+
+        /// Digits and words may replace each other only in place and with exactly the same value.
+        func isRewritten(as other: Self) -> Bool {
+            if digits == other.digits, run == other.run { return true }
+            guard isExact, other.isExact, neighbors == other.neighbors else { return false }
+            if let value, let otherValue = other.value { return value == otherValue }
+            guard let number = (value ?? other.value).flatMap(Int.init) else { return false }
+            let spelled = value == nil ? run : other.run
+            return NumberWords.locales.contains { NumberWords.spelling(number, in: $0) == spelled }
+        }
     }
 
     private struct Token {
-        let text: String
         let word: String
-        let isDigits: Bool
-        /// Only spaces or one hyphen separate it from the previous token.
-        let continues: Bool
-        let isAttached: Bool
+        let range: Range<String.Index>
+        /// The spaces, hyphen or punctuation after the previous token.
+        let gap: Substring
+
+        var isDigits: Bool { word.first?.isNumber == true }
+        var continues: Bool {
+            ["-", "\u{2010}", "\u{2011}"].contains(gap) || gap.allSatisfy { $0.isWhitespace && !$0.isNewline }
+        }
     }
 
-    private static let proseNumberWords: Set<String> = ["one", "uno", "ten", "once"]
-    private static let abbreviatedScales = ["k": 1_000, "K": 1_000, "M": 1_000_000, "B": 1_000_000_000]
-    private static let hyphens: Set<Character> = ["-", "\u{2010}", "\u{2011}"]
-
-    /// Digit runs and spelled English or Spanish cardinals, in document order.
-    static func numbers(in text: String) -> [Number] {
+    /// Digits and English or Spanish number words, in document order.
+    static func amounts(in text: String) -> [Amount] {
+        let text = text.precomposedStringWithCanonicalMapping
         let tokens = numberTokens(in: text)
-        var numbers: [Number] = []
+        var amounts: [Amount] = []
         var index = 0
         while index < tokens.count {
-            let start = index
-            let token = tokens[start]
-            index += 1
-            if token.isDigits {
-                var value = normalizedDigits(token.text)
-                if index < tokens.count, let scaled = scaling(value, by: tokens[index]) {
-                    value = scaled
-                    index += 1
-                }
-                numbers.append(Number(value: value, isDigits: true))
-            } else if var spelled = SpelledCardinal(startingWith: token.word) {
-                while let length = extend(&spelled, with: tokens[index...]) { index += length }
-                let isAlone = index == start + 1
-                let followsPor = start > 0 && token.continues && tokens[start - 1].word == "por"
-                if isAlone, followsPor, token.word == "ciento" { continue }
-                numbers.append(Number(
-                    value: String(spelled.value), isDigits: false,
-                    proseWord: isAlone && proseNumberWords.contains(token.word) ? token.word : nil))
+            var start = index
+            guard !isPercent(at: index, in: tokens), var amount = readAmount(in: tokens, at: &index) else {
+                index += 1
+                continue
             }
+            // "a million" is one million; a bare "million" may follow "half" or "several".
+            if start > 0, tokens[start].continues, let first = amount.run.first, amount.digits == nil,
+               let article = ["a": "one", "un": "uno"][tokens[start - 1].word], NumberWords.scales[first] != nil,
+               NumberWords.language(of: article) == NumberWords.language(of: first) {
+                amount.run.insert(article, at: 0)
+                start -= 1
+            }
+            let previous = start > 0 ? tokens[start - 1].word : nil
+            amount.neighbors = [previous, index < tokens.count ? tokens[index].word : nil]
+            amount.isExact = !["between", "from", "entre", "desde"].contains(previous)
+                && isDelimited(tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound, in: text)
+            amounts.append(amount)
         }
-        return numbers
+        return amounts
     }
 
-    /// Reads one more word, or a conjunction and the word after it, and returns how many tokens it took.
-    private static func extend(_ spelled: inout SpelledCardinal, with tokens: ArraySlice<Token>) -> Int? {
-        let words = tokens.prefix(3).prefix { $0.continues && !$0.isDigits }.map(\.word)
-        guard let first = words.first else { return nil }
-        if spelled.append(first) { return 1 }
-        var joined = spelled
-        guard words.count > 1, spelled.allowsConjunction(first), SpelledCardinal.scales[words[1]] == nil,
-              joined.append(words[1], afterConjunction: true) else { return nil }
-        // "two hundred and fifty thousand" is one number; "one hundred and two hundred" are two.
-        if words.count > 2, SpelledCardinal.scales[words[2]] != nil {
-            var scaled = joined
-            guard scaled.append(words[2]) else { return nil }
+    /// "ciento" in "5 por ciento", but not in "lo vendió por ciento veinte euros".
+    private static func isPercent(at index: Int, in tokens: [Token]) -> Bool {
+        guard tokens[index].word == "ciento", index > 0, tokens[index - 1].word == "por" else { return false }
+        let isNumber = { (token: Token) in token.isDigits || NumberWords.language(of: token.word) != nil }
+        let startsNumber = index + 1 < tokens.count && tokens[index + 1].continues && isNumber(tokens[index + 1])
+        return !startsNumber || (index > 1 && isNumber(tokens[index - 2]))
+    }
+
+    /// Reads the longest amount at `index` and moves past it.
+    private static func readAmount(in tokens: [Token], at index: inout Int) -> Amount? {
+        let first = tokens[index].word
+        if tokens[index].isDigits {
+            let digits = normalizedDigits(first)
+            index += 1
+            guard index < tokens.count, tokens[index].continues,
+                  let scale = NumberWords.scales[NumberWords.canonical(tokens[index].word)] else {
+                return Amount(digits: digits, value: digits)
+            }
+            index += 1
+            return Amount(
+                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(digits, by: scale))
         }
-        spelled = joined
-        return 2
+        guard let language = NumberWords.language(of: first), !["un", "una"].contains(first) else { return nil }
+        func isNumber(_ index: Int) -> Bool {
+            index < tokens.count && tokens[index].continues && NumberWords.language(of: tokens[index].word) == language
+        }
+        var run = [NumberWords.canonical(first)]
+        index += 1
+        while index < tokens.count, let last = run.last {
+            let word = tokens[index].word
+            let isArticle = ["un", "una"].contains(word) && !["y", "ciento"].contains(last)
+            if isNumber(index), !isArticle {
+                run.append(NumberWords.canonical(word))
+            } else if tokens[index].continues, NumberWords.connectors.contains(word), isNumber(index + 1) {
+                if word != "and" || NumberWords.scales[last] == nil { run.append(word) }
+            } else {
+                break
+            }
+            index += 1
+        }
+        return Amount(run: run)
     }
 
     private static func numberTokens(in text: String) -> [Token] {
-        let text = text.precomposedStringWithCanonicalMapping
         guard let regex = try? NSRegularExpression(pattern: #"\d(?:[\d.,:/]*\d)?|\p{L}+"#) else { return [] }
         var previousEnd = text.startIndex
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             guard let range = Range(match.range, in: text) else { return nil }
-            let gap = text[previousEnd..<range.lowerBound]
-            previousEnd = range.upperBound
-            let isHyphen = gap.count == 1 && gap.allSatisfy(hyphens.contains)
+            defer { previousEnd = range.upperBound }
             return Token(
-                text: String(text[range]),
-                word: text[range].folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil),
-                isDigits: text[range.lowerBound].isNumber,
-                continues: isHyphen || gap.allSatisfy { $0.isWhitespace && !$0.isNewline },
-                isAttached: gap.isEmpty)
+                word: NumberWords.folded(text[range]), range: range, gap: text[previousEnd..<range.lowerBound])
         }
     }
 
-    /// Drops thousands separators and writes every other mark as a dot, so "1.250,50" is "1250.50",
+    /// "-5", ".5", "$5" and "5%" say more than "five".
+    private static func isDelimited(_ range: Range<String.Index>, in text: String) -> Bool {
+        let before = text[..<range.lowerBound].last ?? " "
+        let after = text[range.upperBound...].first ?? " "
+        return (before.isWhitespace || "([\"\u{201C}\u{AB}\u{BF}\u{A1}".contains(before))
+            && (after.isWhitespace || ")]\"\u{201D}\u{BB}.,;:!?\u{2026}-\u{2010}\u{2011}".contains(after))
+    }
+
+    /// Drops grouping and writes every other mark as a dot, so "1.250,50" is "1250.50",
     /// "10:30" is "10.30" and "12/05/2026" is "12.05.2026".
     private static func normalizedDigits(_ digits: String) -> String {
         func matches(_ pattern: String) -> Bool { digits.range(of: pattern, options: .regularExpression) != nil }
-        if matches(#"^[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?$"#),
+        if matches(#"^[1-9]\d{0,2}([.,])(?:\d{2,3}\1)*\d{3}(?:(?!\1)[.,]\d+)?$"#),
            let separator = digits.first(where: { !$0.isNumber }) {
             return digits.filter { $0 != separator }.replacingOccurrences(of: ",", with: ".")
         }
-        let isDecimal = matches(#"^\d+,\d+$"#)
-        let isTime = matches(#"^(?:[01]?\d|2[0-3]):[0-5]\d$"#)
-        let isDate = matches(#"^\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})$"#)
-        guard isDecimal || isTime || isDate else { return digits }
+        let time = #"(?:[01]?\d|2[0-3]):[0-5]\d"#
+        let date = #"\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})"#
+        guard matches(#"^(?:\d+,\d+|\#(time)|\#(date))$"#) else { return digits }
         return digits.replacingOccurrences(of: "[,:/]", with: ".", options: .regularExpression)
     }
 
-    /// "1.5" and "millones" make "1500000", like "5" and an attached "M" make "5000000".
-    private static func scaling(_ digits: String, by token: Token) -> String? {
-        guard token.continues,
-              let scale = SpelledCardinal.scales[token.word]
-                ?? (token.isAttached ? abbreviatedScales[token.text] : nil) else { return nil }
-        // Nobody says "2026 mil", so that is a year and a number. Past 38 digits Decimal rounds.
+    /// "1.5" by a million is "1500000". "2026 mil" is a year and a number, and Decimal rounds past 38 digits.
+    private static func scaling(_ digits: String, by scale: Int) -> String? {
         let whole = scale > 1_000 ? "{1,20}" : "{1,3}"
         guard digits.range(of: #"^\d\#(whole)(?:\.\d{1,8})?$"#, options: .regularExpression) != nil,
               let amount = Decimal(string: digits) else { return nil }
@@ -113,95 +153,39 @@ extension DictationPolishFidelity {
     }
 }
 
-/// A spelled cardinal read left to right: "dos mil quinientos" is total 2000 and group 500.
-private struct SpelledCardinal {
+private enum NumberWords {
+    static let locales = ["en_US", "es_MX"]
+    static let connectors: Set<String> = ["and", "y", "or", "o", "u", "to", "a"]
     static let scales = [
         "hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000,
-        "mil": 1_000, "millon": 1_000_000, "millones": 1_000_000
+        "mil": 1_000, "millon": 1_000_000
     ]
-
-    /// Keys have no accents, like the folded tokens they are compared with.
-    private static let cardinals: [String: Int] = {
-        let runs: [(first: Int, step: Int, words: String)] = [
-            (0, 1, "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"),
-            (16, 1, "sixteen seventeen eighteen nineteen"),
-            (20, 10, "twenty thirty forty fifty sixty seventy eighty ninety"),
-            (0, 1, "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince"),
-            (16, 1, "dieciseis diecisiete dieciocho diecinueve veinte veintiuno veintidos veintitres"),
-            (24, 1, "veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve"),
-            (30, 10, "treinta cuarenta cincuenta sesenta setenta ochenta noventa"),
-            (100, 100, "cien doscientos trescientos cuatrocientos quinientos"),
-            (600, 100, "seiscientos setecientos ochocientos novecientos"),
-            (200, 100, "doscientas trescientas cuatrocientas quinientas"),
-            (600, 100, "seiscientas setecientas ochocientas novecientas")
-        ]
-        var values = ["un": 1, "una": 1, "veintiun": 21, "veintiuna": 21, "ciento": 100]
-        for run in runs {
-            for (offset, word) in run.words.split(separator: " ").enumerated() {
-                values[String(word)] = run.first + offset * run.step
-            }
-        }
-        return values
-    }()
-
-    private var total = 0
-    private var group = 0
-    private var needsConjunction = false
-
-    var value: Int { total + group }
-
-    /// "un" and "una" alone are articles, so they only continue a number.
-    init?(startingWith word: String) {
-        if let value = Self.cardinals[word], word != "un", word != "una" {
-            group = value
-            needsConjunction = Self.isSpanishTens(word)
-        } else if !append(word) {
-            return nil
-        }
+    private static let vocabularies = locales.map { locale in
+        let numbers = Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) + [101] + Array(scales.values)
+        return Set(numbers.flatMap { spelling($0, in: locale) }).subtracting(connectors)
     }
 
-    /// "veinte" and "treinta" take a unit only after "y"; "twenty" takes it directly.
-    private static func isSpanishTens(_ word: String) -> Bool { word == "veinte" || word.hasSuffix("nta") }
-
-    mutating func append(_ word: String, afterConjunction: Bool = false) -> Bool {
-        if let scale = Self.scales[word] { return multiply(by: scale) }
-        guard let value = Self.cardinals[word], value > 0, afterConjunction || !needsConjunction else { return false }
-        if group == 0 {
-            guard total > 0 else { return false }
-        } else {
-            // "twenty one" adds up; "one two" and "ten one" are separate numbers.
-            let span = value < 10 ? 10 : value < 100 ? 100 : 1_000
-            guard group.isMultiple(of: span), group % 100 != 10 else { return false }
-        }
-        group += value
-        needsConjunction = Self.isSpanishTens(word)
-        return true
+    static func language(of word: String) -> Int? {
+        vocabularies.firstIndex { $0.contains(canonical(word)) }
     }
 
-    /// "treinta y uno", "two hundred and five" and "a thousand and one", but not "three and four".
-    func allowsConjunction(_ word: String) -> Bool {
-        switch word {
-        case "y": (20...90).contains(group % 100) && group.isMultiple(of: 10)
-        case "and": value > 0 && group.isMultiple(of: 100)
-        default: false
-        }
+    /// Folded words of a number: 35 is "treinta", "y", "cinco".
+    static func spelling(_ number: Int, in locale: String) -> [String] {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .spellOut
+        formatter.locale = Locale(identifier: locale)
+        return (formatter.string(from: NSNumber(value: number)) ?? "")
+            .split { !$0.isLetter }.map { canonical(folded($0)) }
     }
 
-    private mutating func multiply(by scale: Int) -> Bool {
-        defer { needsConjunction = false }
-        if scale == 100 {
-            guard group < 100 else { return false }
-            group = max(group, 1) * 100
-            return true
-        }
-        if total.isMultiple(of: scale * 1_000) {
-            total += max(group, 1) * scale
-        } else if total < scale {
-            total = value * scale
-        } else {
-            return false
-        }
-        group = 0
-        return true
+    static func folded(_ word: Substring) -> String {
+        word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// One form for gender and number: "quinientas", "veintiún" and "millones".
+    static func canonical(_ word: String) -> String {
+        if word == "millones" { return "millon" }
+        if ["un", "una", "veintiun", "veintiuna"].contains(word) { return word.hasPrefix("v") ? "veintiuno" : "uno" }
+        return word.hasSuffix("ientas") ? word.dropLast(2) + "os" : word
     }
 }

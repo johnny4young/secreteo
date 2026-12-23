@@ -32,10 +32,13 @@ public enum DictationPolishFidelity {
     /// Clause-delimited self-correction cues with non-empty follow-up text, so prose
     /// ("actually no budget", "espera no pagar", "Actually no.") never matches.
     private static let selfCorrectionCuePattern =
-        #"(?:^|[,;:.!?\x{2026}\x{2014}-][ \t]+)"#
-        + #"(actually\s+no|wait\s+no|no\s+wait|sorry\s+no|scratch\s+that|i\s+mean"#
-        + #"|mejor\s+dicho|espera\s+no|perd[\x{F3}o]n\s+no|borra\s+eso|olvida\s+eso)"#
-        + #"(?=[,;:\x{2014}.][ \t]+\S)"#
+        #"(?:^|[,;:.!?\x{2026}\x{2014}-][ \t]+)("# + selfCorrectionCues + #")(?=[,;:\x{2014}.][ \t]+\S)"#
+    private static let selfCorrectionCues =
+        #"actually\s+no|wait\s+no|no\s+wait|sorry\s+no|scratch\s+that|i\s+mean"#
+        + #"|mejor\s+dicho|espera\s+no|perd[\x{F3}o]n\s+no|borra\s+eso|olvida\s+eso"#
+    /// Any sign of a correction, even in prose: its discarded number must never become digits.
+    private static let possibleCorrectionPattern =
+        #"\b(?:"# + selfCorrectionCues + #"|no,?\s+espera|digo|perd[\x{F3}o]n|sorry|actually|rather)\b"#
     private static let noTermStopwords: Set<String> = [
         "es", "is", "us", "as", "te", "me", "se", "le", "de", "la",
         "el", "lo", "va", "he", "we", "be", "to", "do", "in", "on"
@@ -78,32 +81,55 @@ public enum DictationPolishFidelity {
         return nil
     }
 
-    /// Every number in the rewrite was said, in that order unless a recipe moves them, and every digit is kept.
-    /// A spelled number may go, because fillers, lists and corrections drop it.
     private static func numbersMatch(original: String, candidate: String, allowsRestructuring: Bool) -> Bool {
         let covers = allowsRestructuring ? multisetContains : isSubsequence
-        let before = numbers(in: original)
-        let after = numbers(in: candidate)
-        let said = before.map(\.value)
-        let written = after.map(\.value)
-        let inventsNothing = covers(said, written)
-        if inventsNothing, covers(written, before.filter(\.isDigits).map(\.value)) { return true }
-        // "pick it" may become "pick one" when no number went missing. The English "once" is not one.
-        let amounts = before.filter { $0.proseWord != "once" }.map(\.value)
-        let rewritten = after.filter { $0.proseWord != "once" }
-        if covers(rewritten.map(\.value), amounts),
-           covers(amounts, rewritten.filter { $0.proseWord == nil }.map(\.value)) { return true }
+        let before = amounts(in: original)
+        let after = amounts(in: candidate)
+        if digitsMatch(original: original, before.compactMap(\.digits), after.compactMap(\.digits), covers),
+           numberWordsMatch(before, after, covers) {
+            return true
+        }
+        return isConversion(before, after, allowsRestructuring: allowsRestructuring)
+            && original.precomposedStringWithCanonicalMapping.range(
+                of: possibleCorrectionPattern, options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
+    private static func digitsMatch(
+        original: String, _ before: [String], _ after: [String], _ covers: ([String], [String]) -> Bool
+    ) -> Bool {
+        guard covers(before, after) else { return false }
+        if before.count == after.count { return true }
         // When the speaker explicitly self-corrected ("at 3, actually no, at 4"),
         // Polish may drop superseded numbers inside the discarded clause right before the cue,
         // never numbers in earlier sentences or after the cue, and never invent new ones.
         let normalized = original.precomposedStringWithCanonicalMapping
-        guard inventsNothing, let cue = lastSelfCorrectionCueRange(in: normalized) else { return false }
+        guard let cue = selfCorrectionCueRanges(in: normalized).last else { return false }
         let discardedStart = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: normalized)
-        let requiredBefore = numbers(in: String(normalized[..<discardedStart])).filter(\.isDigits)
-        let replacement = numbers(in: String(normalized[cue.upperBound...])).filter { $0.proseWord == nil }
-        let digits = replacement.filter(\.isDigits)
-        let requiredAfter = digits.isEmpty ? replacement : digits
-        return !requiredAfter.isEmpty && covers(written, (requiredBefore + requiredAfter).map(\.value))
+        let requiredBefore = amounts(in: String(normalized[..<discardedStart])).compactMap(\.digits)
+        let requiredAfter = amounts(in: String(normalized[cue.upperBound...])).compactMap(\.digits)
+        return !requiredAfter.isEmpty && covers(after, requiredBefore + requiredAfter)
+    }
+
+    /// Repetitions, lists and corrections drop number words, but a new one changes the amount.
+    private static func numberWordsMatch(
+        _ before: [Amount], _ after: [Amount], _ covers: ([String], [String]) -> Bool
+    ) -> Bool {
+        func words(_ amounts: [Amount]) -> [String] { amounts.flatMap(\.words) }
+        if covers(words(before), words(after)) { return true }
+        // "pick it" may become "pick one" when no number went missing. The English "once" is not one.
+        let said = words(before.filter { $0.run != ["once"] })
+        return covers(words(after), said) && covers(said, words(after.filter { !$0.isProse }))
+    }
+
+    /// "cinco mil" and "5,000" replace each other only when every other amount is still there.
+    private static func isConversion(_ before: [Amount], _ after: [Amount], allowsRestructuring: Bool) -> Bool {
+        var remaining = before
+        for amount in after {
+            guard let index = remaining.firstIndex(where: { $0.isRewritten(as: amount) }),
+                  index == 0 || allowsRestructuring else { return false }
+            remaining.remove(at: index)
+        }
+        return remaining.isEmpty
     }
 
     private static func negationsMatch(
@@ -115,7 +141,13 @@ public enum DictationPolishFidelity {
         guard multisetContains(before, sub: after) else { return false }
         if before.count == after.count { return true }
         var kept = proseOriginal.precomposedStringWithCanonicalMapping
-        if let restated = restatedNegationRange(in: kept) { kept.replaceSubrange(restated, with: " ") }
+        // In order, so each clause is compared with what replaced it. The cues after it never move from the end.
+        for later in selfCorrectionCueRanges(in: kept).indices.reversed() {
+            let cue = selfCorrectionCueRanges(in: kept).suffix(later + 1).first
+            if let cue, let clause = restatedNegationRange(before: cue, in: kept) {
+                kept.replaceSubrange(clause, with: " ")
+            }
+        }
         kept = strippingSafeNegationArtifacts(from: kept, candidate: proseCandidate, protectedTerms: protectedTerms)
         kept = collapsingNegatedFalseStarts(in: kept, candidate: proseCandidate)
         return multisetContains(after, sub: negationMarkers(in: kept))
@@ -123,8 +155,9 @@ public enum DictationPolishFidelity {
 
     /// The clause a self-correction discards and its cue, when the replacement negates the same words again
     /// or opens with the only negation of the clause.
-    private static func restatedNegationRange(in text: String) -> Range<String.Index>? {
-        guard let cue = lastSelfCorrectionCueRange(in: text) else { return nil }
+    private static func restatedNegationRange(
+        before cue: Range<String.Index>, in text: String
+    ) -> Range<String.Index>? {
         let start = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: text)
         let replacementStart = text[cue.upperBound...].firstIndex { $0.isLetter || $0.isNumber } ?? text.endIndex
         let replacementEnd = DictationCleanCommands.endOfPostClause(from: replacementStart, in: text)
@@ -172,7 +205,7 @@ public enum DictationPolishFidelity {
         let baseRatio = candidateCount / originalCount
         if baseRatio >= minimumLengthRatio && baseRatio <= maximumLengthRatio { return true }
         let normalized = original.precomposedStringWithCanonicalMapping
-        guard let cue = lastSelfCorrectionCueRange(in: normalized) else { return false }
+        guard let cue = selfCorrectionCueRanges(in: normalized).last else { return false }
         let discardedStart = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: normalized)
         let surviving = String(normalized[..<discardedStart]) + " " + String(normalized[cue.upperBound...])
         let survivingCount = Double(max(words(in: surviving).count, 1))
@@ -197,21 +230,16 @@ public enum DictationPolishFidelity {
         return true
     }
 
-    private static func lastSelfCorrectionCueRange(in normalized: String) -> Range<String.Index>? {
+    private static func selfCorrectionCueRanges(in text: String) -> [Range<String.Index>] {
         guard let regex = try? NSRegularExpression(pattern: selfCorrectionCuePattern, options: [.caseInsensitive])
-        else { return nil }
-        guard let last = regex.matches(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)).last
-        else { return nil }
-        return Range(last.range(at: 1), in: normalized)
+        else { return [] }
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range(at: 1), in: text) }
     }
 
     private static func strippingSelfCorrectionCues(from text: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: selfCorrectionCuePattern, options: [.caseInsensitive])
-        else { return text }
         var cleaned = text
-        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
-            if let cueRange = Range(match.range(at: 1), in: cleaned) { cleaned.replaceSubrange(cueRange, with: " ") }
-        }
+        for cue in selfCorrectionCueRanges(in: text).reversed() { cleaned.replaceSubrange(cue, with: " ") }
         return cleaned
     }
 

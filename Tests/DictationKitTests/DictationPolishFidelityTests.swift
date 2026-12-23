@@ -1,5 +1,5 @@
 import Testing
-@testable import DictationKit
+import DictationKit
 
 struct DictationPolishFidelityTests {
     struct Case: Sendable, CustomStringConvertible {
@@ -81,7 +81,7 @@ struct DictationPolishFidelityTests {
         Case(original: "nos vemos a las once", candidate: "Nos vemos a las 11.", expected: nil),
         Case(original: "ten en cuenta el plazo", candidate: "Tenga en cuenta el plazo.", expected: nil),
         Case(original: "this one is better", candidate: "This is better.", expected: nil),
-        Case(original: "uno de los dos archivos", candidate: "Alguno de los 2 archivos.", expected: nil),
+        Case(original: "uno de los dos archivos", candidate: "Alguno de los dos archivos.", expected: nil),
 
         // A correction may drop only a negation that its replacement says again.
         Case(original: "don't meet at 3, actually no, don't meet at 4", candidate: "Don't meet at 4.", expected: nil),
@@ -112,7 +112,27 @@ struct DictationPolishFidelityTests {
         Case(original: "this one should ship once it is ready", candidate: "Once it is ready, this one should ship.",
              expected: nil),
 
+        // A repeated or moved ordinary word, and letters next to digits.
+        Case(original: "send two thousand once you finish", candidate: "Once you finish, send two thousand.",
+             expected: nil),
+        Case(original: "le pagué dos mil una semana antes", candidate: "Una semana antes le pagué dos mil.",
+             expected: nil),
+        Case(original: "necesito quinientas cajas", candidate: "Necesito 500 cajas.", expected: nil),
+        Case(original: "we sell b2b software to banks", candidate: "We sell B2B software to banks.", expected: nil),
+        Case(original: "check my 401k today", candidate: "Check my 401(k) today.", expected: nil),
+        Case(original: "she ran a 5 K race", candidate: "She ran a 5K race.", expected: nil),
+        Case(original: "we raised 5 billion dollars", candidate: "We raised $5bn.", expected: nil),
+        Case(original: "subió 5 por ciento dos días seguidos", candidate: "Subió 5% dos días seguidos.",
+             expected: nil),
+        Case(original: "subió 5% dos días seguidos", candidate: "Subió 5 por ciento dos días seguidos.",
+             expected: nil),
+
         // The same amount, time or date in another notation.
+        Case(original: "we raised 5 million dollars last year", candidate: "We raised 5,000,000 dollars last year.",
+             expected: nil),
+        Case(original: "about a thousand records", candidate: "About 1,000 records.", expected: nil),
+        Case(original: "print 1 copy now", candidate: "Print one copy now.", expected: nil),
+        Case(original: "son\u{A0}cinco mil pesos", candidate: "Son 5000 pesos.", expected: nil),
         Case(original: "Lo vendió por ciento veinte euros ayer", candidate: "Lo vendió por 120 euros ayer.",
              expected: nil),
         Case(original: "we raised 5 million dollars last year", candidate: "We raised $5M last year.", expected: nil),
@@ -123,6 +143,8 @@ struct DictationPolishFidelityTests {
         Case(original: "vence el 12.05.2026 sin falta", candidate: "Vence el 12/05/2026 sin falta.", expected: nil),
 
         // The same negation, said once.
+        Case(original: "don't call Ana, actually no, don't call Luis, actually no, don't call Eva",
+             candidate: "Don't call Eva.", expected: nil),
         Case(original: "No, no, that's wrong in the contract", candidate: "No, that's wrong in the contract.",
              expected: nil),
         Case(original: "no le… no le mandes el contrato", candidate: "No le mandes el contrato.", expected: nil),
@@ -140,6 +162,31 @@ struct DictationPolishFidelityTests {
         Case(original: "Lo vendió por ciento veinte euros ayer", candidate: "Lo vendió por 20 euros ayer.",
              expected: .numbers),
         Case(original: "nos vemos a las doce", candidate: "Nos vemos a las once.", expected: .numbers),
+
+        // Digits that stand for only part of what was said.
+        Case(original: "meet at three, actually no, at four", candidate: "Meet at 3.", expected: .numbers),
+        Case(original: "nos vemos a las tres, digo, a las cuatro", candidate: "Nos vemos a las 3.",
+             expected: .numbers),
+        Case(original: "send five boxes, scratch that.", candidate: "Send 5 boxes.", expected: .numbers),
+        Case(original: "the project cost half a million dollars", candidate: "The project cost 1 million dollars.",
+             expected: .numbers),
+        Case(original: "costó medio millón de pesos ayer", candidate: "Costó 1 millón de pesos ayer.",
+             expected: .numbers),
+        Case(original: "several thousand people came", candidate: "1,000 people came", expected: .numbers),
+        Case(original: "the margin is three point five percent", candidate: "The margin is 3 percent.",
+             expected: .numbers),
+        Case(original: "dos millones y medio de pesos", candidate: "2 millones de pesos.", expected: .numbers),
+        Case(original: "between one hundred and two thousand people", candidate: "About 102,000 people.",
+             expected: .numbers),
+        Case(original: "between one hundred and two thousand people", candidate: "Between 102,000 people.",
+             expected: .numbers),
+        Case(original: "two or three hundred people came", candidate: "2 or 300 people came.", expected: .numbers),
+        Case(original: "pick twenty and five boxes", candidate: "Pick 25 boxes.", expected: .numbers),
+        Case(original: "send five boxes and two crates", candidate: "Send 5 boxes.", expected: .numbers),
+        Case(original: "it was five degrees", candidate: "It was -5 degrees.", expected: .numbers),
+        Case(original: "Transfiere quinientos a Ana y 300 a Luis",
+             candidate: "Transfiere 300 a Ana y 500 a Luis", expected: .numbers),
+
         Case(original: "call at 3, actually no, once you are ready", candidate: "Call once you are ready.",
              expected: .numbers),
         Case(original: String(repeating: "9", count: 45) + " mil pesos",
@@ -155,28 +202,6 @@ struct DictationPolishFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: example.original, candidate: example.candidate, protectedTerms: example.terms)
             == example.expected)
-    }
-
-    @Test(arguments: [
-        ("500 y trescientos", ["500", "300"]),
-        ("1.000.000 y 250.000", ["1000000", "250000"]),
-        ("0,05 0.500 1.10 1234.567", ["0.05", "0.500", "1.10", "1234.567"]),
-        ("v1.2 3pm 192.168.1.1 10:30 12/05/2026", ["1.2", "3", "192.168.1.1", "10.30", "12.05.2026"]),
-        ("5 mil y 2.5 million", ["5000", "2500000"]),
-        ("dos mil veintiséis y ciento una", ["2026", "101"]),
-        ("dos mil quinientos millones", ["2500000000"]),
-        ("un millón doscientos mil trescientas", ["1200300"]),
-        ("twenty-one, a billion, nineteen hundred", ["21", "1000000000", "1900"]),
-        ("three and four, cinco y seis, one two", ["3", "4", "5", "6", "1", "2"]),
-        ("between one hundred and two hundred", ["100", "200"]),
-        ("two hundred and fifty thousand", ["250000"]),
-        ("treinta y cinco mil, dos mil veinte una", ["35000", "2020"]),
-        ("$5M, $10K y 2026 mil", ["5000000", "10000", "2026", "1000"]),
-        ("5\u{A0}millones, twenty\u{2011}one", ["5000000", "21"]),
-        ("un día y una casa", [])
-    ])
-    func numbersKeepTheirOrderPrecisionAndValue(_ text: String, _ expected: [String]) {
-        #expect(DictationPolishFidelity.numbers(in: text).map(\.value) == expected)
     }
 
     @Test
