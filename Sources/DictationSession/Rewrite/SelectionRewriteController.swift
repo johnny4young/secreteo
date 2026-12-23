@@ -124,8 +124,9 @@ final class SelectionRewriteController {
         rewrite(recipeID: recipe?.id, instruction: recipe?.instruction)
     }
 
-    /// While choosing, any dictation trigger captures the instruction instead of pasting.
-    var capturesInstruction: Bool { phase == .choosing || phase == .listening }
+    /// Until a choice is made, any dictation trigger captures the instruction instead of pasting.
+    /// Saying how to rewrite a doubtful line also confirms it.
+    var capturesInstruction: Bool { [.confirmWholeLine, .choosing, .listening].contains(phase) }
 
     func sayHow() {
         guard phase == .choosing else { return }
@@ -157,7 +158,7 @@ final class SelectionRewriteController {
     }
 
     private func beginListening() {
-        guard phase == .choosing, let dependencies else { return }
+        guard phase == .choosing || phase == .confirmWholeLine, let dependencies else { return }
         // The dictation session claims Escape for itself while it listens.
         releaseKeys()
         notice = nil

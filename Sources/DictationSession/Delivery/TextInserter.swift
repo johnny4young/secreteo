@@ -50,7 +50,9 @@ enum TextInserter {
     ) -> Bool {
         guard !text.isEmpty else { return false }
         pasteboard.declareTypes([.string], owner: nil)
-        return writeString(pasteboard, text)
+        guard writeString(pasteboard, text) else { return false }
+        DictationClipboard.shared.keepUserCopy(on: pasteboard)
+        return true
     }
 
     @MainActor

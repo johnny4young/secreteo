@@ -33,11 +33,6 @@ extension TextInserter {
         var copySelection: () async -> CopiedSelection?
     }
 
-    /// One line ending in a line break is what many editors copy when nothing is selected.
-    static func looksLikeUnselectedWholeLine(_ text: String) -> Bool {
-        text.last?.isNewline == true && !text.dropLast().contains(where: \.isNewline)
-    }
-
     @MainActor
     static func captureSelection(
         pasteboard: NSPasteboard = .general
@@ -110,7 +105,7 @@ extension TextInserter {
                 return nil
             },
             destination: destination,
-            requiresWholeLineConfirmation: copied.isFromEmptySelection == nil && looksLikeUnselectedWholeLine(text)))
+            requiresWholeLineConfirmation: copied.mayBeUnselectedLines))
     }
 
     /// The selected span and its text through Accessibility; nil when the field exposes neither.
