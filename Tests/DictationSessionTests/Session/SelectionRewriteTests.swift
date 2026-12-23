@@ -192,7 +192,33 @@ struct SelectionRewriteControllerTests {
         copy()
         try await eventually { controller.copied }
         #expect(recorder.copies == ["So we ship it tomorrow."])
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil, "the editor gets Return back once it is copied")
+        #expect(recorder.keys[UInt32(kVK_Escape)] != nil)
         #expect(recorder.insertions.isEmpty)
+    }
+
+    @Test
+    func aCardThatGaveUpItsGlobalKeysNeverTakesThemBack() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        let dependencies = dependencies(recorder, requiresWholeLineConfirmation: true) { _, _ in
+            .polished("So we ship it tomorrow.")
+        }
+        controller.start(using: dependencies)
+        try await eventually { controller.phase == .confirmWholeLine }
+
+        controller.releaseGlobalKeys()
+        controller.confirmWholeLine()
+        #expect(controller.phase == .choosing)
+        #expect(recorder.keys.isEmpty)
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
+        #expect(recorder.keys.isEmpty)
+
+        controller.start(using: dependencies)
+        try await eventually { controller.phase == .confirmWholeLine }
+        #expect(recorder.keys.count == 2)
     }
 }
 

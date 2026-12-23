@@ -66,6 +66,7 @@ final class SelectionRewriteController {
     @ObservationIgnored private var selection: CapturedSelection?
     @ObservationIgnored private var selectionGeneration: Int?
     @ObservationIgnored private var replaceIsRevoked = false
+    @ObservationIgnored private var globalKeysAreGivenUp = false
     @ObservationIgnored private var dependencies: Dependencies?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var keys: [any GlobalHotkeyRegistration] = []
@@ -88,6 +89,7 @@ final class SelectionRewriteController {
         cancel()
         selectionGeneration = lease.generation
         replaceIsRevoked = false
+        globalKeysAreGivenUp = false
         self.dependencies = dependencies
         let id = generation
         phase = .capturing
@@ -235,7 +237,7 @@ final class SelectionRewriteController {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
         }
-        // The keys stay: until the paste, Escape still cancels and neither key reaches the editor.
+        // The keys stay while the selection is read again: Escape cancels and neither key reaches the editor.
         phase = .replacing
         show()
         let id = generation
@@ -269,6 +271,7 @@ final class SelectionRewriteController {
 
     /// A non-owner gives up exclusive shortcuts. The panel's own buttons stay, and Copy with them.
     func releaseGlobalKeys() {
+        globalKeysAreGivenUp = true
         releaseKeys()
     }
 
@@ -280,6 +283,8 @@ final class SelectionRewriteController {
     func copyResult() {
         guard let result, let dependencies else { return }
         copied = dependencies.copyText(result)
+        // A Copy-only rewrite is done with Return, which the user may need for pasting it.
+        if copied, !canReplace { armKeys() }
     }
 
     func cancel() {
@@ -348,7 +353,7 @@ final class SelectionRewriteController {
 
     private func armKeys(onReturn: ((SelectionRewriteController) -> Void)? = nil) {
         releaseKeys()
-        guard let dependencies else { return }
+        guard !globalKeysAreGivenUp, let dependencies else { return }
         let id = generation
         let escape = dependencies.registerKey(UInt32(kVK_Escape)) { [weak self] in
             Task { @MainActor [weak self] in
