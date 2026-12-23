@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🛡️ **Stricter Polish checks for numbers and negations**: Polish now preserves decimal marks, number order (unless a recipe restructures the text), English and Spanish cardinal number words alongside digits (`cinco mil` ↔ `5,000`, `two hundred and fifty` ↔ `250`), and exact negation counts while still allowing self-corrections and spoken false starts.
 - ⏸️ **Hold Space to mute hands-free dictation**: turn on **Hold Space to Mute** in Settings › Dictation › Triggers to pause microphone capture while thinking during a hands-free dictation without inserting spaces or triggering **Stop After a Pause**, while normal typing and quick taps keep their spaces.
 - 🌐 **Website rules in any browser**: Settings › Text › Application Profiles › Add Website… now discovers any installed HTTP/HTTPS browser, including beta, developer, and third-party builds outside the curated list.
 - ⚠️ **Warns when macOS Dictation shares your double-tap key**: Settings › Dictation › Triggers now warns when macOS Dictation's double-press shortcut uses the same key as **Double-Tap for Hands-Free Dictation**, with a link to Keyboard Settings.

@@ -18,6 +18,22 @@ struct DictationRecipeFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: original, candidate: lostNegation, allowsRestructuring: true) == .negation)
     }
+
+    @Test
+    func restructuringAllowsReorderedAmountsButStillChecksValuesAndNegationCounts() {
+        let transfers = "Transfiere 500 a Ana y 300 a Luis"
+        let reordered = "- Transfiere 300 a Luis.\n- Transfiere 500 a Ana."
+        #expect(DictationPolishFidelity.violation(
+            original: transfers, candidate: reordered, allowsRestructuring: true) == nil)
+        let altered = "- Transfiere 350 a Luis.\n- Transfiere 500 a Ana."
+        #expect(DictationPolishFidelity.violation(
+            original: transfers, candidate: altered, allowsRestructuring: true) == .numbers)
+
+        let twoNegations = "No le mandes el contrato a Ana y no canceles la reunión"
+        let droppedOne = "- Mándale el contrato a Ana.\n- No canceles la reunión."
+        #expect(DictationPolishFidelity.violation(
+            original: twoNegations, candidate: droppedOne, allowsRestructuring: true) == .negation)
+    }
 }
 
 struct PolishDictationRecipeTests {
