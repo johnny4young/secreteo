@@ -34,6 +34,14 @@ struct DictationRecipeFidelityTests {
             original: spokenList, candidate: "- Llamar a Ana\n- Enviar el contrato\n- Pagar la factura",
             allowsRestructuring: true) == nil)
 
+        let repeatedAmounts = String(repeating: "x two ", count: 160) + String(repeating: "x three ", count: 120)
+        let reorderedAmounts = String(repeating: "x 3 ", count: 120) + String(repeating: "x 2 ", count: 160)
+        let elapsed = ContinuousClock().measure {
+            #expect(DictationPolishFidelity.violation(
+                original: repeatedAmounts + "x", candidate: reorderedAmounts + "x", allowsRestructuring: true) == nil)
+        }
+        #expect(elapsed < .seconds(5), "the check runs after Polish spent its deadline")
+
         let twoNegations = "No le mandes el contrato a Ana y no canceles la reunión"
         let droppedOne = "- Mándale el contrato a Ana.\n- No canceles la reunión."
         #expect(DictationPolishFidelity.violation(

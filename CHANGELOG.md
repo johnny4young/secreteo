@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🛡️ **Polish keeps your amounts and negations**: a rewrite that loses a decimal mark, swaps two amounts, changes a number word (“cinco mil” to “seis mil”) or drops one of several negations is now refused, while “cinco mil” and “5,000” count as the same amount.
+- 🛡️ **Polish keeps your amounts and negations**: a rewrite that loses a decimal mark, changes a number word (“cinco mil” to “seis mil”), drops one of several negations or, outside recipes, swaps two amounts is now refused, while “cinco mil” can become “5,000”.
 - 🧹 **Spoken layout phrases stay literal inside sentences**: Clean and Polish modes no longer break the line at “una nueva línea de crédito” or “each new line of code”, and a “borra eso” or “olvida eso” that ends the text after only a comma or no pause, as in “Llama hoy, borra eso.”, is now typed instead of deleting.
 - 🩹 **Clean mode keeps ordinary “no espera” and “no wait” sentences**: before a repeated preposition or article they now count as a self-correction only after a pause (a comma, or before a preposition also a semicolon, dash or ellipsis).
 - ⚡ **Speech model always ready**: **Keep Model in Memory** now defaults to **Always Ready**, which replaces **At Launch** and keeps the model loaded between dictations until memory runs critically low. If a load takes too long, your shortcut works again right away.

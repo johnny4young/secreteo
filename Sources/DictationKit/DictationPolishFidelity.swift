@@ -89,7 +89,9 @@ public enum DictationPolishFidelity {
            numberWordsMatch(before, after, covers) {
             return true
         }
-        return isConversion(before, after, allowsRestructuring: allowsRestructuring)
+        return before.count == after.count
+            && isConversion(before, after, allowsRestructuring: allowsRestructuring)
+            && fractionWords(in: original) == fractionWords(in: candidate)
             && original.precomposedStringWithCanonicalMapping.range(
                 of: possibleCorrectionPattern, options: [.regularExpression, .caseInsensitive]) == nil
     }
@@ -129,7 +131,7 @@ public enum DictationPolishFidelity {
                   index == 0 || allowsRestructuring else { return false }
             remaining.remove(at: index)
         }
-        return remaining.isEmpty
+        return true
     }
 
     private static func negationsMatch(

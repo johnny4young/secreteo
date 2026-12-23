@@ -12,6 +12,10 @@ extension DictationPolishFidelity {
         /// False when the words may not be the whole amount: after "between", or next to a sign or symbol.
         var isExact = true
         var neighbors: [String?] = []
+        /// "1.500" is a grouped number or a decimal, so once said it is not written out in words.
+        var mayBeDecimal = false
+        /// The value in words, one per language.
+        var spellings: [[String]] = []
 
         var words: [String] { run.filter { !NumberWords.connectors.contains($0) } }
         /// "one", "uno", "ten" and "once" are also ordinary words.
@@ -22,9 +26,8 @@ extension DictationPolishFidelity {
             if digits == other.digits, run == other.run { return true }
             guard isExact, other.isExact, neighbors == other.neighbors else { return false }
             if let value, let otherValue = other.value { return value == otherValue }
-            guard let number = (value ?? other.value).flatMap(Int.init) else { return false }
-            let spelled = value == nil ? run : other.run
-            return NumberWords.locales.contains { NumberWords.spelling(number, in: $0) == spelled }
+            return (other.digits == nil && !mayBeDecimal && spellings.contains(other.run))
+                || (digits == nil && other.spellings.contains(run))
         }
     }
 
@@ -61,11 +64,36 @@ extension DictationPolishFidelity {
             }
             let previous = start > 0 ? tokens[start - 1].word : nil
             amount.neighbors = [previous, index < tokens.count ? tokens[index].word : nil]
-            amount.isExact = !["between", "from", "entre", "desde"].contains(previous)
+            // Up to two words may come between, as in "between about one hundred and two thousand".
+            let opensRange = tokens[..<start].suffix(3).contains {
+                ["between", "from", "entre", "desde"].contains($0.word)
+            }
+            amount.isExact = !opensRange
                 && isDelimited(tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound, in: text)
+                && !isIdiom(amount)
+            if let number = amount.value.flatMap(Int.init) {
+                amount.spellings = NumberWords.formatters.map { NumberWords.spelling(number, with: $0) }
+            }
             amounts.append(amount)
         }
         return amounts
+    }
+
+    /// "at once" is not eleven, "a las 3, mil gracias" is not three thousand, and "twenty first" is an ordinal.
+    private static func isIdiom(_ amount: Amount) -> Bool {
+        let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
+        return (amount.run == ["once"] && !["las", "los"].contains(amount.neighbors[0]))
+            || (amount.run.last == "mil" && amount.neighbors[1] == "gracias")
+            || amount.neighbors[1].map(ordinals.contains) == true
+    }
+
+    /// Words that change an amount from a distance: "dos horas y media".
+    static func fractionWords(in text: String) -> [String] {
+        let fractions: Set<String> = [
+            "half", "halves", "third", "thirds", "quarter", "quarters", "medio", "medios", "media", "medias",
+            "tercio", "tercios", "cuarto", "cuartos", "pico"
+        ]
+        return words(in: text).filter(fractions.contains).sorted()
     }
 
     /// "ciento" in "5 por ciento", but not in "lo vendió por ciento veinte euros".
@@ -84,11 +112,12 @@ extension DictationPolishFidelity {
             index += 1
             guard index < tokens.count, tokens[index].continues,
                   let scale = NumberWords.scales[NumberWords.canonical(tokens[index].word)] else {
-                return Amount(digits: digits, value: digits)
+                let mayBeDecimal = first.range(of: #"^\d{1,3}[.,]\d{3}$"#, options: .regularExpression) != nil
+                return Amount(digits: digits, value: digits, mayBeDecimal: mayBeDecimal)
             }
             index += 1
             return Amount(
-                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(digits, by: scale))
+                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(first, by: scale))
         }
         guard let language = NumberWords.language(of: first), !["un", "una"].contains(first) else { return nil }
         func isNumber(_ index: Int) -> Bool {
@@ -122,11 +151,12 @@ extension DictationPolishFidelity {
         }
     }
 
-    /// "-5", ".5", "$5" and "5%" say more than "five".
+    /// "-5", "- 5", ".5", "$5" and "5%" say more than "five".
     private static func isDelimited(_ range: Range<String.Index>, in text: String) -> Bool {
         let before = text[..<range.lowerBound].last ?? " "
         let after = text[range.upperBound...].first ?? " "
-        return (before.isWhitespace || "([\"\u{201C}\u{AB}\u{BF}\u{A1}".contains(before))
+        let isNegative = text[..<range.lowerBound].last { !$0.isWhitespace }.map("-\u{2212}\u{2013}".contains) == true
+        return !isNegative && (before.isWhitespace || "([\"\u{201C}\u{AB}\u{BF}\u{A1}".contains(before))
             && (after.isWhitespace || ")]\"\u{201D}\u{BB}.,;:!?\u{2026}-\u{2010}\u{2011}".contains(after))
     }
 
@@ -144,25 +174,31 @@ extension DictationPolishFidelity {
         return digits.replacingOccurrences(of: "[,:/]", with: ".", options: .regularExpression)
     }
 
-    /// "1.5" by a million is "1500000". "2026 mil" is a year and a number, and Decimal rounds past 38 digits.
+    /// "1.5" by a million is "1500000". No value when the digits may mean something else: the year in "2026 mil",
+    /// the time in "10:30 mil", or a "1.234 million" that is either a decimal or a grouped number.
     private static func scaling(_ digits: String, by scale: Int) -> String? {
-        let whole = scale > 1_000 ? "{1,20}" : "{1,3}"
-        guard digits.range(of: #"^\d\#(whole)(?:\.\d{1,8})?$"#, options: .regularExpression) != nil,
-              let amount = Decimal(string: digits) else { return nil }
+        let plain = scale > 1_000 ? #"^\d{1,20}(?:[.,]\d{1,2})?$"# : #"^\d{1,3}(?:[.,]\d)?$"#
+        guard digits.range(of: plain, options: .regularExpression) != nil,
+              let amount = Decimal(string: digits.replacingOccurrences(of: ",", with: ".")) else { return nil }
         return "\(amount * Decimal(scale))"
     }
 }
 
 private enum NumberWords {
-    static let locales = ["en_US", "es_MX"]
+    static let formatters = ["en_US", "es_MX"].map { identifier in
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .spellOut
+        formatter.locale = Locale(identifier: identifier)
+        return formatter
+    }
     static let connectors: Set<String> = ["and", "y", "or", "o", "u", "to", "a"]
     static let scales = [
         "hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000,
         "mil": 1_000, "millon": 1_000_000
     ]
-    private static let vocabularies = locales.map { locale in
+    private static let vocabularies = formatters.map { formatter in
         let numbers = Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) + [101] + Array(scales.values)
-        return Set(numbers.flatMap { spelling($0, in: locale) }).subtracting(connectors)
+        return Set(numbers.flatMap { spelling($0, with: formatter) }).subtracting(connectors)
     }
 
     static func language(of word: String) -> Int? {
@@ -170,11 +206,8 @@ private enum NumberWords {
     }
 
     /// Folded words of a number: 35 is "treinta", "y", "cinco".
-    static func spelling(_ number: Int, in locale: String) -> [String] {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .spellOut
-        formatter.locale = Locale(identifier: locale)
-        return (formatter.string(from: NSNumber(value: number)) ?? "")
+    static func spelling(_ number: Int, with formatter: NumberFormatter) -> [String] {
+        (formatter.string(from: NSNumber(value: number)) ?? "")
             .split { !$0.isLetter }.map { canonical(folded($0)) }
     }
 
