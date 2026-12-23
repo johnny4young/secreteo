@@ -105,6 +105,33 @@ final class SelectionRewriteUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testDoubtfulWholeLineCopyAsksBeforeOfferingRecipesAndOffersCopyOnly() throws {
+        let app = try launchRewrite("-seed-rewrite-whole-line")
+        defer { finishUITestApplication(app) }
+        openRewrite(app)
+        let state = app.staticTexts["rewrite-state"]
+        XCTAssertTrue(state.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            renderedText(of: state).contains("Rewrite the whole line?")
+        })
+        XCTAssertTrue(app.staticTexts["rewrite-original"].exists)
+        XCTAssertFalse(app.buttons["rewrite-choice-polish"].exists)
+        let confirm = app.buttons["rewrite-confirm-line"]
+        XCTAssertTrue(confirm.waitForHittable(timeout: 5))
+        attachScreenshot(named: "pr-rewrite-confirm-whole-line")
+        confirm.click()
+        let polish = app.buttons["rewrite-choice-polish"]
+        XCTAssertTrue(polish.waitForHittable(timeout: 5))
+        polish.click()
+        let preview = app.staticTexts["rewrite-preview"]
+        XCTAssertTrue(preview.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: preview).contains("Don't delete these notes!"))
+        XCTAssertFalse(app.buttons["rewrite-replace"].exists)
+        XCTAssertTrue(app.buttons["rewrite-copy"].waitForHittable(timeout: 5))
+        attachScreenshot(named: "pr-rewrite-copy-only-preview")
+    }
+
+    @MainActor
     private func launchRewrite(_ arguments: String..., defaults: String = "") throws -> XCUIApplication {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += arguments

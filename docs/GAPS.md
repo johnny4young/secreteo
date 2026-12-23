@@ -112,3 +112,7 @@ Settings warns about macOS Dictation's double-press shortcut only when `com.appl
 ## G23. Packaged web apps without HTTP(S) schemes
 
 Settings discovers browsers for **Add Website…** from installed applications that declare `http` or `https` as a primary URL handler, plus any application that already has a saved website rule. Packaged web apps that expose an `AXWebArea` without registering `http` or `https` do not appear in the browser picker unless a website rule for their bundle identifier is already present; probing another app's Accessibility tree before a rule exists is deliberately avoided ([D36](DECISIONS.md#d36-website-rules-read-only-the-pages-host)).
+
+## G24. A copied line can look like a selection
+
+When a field does not expose its selection through Accessibility, Rewrite Selection reads it with ⌘C, and many editors answer with the current line when nothing is selected. VS Code says so in the copy, and a single line that ends in a line break is confirmed first and offered as Copy only. An editor that copies the line without its line break and without saying so, such as CodeMirror 6, cannot be told apart from a real selection. Neither can several empty VS Code cursors on one line, which VS Code reports exactly like a selected line of plain text. In both cases the card offers Replace, and it pastes the rewrite next to the original line.

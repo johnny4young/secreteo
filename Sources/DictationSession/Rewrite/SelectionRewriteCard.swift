@@ -6,7 +6,9 @@ import SwiftUI
 struct SelectionRewriteView: View {
     let controller: SelectionRewriteController
     @FocusState private var focusedChip: SelectionRewriteLayout.ChipStop?
+    @FocusState private var confirmLineIsFocused: Bool
     @FocusState private var replaceIsFocused: Bool
+    @FocusState private var copyIsFocused: Bool
     @Environment(\.layoutDirection) private var layoutDirection
 
     private typealias Layout = SelectionRewriteLayout
@@ -35,8 +37,11 @@ struct SelectionRewriteView: View {
         .onChange(of: controller.phase) { _, phase in
             Task { @MainActor in
                 switch phase {
+                case .confirmWholeLine: confirmLineIsFocused = true
                 case .choosing: focusedChip = .polish
-                case .preview: replaceIsFocused = true
+                case .preview:
+                    replaceIsFocused = controller.canReplace
+                    copyIsFocused = !controller.canReplace
                 default: break
                 }
             }
@@ -97,6 +102,9 @@ struct SelectionRewriteView: View {
 
     @ViewBuilder private var content: some View {
         switch controller.phase {
+        case .confirmWholeLine:
+            quote.accessibilityIdentifier("rewrite-original")
+            actions { EmptyView() } trailing: { confirmLineButton }
         case .choosing, .rewriting:
             quote.accessibilityIdentifier("rewrite-original")
             if let notice = controller.notice {
@@ -148,7 +156,7 @@ struct SelectionRewriteView: View {
                     .accessibilityIdentifier("rewrite-choose-again")
                 copyButton
             } trailing: {
-                replaceButton
+                if controller.canReplace { replaceButton }
             }
         case .failed:
             if controller.result != nil {
@@ -161,7 +169,7 @@ struct SelectionRewriteView: View {
 
     /// The selection as it was captured, set off with a subtle paper wash.
     private var quote: some View {
-        var text = AttributedString(controller.original)
+        var text = AttributedString(Layout.displayQuote(for: controller.original))
         text.swiftUI.backgroundColor = Color.white.opacity(0.08)
         let lines = Layout.quoteLines(for: controller.original)
         return Text(text)
@@ -266,6 +274,15 @@ struct SelectionRewriteView: View {
         .accessibilityIdentifier("rewrite-say-how")
     }
 
+    private var confirmLineButton: some View {
+        Button("Rewrite line") { controller.confirmWholeLine() }
+            .buttonStyle(DictationCardButtonStyle(kind: .primary))
+            .focused($confirmLineIsFocused)
+            .modifier(DictationCardFocusRing())
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("rewrite-confirm-line")
+    }
+
     private var replaceButton: some View {
         Button { controller.replace() } label: {
             HStack(spacing: 6) {
@@ -283,7 +300,9 @@ struct SelectionRewriteView: View {
     private var copyButton: some View {
         Button(controller.copied ? L10n.text("Copied") : L10n.text("Copy")) { controller.copyResult() }
             .buttonStyle(DictationCardButtonStyle())
+            .focused($copyIsFocused)
             .modifier(DictationCardFocusRing())
+            .keyboardShortcut(controller.canReplace ? nil : .defaultAction)
             .accessibilityIdentifier("rewrite-copy")
     }
 
@@ -304,7 +323,7 @@ struct SelectionRewriteView: View {
     private var showsOnlyHeader: Bool {
         switch controller.phase {
         case .idle, .capturing, .replacing, .replaced, .failed: true
-        case .choosing, .listening, .rewriting, .preview: false
+        case .confirmWholeLine, .choosing, .listening, .rewriting, .preview: false
         }
     }
 
@@ -312,6 +331,7 @@ struct SelectionRewriteView: View {
         switch controller.phase {
         case .idle: ""
         case .capturing: L10n.text("Reading the selection…")
+        case .confirmWholeLine: L10n.text("Rewrite the whole line?")
         case .choosing: L10n.text("Rewrite Selection")
         case .listening: L10n.text("Listening…")
         case .rewriting: L10n.text("Rewriting…")

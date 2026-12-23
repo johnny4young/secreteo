@@ -11,6 +11,7 @@ final class SelectionRewriteController {
     enum Phase: Equatable {
         case idle
         case capturing
+        case confirmWholeLine
         case choosing
         /// The user is saying how to rewrite it, through an ordinary dictation session.
         case listening
@@ -65,6 +66,7 @@ final class SelectionRewriteController {
     @ObservationIgnored private var selection: CapturedSelection?
     @ObservationIgnored private var selectionGeneration: Int?
     @ObservationIgnored private var replaceIsRevoked = false
+    @ObservationIgnored private var globalKeysAreGivenUp = false
     @ObservationIgnored private var dependencies: Dependencies?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var keys: [any GlobalHotkeyRegistration] = []
@@ -77,6 +79,9 @@ final class SelectionRewriteController {
 
     var isActive: Bool { phase != .idle }
 
+    /// A line nobody may have selected is offered as Copy only: pasting would duplicate it.
+    var canReplace: Bool { selection?.requiresWholeLineConfirmation == false }
+
     var liveInstruction: (confirmed: String, partial: String) { dependencies?.liveInstruction() ?? ("", "") }
 
     func start(using dependencies: Dependencies) {
@@ -84,6 +89,7 @@ final class SelectionRewriteController {
         cancel()
         selectionGeneration = lease.generation
         replaceIsRevoked = false
+        globalKeysAreGivenUp = false
         self.dependencies = dependencies
         let id = generation
         phase = .capturing
@@ -98,13 +104,20 @@ final class SelectionRewriteController {
                 self.original = selection.text
                 self.applicationName = selection.applicationName
                 self.recipes = dependencies.recipes()
-                self.phase = .choosing
-                self.armKeys(replaces: false)
+                self.phase = selection.requiresWholeLineConfirmation ? .confirmWholeLine : .choosing
+                self.armKeys(onReturn: selection.requiresWholeLineConfirmation ? { $0.confirmWholeLine() } : nil)
                 self.show()
             case .failure(let failure):
                 self.fail(Self.message(for: failure), closingAfter: .seconds(4))
             }
         }
+    }
+
+    func confirmWholeLine() {
+        guard phase == .confirmWholeLine else { return }
+        phase = .choosing
+        armKeys()
+        show()
     }
 
     /// Nil is Polish's conservative copy edit.
@@ -114,8 +127,9 @@ final class SelectionRewriteController {
         rewrite(recipeID: recipe?.id, instruction: recipe?.instruction)
     }
 
-    /// While choosing, any dictation trigger captures the instruction instead of pasting.
-    var capturesInstruction: Bool { phase == .choosing || phase == .listening }
+    /// Until a choice is made, any dictation trigger captures the instruction instead of pasting.
+    /// Saying how to rewrite a doubtful line also confirms it.
+    var capturesInstruction: Bool { [.confirmWholeLine, .choosing, .listening].contains(phase) }
 
     func sayHow() {
         guard phase == .choosing else { return }
@@ -147,7 +161,7 @@ final class SelectionRewriteController {
     }
 
     private func beginListening() {
-        guard phase == .choosing, let dependencies else { return }
+        guard phase == .choosing || phase == .confirmWholeLine, let dependencies else { return }
         // The dictation session claims Escape for itself while it listens.
         releaseKeys()
         notice = nil
@@ -165,7 +179,7 @@ final class SelectionRewriteController {
             guard let self, self.generation == id, self.phase == .listening else { return }
             self.notice = L10n.text("Nothing was heard. Say how again, or choose a recipe.")
             self.phase = .choosing
-            self.armKeys(replaces: false)
+            self.armKeys()
             self.show()
         }
     }
@@ -182,7 +196,7 @@ final class SelectionRewriteController {
         chosenRecipeID = recipeID
         notice = nil
         phase = .rewriting
-        armKeys(replaces: false)
+        armKeys()
         show()
         let id = generation
         let text = original
@@ -194,7 +208,7 @@ final class SelectionRewriteController {
                 self.result = rewritten
                 self.copied = false
                 self.phase = .preview(rewritten)
-                self.armKeys(replaces: true)
+                self.armKeys { $0.canReplace ? $0.replace() : $0.copyResult() }
             case .kept(let skip):
                 self.notice = Self.message(for: skip)
                 self.phase = .choosing
@@ -206,17 +220,13 @@ final class SelectionRewriteController {
     func chooseAgain() {
         guard case .preview = phase else { return }
         phase = .choosing
-        armKeys(replaces: false)
+        armKeys()
         show()
     }
 
     /// Replaces only the exact selection the rewrite started from.
     func replace() {
-        guard case .preview(let text) = phase, let selection, let dependencies else { return }
-        if let failure = selection.revalidate() {
-            fail(Self.message(for: failure))
-            return
-        }
+        guard case .preview(let text) = phase, canReplace, let selection, let dependencies else { return }
         guard case .success(let lease) = dependencies.admission.acquire(.global) else {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
@@ -227,13 +237,22 @@ final class SelectionRewriteController {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
         }
-        releaseKeys()
+        // The keys stay while the selection is read again: Escape cancels and neither key reaches the editor.
         phase = .replacing
         show()
         let id = generation
         task = Task { [weak self] in
-            let outcome = await selection.destination.insert(text)
-            self?.finishReplacing(outcome, id: id)
+            let failure = await selection.revalidate()
+            if let self, self.generation == id {
+                if let failure {
+                    self.fail(Self.message(for: failure))
+                } else if self.replaceIsRevoked || !lease.revalidate() {
+                    self.fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
+                } else {
+                    self.releaseKeys()
+                    self.finishReplacing(await selection.destination.insert(text), id: id)
+                }
+            }
             await lease.releaseAfterDelivery()
         }
     }
@@ -252,6 +271,7 @@ final class SelectionRewriteController {
 
     /// A non-owner gives up exclusive shortcuts. The panel's own buttons stay, and Copy with them.
     func releaseGlobalKeys() {
+        globalKeysAreGivenUp = true
         releaseKeys()
     }
 
@@ -263,6 +283,8 @@ final class SelectionRewriteController {
     func copyResult() {
         guard let result, let dependencies else { return }
         copied = dependencies.copyText(result)
+        // A Copy-only rewrite is done with Return, which the user may need for pasting it.
+        if copied, !canReplace { armKeys() }
     }
 
     func cancel() {
@@ -292,7 +314,7 @@ final class SelectionRewriteController {
 
     private func fail(_ message: String, closingAfter delay: Duration? = nil) {
         phase = .failed(message)
-        armKeys(replaces: false)
+        armKeys()
         show()
         if let delay { scheduleClose(after: delay) }
     }
@@ -329,9 +351,9 @@ final class SelectionRewriteController {
         }
     }
 
-    private func armKeys(replaces: Bool) {
+    private func armKeys(onReturn: ((SelectionRewriteController) -> Void)? = nil) {
         releaseKeys()
-        guard let dependencies else { return }
+        guard !globalKeysAreGivenUp, let dependencies else { return }
         let id = generation
         let escape = dependencies.registerKey(UInt32(kVK_Escape)) { [weak self] in
             Task { @MainActor [weak self] in
@@ -340,10 +362,10 @@ final class SelectionRewriteController {
             }
         }
         keys = [escape].compactMap { $0 }
-        guard replaces, let enter = dependencies.registerKey(UInt32(kVK_Return), { [weak self] in
+        guard let onReturn, let enter = dependencies.registerKey(UInt32(kVK_Return), { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.generation == id else { return }
-                self.replace()
+                onReturn(self)
             }
         }) else { return }
         keys.append(enter)

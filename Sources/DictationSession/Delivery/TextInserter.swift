@@ -49,8 +49,10 @@ enum TextInserter {
         writeString: (NSPasteboard, String) -> Bool = { $0.setString($1, forType: .string) }
     ) -> Bool {
         guard !text.isEmpty else { return false }
-        pasteboard.declareTypes([.string], owner: nil)
-        return writeString(pasteboard, text)
+        let generation = pasteboard.declareTypes([.string], owner: nil)
+        guard writeString(pasteboard, text) else { return false }
+        DictationClipboard.shared.keepUserCopy(PasteboardSnapshot(text: text, changeCount: generation), on: pasteboard)
+        return true
     }
 
     @MainActor

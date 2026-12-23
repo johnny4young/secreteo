@@ -12,6 +12,10 @@ struct SelectionRewriteLayoutTests {
         let font = NSFont.systemFont(ofSize: 20)
         #expect(Layout.quoteLines(for: "", font: font) == 1)
         #expect(Layout.quoteLines(for: "ship it", font: font) == 1)
+        #expect(Layout.quoteLines(for: "ship it\n", font: font) == 1)
+        #expect(Layout.quoteLines(for: "ship it\r\n", font: font) == 1)
+        #expect(Layout.displayQuote(for: "ship it\r\n") == "ship it")
+        #expect(Layout.displayQuote(for: "line 1\nline 2\n") == "line 1\nline 2")
         let two = String(repeating: "word ", count: 14)
         #expect(Layout.quoteLines(for: two, font: font) == 2)
         #expect(Layout.quoteLines(for: String(repeating: "word ", count: 400), font: font) == Layout.maximumQuoteLines)
@@ -24,6 +28,11 @@ struct SelectionRewriteLayoutTests {
     func theCardGrowsOnlyWithWhatItShows() {
         let plain = Layout.Content(quoteLines: 2)
         let choosing = Layout.height(for: .choosing, content: plain)
+        let confirm = Layout.height(for: .confirmWholeLine, content: plain)
+        #expect(
+            confirm == Layout.verticalPadding * 2 + Layout.headerHeight + Layout.spacing
+                + Layout.quoteHeight(lines: 2) + Layout.actionsSpacing + Layout.buttonHeight)
+        #expect(confirm < choosing, "confirmWholeLine shows only the quote and its action")
         #expect(Layout.height(for: .rewriting, content: plain) == choosing, "rewriting never moves the card")
         var noticed = plain
         noticed.showsNotice = true
@@ -52,25 +61,32 @@ struct SelectionRewriteLayoutTests {
     @Test
     func theFaceAndTheRimFollowThePhase() {
         #expect(Layout.face(for: .capturing) == .loading)
+        #expect(Layout.face(for: .confirmWholeLine) == .polishing)
         #expect(Layout.face(for: .choosing) == .polishing)
         #expect(Layout.face(for: .listening) == .listening)
         #expect(Layout.face(for: .preview("x")) == .polishing)
         #expect(Layout.face(for: .replaced) == .inserted)
         #expect(Layout.face(for: .failed("no")) == .notSent)
+        #expect(Layout.rim(for: .confirmWholeLine) == .rewrite)
         #expect(Layout.rim(for: .choosing) == .rewrite)
         #expect(Layout.rim(for: .listening) == .voice)
         #expect(Layout.rim(for: .failed("no")) == .notSent)
         #expect(DictationCapsuleRim.rewrite.glows)
-        #expect(Layout.isBusy(.rewriting) && !Layout.isBusy(.choosing) && !Layout.isBusy(.preview("x")))
+        #expect(
+            Layout.isBusy(.rewriting) && !Layout.isBusy(.confirmWholeLine)
+                && !Layout.isBusy(.choosing) && !Layout.isBusy(.preview("x")))
     }
 
     @Test
     func theCardStaysAboveTheCapsuleWhileItShows() {
         #expect(Layout.capsuleClearance > DictationPanelLayout.capsuleHeight(showsNotice: true))
         #expect(Layout.staysAboveCapsule(phase: .listening, capsuleIsShown: false))
+        #expect(Layout.staysAboveCapsule(phase: .confirmWholeLine, capsuleIsShown: true))
         #expect(Layout.staysAboveCapsule(phase: .choosing, capsuleIsShown: true), "the capsule may be showing an error")
         #expect(Layout.staysAboveCapsule(phase: .rewriting, capsuleIsShown: true))
-        for phase: SelectionRewriteController.Phase in [.capturing, .choosing, .rewriting, .preview("x"), .replaced] {
+        for phase: SelectionRewriteController.Phase in [
+            .capturing, .confirmWholeLine, .choosing, .rewriting, .preview("x"), .replaced
+        ] {
             #expect(!Layout.staysAboveCapsule(phase: phase, capsuleIsShown: false))
         }
         #expect(!Layout.staysAboveCapsule(phase: .idle, capsuleIsShown: true))

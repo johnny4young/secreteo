@@ -18,11 +18,21 @@ struct CapturedSelection {
     let text: String
     let applicationName: String?
     /// Nil while the same field still selects the same text.
-    let revalidate: () -> SelectionRewriteFailure?
+    let revalidate: () async -> SelectionRewriteFailure?
     let destination: CapturedDictationDestination
+    /// The text may be a line the editor copied because nothing was selected.
+    var requiresWholeLineConfirmation = false
 }
 
 extension TextInserter {
+    @MainActor
+    struct ClipboardSelectionProbe {
+        var focusIsUnchanged: () -> Bool
+        var fieldIsSecure: () -> Bool
+        var waitForModifiers: () async -> Bool
+        var copySelection: () async -> CopiedSelection?
+    }
+
     @MainActor
     static func captureSelection(
         pasteboard: NSPasteboard = .general
@@ -31,7 +41,12 @@ extension TextInserter {
         guard let application = NSWorkspace.shared.frontmostApplication,
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
         let element = focusedApplicationElement(application.processIdentifier)
-        if let element, fieldSecurity(of: element) == .secure { return .failure(.secureField) }
+        let fieldIsSecure = {
+            let security = element.map(fieldSecurity(of:))
+                ?? sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
+            return security == .secure
+        }
+        guard !fieldIsSecure() else { return .failure(.secureField) }
         let destination = captureDestination(pasteboard: pasteboard)
         let focusIsUnchanged = {
             guard let current = NSWorkspace.shared.frontmostApplication, application.isEqual(current) else {
@@ -52,19 +67,45 @@ extension TextInserter {
                 },
                 destination: destination))
         }
+        let probe = ClipboardSelectionProbe(
+            focusIsUnchanged: focusIsUnchanged,
+            fieldIsSecure: fieldIsSecure,
+            waitForModifiers: waitForModifierRelease,
+            copySelection: {
+                await DictationClipboard.shared.copySelection(on: pasteboard) {
+                    postCommandC(to: application.processIdentifier)
+                }
+            })
+        return await captureClipboardSelection(
+            applicationName: application.localizedName, destination: destination, probe: probe)
+    }
+
+    @MainActor
+    static func captureClipboardSelection(
+        applicationName: String?,
+        destination: CapturedDictationDestination,
+        probe: ClipboardSelectionProbe
+    ) async -> Result<CapturedSelection, SelectionRewriteFailure> {
         // The shortcut's own modifiers would turn the copy into another command.
-        guard await waitForModifierRelease() else { return .failure(.unavailable) }
-        let copied = await DictationClipboard.shared.copySelection(on: pasteboard) {
-            postCommandC(to: application.processIdentifier)
-        }
-        guard let text = copied, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard await probe.waitForModifiers() else { return .failure(.unavailable) }
+        guard let copied = await probe.copySelection(),
+              copied.isFromEmptySelection != true,
+              !copied.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(.nothingSelected)
         }
-        guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
+        guard copied.text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
+        let text = copied.text
         return .success(CapturedSelection(
-            text: text, applicationName: application.localizedName,
-            revalidate: { focusIsUnchanged() ? nil : .selectionChanged },
-            destination: destination))
+            text: text, applicationName: applicationName,
+            revalidate: {
+                guard probe.focusIsUnchanged() else { return .selectionChanged }
+                guard !probe.fieldIsSecure() else { return .secureField }
+                guard await probe.waitForModifiers(), let current = await probe.copySelection(),
+                      current.isFromEmptySelection != true, current.text == text else { return .selectionChanged }
+                return nil
+            },
+            destination: destination,
+            requiresWholeLineConfirmation: copied.mayBeUnselectedLines))
     }
 
     /// The selected span and its text through Accessibility; nil when the field exposes neither.

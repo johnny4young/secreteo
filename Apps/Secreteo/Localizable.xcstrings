@@ -5865,6 +5865,22 @@
         }
       }
     },
+    "Rewrite line" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rewrite line"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reescribir línea"
+          }
+        }
+      }
+    },
     "Rewrite the Selection" : {
       "localizations" : {
         "en" : {
@@ -5877,6 +5893,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reescribir la selección"
+          }
+        }
+      }
+    },
+    "Rewrite the whole line?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rewrite the whole line?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Reescribir toda la línea?"
           }
         }
       }
