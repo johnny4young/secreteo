@@ -100,6 +100,25 @@ final class DeliveryFixesTests: XCTestCase {
         XCTAssertTrue(restored)
     }
 
+    func testALateCopyThatLandsWhileTheUserCopiesDoesNotReplaceTheirText() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+
+        _ = await DictationClipboard.shared.copySelection(
+            on: board, timeout: .milliseconds(20), lateWindow: .seconds(30)) { true }
+        let copied = TextInserter.copy("The rewrite", to: board) { board, text in
+            defer {
+                board.clearContents()
+                board.setString("Late selection", forType: .string)
+            }
+            return board.setString(text, forType: .string)
+        }
+
+        XCTAssertTrue(copied)
+        let restored = await TestPolling.until { board.string(forType: .string) == "The rewrite" }
+        XCTAssertTrue(restored)
+    }
+
     func testALaterOwnerDuringTheCopiedReadIsNotReplaced() async throws {
         let board = makeBoard()
         defer { board.releaseGlobally() }

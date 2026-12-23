@@ -103,7 +103,7 @@ final class SelectionRewriteController {
                 self.applicationName = selection.applicationName
                 self.recipes = dependencies.recipes()
                 self.phase = selection.requiresWholeLineConfirmation ? .confirmWholeLine : .choosing
-                self.armKeys(replaces: false)
+                self.armKeys(onReturn: selection.requiresWholeLineConfirmation ? { $0.confirmWholeLine() } : nil)
                 self.show()
             case .failure(let failure):
                 self.fail(Self.message(for: failure), closingAfter: .seconds(4))
@@ -114,6 +114,7 @@ final class SelectionRewriteController {
     func confirmWholeLine() {
         guard phase == .confirmWholeLine else { return }
         phase = .choosing
+        armKeys()
         show()
     }
 
@@ -176,7 +177,7 @@ final class SelectionRewriteController {
             guard let self, self.generation == id, self.phase == .listening else { return }
             self.notice = L10n.text("Nothing was heard. Say how again, or choose a recipe.")
             self.phase = .choosing
-            self.armKeys(replaces: false)
+            self.armKeys()
             self.show()
         }
     }
@@ -193,7 +194,7 @@ final class SelectionRewriteController {
         chosenRecipeID = recipeID
         notice = nil
         phase = .rewriting
-        armKeys(replaces: false)
+        armKeys()
         show()
         let id = generation
         let text = original
@@ -205,7 +206,7 @@ final class SelectionRewriteController {
                 self.result = rewritten
                 self.copied = false
                 self.phase = .preview(rewritten)
-                self.armKeys(replaces: self.canReplace)
+                self.armKeys { $0.canReplace ? $0.replace() : $0.copyResult() }
             case .kept(let skip):
                 self.notice = Self.message(for: skip)
                 self.phase = .choosing
@@ -217,7 +218,7 @@ final class SelectionRewriteController {
     func chooseAgain() {
         guard case .preview = phase else { return }
         phase = .choosing
-        armKeys(replaces: false)
+        armKeys()
         show()
     }
 
@@ -234,7 +235,7 @@ final class SelectionRewriteController {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
         }
-        releaseKeys()
+        // The keys stay: until the paste, Escape still cancels and neither key reaches the editor.
         phase = .replacing
         show()
         let id = generation
@@ -246,6 +247,7 @@ final class SelectionRewriteController {
                 } else if self.replaceIsRevoked || !lease.revalidate() {
                     self.fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
                 } else {
+                    self.releaseKeys()
                     self.finishReplacing(await selection.destination.insert(text), id: id)
                 }
             }
@@ -307,7 +309,7 @@ final class SelectionRewriteController {
 
     private func fail(_ message: String, closingAfter delay: Duration? = nil) {
         phase = .failed(message)
-        armKeys(replaces: false)
+        armKeys()
         show()
         if let delay { scheduleClose(after: delay) }
     }
@@ -344,7 +346,7 @@ final class SelectionRewriteController {
         }
     }
 
-    private func armKeys(replaces: Bool) {
+    private func armKeys(onReturn: ((SelectionRewriteController) -> Void)? = nil) {
         releaseKeys()
         guard let dependencies else { return }
         let id = generation
@@ -355,10 +357,10 @@ final class SelectionRewriteController {
             }
         }
         keys = [escape].compactMap { $0 }
-        guard replaces, let enter = dependencies.registerKey(UInt32(kVK_Return), { [weak self] in
+        guard let onReturn, let enter = dependencies.registerKey(UInt32(kVK_Return), { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.generation == id else { return }
-                self.replace()
+                onReturn(self)
             }
         }) else { return }
         keys.append(enter)

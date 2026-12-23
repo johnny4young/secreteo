@@ -132,9 +132,9 @@ final class DictationClipboard {
 
     /// Text the user copies from Secreteo while a synthetic copy is on its way becomes
     /// what the board goes back to, so the copy is not mistaken for it.
-    func keepUserCopy(on pasteboard: NSPasteboard) {
+    func keepUserCopy(_ copy: PasteboardSnapshot, on pasteboard: NSPasteboard) {
         guard copying[pasteboard.name] != nil else { return }
-        copying[pasteboard.name] = PasteboardSnapshot(of: pasteboard)
+        copying[pasteboard.name] = copy
     }
 
     private func endCopy(on pasteboard: NSPasteboard, after copied: Int?) {

@@ -179,15 +179,18 @@ struct SelectionRewriteControllerTests {
         controller.choose(nil)
         #expect(controller.phase == .confirmWholeLine)
 
-        controller.confirmWholeLine()
+        let confirm = try #require(recorder.keys[UInt32(kVK_Return)])
+        confirm()
+        try await eventually { controller.phase == .choosing }
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil)
         controller.choose(nil)
         try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
-        #expect(recorder.keys[UInt32(kVK_Escape)] != nil)
-        #expect(recorder.keys[UInt32(kVK_Return)] == nil)
 
         controller.replace()
         #expect(controller.phase == .preview("So we ship it tomorrow."))
-        controller.copyResult()
+        let copy = try #require(recorder.keys[UInt32(kVK_Return)])
+        copy()
+        try await eventually { controller.copied }
         #expect(recorder.copies == ["So we ship it tomorrow."])
         #expect(recorder.insertions.isEmpty)
     }

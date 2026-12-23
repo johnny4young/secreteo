@@ -302,6 +302,7 @@ struct SelectionRewriteView: View {
             .buttonStyle(DictationCardButtonStyle())
             .focused($copyIsFocused)
             .modifier(DictationCardFocusRing())
+            .keyboardShortcut(controller.canReplace ? nil : .defaultAction)
             .accessibilityIdentifier("rewrite-copy")
     }
 
