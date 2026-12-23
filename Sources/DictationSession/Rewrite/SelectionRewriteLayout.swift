@@ -40,7 +40,7 @@ enum SelectionRewriteLayout {
         case .idle: .ready
         case .capturing: .loading
         case .listening: .listening
-        case .choosing, .rewriting, .preview, .replacing: .polishing
+        case .confirmWholeLine, .choosing, .rewriting, .preview, .replacing: .polishing
         case .replaced: .inserted
         case .failed: .notSent
         }
@@ -51,7 +51,7 @@ enum SelectionRewriteLayout {
         case .capturing: .loading
         case .listening: .voice
         case .failed: .notSent
-        case .idle, .choosing, .rewriting, .preview, .replacing, .replaced: .rewrite
+        case .idle, .confirmWholeLine, .choosing, .rewriting, .preview, .replacing, .replaced: .rewrite
         }
     }
 
@@ -104,6 +104,8 @@ enum SelectionRewriteLayout {
         let frame = verticalPadding * 2
         let actions = actionsSpacing + buttonHeight
         switch phase {
+        case .confirmWholeLine:
+            return frame + headerHeight + spacing + quoteHeight(lines: content.quoteLines) + actions
         case .choosing, .rewriting:
             return frame + headerHeight + spacing + quoteHeight(lines: content.quoteLines)
                 + (content.showsNotice ? spacing + noticeHeight : 0)
@@ -140,9 +142,18 @@ enum SelectionRewriteLayout {
 
     static let quoteLineHeight = NSLayoutManager().defaultLineHeight(for: quoteFont)
 
+    /// Strips trailing line breaks for display and measurement while keeping the captured text intact.
+    static func displayQuote(for text: String) -> String {
+        var scalars = text.unicodeScalars[...]
+        while let last = scalars.last, last == "\n" || last == "\r" {
+            scalars = scalars.dropLast()
+        }
+        return String(scalars)
+    }
+
     /// How many lines the quoted selection takes, clamped so a long one never pushes the actions away.
     static func quoteLines(for text: String, width: CGFloat = contentWidth, font: NSFont = quoteFont) -> Int {
-        lines(for: text, maximum: maximumQuoteLines, width: width, font: font)
+        lines(for: displayQuote(for: text), maximum: maximumQuoteLines, width: width, font: font)
     }
 
     /// A longer rewrite scrolls inside the same card.

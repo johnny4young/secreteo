@@ -11,6 +11,7 @@ final class SelectionRewriteController {
     enum Phase: Equatable {
         case idle
         case capturing
+        case confirmWholeLine
         case choosing
         /// The user is saying how to rewrite it, through an ordinary dictation session.
         case listening
@@ -77,6 +78,8 @@ final class SelectionRewriteController {
 
     var isActive: Bool { phase != .idle }
 
+    var canReplace: Bool { selection?.allowsReplace ?? false }
+
     var liveInstruction: (confirmed: String, partial: String) { dependencies?.liveInstruction() ?? ("", "") }
 
     func start(using dependencies: Dependencies) {
@@ -98,13 +101,20 @@ final class SelectionRewriteController {
                 self.original = selection.text
                 self.applicationName = selection.applicationName
                 self.recipes = dependencies.recipes()
-                self.phase = .choosing
+                self.phase = selection.requiresWholeLineConfirmation ? .confirmWholeLine : .choosing
                 self.armKeys(replaces: false)
                 self.show()
             case .failure(let failure):
                 self.fail(Self.message(for: failure), closingAfter: .seconds(4))
             }
         }
+    }
+
+    func confirmWholeLine() {
+        guard phase == .confirmWholeLine else { return }
+        phase = .choosing
+        armKeys(replaces: false)
+        show()
     }
 
     /// Nil is Polish's conservative copy edit.
@@ -194,7 +204,7 @@ final class SelectionRewriteController {
                 self.result = rewritten
                 self.copied = false
                 self.phase = .preview(rewritten)
-                self.armKeys(replaces: true)
+                self.armKeys(replaces: self.canReplace)
             case .kept(let skip):
                 self.notice = Self.message(for: skip)
                 self.phase = .choosing
@@ -212,11 +222,7 @@ final class SelectionRewriteController {
 
     /// Replaces only the exact selection the rewrite started from.
     func replace() {
-        guard case .preview(let text) = phase, let selection, let dependencies else { return }
-        if let failure = selection.revalidate() {
-            fail(Self.message(for: failure))
-            return
-        }
+        guard case .preview(let text) = phase, let selection, selection.allowsReplace, let dependencies else { return }
         guard case .success(let lease) = dependencies.admission.acquire(.global) else {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
@@ -232,8 +238,23 @@ final class SelectionRewriteController {
         show()
         let id = generation
         task = Task { [weak self] in
+            let revalidationFailure = await selection.revalidate()
+            guard !Task.isCancelled, let self, self.generation == id else {
+                await lease.releaseAfterDelivery()
+                return
+            }
+            if let failure = revalidationFailure {
+                self.fail(Self.message(for: failure))
+                await lease.releaseAfterDelivery()
+                return
+            }
+            guard !self.replaceIsRevoked, lease.revalidate() else {
+                self.fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
+                await lease.releaseAfterDelivery()
+                return
+            }
             let outcome = await selection.destination.insert(text)
-            self?.finishReplacing(outcome, id: id)
+            self.finishReplacing(outcome, id: id)
             await lease.releaseAfterDelivery()
         }
     }
@@ -353,7 +374,9 @@ final class SelectionRewriteController {
         keys.forEach { $0.unregister() }
         keys = []
     }
+}
 
+extension SelectionRewriteController {
     static func message(for failure: SelectionRewriteFailure) -> String {
         switch failure {
         case .accessibilityRequired:

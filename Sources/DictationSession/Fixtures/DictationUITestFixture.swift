@@ -225,7 +225,10 @@ final class DictationUITestFixture {
             switch behavior {
             case .polishes:
                 // A recipe turns the sentence into a one-item list.
-                return (recipe == nil ? "" : "- ") + text.trimmingCharacters(in: .punctuationCharacters) + "!"
+                let body = text
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: .punctuationCharacters)
+                return (recipe == nil ? "" : "- ") + body + "!"
             case .holds:
                 try await Task.sleep(for: .seconds(3_600))
                 return text

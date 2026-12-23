@@ -25,20 +25,24 @@ struct SelectionRewriteControllerTests {
 
     private func dependencies(
         _ recorder: Recorder,
+        admission: DictationAdmission = .open,
         capture: Result<String, SelectionRewriteFailure> = .success("so we ship it tomorrow"),
+        requiresWholeLineConfirmation: Bool = false,
+        revalidate: (@MainActor () async -> SelectionRewriteFailure?)? = nil,
         polish: @escaping (String, String?) async -> DictationPolishOutcome
     ) -> SelectionRewriteController.Dependencies {
         SelectionRewriteController.Dependencies(
-            admission: DictationAdmission.open,
+            admission: admission,
             capture: {
                 capture.map { text in
                     CapturedSelection(
                         text: text, applicationName: "Receiver",
-                        revalidate: { recorder.changed ? .selectionChanged : nil },
+                        revalidate: revalidate ?? { recorder.changed ? .selectionChanged : nil },
                         destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
                             recorder.insertions.append(text)
                             return .verified
-                        })
+                        },
+                        requiresWholeLineConfirmation: requiresWholeLineConfirmation)
                 }
             },
             polish: { text, _, recipe in
@@ -106,7 +110,9 @@ struct SelectionRewriteControllerTests {
         try await eventually { controller.result != nil }
         recorder.changed = true
         controller.replace()
-        #expect(controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged)))
+        try await eventually {
+            controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged))
+        }
         #expect(recorder.insertions.isEmpty)
         controller.copyResult()
         #expect(recorder.copies == ["So we ship it tomorrow."])
@@ -162,6 +168,219 @@ struct SelectionRewriteControllerTests {
         #expect(controller.result == nil)
         #expect(recorder.insertions.isEmpty)
     }
+
+    @MainActor
+    private final class TrackingPort {
+        var held = 0
+        var settle: () async -> Void = {}
+
+        var admission: DictationAdmission {
+            DictationAdmission(
+                acquire: { [weak self] _ in
+                    guard let self else { return .failure(.busy) }
+                    self.held += 1
+                    return .success(DictationLease(
+                        settle: { [weak self] in await self?.settle() },
+                        end: { [weak self] in self?.held -= 1 }))
+                },
+                isEligible: { true })
+        }
+    }
+
+    @MainActor
+    private final class AsyncGate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var isOpen = false
+        private(set) var isWaiting = false
+
+        func wait() async {
+            guard !isOpen else { return }
+            isWaiting = true
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+            }
+            isWaiting = false
+        }
+
+        func open() {
+            isOpen = true
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    @Test
+    func aDoubtfulWholeLineConfirmsBeforeChoosingAndStaysCopyOnly() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(
+            recorder,
+            capture: .success("so we ship it tomorrow\n"),
+            requiresWholeLineConfirmation: true
+        ) { _, _ in .polished("So we ship it tomorrow.") })
+        try await eventually { controller.phase == .confirmWholeLine }
+        #expect(recorder.keys[UInt32(kVK_Escape)] != nil)
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil)
+        #expect(!controller.canReplace)
+
+        controller.choose(nil)
+        #expect(controller.phase == .confirmWholeLine, "recipes stay blocked until the line is confirmed")
+        #expect(recorder.recipes.isEmpty)
+
+        controller.confirmWholeLine()
+        #expect(controller.phase == .choosing)
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil)
+
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
+        #expect(!controller.canReplace)
+        #expect(recorder.keys[UInt32(kVK_Return)] == nil, "copy-only previews never arm global Return")
+
+        controller.replace()
+        #expect(controller.phase == .preview("So we ship it tomorrow."))
+        #expect(recorder.insertions.isEmpty)
+
+        controller.copyResult()
+        #expect(recorder.copies == ["So we ship it tomorrow."])
+        #expect(controller.copied)
+    }
+
+    @Test
+    func asyncRevalidationFailureReleasesTheLeaseAndKeepsCopy() async throws {
+        let recorder = Recorder()
+        let port = TrackingPort()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(
+            recorder,
+            admission: port.admission,
+            revalidate: {
+                await Task.yield()
+                return .selectionChanged
+            }
+        ) { _, _ in .polished("So we ship it tomorrow.") })
+        try await eventually { controller.phase == .choosing }
+        #expect(port.held == 0)
+
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("So we ship it tomorrow.") }
+        controller.replace()
+        #expect(controller.phase == .replacing)
+        try await eventually {
+            controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged))
+                && port.held == 0
+        }
+        #expect(recorder.insertions.isEmpty)
+        controller.copyResult()
+        #expect(recorder.copies == ["So we ship it tomorrow."])
+    }
+
+    @Test
+    func restartingDuringSuspendedRevalidateNeverOverwritesTheNewSessionAndReleasesTheLease() async throws {
+        let recorder = Recorder()
+        let port = TrackingPort()
+        let gate = AsyncGate()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(
+            recorder,
+            admission: port.admission,
+            revalidate: {
+                await gate.wait()
+                return .selectionChanged
+            }
+        ) { _, _ in .polished("First rewrite.") })
+        try await eventually { controller.phase == .choosing }
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("First rewrite.") }
+
+        controller.replace()
+        try await eventually { gate.isWaiting }
+        #expect(port.held == 1)
+
+        controller.start(using: dependencies(
+            recorder,
+            admission: port.admission,
+            capture: .success("second selection")
+        ) { _, _ in .polished("Second rewrite.") })
+        try await eventually { controller.phase == .choosing && controller.original == "second selection" }
+
+        gate.open()
+        try await eventually { port.held == 0 }
+        #expect(controller.phase == .choosing)
+        #expect(controller.original == "second selection")
+        #expect(recorder.insertions.isEmpty)
+    }
+
+    @Test
+    func restartingDuringSuspendedLeaseSettleNeverOverwritesTheNewSession() async throws {
+        let recorder = Recorder()
+        let port = TrackingPort()
+        let settleGate = AsyncGate()
+        var holdNextSettle = false
+        port.settle = {
+            if holdNextSettle {
+                holdNextSettle = false
+                await settleGate.wait()
+            }
+        }
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(
+            recorder,
+            admission: port.admission,
+            revalidate: { .selectionChanged }
+        ) { _, _ in .polished("First rewrite.") })
+        try await eventually { controller.phase == .choosing }
+        controller.choose(nil)
+        try await eventually { controller.phase == .preview("First rewrite.") }
+
+        holdNextSettle = true
+        controller.replace()
+        try await eventually { settleGate.isWaiting }
+        #expect(controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged)))
+
+        controller.start(using: dependencies(
+            recorder,
+            admission: port.admission,
+            capture: .success("second selection")
+        ) { _, _ in .polished("Second rewrite.") })
+        try await eventually { controller.phase == .choosing && controller.original == "second selection" }
+
+        settleGate.open()
+        try await eventually { port.held == 0 }
+        #expect(controller.phase == .choosing)
+        #expect(controller.original == "second selection")
+    }
+
+    @Test
+    func deallocatingMidRevalidateStillReleasesTheAdmissionLease() async throws {
+        let recorder = Recorder()
+        let port = TrackingPort()
+        let gate = AsyncGate()
+        var controller: SelectionRewriteController? = SelectionRewriteController(presentsPanel: false)
+        controller?.start(using: dependencies(
+            recorder,
+            admission: port.admission,
+            revalidate: {
+                await gate.wait()
+                return nil
+            }
+        ) { _, _ in .polished("First rewrite.") })
+        try await eventually { controller?.phase == .choosing }
+        controller?.choose(nil)
+        try await eventually { controller?.phase == .preview("First rewrite.") }
+
+        controller?.replace()
+        try await eventually { gate.isWaiting }
+        #expect(port.held == 1)
+
+        controller = nil
+        gate.open()
+        try await eventually { port.held == 0 }
+        #expect(recorder.insertions.isEmpty)
+    }
 }
 
 @MainActor
@@ -194,6 +413,276 @@ struct SelectionCopyClipboardTests {
         #expect(copied == nil)
         #expect(board.changeCount == before)
         #expect(board.string(forType: .string) == "The user's clipboard")
+    }
+
+    @Test
+    func directVSCodeEditorDataMarksEmptySelectionCopies() async {
+        for expected in [true, false] {
+            let board = board()
+            defer { board.releaseGlobally() }
+            let json = #"{"version":1,"isFromEmptySelection":\#(expected),"mode":"swift"}"#
+            let copied = await DictationClipboard.shared.copySelectionMetadata(on: board) {
+                board.declareTypes([.string, ClipboardSelectionMetadata.vsCodeEditorDataType], owner: nil)
+                let wroteText = board.setString("let x = 1\n", forType: .string)
+                let wroteMeta = board.setData(Data(json.utf8), forType: ClipboardSelectionMetadata.vsCodeEditorDataType)
+                return wroteText && wroteMeta
+            }
+            #expect(copied == CopiedSelection(text: "let x = 1\n", isFromEmptySelection: expected))
+            #expect(board.string(forType: .string) == "The user's clipboard")
+        }
+    }
+
+    @Test
+    func chromiumWebCustomDataPickleDetectsVSCodeEmptySelectionAndHandlesPadding() async {
+        // Chromium base::Pickle wire bytes: payloadSize=208, entryCount=1,
+        // key="vscode-editor-data" (18 UTF-16LE units = 36 bytes),
+        // value={"version":1,"isFromEmptySelection":true,"multicursorText":null,"mode":"swift"}
+        // (79 UTF-16LE units = 158 bytes + 2 bytes 4-byte alignment padding = 160 bytes).
+        let capturedBytes: [UInt8] = [
+            0xd0, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00,
+            0x12, 0x00, 0x00, 0x00,
+            0x76, 0x00, 0x73, 0x00, 0x63, 0x00, 0x6f, 0x00, 0x64, 0x00, 0x65, 0x00,
+            0x2d, 0x00, 0x65, 0x00, 0x64, 0x00, 0x69, 0x00, 0x74, 0x00, 0x6f, 0x00,
+            0x72, 0x00, 0x2d, 0x00, 0x64, 0x00, 0x61, 0x00, 0x74, 0x00, 0x61, 0x00,
+            0x4f, 0x00, 0x00, 0x00,
+            0x7b, 0x00, 0x22, 0x00, 0x76, 0x00, 0x65, 0x00, 0x72, 0x00, 0x73, 0x00,
+            0x69, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x22, 0x00, 0x3a, 0x00, 0x31, 0x00,
+            0x2c, 0x00, 0x22, 0x00, 0x69, 0x00, 0x73, 0x00, 0x46, 0x00, 0x72, 0x00,
+            0x6f, 0x00, 0x6d, 0x00, 0x45, 0x00, 0x6d, 0x00, 0x70, 0x00, 0x74, 0x00,
+            0x79, 0x00, 0x53, 0x00, 0x65, 0x00, 0x6c, 0x00, 0x65, 0x00, 0x63, 0x00,
+            0x74, 0x00, 0x69, 0x00, 0x6f, 0x00, 0x6e, 0x00, 0x22, 0x00, 0x3a, 0x00,
+            0x74, 0x00, 0x72, 0x00, 0x75, 0x00, 0x65, 0x00, 0x2c, 0x00, 0x22, 0x00,
+            0x6d, 0x00, 0x75, 0x00, 0x6c, 0x00, 0x74, 0x00, 0x69, 0x00, 0x63, 0x00,
+            0x75, 0x00, 0x72, 0x00, 0x73, 0x00, 0x6f, 0x00, 0x72, 0x00, 0x54, 0x00,
+            0x65, 0x00, 0x78, 0x00, 0x74, 0x00, 0x22, 0x00, 0x3a, 0x00, 0x6e, 0x00,
+            0x75, 0x00, 0x6c, 0x00, 0x6c, 0x00, 0x2c, 0x00, 0x22, 0x00, 0x6d, 0x00,
+            0x6f, 0x00, 0x64, 0x00, 0x65, 0x00, 0x22, 0x00, 0x3a, 0x00, 0x22, 0x00,
+            0x73, 0x00, 0x77, 0x00, 0x69, 0x00, 0x66, 0x00, 0x74, 0x00, 0x22, 0x00,
+            0x7d, 0x00, 0x00, 0x00
+        ]
+        #expect(ClipboardSelectionMetadata.isEmptySelectionChromiumCustomData(Data(capturedBytes)))
+
+        // Odd-length UTF-16LE entries require 4-byte alignment padding between entries.
+        let padded = Self.chromiumPickle([
+            ("a", "123"),
+            ("vscode-editor-data", #"{"isFromEmptySelection":true}"#)
+        ])
+        #expect(ClipboardSelectionMetadata.isEmptySelectionChromiumCustomData(padded))
+
+        let falseEntry = Self.chromiumPickle([
+            ("vscode-editor-data", #"{"isFromEmptySelection":false}"#)
+        ])
+        #expect(!ClipboardSelectionMetadata.isEmptySelectionChromiumCustomData(falseEntry))
+
+        let board = board()
+        defer { board.releaseGlobally() }
+        let copied = await DictationClipboard.shared.copySelectionMetadata(on: board) {
+            board.clearContents()
+            let item = NSPasteboardItem()
+            item.setString("let line = 1\n", forType: .string)
+            item.setData(Data(capturedBytes), forType: ClipboardSelectionMetadata.chromiumWebCustomDataType)
+            return board.writeObjects([item])
+        }
+        #expect(copied == CopiedSelection(text: "let line = 1\n", isFromEmptySelection: true))
+        #expect(board.string(forType: .string) == "The user's clipboard")
+    }
+
+    @Test
+    func malformedChromiumPicklesReturnFalseWithoutCrashing() {
+        let invalidPayloads: [Data] = [
+            Data(),
+            Data([0x04, 0x00, 0x00]),
+            Data([0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00]),
+            Data([0x04, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF]),
+            Data([0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x7F]),
+            Self.chromiumPickle([("vscode-editor-data", "{not json")]),
+            Self.chromiumPickle([("vscode-editor-data", #"{"isFromEmptySelection":1}"#)])
+        ]
+        for payload in invalidPayloads {
+            #expect(!ClipboardSelectionMetadata.isEmptySelectionChromiumCustomData(payload))
+        }
+    }
+
+    @Test
+    func aBoardMutationDuringLazyMetadataReadReturnsNil() async {
+        final class MutatingProvider: NSObject, NSPasteboardItemDataProvider {
+            let board: NSPasteboard
+            init(board: NSPasteboard) { self.board = board }
+            func pasteboard(
+                _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+            ) {
+                if type == .string {
+                    item.setString("let x = 1", forType: .string)
+                } else {
+                    board.clearContents()
+                    board.setString("foreign write", forType: .string)
+                }
+            }
+        }
+
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = MutatingProvider(board: board)
+        let copied = await DictationClipboard.shared.copySelectionMetadata(on: board) {
+            board.clearContents()
+            let item = NSPasteboardItem()
+            item.setDataProvider(
+                provider, forTypes: [.string, ClipboardSelectionMetadata.chromiumWebCustomDataType])
+            return board.writeObjects([item])
+        }
+        #expect(copied == nil)
+        #expect(board.string(forType: .string) == "foreign write")
+    }
+
+    private static func chromiumPickle(_ entries: [(String, String)]) -> Data {
+        var payload = Data()
+        appendUInt32(UInt32(entries.count), to: &payload)
+        for (key, value) in entries {
+            appendString16(key, to: &payload)
+            appendString16(value, to: &payload)
+        }
+        var data = Data()
+        appendUInt32(UInt32(payload.count), to: &data)
+        data.append(payload)
+        return data
+    }
+
+    private static func appendString16(_ value: String, to data: inout Data) {
+        let units = Array(value.utf16)
+        appendUInt32(UInt32(units.count), to: &data)
+        for unit in units {
+            data.append(UInt8(unit & 0xFF))
+            data.append(UInt8((unit >> 8) & 0xFF))
+        }
+        let remainder = (units.count * 2) % 4
+        if remainder != 0 {
+            data.append(contentsOf: repeatElement(UInt8(0), count: 4 - remainder))
+        }
+    }
+
+    private static func appendUInt32(_ value: UInt32, to data: inout Data) {
+        data.append(UInt8(value & 0xFF))
+        data.append(UInt8((value >> 8) & 0xFF))
+        data.append(UInt8((value >> 16) & 0xFF))
+        data.append(UInt8((value >> 24) & 0xFF))
+    }
+}
+
+@MainActor
+struct SelectionCaptureClipboardTests {
+    private func destination() -> CapturedDictationDestination {
+        CapturedDictationDestination(name: "Editor", canRetry: false) { _ in .verified }
+    }
+
+    @Test
+    func wholeLineHeuristicFlagsOnlySingleLineCopiesEndingWithALineBreak() {
+        #expect(TextInserter.looksLikeUnselectedWholeLine("let x = 1\n"))
+        #expect(TextInserter.looksLikeUnselectedWholeLine("let x = 1\r\n"))
+        #expect(TextInserter.looksLikeUnselectedWholeLine("let x = 1\r"))
+        #expect(TextInserter.looksLikeUnselectedWholeLine("    let x = 1\n"))
+        #expect(!TextInserter.looksLikeUnselectedWholeLine("let x = 1"))
+        #expect(!TextInserter.looksLikeUnselectedWholeLine("a\nb\n"))
+        #expect(!TextInserter.looksLikeUnselectedWholeLine("a\r\nb\r\n"))
+        #expect(!TextInserter.looksLikeUnselectedWholeLine("a\n\n"))
+        #expect(!TextInserter.looksLikeUnselectedWholeLine("\n"))
+        #expect(!TextInserter.looksLikeUnselectedWholeLine("   \r\n"))
+    }
+
+    @Test
+    func clipboardCaptureRejectsEmptySelectionMetadata() async {
+        let probe = TextInserter.ClipboardSelectionProbe(
+            hasPinnedElement: false,
+            focusIsUnchanged: { true },
+            focusedFieldSecurity: { .regular },
+            waitForModifiers: { true },
+            copySelection: { CopiedSelection(text: "let x = 1\n", isFromEmptySelection: true) })
+        let captured = await TextInserter.captureClipboardSelection(
+            applicationName: "Code", destination: destination(), probe: probe)
+        guard case .failure(.nothingSelected) = captured else {
+            Issue.record("Expected .nothingSelected for empty-selection copy")
+            return
+        }
+    }
+
+    @Test
+    func clipboardCaptureFlagsTrailingNewlineSingleLineAndRevalidatesViaSecondCopy() async throws {
+        var copies: [CopiedSelection?] = [
+            CopiedSelection(text: "let x = 1\r\n", isFromEmptySelection: false),
+            CopiedSelection(text: "let x = 1\r\n", isFromEmptySelection: false)
+        ]
+        var focusOK = true
+        var security: TextInserter.FocusedFieldSecurity = .unavailable
+        let probe = TextInserter.ClipboardSelectionProbe(
+            hasPinnedElement: false,
+            focusIsUnchanged: { focusOK },
+            focusedFieldSecurity: { security },
+            waitForModifiers: { true },
+            copySelection: { copies.isEmpty ? nil : copies.removeFirst() })
+        let captured = try await TextInserter.captureClipboardSelection(
+            applicationName: "Editor", destination: destination(), probe: probe).get()
+        #expect(captured.requiresWholeLineConfirmation)
+        #expect(!captured.allowsReplace)
+        #expect(await captured.revalidate() == nil)
+
+        // Second copy returns different text -> selectionChanged.
+        copies = [CopiedSelection(text: "something else", isFromEmptySelection: false)]
+        #expect(await captured.revalidate() == .selectionChanged)
+
+        // Second copy returns nil -> selectionChanged.
+        copies = [nil]
+        #expect(await captured.revalidate() == .selectionChanged)
+
+        // Second copy comes from empty selection -> selectionChanged.
+        copies = [CopiedSelection(text: "let x = 1\r\n", isFromEmptySelection: true)]
+        #expect(await captured.revalidate() == .selectionChanged)
+
+        // Focus moves into a secure field when element is nil -> secureField without posting Command-C.
+        security = .secure
+        var copiedAfterSecure = false
+        let secureProbe = TextInserter.ClipboardSelectionProbe(
+            hasPinnedElement: false,
+            focusIsUnchanged: { focusOK },
+            focusedFieldSecurity: { security },
+            waitForModifiers: { true },
+            copySelection: {
+                if security == .secure { copiedAfterSecure = true }
+                return CopiedSelection(text: "inline text", isFromEmptySelection: false)
+            })
+        security = .regular
+        let inline = try await TextInserter.captureClipboardSelection(
+            applicationName: "Editor", destination: destination(), probe: secureProbe).get()
+        #expect(!inline.requiresWholeLineConfirmation)
+        #expect(inline.allowsReplace)
+        security = .secure
+        #expect(await inline.revalidate() == .secureField)
+        #expect(!copiedAfterSecure)
+
+        // Focus moves away -> selectionChanged without copying.
+        security = .regular
+        focusOK = false
+        #expect(await inline.revalidate() == .selectionChanged)
+    }
+
+    @Test
+    func clipboardRevalidationRejectsUnavailablePinnedSecurityAndPostCopyFocusLoss() async throws {
+        var security: TextInserter.FocusedFieldSecurity = .regular
+        var focusChecks = [true, false]
+        let probe = TextInserter.ClipboardSelectionProbe(
+            hasPinnedElement: true,
+            focusIsUnchanged: { focusChecks.isEmpty ? true : focusChecks.removeFirst() },
+            focusedFieldSecurity: { security },
+            waitForModifiers: { true },
+            copySelection: { CopiedSelection(text: "selected", isFromEmptySelection: false) })
+        let captured = try await TextInserter.captureClipboardSelection(
+            applicationName: "Editor", destination: destination(), probe: probe).get()
+        // Focus was unchanged before copy, then changed during copy.
+        #expect(await captured.revalidate() == .selectionChanged)
+
+        // Pinned element becomes unavailable -> selectionChanged.
+        focusChecks = [true, true]
+        security = .unavailable
+        #expect(await captured.revalidate() == .selectionChanged)
     }
 }
 
