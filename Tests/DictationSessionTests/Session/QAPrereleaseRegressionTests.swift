@@ -252,7 +252,7 @@ struct QAPrereleaseRegressionTests {
             DictationController.languageKey: "es"
         ]
         let plan = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
-        #expect(plan.values[DictationModelMemory.key] as? String == DictationModelMemory.balanced.rawValue)
+        #expect(plan.values[DictationModelMemory.key] as? String == DictationModelMemory.alwaysReady.rawValue)
         #expect(plan.values[DictationController.languageKey] as? String == "es")
 
         var env = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
@@ -267,7 +267,7 @@ struct QAPrereleaseRegressionTests {
 
         #expect(defaults.string(forKey: DictationController.languageKey) == "es")
         #expect(defaults.string(forKey: DictationFeature.languageBeforeAppleSpeechKey) == "")
-        #expect(DictationModelMemory.current(in: defaults) == .balanced)
+        #expect(DictationModelMemory.current(in: defaults) == .alwaysReady)
     }
 
     @Test
