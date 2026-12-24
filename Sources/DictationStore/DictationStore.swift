@@ -145,72 +145,16 @@ public final class DictationStore: Sendable {
     private static func hasBeenSuperseded(at url: URL, migrator: DatabaseMigrator) throws -> Bool {
         let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
         guard size > 0 else { return false }
+        func probe(_ name: String) throws -> Bool {
+            let queue = try DatabaseQueue(path: name, configuration: configuration(readonly: true))
+            defer { try? queue.close() }
+            return try queue.read { try migrator.hasBeenSuperseded($0) }
+        }
         do {
-            let probe = try DatabaseQueue(path: url.path, configuration: configuration(readonly: true))
-            defer { try? probe.close() }
-            return try probe.read { try migrator.hasBeenSuperseded($0) }
+            return try probe(url.path)
         } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN && !hasWALSidecars(at: url) {
-            return try hasBeenSupersededImmutable(at: url, migrator: migrator)
-        }
-    }
-
-    /// Reads `grdb_migrations` without creating WAL sidecars when an older WAL file has none on disk.
-    private static func hasBeenSupersededImmutable(at url: URL, migrator: DatabaseMigrator) throws -> Bool {
-        var connection: OpaquePointer?
-        let openCode = sqlite3_open_v2(
-            immutableURI(for: url), &connection, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
-        defer {
-            if let connection { sqlite3_close(connection) }
-        }
-        guard openCode == SQLITE_OK, let connection else {
-            throw DatabaseError(resultCode: ResultCode(rawValue: openCode))
-        }
-        guard try immutableTableExists("grdb_migrations", on: connection) else { return false }
-        let known = Set(migrator.migrations)
-        return try immutableIdentifiers(on: connection).contains { !known.contains($0) }
-    }
-
-    private static func immutableURI(for url: URL) -> String {
-        let escaped = url.path
-            .replacingOccurrences(of: "%", with: "%25")
-            .replacingOccurrences(of: "?", with: "%3F")
-            .replacingOccurrences(of: "#", with: "%23")
-        return "file:\(escaped)?immutable=1"
-    }
-
-    private static func immutableTableExists(_ name: String, on connection: OpaquePointer) throws -> Bool {
-        let sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '\(name)' LIMIT 1"
-        var statement: OpaquePointer?
-        let prepareCode = sqlite3_prepare_v2(connection, sql, -1, &statement, nil)
-        defer { sqlite3_finalize(statement) }
-        guard prepareCode == SQLITE_OK, let statement else {
-            throw DatabaseError(resultCode: ResultCode(rawValue: prepareCode))
-        }
-        let step = sqlite3_step(statement)
-        if step == SQLITE_ROW { return true }
-        if step == SQLITE_DONE { return false }
-        throw DatabaseError(resultCode: ResultCode(rawValue: step))
-    }
-
-    private static func immutableIdentifiers(on connection: OpaquePointer) throws -> [String] {
-        var statement: OpaquePointer?
-        let prepareCode = sqlite3_prepare_v2(connection, "SELECT identifier FROM grdb_migrations", -1, &statement, nil)
-        defer { sqlite3_finalize(statement) }
-        guard prepareCode == SQLITE_OK, let statement else {
-            throw DatabaseError(resultCode: ResultCode(rawValue: prepareCode))
-        }
-        var identifiers: [String] = []
-        while true {
-            let step = sqlite3_step(statement)
-            if step == SQLITE_ROW {
-                if let text = sqlite3_column_text(statement, 0) {
-                    identifiers.append(String(cString: text))
-                }
-            } else if step == SQLITE_DONE {
-                return identifiers
-            } else {
-                throw DatabaseError(resultCode: ResultCode(rawValue: step))
-            }
+            // A WAL database without its sidecars opens read-only only as an immutable URI, which creates none.
+            return try probe(url.absoluteString + "?immutable=1")
         }
     }
 }

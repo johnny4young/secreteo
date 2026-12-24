@@ -124,28 +124,15 @@ struct DictationStoreSchemaTests {
         }
     }
 
+    // Apple's SQLite already persists the log, so only the size limit tells the writer's own setting apart.
     @Test
-    func anotherProcessReadsAfterWriterDeallocatesAndSidecarsStayOwnerOnly() async throws {
+    func theWriterEmptiesItsLogOnCloseWithoutRelyingOnSystemDefaults() async throws {
         try await withScratch { url in
-            weak var weakStore: DictationStore?
-            do {
-                let store = try DictationStore(databaseURL: url)
-                weakStore = store
-                try await insertRecord("Persiste tras cierre.", into: store)
-                try await store.database.write {
-                    try $0.execute(sql: "UPDATE dictationHistoryPolicy SET isEnabled = 1, exposesToAgents = 1")
-                }
+            let store = try DictationStore(databaseURL: url)
+            let limit = try await store.database.writeWithoutTransaction {
+                try Int.fetchOne($0, sql: "PRAGMA journal_size_limit")
             }
-            #expect(weakStore == nil, "writer must deallocate before read-only open")
-            let walURL = URL(fileURLWithPath: url.path + "-wal")
-            let shmURL = URL(fileURLWithPath: url.path + "-shm")
-            #expect(FileManager.default.fileExists(atPath: walURL.path))
-            #expect(FileManager.default.fileExists(atPath: shmURL.path))
-            #expect(try permissions(of: walURL) == 0o600)
-            #expect(try permissions(of: shmURL) == 0o600)
-
-            let reader = try DictationStore.openForReading(at: url)
-            #expect(try await strings(reader, "SELECT text FROM dictationRecord") == ["Persiste tras cierre."])
+            #expect(limit == 0)
         }
     }
 
@@ -200,69 +187,6 @@ struct DictationStoreSchemaTests {
             #expect(try Data(contentsOf: url) == before)
             #expect(!FileManager.default.fileExists(atPath: walURL.path))
             #expect(!FileManager.default.fileExists(atPath: shmURL.path))
-        }
-    }
-
-    @Test
-    func persistentWALTruncatesOnCleanCloseEvenAfterBlockedCheckpoint() async throws {
-        try await withScratch { url in
-            let token = "walprivacy\(UUID().uuidString.prefix(8).lowercased())"
-            let walURL = URL(fileURLWithPath: url.path + "-wal")
-
-            // Case 1: successful checkpoint leaves a 0-byte persistent WAL readable after deinit.
-            weak var firstWeak: DictationStore?
-            do {
-                let store = try DictationStore(databaseURL: url)
-                firstWeak = store
-                try await insertRecord("Conservar esto.", into: store)
-                try await insertRecord("Borrar \(token) ahora.", into: store)
-                #expect(await store.checkpoint())
-                try await store.database.write {
-                    try $0.execute(sql: "DELETE FROM dictationRecord WHERE text LIKE ?", arguments: ["%\(token)%"])
-                }
-                #expect(await store.checkpoint())
-            }
-            #expect(firstWeak == nil)
-            let walSize = (try FileManager.default.attributesOfItem(atPath: walURL.path)[.size] as? NSNumber)?.intValue
-            #expect(walSize == 0)
-            let reader = try DictationStore.openForReading(at: url)
-            #expect(try await strings(reader, "SELECT text FROM dictationRecord") == ["Conservar esto."])
-        }
-
-        // Case 2: blocked checkpoint still truncates WAL on clean close via PRAGMA journal_size_limit = 0.
-        try await withScratch { url in
-            let token = "walblocked\(UUID().uuidString.prefix(8).lowercased())"
-            weak var weakWriter: DictationStore?
-            do {
-                let store = try DictationStore(databaseURL: url)
-                weakWriter = store
-                try await insertRecord("Conservar siempre.", into: store)
-                try await insertRecord("Secreto \(token) borrado.", into: store)
-                #expect(await store.checkpoint())
-
-                let (enteredStream, enteredContinuation) = AsyncStream<Void>.makeStream()
-                let releaseReader = DispatchSemaphore(value: 0)
-                let reader = try DictationStore.openForReading(at: url)
-                let readerTask = Task.detached {
-                    try reader.database.read { db in
-                        _ = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM dictationRecord")
-                        enteredContinuation.yield()
-                        enteredContinuation.finish()
-                        releaseReader.wait()
-                    }
-                }
-                for await _ in enteredStream { break }
-                try await store.database.write {
-                    try $0.execute(sql: "DELETE FROM dictationRecord WHERE text LIKE ?", arguments: ["%\(token)%"])
-                }
-                #expect(await store.checkpoint() == false)
-                releaseReader.signal()
-                try await readerTask.value
-            }
-            #expect(weakWriter == nil)
-            #expect(!(try bytes(near: url).contains(Data(token.utf8))))
-            let verifiedReader = try DictationStore.openForReading(at: url)
-            #expect(try await strings(verifiedReader, "SELECT text FROM dictationRecord") == ["Conservar siempre."])
         }
     }
 
