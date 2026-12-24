@@ -6,6 +6,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## 1.6.0
 
+- 🧽 **Leftover deleted text is cleared at launch**: if another app was reading your history while you deleted, such as through `secreteo-mcp`, that text could stay in the database's log even after a restart. Secreteo now empties the log when it starts; if something is still reading then, the text stays until a later delete or launch.
 - 🛡️ **Safer Rewrite Selection in code editors**: with nothing selected in VS Code it says so instead of offering the current line, a whole line that the editor may have copied on its own is confirmed first and offered as Copy only, and a selection read with ⌘C is checked again before it is replaced.
 - 🔒 **Ollama Polish blocks cloud models**: Ollama can run cloud models through its local address, so Settings no longer lists them, and Polish and Rewrite refuse one that was already chosen before sending any text.
 - 🛡️ **Polish keeps your amounts and negations**: a rewrite that loses a decimal mark, changes a number word (“cinco mil” to “seis mil”), drops one of several negations or, outside recipes, swaps two amounts is now refused, while “cinco mil” can become “5,000”.
