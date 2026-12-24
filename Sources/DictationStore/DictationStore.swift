@@ -49,6 +49,9 @@ public final class DictationStore: Sendable {
             path: databaseURL.path,
             configuration: Self.configuration(readonly: false, persistWAL: true))
         try self.init(writer: pool, migrator: migrator)
+        // A quit leaves the log as it was, erased text included. Queued, not awaited: a reader can
+        // hold this for the busy timeout, and the app opens its store on the main thread.
+        pool.asyncWriteWithoutTransaction { _ = try? $0.checkpoint(.truncate) }
     }
 
     /// Opens an existing database without migrating it, for another process such as the MCP server.
