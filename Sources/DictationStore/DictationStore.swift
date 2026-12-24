@@ -94,7 +94,7 @@ public final class DictationStore: Sendable {
     /// Moves the write-ahead log into the database and truncates it, so erased text no longer
     /// sits in the log. Waits for readers up to the busy timeout and says whether it finished.
     @discardableResult
-    func checkpoint() async -> Bool {
+    public func checkpoint() async -> Bool {
         let result = try? await database.writeWithoutTransaction { try $0.checkpoint(.truncate) }
         return result?.walFrameCount == 0
     }

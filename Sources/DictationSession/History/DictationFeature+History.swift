@@ -8,13 +8,13 @@ extension DictationFeature {
     /// Secreteo's own database, or a scratch one for a disposable launch. A database it
     /// cannot open leaves history unavailable and dictation working.
     static func openDictationStore(
-        usesTemporaryStore: Bool, bundleIdentifier: String
+        usesTemporaryStore: Bool, bundleIdentifier: String, databaseURL: URL? = nil
     ) -> any DictationHistoryStore & DictationStatsStore & DictationEmbeddingStore {
-        let url = usesTemporaryStore
+        let url = databaseURL ?? (usesTemporaryStore
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString, isDirectory: true)
                 .appendingPathComponent(DictationStore.fileName)
-            : DictationStore.defaultURL(bundleIdentifier: bundleIdentifier)
+            : DictationStore.defaultURL(bundleIdentifier: bundleIdentifier))
         do {
             return try DictationStore(databaseURL: url)
         } catch {
@@ -28,6 +28,9 @@ extension DictationFeature {
     /// Disposable launches can start with history on, optionally with two saved rows.
     func loadDictationHistory() async {
         await history.load()
+        // A quit leaves the log as it was, erased text included. Emptied only once loaded and not
+        // awaited: a reader can hold the writer for the busy timeout.
+        if let store = dictationStore as? DictationStore { Task { await store.checkpoint() } }
         guard usesTemporaryMeetingStore, launchArguments.contains("-seed-dictation-history") else { return }
         let seedsRecords = launchArguments.contains("-seed-dictation-history-records")
         await history.update(isEnabled: true, keepsOriginal: seedsRecords)
