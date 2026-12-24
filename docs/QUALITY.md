@@ -14,9 +14,10 @@ Hosted CI is green on the final head, no mechanical review threads are open, and
 
 | Change | Jobs |
 |---|---|
-| Any | `hygiene`, `legacy-tooling` and `lint`, on Linux |
-| Swift sources, tests, fixtures, app resources, notices or Swift CI scripts | `unit` on macOS (`scripts/run-swift-tests.sh`: single `--build-tests` pass, pooled `xcrun xctest`, Swift Testing) |
-| `DictationSession`, `DictationOwnership`, `Package.swift`, `Package.resolved`, `SparkleUpdater.swift`, release or Swift CI scripts | `UpdateDryRun` trait compile at the end of `unit` |
+| Any | `hygiene`, `legacy-tooling`, `lint`, `changes` and `gate`, on Linux |
+| Same-repository PR | Linux gates only; Swift tests and macOS checks run locally (`make check-pr-fast` / `make check-pr`) or via manual `gh workflow run ci.yml --ref <branch>` |
+| External fork PR or manual `ci.yml` dispatch (Swift sources, tests, fixtures, app resources, notices or Swift CI scripts) | `unit` on macOS (`scripts/run-swift-tests.sh`: single `--build-tests` pass, pooled `xcrun xctest`, Swift Testing) |
+| `DictationSession`, `DictationOwnership`, `Package.swift`, `Package.resolved`, `SparkleUpdater.swift`, release or Swift CI scripts (when `unit` runs) | `UpdateDryRun` trait compile at the end of `unit` |
 | Manual dispatch (`nightly.yml`) | `ui-full` (in two parallel halves), `release-dryrun` and `signed-handoff` |
 
 For PR evidence from UI tests, dispatch only the UI lanes, because the macOS runners are shared across repositories: `gh workflow run nightly.yml --ref <branch> -f ui_only=true`.

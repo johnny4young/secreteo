@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const ALWAYS = ['hygiene', 'legacy-tooling', 'lint', 'changes'];
 const SCOPED = [['code', ['unit']]];
 
-export function failures(needs) {
+export function failures(needs, { eventName = '', sameRepo = '' } = {}) {
   const problems = [];
   const result = job => needs?.[job]?.result;
   const describe = value => value == null ? 'None' : String(value);
@@ -15,10 +15,17 @@ export function failures(needs) {
     problems.push('changes: invalid outputs');
     scope = undefined;
   }
+  const isPullRequest = eventName === 'pull_request';
+  if (isPullRequest && sameRepo !== 'true' && sameRepo !== 'false') {
+    problems.push(`gate: invalid same_repo (${describe(sameRepo)})`);
+  }
+  const sameRepoPR = isPullRequest && sameRepo === 'true';
   for (const [flag, jobs] of SCOPED) {
     for (const job of jobs) {
       const status = result(job);
-      if (status !== 'success' && !(status === 'skipped' && scope?.[flag] === 'false')) {
+      if (sameRepoPR) {
+        if (status !== 'skipped') problems.push(`${job}: ${describe(status)} (expected skipped on same-repo PR)`);
+      } else if (status !== 'success' && !(status === 'skipped' && scope?.[flag] === 'false')) {
         problems.push(`${job}: ${describe(status)}`);
       }
     }
@@ -35,7 +42,10 @@ function isMain() {
 
 if (isMain()) {
   try {
-    const problems = failures(JSON.parse(process.argv[2]));
+    const problems = failures(JSON.parse(process.argv[2]), {
+      eventName: process.env.EVENT_NAME ?? '',
+      sameRepo: process.env.PR_IS_SAME_REPO ?? '',
+    });
     for (const problem of problems) {
       const escaped = problem.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
       console.log(`::error::${escaped}`);

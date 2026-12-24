@@ -160,6 +160,18 @@ test('the author is not an input', () => {
   payload.actor = { result: 'dependabot[bot]' };
   assert.notDeepEqual(failures(payload), []);
 });
+test('same-repository PRs require unit skipped while fork PRs and dispatches still require unit', () => {
+  assert.deepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.deepEqual(failures(needs({ code: 'false' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'failure' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'success' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'false' }), []);
+  assert.deepEqual(failures(needs({ code: 'true' }, { unit: 'success' }), { eventName: 'pull_request', sameRepo: 'false' }), []);
+  assert.deepEqual(failures(needs({ code: 'false' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'false' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: '' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'workflow_dispatch', sameRepo: 'true' }), []);
+  assert.deepEqual(failures(needs({ code: 'true' }, { unit: 'success' }), { eventName: 'workflow_dispatch', sameRepo: 'false' }), []);
+});
 
 test('all combinations of scoped success, skip, failure and cancellation follow their own flags', () => {
   const jobs = Object.keys(scoped);
@@ -350,8 +362,11 @@ function validateWiring(source, repositoryGate) {
     assert.match(block, /package-manager-cache: false/);
   }
   assert.match(job(source, 'gate'), /NEEDS: \$\{\{ toJSON\(needs\) \}\}/);
+  assert.match(job(source, 'gate'), /EVENT_NAME: \$\{\{ github\.event_name \}\}/);
+  assert.match(job(source, 'gate'), /PR_IS_SAME_REPO: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository \}\}/);
   assert.match(job(source, 'gate'), /run: node scripts\/ci_gate\.mjs "\$NEEDS"/);
   assert.match(job(source, 'gate'), /if: always\(\)/);
+  assert.match(job(source, 'unit'), /github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name != github\.repository/);
   assert.match(job(source, 'changes'), /set -euo pipefail/);
   assert.ok(repositoryGate.includes('Tests/Tooling/test_ci_decisions.mjs'));
   assert.doesNotMatch(source, /python3 scripts\/ci_(?:changes|gate|reuse_gate)\.py/);

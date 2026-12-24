@@ -87,7 +87,11 @@ jobs:
 
   unit:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    # Same-repository pull requests verify Swift/macOS locally or via manual workflow_dispatch;
+    # external forks and manual dispatches keep the hosted macOS lane.
+    if: >-
+      needs.changes.outputs.code != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 10
     env:
@@ -144,4 +148,6 @@ jobs:
           package-manager-cache: false
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_IS_SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         run: node scripts/ci_gate.mjs "$NEEDS"
