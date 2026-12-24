@@ -128,11 +128,19 @@ struct DictationStoreSchemaTests {
     @Test
     func theWriterEmptiesItsLogOnCloseWithoutRelyingOnSystemDefaults() async throws {
         try await withScratch { url in
-            let store = try DictationStore(databaseURL: url)
-            let limit = try await store.database.writeWithoutTransaction {
-                try Int.fetchOne($0, sql: "PRAGMA journal_size_limit")
+            weak var closed: DictationStore?
+            do {
+                let store = try DictationStore(databaseURL: url)
+                closed = store
+                try await insertRecord("Queda en el registro.", into: store)
+                let limit = try await store.database.writeWithoutTransaction {
+                    try Int.fetchOne($0, sql: "PRAGMA journal_size_limit")
+                }
+                #expect(limit == 0)
             }
-            #expect(limit == 0)
+            #expect(closed == nil)
+            let log = try FileManager.default.attributesOfItem(atPath: url.path + "-wal")
+            #expect(log[.size] as? Int == 0)
         }
     }
 
