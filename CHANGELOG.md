@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+## 1.6.0
+
 - 🛡️ **Safer Rewrite Selection in code editors**: with nothing selected in VS Code it says so instead of offering the current line, a whole line that the editor may have copied on its own is confirmed first and offered as Copy only, and a selection read with ⌘C is checked again before it is replaced.
 - 🔒 **Ollama Polish blocks cloud models**: Ollama can run cloud models through its local address, so Settings no longer lists them, and Polish and Rewrite refuse one that was already chosen before sending any text.
 - 🛡️ **Polish keeps your amounts and negations**: a rewrite that loses a decimal mark, changes a number word (“cinco mil” to “seis mil”), drops one of several negations or, outside recipes, swaps two amounts is now refused, while “cinco mil” can become “5,000”.
