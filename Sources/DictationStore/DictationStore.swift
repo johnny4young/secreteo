@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SQLite3
 import SpeechCore
 import Synchronization
 
@@ -10,6 +11,8 @@ public enum DictationStoreError: Error, Equatable {
     case notCreated
     /// The app has not upgraded the database to this build's schema yet.
     case needsUpgrade
+    /// WAL companion files are absent, so the app must open the store once before read-only clients can attach.
+    case needsReopen
     case invalidDictationRecord(String)
     case invalidPersistedUUID(table: String, column: String, value: String)
     case invalidPersistedValue(table: String, column: String, value: String)
@@ -39,10 +42,12 @@ public final class DictationStore: Sendable {
     convenience init(databaseURL: URL, migrator: DatabaseMigrator) throws {
         try Self.createPrivateFile(at: databaseURL)
         // Read-only first: opening a writer would already change a newer database.
-        if try Self.readOnly(at: databaseURL, { try migrator.hasBeenSuperseded($0) }) == true {
+        if try Self.hasBeenSuperseded(at: databaseURL, migrator: migrator) {
             throw DictationStoreError.newerSchema
         }
-        let pool = try DatabasePool(path: databaseURL.path, configuration: Self.configuration(readonly: false))
+        let pool = try DatabasePool(
+            path: databaseURL.path,
+            configuration: Self.configuration(readonly: false, persistWAL: true))
         try self.init(writer: pool, migrator: migrator)
     }
 
@@ -53,11 +58,20 @@ public final class DictationStore: Sendable {
 
     static func openForReading(at databaseURL: URL, migrator: DatabaseMigrator) throws -> DictationStore {
         guard FileManager.default.fileExists(atPath: databaseURL.path) else { throw DictationStoreError.notCreated }
-        let pool = try DatabasePool(path: databaseURL.path, configuration: configuration(readonly: true))
-        try pool.read { database in
-            if try migrator.hasBeenSuperseded(database) { throw DictationStoreError.newerSchema }
-            guard try !migrator.appliedIdentifiers(database).isEmpty else { throw DictationStoreError.notCreated }
-            guard try migrator.hasCompletedMigrations(database) else { throw DictationStoreError.needsUpgrade }
+        let pool: DatabasePool
+        do {
+            pool = try DatabasePool(path: databaseURL.path, configuration: configuration(readonly: true))
+            try pool.read { database in
+                if try migrator.hasBeenSuperseded(database) { throw DictationStoreError.newerSchema }
+                guard try !migrator.appliedIdentifiers(database).isEmpty else { throw DictationStoreError.notCreated }
+                guard try migrator.hasCompletedMigrations(database) else { throw DictationStoreError.needsUpgrade }
+            }
+        } catch let error as DatabaseError
+            where error.resultCode == .SQLITE_CANTOPEN && !Self.hasWALSidecars(at: databaseURL) {
+            if try Self.hasBeenSuperseded(at: databaseURL, migrator: migrator) {
+                throw DictationStoreError.newerSchema
+            }
+            throw DictationStoreError.needsReopen
         }
         return DictationStore(reader: pool)
     }
@@ -85,7 +99,7 @@ public final class DictationStore: Sendable {
         return result?.walFrameCount == 0
     }
 
-    static func configuration(readonly: Bool) -> Configuration {
+    static func configuration(readonly: Bool, persistWAL: Bool = false) -> Configuration {
         var configuration = Configuration()
         configuration.readonly = readonly
         configuration.label = "DictationStore"
@@ -94,6 +108,17 @@ public final class DictationStore: Sendable {
         configuration.prepareDatabase { database in
             // Deleted text is overwritten with zeros instead of left in free pages.
             try database.execute(sql: "PRAGMA secure_delete = ON")
+            // DatabasePool runs prepareDatabase on readers too; keep persistent WAL on the disk writer only.
+            if persistWAL, !database.configuration.readonly {
+                var flag: CInt = 1
+                let code = withUnsafeMutablePointer(to: &flag) { pointer in
+                    sqlite3_file_control(database.sqliteConnection, nil, SQLITE_FCNTL_PERSIST_WAL, pointer)
+                }
+                guard code == SQLITE_OK else {
+                    throw DatabaseError(resultCode: ResultCode(rawValue: code))
+                }
+                try database.execute(sql: "PRAGMA journal_size_limit = 0")
+            }
         }
         return configuration
     }
@@ -111,11 +136,25 @@ public final class DictationStore: Sendable {
         }
     }
 
-    private static func readOnly<T>(at url: URL, _ read: (Database) throws -> T) throws -> T? {
+    private static func hasWALSidecars(at url: URL) -> Bool {
+        let manager = FileManager.default
+        return manager.fileExists(atPath: url.path + "-wal")
+            && manager.fileExists(atPath: url.path + "-shm")
+    }
+
+    private static func hasBeenSuperseded(at url: URL, migrator: DatabaseMigrator) throws -> Bool {
         let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
-        guard size > 0 else { return nil }
-        let probe = try DatabaseQueue(path: url.path, configuration: configuration(readonly: true))
-        defer { try? probe.close() }
-        return try probe.read(read)
+        guard size > 0 else { return false }
+        func probe(_ name: String) throws -> Bool {
+            let queue = try DatabaseQueue(path: name, configuration: configuration(readonly: true))
+            defer { try? queue.close() }
+            return try queue.read { try migrator.hasBeenSuperseded($0) }
+        }
+        do {
+            return try probe(url.path)
+        } catch let error as DatabaseError where error.resultCode == .SQLITE_CANTOPEN && !hasWALSidecars(at: url) {
+            // A WAL database without its sidecars opens read-only only as an immutable URI, which creates none.
+            return try probe(url.absoluteString + "?immutable=1")
+        }
     }
 }

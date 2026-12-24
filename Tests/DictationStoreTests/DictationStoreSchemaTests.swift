@@ -124,6 +124,80 @@ struct DictationStoreSchemaTests {
         }
     }
 
+    // Apple's SQLite already persists the log, so only the size limit tells the writer's own setting apart.
+    @Test
+    func theWriterEmptiesItsLogOnCloseWithoutRelyingOnSystemDefaults() async throws {
+        try await withScratch { url in
+            weak var closed: DictationStore?
+            do {
+                let store = try DictationStore(databaseURL: url)
+                closed = store
+                try await insertRecord("Queda en el registro.", into: store)
+                let limit = try await store.database.writeWithoutTransaction {
+                    try Int.fetchOne($0, sql: "PRAGMA journal_size_limit")
+                }
+                #expect(limit == 0)
+            }
+            #expect(closed == nil)
+            let log = try FileManager.default.attributesOfItem(atPath: url.path + "-wal")
+            #expect(log[.size] as? Int == 0)
+        }
+    }
+
+    @Test
+    func sidecarlessWALDatabaseRecoversOnOpenAndReportsNeedsReopenOrNewerSchemaToReaders() async throws {
+        try await withScratch { url in
+            weak var weakStore: DictationStore?
+            do {
+                let store = try DictationStore(databaseURL: url)
+                weakStore = store
+                try await insertRecord("Antes de perder sidecars.", into: store)
+                #expect(await store.checkpoint())
+            }
+            #expect(weakStore == nil)
+            let walURL = URL(fileURLWithPath: url.path + "-wal")
+            let shmURL = URL(fileURLWithPath: url.path + "-shm")
+            try? FileManager.default.removeItem(at: walURL)
+            try? FileManager.default.removeItem(at: shmURL)
+            let bytesBefore = try Data(contentsOf: url)
+
+            #expect(throws: DictationStoreError.needsReopen) { try DictationStore.openForReading(at: url) }
+            #expect(try Data(contentsOf: url) == bytesBefore)
+            #expect(!FileManager.default.fileExists(atPath: walURL.path))
+            #expect(!FileManager.default.fileExists(atPath: shmURL.path))
+
+            let reopened = try DictationStore(databaseURL: url)
+            #expect(try await strings(reopened, "SELECT text FROM dictationRecord") == ["Antes de perder sidecars."])
+            #expect(FileManager.default.fileExists(atPath: walURL.path))
+            #expect(FileManager.default.fileExists(atPath: shmURL.path))
+        }
+    }
+
+    @Test
+    func sidecarlessNewerSchemaDatabaseIsRefusedUntouchedByWriterAndReader() async throws {
+        try await withScratch { url in
+            weak var weakNewer: DictationStore?
+            do {
+                let newer = try DictationStore(databaseURL: url, migrator: Self.migrator(addingNext: true))
+                weakNewer = newer
+                try await insertRecord("Esquema futuro.", into: newer)
+                #expect(await newer.checkpoint())
+            }
+            #expect(weakNewer == nil)
+            let walURL = URL(fileURLWithPath: url.path + "-wal")
+            let shmURL = URL(fileURLWithPath: url.path + "-shm")
+            try? FileManager.default.removeItem(at: walURL)
+            try? FileManager.default.removeItem(at: shmURL)
+            let before = try Data(contentsOf: url)
+
+            #expect(throws: DictationStoreError.newerSchema) { try DictationStore(databaseURL: url) }
+            #expect(throws: DictationStoreError.newerSchema) { try DictationStore.openForReading(at: url) }
+            #expect(try Data(contentsOf: url) == before)
+            #expect(!FileManager.default.fileExists(atPath: walURL.path))
+            #expect(!FileManager.default.fileExists(atPath: shmURL.path))
+        }
+    }
+
     @Test
     func agentAccessCannotBeStoredWhileTheHistoryIsOff() async throws {
         let store = try DictationStore.inMemory()

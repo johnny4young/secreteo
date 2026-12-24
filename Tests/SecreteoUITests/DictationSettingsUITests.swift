@@ -837,13 +837,21 @@ final class DictationSettingsUITests: SecreteoUITestCase {
     func testAppleSpeechUnavailableShowsWhy() throws {
         let app = try launchEnabled(
             defaults: #""dictationLiveSpeechEngine":"appleSpeech","dictationLanguage":"en""#,
-            arguments: ["-simulate-no-apple-speech"])
+            arguments: [
+                "-AppleInterfaceStyle", "Light", "-NSRequiresAquaSystemAppearance", "YES",
+                "-simulate-no-apple-speech"
+            ])
         defer { finishUITestApplication(app) }
 
         let unavailable = app.control(withIdentifier: "settings-dictation-apple-speech-unavailable")
         XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
         XCTAssertTrue(app.revealInSettings(unavailable))
+        app.control(withIdentifier: "settings-root").scroll(byDeltaX: 0, deltaY: -450)
         XCTAssertFalse(app.buttons["settings-dictation-apple-speech-prepare-en"].exists)
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "pr-settings-apple-speech-unavailable"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     func testHoldSpaceToMuteTogglesAndShowsMissingAccessibilityNotice() throws {

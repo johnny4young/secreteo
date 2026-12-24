@@ -26,6 +26,7 @@ SAME_IN_SPANISH = {
 }
 # A locale also takes `identifier:`, and it names no control. A label may end in `Identifier:`.
 IDENTIFIER = re.compile(r'accessibilityIdentifier\("([^"]+)"\)|(?<!Locale\()(?:\bidentifier|[a-z]Identifier):\s*"([a-z][a-z-]+)"')
+SYSTEM_SECONDARY = re.compile(r"\.foregroundStyle\(\s*\.secondary\s*\)")
 
 
 def spanish_value(entry):
@@ -108,6 +109,16 @@ class UIContractTests(unittest.TestCase):
         self.assertLessEqual(len(plan), 10)
         for entry in plan:
             self.assertIn(f"func {entry.rsplit('/', 1)[1]}(", tests)
+
+    def test_sources_use_design_secondary_text_instead_of_system_secondary(self):
+        self.assertIsNotNone(SYSTEM_SECONDARY.search(".foregroundStyle(.secondary)"))
+        self.assertIsNone(SYSTEM_SECONDARY.search(".foregroundStyle(SecreteoDesign.secondaryText)"))
+        offenders = [
+            str(path.relative_to(REPO))
+            for path in swift_files(SOURCES)
+            if SYSTEM_SECONDARY.search(path.read_text())
+        ]
+        self.assertEqual(offenders, [], "Use SecreteoDesign.secondaryText for Light Mode / Increase Contrast legibility")
 
 
 if __name__ == "__main__":

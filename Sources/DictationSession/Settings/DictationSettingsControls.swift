@@ -105,7 +105,7 @@ struct DictationSettingsControls: View {
             ) {
                 DictationAsideBody(face: .listening, fixedOpenness: 0.5, bead: true)
             }
-            SettingsRow(Text("Capsule Appearance")) {
+            SettingsRow(Text("Capsule Appearance"), hidesTitleFromAccessibility: true) {
                 SettingsSegments(
                     identifier: "settings-dictation-panel-surface", label: Text("Capsule Appearance"),
                     selection: dictation.panelSurfaceBinding,
@@ -156,7 +156,7 @@ struct DictationSettingsControls: View {
     @ViewBuilder private var appleSpeechAssetRows: some View {
         if dictation.appleSpeechAssets.isUnavailable {
             Text("Apple Speech is unavailable on this Mac.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SecreteoDesign.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-apple-speech-unavailable")
         }

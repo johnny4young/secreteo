@@ -88,4 +88,19 @@ final class DictationMCPCommandTests: XCTestCase {
             DictationMCPCommand.databaseURL(arguments: [], executable: URL(fileURLWithPath: "/usr/local/bin/x")),
             DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo"))
     }
+
+    func testAHistoryWithoutItsLogFilesAsksToOpenTheApp() async throws {
+        let url = try scratch().appendingPathComponent(DictationStore.fileName)
+        do { _ = try DictationStore(databaseURL: url) }
+        try FileManager.default.removeItem(atPath: url.path + "-wal")
+        try FileManager.default.removeItem(atPath: url.path + "-shm")
+        let tool = try XCTUnwrap(DictationToolbox.tools(reader: .opening(url, embedding: nil)).first { $0.name == "list_dictations" })
+
+        do {
+            _ = try await tool.handler(Data("{}".utf8))
+            XCTFail("expected needsReopen")
+        } catch {
+            XCTAssertEqual(error as? DictationMCPError, .needsReopen)
+        }
+    }
 }

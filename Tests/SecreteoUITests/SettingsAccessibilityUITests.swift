@@ -60,6 +60,12 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         let capsule = app.control(withIdentifier: "settings-dictation-indicator-capsule")
         XCTAssertTrue(app.revealInSettings(capsule))
         XCTAssertTrue(capsule.isSelected)
+        let panelSurface = app.control(withIdentifier: "settings-dictation-panel-surface")
+        XCTAssertTrue(app.revealInSettings(panelSurface))
+        XCTAssertEqual(panelSurface.label, "Capsule Appearance, Glass")
+        XCTAssertFalse(
+            app.staticTexts["Capsule Appearance"].exists,
+            "Row title must stay hidden from accessibility when SettingsSegments announces it")
         attachScreenshot(named: "pr-settings-light-dictation")
 
         // Text tab: profiles, code toggle, vocabulary add/remove, dictionary backup labels.
