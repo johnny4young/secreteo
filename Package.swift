@@ -17,7 +17,7 @@ let package = Package(
         .library(name: "Polish", targets: ["Polish"]),
         .library(name: "SpeechCore", targets: ["SpeechCore"])
     ],
-    // Compiles the release dry run's update seam into DictationSession without touching other modules.
+    // Compiles the release dry run's update seam into DictationSession.
     traits: [.trait(name: "UpdateDryRun")],
     dependencies: [
         // Exact on purpose: patch releases change decoder behavior, so a move needs paired evidence.

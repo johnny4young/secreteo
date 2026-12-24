@@ -14,34 +14,28 @@ Hosted CI is green on the final head, no mechanical review threads are open, and
 
 | Change | Jobs |
 |---|---|
-| Any | `hygiene`, `legacy-tooling` and `lint`, on Linux |
-| Anything but docs and the site | `unit`, `update-seam` and `ui-smoke`, on macOS |
-| Delivery or triggers | `signed-handoff` |
-| Packaging | `release-dryrun` |
-| Every night (`nightly.yml`) | The handoff lane, the release dry run and the Full UI plan in two parallel halves |
+| Any | `hygiene`, `legacy-tooling`, `lint`, `changes` and `gate`, on Linux |
+| Same-repository PR | Linux gates only; Swift tests and macOS checks run locally (`make check-pr-fast` / `make check-pr`) or via manual `gh workflow run ci.yml --ref <branch>` |
+| External fork PR or manual `ci.yml` dispatch (Swift sources, tests, fixtures, app resources, notices or Swift CI scripts) | `unit` on macOS (`scripts/run-swift-tests.sh`: single `--build-tests` pass, pooled `xcrun xctest`, Swift Testing) |
+| `DictationSession`, `DictationOwnership`, `Package.swift`, `Package.resolved`, `SparkleUpdater.swift`, release or Swift CI scripts (when `unit` runs) | `UpdateDryRun` trait compile at the end of `unit` |
+| Manual dispatch (`nightly.yml`) | `ui-full` (in two parallel halves), `release-dryrun` and `signed-handoff` |
 
-For PR evidence from tests outside the smoke plan, dispatch only the UI lanes, because the macOS runners are shared across repositories: `gh workflow run nightly.yml --ref <branch> -f ui_only=true`.
+For PR evidence from UI tests, dispatch only the UI lanes, because the macOS runners are shared across repositories: `gh workflow run nightly.yml --ref <branch> -f ui_only=true`.
 
 ### Build caches
 
-- On a hosted runner, `unit` restores the `.build` that `build-cache.yml` saves on `main` after each push that touches code, and daily, so it fetches no packages and rebuilds only what the pull request changed. A self-hosted runner (Tart) skips the restore and builds cold: the cache embeds the workspace path, and the download stalls there. `build-cache.yml` therefore runs hosted only.
-- `build-cache.yml` restores its last cache first and builds default products and test bundles with one `swift build --build-tests` invocation.
-- Pull requests only restore; their caches would evict main's.
-- A stalled download counts as a miss, and a changed `Package.swift` builds cold, because products of a removed target would still satisfy its imports.
-- The update seam builds as the last step of `unit`, from the same `.build`, so a change that rebuilds `DictationSession` compiles it once.
-- The release dry run restores the Release derived data that `build-cache.yml` saves on `main`, under a key that never crosses a change to `Package.swift` or `project.yml`. A pull request reuses the built packages and compiles only this repository's code, and the app bundle is assembled fresh so deleted resources never survive. `release.yml` always builds cold.
-- `Tests/Tooling/test_build_cache.mjs` checks that the saving and restoring jobs agree on key, toolchain and compiler arguments, and rejects missing test products or weaker diagnostics.
+- On a hosted runner, `unit` restores the `.build` that `build-cache.yml` saves on `main` when `Package.swift` or `Package.resolved` changes, on a 5-day off-peak schedule (`08:00 UTC`), or on manual dispatch. `scripts/ci_swift_cache_key.mjs` pins the key to the macOS build, Xcode/Swift/SDK identity, workspace path, compiler flags, `Package.swift` and `Package.resolved`.
+- `build-cache.yml` builds products and test bundles with one `swift build --build-tests --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors` pass and records nanosecond source fingerprints with `scripts/ci_swift_source_stamps.py snapshot`.
+- After restoring, `unit` runs `scripts/ci_swift_source_stamps.py restore` and `swift package --only-use-versions-from-resolved-file resolve` so unchanged files keep their cached timestamps while modified files recompile; any failure discards `.build` and builds cold.
+- Pull requests only restore; their caches would evict `main`'s. Self-hosted runners skip the hosted cache restore.
+- `restore-keys` falls back from `graph_prefix` to `manifest_prefix` only: a changed `Package.swift` always builds cold so products of a removed target cannot satisfy imports.
+- `UpdateDryRun` compiles as the final step of `unit` only when `update_seam` is true (it rewrites trait-scoped build artifacts across `DictationSession` and its local dependencies).
+- `release.yml` always builds cold.
+- `Tests/Tooling/test_build_cache.mjs` checks that `unit` and `build-cache.yml` agree on key, source stamps, toolchain and compiler flags, and rejects missing test products, weaker diagnostics or cross-manifest restores.
 
 ### A push to `main`
 
-A push to `main` skips the macOS jobs only when `scripts/ci_reuse_gate.mjs` proves all of this:
-
-- Exactly one merged pull request has the same valid tree.
-- That pull request has a successful `gate` in the latest attempt of its newest CI run, which is itself complete and successful.
-- The job run, attempt and head match, and they still match when the helper rechecks after reading jobs, so a new run or rerun invalidates reuse.
-- The bounded API pages are complete, and the proof took under 45 seconds of API calls.
-
-Missing, malformed, truncated, failed or changing evidence runs every job.
+Pushes to `main` already passed PR CI before merge, so `changes` skips macOS jobs on `push` events while Linux `hygiene`, `legacy-tooling` and `lint` still run. (`scripts/ci_reuse_gate.mjs` remains tested in `Tests/Tooling/test_ci_reuse.mjs`.)
 
 ### UI lanes
 
@@ -90,8 +84,9 @@ Run in series.
 | Gate | Command | When |
 |---|---|---|
 | Strict build | `swift build -Xswiftc -warnings-as-errors` | Any Swift change |
-| Strict tests | `swift test --parallel -Xswiftc -warnings-as-errors` | Any Swift change |
-| Update seam | `swift build --target DictationSession --traits UpdateDryRun -Xswiftc -warnings-as-errors` | Any Swift change |
+| Strict tests | `make test` (`scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors`) | Any Swift change |
+| Fast PR loop | `make check-pr-fast` | Daily iteration (lint + pooled tests, keeps `.build` clean) |
+| Update seam | `swift build --target DictationSession --traits UpdateDryRun --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors` | `DictationSession`, `DictationOwnership`, manifest or updater change |
 | Lint | `swiftlint lint --strict --no-cache` | Any Swift change |
 | Hygiene | `scripts/check-repository-hygiene.sh` | Always |
 | Legacy tooling | `python3 -I -m unittest discover -s Tests/Tooling -p 'test_*.py'` | Swift, script or tooling changes |

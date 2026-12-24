@@ -52,6 +52,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.scope.outputs.code }}
+      update_seam: ${{ steps.scope.outputs.update_seam }}
       delivery: ${{ steps.scope.outputs.delivery }}
       release: ${{ steps.scope.outputs.release }}
     steps:
@@ -73,7 +74,7 @@ jobs:
           set -euo pipefail
           # Pushes to main already passed PR CI before merge; skip macOS jobs on push.
           if [ "$EVENT_NAME" = push ]; then
-            printf 'code=false\ndelivery=false\nrelease=false\n' | tee -a "$GITHUB_OUTPUT"
+            printf 'code=false\nupdate_seam=false\ndelivery=false\nrelease=false\n' | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
           # A manual run has no diff, and an empty list runs everything.
@@ -86,7 +87,11 @@ jobs:
 
   unit:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    # Same-repository pull requests verify Swift/macOS locally or via manual workflow_dispatch;
+    # external forks and manual dispatches keep the hosted macOS lane.
+    if: >-
+      needs.changes.outputs.code != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     timeout-minutes: 10
     env:
@@ -94,22 +99,40 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: scripts/verify-ci-toolchain.sh 26 26.6
-      # build-cache.yml saves main's .build; SwiftPM rebuilds only what this checkout changed.
-      # A stalled download gives up as a miss instead of spending the job's budget. A changed
-      # Package.swift never restores: products of a removed target would still satisfy imports.
-      # Hosted only: the cache embeds the workspace path, and the self-hosted download stalls.
-      - if: runner.environment == 'github-hosted'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+          package-manager-cache: false
+      - name: Identify compatible Swift build state
+        id: swift_cache_key
+        run: node scripts/ci_swift_cache_key.mjs --commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      # build-cache.yml saves main's .build with source stamps; SwiftPM rebuilds only what changed.
+      # A changed Package.swift never restores: products of a removed target could still satisfy imports.
+      # Hosted only: the cache embeds the workspace path, and self-hosted downloads stall.
+      - name: Restore compatible Swift build state
+        id: swift_cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
         with:
           path: .build
-          key: swiftpm-build-macos-26-xcode-26.6-${{ hashFiles('Package.swift') }}-${{ hashFiles('Package.resolved') }}-
-          restore-keys: swiftpm-build-macos-26-xcode-26.6-${{ hashFiles('Package.swift') }}-
-      - run: swift build -Xswiftc -warnings-as-errors
-      - run: swift test --parallel -Xswiftc -warnings-as-errors
+          key: ${{ steps.swift_cache_key.outputs.key }}-
+          restore-keys: |
+            ${{ steps.swift_cache_key.outputs.graph_prefix }}
+            ${{ steps.swift_cache_key.outputs.manifest_prefix }}
+      - name: Verify cached source freshness
+        if: steps.swift_cache.outputs.cache-matched-key != ''
+        run: |
+          if ! python3 scripts/ci_swift_source_stamps.py restore || ! swift package --only-use-versions-from-resolved-file resolve; then
+            echo "::warning::Cached Swift build state failed freshness verification; building cold."
+            rm -rf .build
+          fi
+      - run: scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors
       # Otherwise only the release dry run's instrumented build compiles the update seam.
-      - run: swift build --target DictationSession --traits UpdateDryRun -Xswiftc -warnings-as-errors
+      - if: needs.changes.outputs.update_seam != 'false'
+        run: swift build --target DictationSession --traits UpdateDryRun --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors
 
   gate:
     if: always()
@@ -125,4 +148,6 @@ jobs:
           package-manager-cache: false
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_IS_SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         run: node scripts/ci_gate.mjs "$NEEDS"

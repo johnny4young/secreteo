@@ -22,13 +22,14 @@ Update the document whose truth changed in the same commit. Tracked docs are wri
 ## Commands
 
 ```sh
+make check-pr-fast   # fast local loop (strict lint + pooled unit tests, keeps .build clean)
 make check-pr        # full local pre-PR gate (hygiene, strict lint, unit tests, update-seam build)
 swift build -Xswiftc -warnings-as-errors
-swift test --parallel -Xswiftc -warnings-as-errors
+make test            # single build-tests pass + pooled XCTest + Swift Testing
 swiftlint lint --strict --no-cache
 scripts/check-repository-hygiene.sh
 make project         # generate Secreteo.xcodeproj from project.yml; never edit it by hand
-make test-ui-smoke   # local UI smoke pass (PR CI runs only unit tests on macOS; push: main skips macOS)
+make test-ui-smoke   # local UI smoke pass (same-repo PR CI runs Linux gates only; dispatch ci.yml for hosted macOS unit)
 make test-ui-full    # local full UI plan (or dispatch nightly.yml manually)
 make release-dryrun  # local packaging dry run with a throwaway key (or dispatch nightly.yml manually)
 make install         # installs the Dev identity to /Applications/Secreteo Dev.app

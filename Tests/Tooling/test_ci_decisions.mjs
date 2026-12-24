@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { classify, glob, main as classifyInput } from '../../scripts/ci_changes.
 import { failures } from '../../scripts/ci_gate.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const all = { code: true, delivery: true, release: true };
+const all = { code: true, update_seam: true, delivery: true, release: true };
 const always = ['hygiene', 'legacy-tooling', 'lint', 'changes'];
 const scoped = { unit: 'code' };
 function needs(scope = {}, results = {}) {
@@ -23,11 +23,78 @@ const run = (script, args = [], input = '') => spawnSync(process.execPath, [`scr
   cwd: root, input, encoding: 'utf8',
 });
 
-test('docs only is not code', () => {
-  assert.equal(classify(['docs/A.md', 'README.md', 'site/index.html']).code, false);
+test('docs, tooling, UI tests, and packaging metadata skip unit', () => {
+  for (const path of [
+    'docs/A.md', 'README.md', 'CHANGELOG.md', 'site/index.html', 'project.yml', 'Makefile',
+    'Tests/Tooling/test_ci_decisions.mjs', 'Tests/SecreteoUITests/SettingsUITests.swift',
+    'Tests/Plans/Smoke.txt', 'scripts/ci_time_report.mjs', '.github/centinela.json',
+    '.github/workflows/pages.yml', '.github/workflows/nightly.yml',
+  ]) {
+    assert.equal(classify([path]).code, false, path);
+  }
 });
-test('any source file is code', () => {
-  assert.equal(classify(['docs/A.md', 'Sources/AppUI/A.swift']).code, true);
+test('any source file, fixture, notice, app resource, or Swift CI script is code', () => {
+  for (const path of [
+    'Sources/AppUI/A.swift', 'THIRD-PARTY-NOTICES.md', 'Apps/Secreteo/Info.plist',
+    'Apps/Secreteo/Resources/Fonts/JetBrainsMono-Regular.ttf',
+    'Fixtures/DictationValidation/public-synthetic-v1.json',
+    'Fixtures/DictationSearch/public-synthetic-v1.json',
+    'Package.swift', 'Package.resolved', '.nvmrc',
+    'scripts/run-swift-tests.sh', 'scripts/run_xctest_pool.mjs',
+    'scripts/ci_swift_cache_key.mjs', 'scripts/ci_swift_source_stamps.py',
+    '.github/workflows/build-cache.yml',
+  ]) {
+    assert.equal(classify(['docs/A.md', path]).code, true, path);
+  }
+});
+test('update_seam tracks DictationSession, DictationOwnership, manifest, updater, and CI machinery', () => {
+  for (const path of [
+    'Sources/DictationSession/DictationController.swift',
+    'Sources/DictationOwnership/Admission.swift',
+    'Package.swift', 'Package.resolved',
+    'Apps/Secreteo/SparkleUpdater.swift',
+    'scripts/package-release.sh',
+    '.github/workflows/ci.yml',
+  ]) {
+    assert.equal(classify([path]).update_seam, true, path);
+  }
+  for (const path of [
+    'Sources/AppUI/A.swift', 'Sources/LiveSpeech/A.swift', 'Sources/DictationStore/A.swift',
+    'Sources/Polish/A.swift', 'Tests/DictationSessionTests/Session/DictationControllerTests.swift',
+    'docs/QUALITY.md',
+  ]) {
+    assert.equal(classify([path]).update_seam, false, path);
+  }
+});
+test('every non-Swift repository path read by Swift unit tests classifies as code', () => {
+  const discovered = new Set();
+  const repoPathPattern = /["']((?:Apps|Fixtures|Sources)\/[^"'\n]+|THIRD-PARTY-NOTICES\.md|Package\.(?:swift|resolved))["']/g;
+  const walk = dir => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'Tooling' || entry.name === 'SecreteoUITests' || entry.name === 'Plans') continue;
+        walk(full);
+      } else if (entry.isFile() && entry.name.endsWith('.swift')) {
+        const text = readFileSync(full, 'utf8');
+        for (const match of text.matchAll(repoPathPattern)) {
+          discovered.add(match[1]);
+        }
+      }
+    }
+  };
+  walk(join(root, 'Tests'));
+  for (const expected of [
+    'Apps/Secreteo/Info.plist',
+    'THIRD-PARTY-NOTICES.md',
+    'Fixtures/DictationValidation/public-synthetic-v1.json',
+    'Fixtures/DictationSearch/public-synthetic-v1.json',
+  ]) {
+    assert.ok(discovered.has(expected), `Scanner missed known reader: ${expected}`);
+  }
+  for (const path of discovered) {
+    assert.equal(classify([path]).code, true, `Unit test reader must trigger unit: ${path}`);
+  }
 });
 test('workflow change is code', () => {
   assert.equal(classify(['.github/workflows/ci.yml']).code, true);
@@ -92,6 +159,18 @@ test('the author is not an input', () => {
   const payload = needs({}, { unit: 'skipped' });
   payload.actor = { result: 'dependabot[bot]' };
   assert.notDeepEqual(failures(payload), []);
+});
+test('same-repository PRs require unit skipped while fork PRs and dispatches still require unit', () => {
+  assert.deepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.deepEqual(failures(needs({ code: 'false' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'failure' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'success' }), { eventName: 'pull_request', sameRepo: 'true' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'false' }), []);
+  assert.deepEqual(failures(needs({ code: 'true' }, { unit: 'success' }), { eventName: 'pull_request', sameRepo: 'false' }), []);
+  assert.deepEqual(failures(needs({ code: 'false' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: 'false' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'pull_request', sameRepo: '' }), []);
+  assert.notDeepEqual(failures(needs({ code: 'true' }, { unit: 'skipped' }), { eventName: 'workflow_dispatch', sameRepo: 'true' }), []);
+  assert.deepEqual(failures(needs({ code: 'true' }, { unit: 'success' }), { eventName: 'workflow_dispatch', sameRepo: 'false' }), []);
 });
 
 test('all combinations of scoped success, skip, failure and cancellation follow their own flags', () => {
@@ -188,35 +267,35 @@ test('a literal trailing newline does not turn an argv path into documentation',
 
 test('stdin supports CR-only lines without hiding a source path behind a markdown path', () => {
   assert.equal(classifyInput([], 'Sources/AppUI/A.swift\rdocs/A.md\r'),
-    'code=true\ndelivery=false\nrelease=false\n');
+    'code=true\nupdate_seam=false\ndelivery=false\nrelease=false\n');
 });
 
 test('stdin preserves a BOM rather than silently recognizing LICENSE', () => {
-  assert.equal(classifyInput([], '\ufeffLICENSE\n'), 'code=true\ndelivery=false\nrelease=false\n');
+  assert.equal(classifyInput([], '\ufeffLICENSE\n'), 'code=true\nupdate_seam=false\ndelivery=false\nrelease=false\n');
 });
 
 test('stdin preserves the original whitespace set and argv remains literal', () => {
   for (const space of ['\t', '\v', '\f', '\u001c', '\u0085', '\u00a0', '\u1680', '\u2028', '\u202f', '\u3000']) {
-    assert.equal(classifyInput([], `${space}LICENSE${space}\n`), 'code=false\ndelivery=false\nrelease=false\n');
+    assert.equal(classifyInput([], `${space}LICENSE${space}\n`), 'code=false\nupdate_seam=false\ndelivery=false\nrelease=false\n');
   }
-  assert.equal(classifyInput([' LICENSE '], 'docs/A.md'), 'code=true\ndelivery=false\nrelease=false\n');
-  assert.equal(classifyInput([], 'LICENSE\u2028Sources/A.swift\n'), 'code=true\ndelivery=false\nrelease=false\n');
+  assert.equal(classifyInput([' LICENSE '], 'docs/A.md'), 'code=true\nupdate_seam=false\ndelivery=false\nrelease=false\n');
+  assert.equal(classifyInput([], 'LICENSE\u2028Sources/A.swift\n'), 'code=true\nupdate_seam=false\ndelivery=false\nrelease=false\n');
 });
 
 test('classifier CLI emits exact outputs for empty, argument and stdin paths', () => {
   for (const input of ['', '\n \t\r\n', ' \u001c\n']) {
     const result = run('ci_changes', [], input);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, 'code=true\ndelivery=true\nrelease=true\n');
+    assert.equal(result.stdout, 'code=true\nupdate_seam=true\ndelivery=true\nrelease=true\n');
   }
   for (const input of ['docs/A.md\nLICENSE\n', 'docs/A.md\r\nLICENSE\r\n', 'docs/A.md\rLICENSE\r']) {
     const result = run('ci_changes', [], input);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, 'code=false\ndelivery=false\nrelease=false\n');
+    assert.equal(result.stdout, 'code=false\nupdate_seam=false\ndelivery=false\nrelease=false\n');
   }
   const argument = run('ci_changes', ['Sources/AppUI/A.swift'], 'docs/A.md');
   assert.equal(argument.status, 0, argument.stderr);
-  assert.equal(argument.stdout, 'code=true\ndelivery=false\nrelease=false\n');
+  assert.equal(argument.stdout, 'code=true\nupdate_seam=false\ndelivery=false\nrelease=false\n');
 });
 
 test('classifier CLI rejects malformed UTF-8 without publishing partial scope', () => {
@@ -257,7 +336,7 @@ test('stdin imports have no CLI side effects and symlinks still invoke both CLIs
       const args = script === 'ci_changes' ? ['LICENSE'] : [JSON.stringify(needs())];
       const result = spawnSync(process.execPath, [link, ...args], { cwd: dir, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stdout, script === 'ci_changes' ? 'code=false\ndelivery=false\nrelease=false\n' : '');
+      assert.equal(result.stdout, script === 'ci_changes' ? 'code=false\nupdate_seam=false\ndelivery=false\nrelease=false\n' : '');
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -283,8 +362,11 @@ function validateWiring(source, repositoryGate) {
     assert.match(block, /package-manager-cache: false/);
   }
   assert.match(job(source, 'gate'), /NEEDS: \$\{\{ toJSON\(needs\) \}\}/);
+  assert.match(job(source, 'gate'), /EVENT_NAME: \$\{\{ github\.event_name \}\}/);
+  assert.match(job(source, 'gate'), /PR_IS_SAME_REPO: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository \}\}/);
   assert.match(job(source, 'gate'), /run: node scripts\/ci_gate\.mjs "\$NEEDS"/);
   assert.match(job(source, 'gate'), /if: always\(\)/);
+  assert.match(job(source, 'unit'), /github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name != github\.repository/);
   assert.match(job(source, 'changes'), /set -euo pipefail/);
   assert.ok(repositoryGate.includes('Tests/Tooling/test_ci_decisions.mjs'));
   assert.doesNotMatch(source, /python3 scripts\/ci_(?:changes|gate|reuse_gate)\.py/);

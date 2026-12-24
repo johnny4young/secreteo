@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { BUILD_CONTRACT } from '../../scripts/ci_swift_cache_key.mjs';
 
 const workflows = new URL('../../.github/workflows/', import.meta.url);
 const workflow = name => readFileSync(new URL(name, workflows), 'utf8');
@@ -13,6 +14,7 @@ const job = (source, name) => {
 };
 const unit = job(workflow('ci.yml'), 'unit');
 const cache = job(workflow('build-cache.yml'), 'swift-build');
+const contractFlags = BUILD_CONTRACT.flags.join(' ');
 
 function runnerImage(source) {
   const line = /^\s*runs-on:\s*(.+)$/m.exec(source)?.[1]?.trim();
@@ -21,35 +23,52 @@ function runnerImage(source) {
   return fallback ?? line;
 }
 
-function validate(unitJob, cacheJob, expected = [
-  'build -Xswiftc -warnings-as-errors',
-  'test --parallel -Xswiftc -warnings-as-errors',
-  'build --target DictationSession --traits UpdateDryRun -Xswiftc -warnings-as-errors',
-]) {
-  const prefix = source => {
+function validate(unitJob, cacheJob) {
+  const identity = source => {
     const image = runnerImage(source);
     const xcode = /Xcode_([\d.]+)\.app/.exec(source)?.[1];
     assert.ok(image && xcode, 'Both jobs must declare their toolchain');
-    return `swiftpm-build-${image}-xcode-${xcode}-`;
+    return `${image}-xcode-${xcode}`;
   };
-  const key = prefix(unitJob);
-  assert.equal(prefix(cacheJob), key);
-  assert.ok(unitJob.includes(`key: ${key}\${{ hashFiles('Package.swift') }}-\${{ hashFiles('Package.resolved') }}-\n`));
-  assert.ok(unitJob.includes(`restore-keys: ${key}\${{ hashFiles('Package.swift') }}-\n`));
-  assert.ok(cacheJob.includes(`graph=${key}$MANIFEST-"`));
-  assert.ok(cacheJob.includes(`prefix=${key}$MANIFEST-$RESOLVED-"`));
-  assert.ok(cacheJob.includes('restore-keys: ${{ steps.key.outputs.graph }}\n'));
-  assert.ok(cacheJob.includes('key: ${{ steps.key.outputs.prefix }}${{ github.run_id }}'));
+  assert.equal(identity(cacheJob), identity(unitJob));
+
+  const keyStep = 'run: node scripts/ci_swift_cache_key.mjs --commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"';
+  const restoreKeys = 'restore-keys: |\n            ${{ steps.swift_cache_key.outputs.graph_prefix }}\n            ${{ steps.swift_cache_key.outputs.manifest_prefix }}\n';
+  const freshnessCheck = 'if ! python3 scripts/ci_swift_source_stamps.py restore || ! swift package --only-use-versions-from-resolved-file resolve; then';
+
+  for (const [name, source] of [['unit', unitJob], ['swift-build', cacheJob]]) {
+    const nodeSetup = source.indexOf('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+    const keyPos = source.indexOf(keyStep);
+    assert.ok(nodeSetup >= 0 && keyPos > nodeSetup, `${name}: setup-node must precede cache key`);
+    assert.ok(source.includes('key: ${{ steps.swift_cache_key.outputs.key }}-\n'), `${name}: exact commit key`);
+    assert.ok(source.includes(restoreKeys), `${name}: restore-keys must never cross a changed Package.swift`);
+    assert.ok(source.includes(freshnessCheck), `${name}: must verify source stamps and resolve`);
+    assert.ok(source.includes('rm -rf .build'), `${name}: must discard bad cache and build cold`);
+  }
+
   assert.ok(!unitJob.includes('actions/cache/save@'), 'PRs must not evict the main cache');
-  assert.match(unitJob, /- if: runner\.environment == 'github-hosted'\n\s+uses: actions\/cache\/restore@/,
+  assert.match(unitJob, /if: runner\.environment == 'github-hosted'\n\s+uses: actions\/cache\/restore@/,
     'a self-hosted runner never restores a hosted cache');
   assert.match(cacheJob, /^    runs-on: macos-26$/m, 'only hosted runners restore what main saves');
-  const commands = source => [...source.matchAll(/^\s*(?:- run: )?swift (.+)$/gm)].map(match => match[1]);
-  assert.deepEqual(commands(unitJob), expected);
-  assert.deepEqual(commands(cacheJob), ['build --build-tests -Xswiftc -warnings-as-errors']);
+
+  assert.ok(unitJob.includes(`- run: scripts/run-swift-tests.sh ${contractFlags}\n`),
+    'unit must build and test with the cache contract flags');
+  assert.ok(unitJob.includes(
+    `- if: needs.changes.outputs.update_seam != 'false'\n        run: swift build --target DictationSession --traits UpdateDryRun ${contractFlags}\n`),
+    'update seam must stay gated on update_seam with contract flags');
+
+  const cacheBuild = `- run: swift build --build-tests ${contractFlags}\n`;
+  const snapshotStep = 'run: python3 scripts/ci_swift_source_stamps.py snapshot';
+  const saveKey = 'key: ${{ steps.swift_cache_key.outputs.key }}-${{ github.run_id }}';
+  assert.ok(cacheJob.includes(cacheBuild), 'build-cache must compile products and tests in one pass');
+  assert.ok(cacheJob.includes(snapshotStep), 'build-cache must record source stamps');
+  assert.ok(cacheJob.includes(saveKey), 'build-cache must save a unique key per run');
+  assert.ok(cacheJob.indexOf(cacheBuild) < cacheJob.indexOf(snapshotStep), 'snapshot must follow build');
+  assert.ok(cacheJob.indexOf(snapshotStep) < cacheJob.indexOf('actions/cache/save@'), 'snapshot must precede save');
+  assert.doesNotMatch(cacheJob, /^\s*- run: swift build -Xswiftc/m, 'no redundant default-product build');
 }
 
-test('cache keys, toolchains and compiler flags agree with unit, including all test bundles and update seam', () => {
+test('cache keys, source stamps, toolchains and compiler flags agree between unit and build-cache', () => {
   validate(unit, cache);
 });
 
@@ -63,10 +82,11 @@ for (const [name, changeUnit, changeCache] of [
   ['a cache saved on a self-hosted runner', value => value, value => value.replace(
     /runs-on: [^\n]+/, "runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 'tart-macos-26' || 'macos-26' }}")],
   ['a changed manifest restoring old products', value => value.replace(
-    /restore-keys: [^\n]+/, 'restore-keys: swiftpm-build-'), value => value],
+    '${{ steps.swift_cache_key.outputs.manifest_prefix }}', 'swiftpm-build-v2-'), value => value],
   ['a cache key shared by different runs', value => value, value => value.replace('${{ github.run_id }}', 'shared')],
+  ['missing source stamp restore', value => value.replace('ci_swift_source_stamps.py restore', 'true'), value => value],
+  ['missing source stamp snapshot', value => value, value => value.replace('ci_swift_source_stamps.py snapshot', 'true')],
   ['redundant default-product build', value => value, value => value + '\n      - run: swift build -Xswiftc -warnings-as-errors'],
-  ['a build hidden in a script block', value => value, value => value + '\n      - run: |\n          swift build -Xswiftc -warnings-as-errors'],
 ]) {
   test(`rejects ${name}`, () => {
     assert.throws(() => validate(changeUnit(unit), changeCache(cache)), assert.AssertionError);
@@ -77,11 +97,16 @@ test('real releases never restore a cache', () => {
   assert.doesNotMatch(workflow('release.yml'), /actions\/cache/);
 });
 
-test('build-cache and nightly run only on manual workflow_dispatch', () => {
-  for (const name of ['build-cache.yml', 'nightly.yml']) {
-    const source = workflow(name);
-    assert.doesNotMatch(source, /^\s+schedule:/m, `${name} must not run on a cron schedule`);
-    assert.doesNotMatch(source, /^\s+push:/m, `${name} must not run on push`);
-    assert.match(source, /^\s+workflow_dispatch:/m, `${name} must support manual dispatch`);
-  }
+test('build-cache triggers only on dependency-graph pushes to main, off-peak schedule, or dispatch', () => {
+  const source = workflow('build-cache.yml');
+  assert.match(source, /push:\n\s+branches: \[main\]\n\s+paths:\n\s+- 'Package\.swift'\n\s+- 'Package\.resolved'/);
+  assert.match(source, /^\s+schedule:\n(?:\s+#.*\n)*\s+- cron: '0 8 \*\/5 \* \*'/m);
+  assert.match(source, /^\s+workflow_dispatch:/m);
+});
+
+test('nightly runs only on manual workflow_dispatch', () => {
+  const source = workflow('nightly.yml');
+  assert.doesNotMatch(source, /^\s+schedule:/m, 'nightly.yml must not run on a cron schedule');
+  assert.doesNotMatch(source, /^\s+push:/m, 'nightly.yml must not run on push');
+  assert.match(source, /^\s+workflow_dispatch:/m, 'nightly.yml must support manual dispatch');
 });

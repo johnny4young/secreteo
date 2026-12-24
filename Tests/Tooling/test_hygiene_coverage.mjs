@@ -9,7 +9,7 @@ const workflows = Object.fromEntries(readdirSync(directory)
 const gate = readFileSync(new URL('../../scripts/check-repository-hygiene.sh', import.meta.url), 'utf8');
 const command = 'scripts/check-repository-hygiene.sh';
 const legacy = "python3 -I -m unittest discover -s Tests/Tooling -p 'test_*.py'";
-const nodeSuites = ['test_log_privacy', 'test_stop_tail_in_tests', 'test_scratch_defaults', 'test_swift_sources', 'test_ci_reuse', 'test_ui_inventory', 'test_release_timings'];
+const nodeSuites = ['test_log_privacy', 'test_stop_tail_in_tests', 'test_scratch_defaults', 'test_swift_sources', 'test_ci_reuse', 'test_ci_swift_cache_key', 'test_run_xctest_pool', 'test_ui_inventory', 'test_release_timings'];
 const pair = `      - run: ${command}\n      - name: Legacy tooling coverage\n        run: ${legacy}\n`;
 
 function job(source, name) {

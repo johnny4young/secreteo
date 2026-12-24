@@ -172,13 +172,13 @@ for(const [event,skips] of [['push',true],['pull_request',false],['workflow_disp
     const result=spawnSync('/bin/bash',['-e','-c',script],{cwd:root,env:{...env,PROOF_MODE:'valid',
       EVENT_NAME:event,BASE_SHA:'',HEAD_SHA:MERGED,GITHUB_REPOSITORY:REPO,GITHUB_OUTPUT:outputs},encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
-    assert.equal(readFileSync(outputs,'utf8'),['code','delivery','release'].map(name=>`${name}=${!skips}\n`).join(''));
+    assert.equal(readFileSync(outputs,'utf8'),['code','update_seam','delivery','release'].map(name=>`${name}=${!skips}\n`).join(''));
     assert.equal(existsSync(marker),false);
   });
 }
 
 test('workflow skips macOS jobs on push and keeps test_ci_reuse in canonical hygiene',()=>{
-  assert.match(changes,/if \[ "\$EVENT_NAME" = push \]; then\n\s+printf 'code=false\\ndelivery=false\\nrelease=false\\n'/);
+  assert.match(changes,/if \[ "\$EVENT_NAME" = push \]; then\n\s+printf 'code=false\\nupdate_seam=false\\ndelivery=false\\nrelease=false\\n'/);
   const hygiene=readFileSync(new URL('../../scripts/check-repository-hygiene.sh',import.meta.url),'utf8');
   assert.ok(hygiene.includes('Tests/Tooling/test_ci_reuse.mjs'));
 });

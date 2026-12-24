@@ -2,8 +2,33 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const DOCS_ONLY = ['docs/*', '*.md', 'LICENSE', 'site/*', '.github/ISSUE_TEMPLATE/*'];
-const CI = ['.github/workflows/ci.yml', 'scripts/ci_changes.mjs', 'scripts/ci_gate.mjs', 'scripts/ci_reuse_gate.mjs'];
+const CI = [
+  '.github/workflows/ci.yml', '.github/workflows/build-cache.yml',
+  'scripts/ci_changes.mjs', 'scripts/ci_gate.mjs', 'scripts/ci_reuse_gate.mjs',
+  'scripts/ci_swift_cache_key.mjs', 'scripts/ci_swift_source_stamps.py',
+  'scripts/run-swift-tests.sh', 'scripts/run_xctest_pool.mjs', 'scripts/xctest_class_seconds.json',
+  'scripts/verify-ci-toolchain.sh',
+];
+// Paths read by Swift unit tests or controlling Swift compilation must always run unit,
+// even when a broader pattern below (such as *.md or scripts/*) would otherwise skip them.
+const CODE_REQUIRED = ['THIRD-PARTY-NOTICES.md', 'Sources/*', 'Fixtures/*', 'Apps/*', ...CI];
+const NO_CODE = [
+  'docs/*', '*.md', 'LICENSE', 'site/*', '.github/ISSUE_TEMPLATE/*',
+  'project.yml', 'Makefile', '.gitignore', '.swiftlint.yml',
+  'Tests/Tooling/*', 'Tests/SecreteoUITests/*', 'Tests/Plans/*', 'spikes/*', 'packaging/*',
+  '.github/CODEOWNERS', '.github/FUNDING.yml', '.github/centinela.json', '.github/dependabot.yml',
+  '.github/pull_request_template.md',
+  '.github/workflows/centinela.yml', '.github/workflows/centinela-execute.yml',
+  '.github/workflows/nightly.yml', '.github/workflows/pages.yml',
+  '.github/workflows/release.yml', '.github/workflows/update-cask.yml',
+  'scripts/*',
+];
+const UPDATE_SEAM = [
+  'Sources/DictationSession/*', 'Sources/DictationOwnership/*',
+  'Package.swift', 'Package.resolved', 'Apps/Secreteo/SparkleUpdater.swift',
+  'scripts/package-release.sh', 'scripts/release-dryrun.sh', 'scripts/verify_release.py',
+  ...CI,
+];
 const DELIVERY = ['Sources/DictationSession/Delivery/*', 'Sources/DictationSession/Triggers/*',
   'Tests/DictationSessionTests/Delivery/*', 'Tests/DictationSessionTests/Triggers/*',
   'spikes/tcc-adhoc/*', 'scripts/run-signed-handoff.sh', ...CI];
@@ -18,16 +43,18 @@ const RELEASE = ['scripts/package-release.sh', 'scripts/sign-app.sh', 'scripts/r
 // fnmatch semantics: * and ? also match separators and newlines.
 export const glob = pattern => new RegExp(`^${pattern.replace(/[\\^$.|+()[\]{}]/g, '\\$&')
   .replaceAll('*', '[\\s\\S]*').replaceAll('?', '[\\s\\S]')}$`);
-const [docsOnly, delivery, release] = [DOCS_ONLY, DELIVERY, RELEASE].map(patterns => patterns.map(glob));
+const [codeRequired, noCode, updateSeam, delivery, release] = [CODE_REQUIRED, NO_CODE, UPDATE_SEAM, DELIVERY, RELEASE]
+  .map(patterns => patterns.map(glob));
 const matches = (path, patterns) => patterns.some(pattern => pattern.test(path));
 // Python's str.strip() set; BOM is not whitespace.
 const space = String.raw`[\t-\r\u001c-\u0020\u0085\p{Zs}\u2028\u2029]`;
 const whitespace = new RegExp(`^${space}+|${space}+$`, 'gu');
 
 export function classify(paths) {
-  if (!paths.length) return { code: true, delivery: true, release: true };
+  if (!paths.length) return { code: true, update_seam: true, delivery: true, release: true };
   return {
-    code: !paths.every(path => matches(path, docsOnly)),
+    code: paths.some(path => matches(path, codeRequired) || !matches(path, noCode)),
+    update_seam: paths.some(path => matches(path, updateSeam)),
     delivery: paths.some(path => matches(path, delivery)),
     release: paths.some(path => matches(path, release)),
   };
