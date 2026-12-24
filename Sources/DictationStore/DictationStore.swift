@@ -49,9 +49,6 @@ public final class DictationStore: Sendable {
             path: databaseURL.path,
             configuration: Self.configuration(readonly: false, persistWAL: true))
         try self.init(writer: pool, migrator: migrator)
-        // A quit leaves the log as it was, erased text included. Queued, not awaited: a reader can
-        // hold this for the busy timeout, and the app opens its store on the main thread.
-        pool.asyncWriteWithoutTransaction { _ = try? $0.checkpoint(.truncate) }
     }
 
     /// Opens an existing database without migrating it, for another process such as the MCP server.
@@ -97,7 +94,7 @@ public final class DictationStore: Sendable {
     /// Moves the write-ahead log into the database and truncates it, so erased text no longer
     /// sits in the log. Waits for readers up to the busy timeout and says whether it finished.
     @discardableResult
-    func checkpoint() async -> Bool {
+    public func checkpoint() async -> Bool {
         let result = try? await database.writeWithoutTransaction { try $0.checkpoint(.truncate) }
         return result?.walFrameCount == 0
     }

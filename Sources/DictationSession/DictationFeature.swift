@@ -100,7 +100,7 @@ public final class DictationFeature: AppServices {
 
     init(
         usesTemporaryStore: Bool, arguments: [String], defaults: UserDefaults,
-        environment: DictationFeatureEnvironment? = nil
+        environment: DictationFeatureEnvironment? = nil, dictationStoreURL: URL? = nil
     ) throws {
         if usesTemporaryStore { UITestDefaults.installIfNeeded(arguments: arguments, defaults: defaults) }
         self.defaults = defaults
@@ -113,7 +113,7 @@ public final class DictationFeature: AppServices {
             consumer: StoreConsumer(bundleID: identifier, displayName: "Secreteo"))
         self.modelStore = modelStore
         let dictationStore = Self.openDictationStore(
-            usesTemporaryStore: usesTemporaryStore, bundleIdentifier: identifier)
+            usesTemporaryStore: usesTemporaryStore, bundleIdentifier: identifier, databaseURL: dictationStoreURL)
         self.dictationStore = dictationStore
         // A disposable launch ranks with fixture concepts, so tests never need the system model.
         let embedding: (any DictationTextEmbedding)? = usesTemporaryStore

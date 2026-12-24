@@ -1,6 +1,5 @@
 import DictationKit
 import Foundation
-import GRDB
 import SpeechCore
 import Testing
 
@@ -47,76 +46,6 @@ struct DictationHistoryErasureTests {
 
         #expect(!(try bytes(near: url).contains(Data(token.utf8))))
         #expect(!(try bytes(near: url).contains(vectorBytes)))
-    }
-
-    @Test
-    func openingEmptiesTheLogLeftByAnUnclosedRun() async throws {
-        try await withLeftoverLog { url, token in
-            let store = try DictationStore(databaseURL: url)
-            // The writer is serial, so this returns after whatever the open queued.
-            try await store.database.writeWithoutTransaction { _ in }
-
-            #expect(!(try bytes(in: url, "-wal").contains(token)))
-            #expect(!(try bytes(in: url, "").contains(token)))
-            let records = try await store.dictationRecords(limit: 10)
-            #expect(records.map(\.text) == ["Esta nota se queda."])
-        }
-    }
-
-    @Test(arguments: [true, false])
-    func openingDoesNotWaitForAnAttachedReader(readerLeaves: Bool) async throws {
-        try await withLeftoverLog { url, token in
-            let reader = try readerHoldingSnapshot(of: url)
-            let store = try DictationStore(databaseURL: url)
-            // An open that waited would have given up on the log before the reader could leave.
-            if readerLeaves { try reader.inDatabase { try $0.commit() } }
-            try await store.database.writeWithoutTransaction { _ in }
-
-            #expect(try bytes(in: url, "-wal").contains(token) == !readerLeaves)
-            let records = try await store.dictationRecords(limit: 10)
-            #expect(records.map(\.text) == ["Esta nota se queda."])
-        }
-    }
-
-    /// The files of a run that ended without closing its store, after a reader blocked a delete's checkpoint.
-    private func withLeftoverLog(_ body: (URL, Data) async throws -> Void) async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("dictation-leftover-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appendingPathComponent("open").appendingPathComponent(DictationStore.fileName)
-        let left = root.appendingPathComponent("left").appendingPathComponent(DictationStore.fileName)
-        let store = try DictationStore(databaseURL: url)
-        _ = try await store.setDictationHistoryPolicy(isEnabled: true, keepsOriginal: true, retentionDays: 7, at: now)
-        let token = "zebracornio\(UUID().uuidString.prefix(8).lowercased())"
-        let secret = record("Recuerda \(token) mañana.", at: now)
-        _ = try await store.recordDictation(record("Esta nota se queda.", at: now), admittedGeneration: 0, at: now)
-        _ = try await store.recordDictation(secret, admittedGeneration: 0, at: now)
-
-        let reader = try readerHoldingSnapshot(of: url)
-        #expect(try await store.deleteDictationRecord(secret.id))
-        try FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
-        for suffix in ["", "-wal", "-shm"] {
-            try FileManager.default.copyItem(atPath: url.path + suffix, toPath: left.path + suffix)
-        }
-        try reader.inDatabase { try $0.commit() }
-        try #require(try bytes(in: left, "-wal").contains(Data(token.utf8)), "the log must still hold the word")
-
-        try await body(left, Data(token.utf8))
-    }
-
-    private func readerHoldingSnapshot(of url: URL) throws -> DatabaseQueue {
-        var configuration = DictationStore.configuration(readonly: true)
-        configuration.allowsUnsafeTransactions = true
-        let reader = try DatabaseQueue(path: url.path, configuration: configuration)
-        try reader.inDatabase {
-            try $0.beginTransaction()
-            _ = try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM dictationRecord")
-        }
-        return reader
-    }
-
-    private func bytes(in url: URL, _ suffix: String) throws -> Data {
-        try Data(contentsOf: URL(fileURLWithPath: url.path + suffix))
     }
 
     private func record(_ text: String, original: String? = nil, at createdAt: Date) -> DictationRecord {
