@@ -388,3 +388,14 @@ Adapted from `johnny4young/gancho@d747c028ffb5af4a9430bc43d63f581520a03458`.
 | `scripts/package-release.sh`, `scripts/sign-app.sh` | `scripts/package-macos-dmg.sh` | Adds the dry-run mode; signs before notarizing with no ignored failures |
 | `scripts/generate-appcast.sh` | `scripts/generate-appcast.sh` | Embeds notes; the requirement checks moved to `scripts/verify_appcast.py` |
 | `scripts/update-homebrew-tap.sh` | `scripts/update-homebrew-tap.sh` | Cask only; fails without a key; pins GitHub's host key |
+
+## CI tooling
+
+Adapted from `johnny4young/portavoz@5dfa7e24414d0328f25b80e10f4b39de134e1619` (MIT, same author).
+
+| Secreteo path | Portavoz path | Change |
+|---|---|---|
+| `scripts/run_xctest_pool.mjs` | `scripts/run_xctest_pool.mjs` | Optional nightly allowlist file; homonymous classes across modules run in separate batches |
+| `scripts/run-swift-tests.sh` | `scripts/run-swift-tests.sh` | Drops the web fixture and Python filter; uses `--disable-xctest` for Swift Testing |
+| `scripts/ci_swift_source_stamps.py` | `scripts/ci_swift_source_stamps.py` | Inventories `Sources`, `Tests`, `Package.swift` and `Package.resolved` |
+| `scripts/ci_swift_cache_key.mjs` | `scripts/ci_swift_cache_key.mjs` | Single `unit` lane; keeps `manifest_prefix` separate so a changed `Package.swift` never restores |

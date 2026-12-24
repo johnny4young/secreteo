@@ -1,6 +1,14 @@
 name: Build cache
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'Package.swift'
+      - 'Package.resolved'
+  schedule:
+    # Refresh before GitHub's 7-day cache TTL during the off-peak UTC window.
+    - cron: '0 8 */5 * *'
   workflow_dispatch:
 
 permissions:
@@ -21,24 +29,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: scripts/verify-ci-toolchain.sh 26 26.6
-      # Hashed before the build, which may rewrite Package.resolved.
-      - id: key
-        env:
-          MANIFEST: ${{ hashFiles('Package.swift') }}
-          RESOLVED: ${{ hashFiles('Package.resolved') }}
-        run: |
-          echo "graph=swiftpm-build-macos-26-xcode-26.6-$MANIFEST-" >> "$GITHUB_OUTPUT"
-          echo "prefix=swiftpm-build-macos-26-xcode-26.6-$MANIFEST-$RESOLVED-" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+          package-manager-cache: false
+      - name: Identify compatible Swift build state
+        id: swift_cache_key
+        run: node scripts/ci_swift_cache_key.mjs --commit "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Restore compatible Swift build state
+        id: swift_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
         with:
           path: .build
-          key: ${{ steps.key.outputs.prefix }}
-          restore-keys: ${{ steps.key.outputs.graph }}
+          key: ${{ steps.swift_cache_key.outputs.key }}-
+          restore-keys: |
+            ${{ steps.swift_cache_key.outputs.graph_prefix }}
+            ${{ steps.swift_cache_key.outputs.manifest_prefix }}
+      - name: Verify cached source freshness
+        if: steps.swift_cache.outputs.cache-matched-key != ''
+        run: |
+          if ! python3 scripts/ci_swift_source_stamps.py restore || ! swift package --only-use-versions-from-resolved-file resolve; then
+            echo "::warning::Cached Swift build state failed freshness verification; building cold."
+            rm -rf .build
+          fi
       # Includes default products and test bundles in one planning pass, with the unit job's flags.
-      - run: swift build --build-tests -Xswiftc -warnings-as-errors
+      - run: swift build --build-tests --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors
+      - name: Record successful source fingerprints
+        run: python3 scripts/ci_swift_source_stamps.py snapshot
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: ${{ steps.key.outputs.prefix }}${{ github.run_id }}
+          key: ${{ steps.swift_cache_key.outputs.key }}-${{ github.run_id }}

@@ -1,0 +1,12 @@
+{
+  "DictationBatchFinalizeTests": 3.4,
+  "DictationClipboardInsertionTests": 7.8,
+  "DictationControllerModelProbeTests": 7.7,
+  "DictationControllerTests": 7.7,
+  "DictationHistoryLaunchTests": 13.3,
+  "DictationPanelOutcomeSizeTests": 2.1,
+  "DictationPauseDetectorTests": 3.0,
+  "DictationReadinessTests": 1.0,
+  "DictationSearchQualityTests": 2.1,
+  "TextInsertionTargetTests": 1.5
+}

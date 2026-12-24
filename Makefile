@@ -2,7 +2,7 @@
 SIGN_IDENTITY ?= Developer ID Application: Johnny IV Young (JGWX5ZT2N2)
 DEV_APP := /Applications/Secreteo Dev.app
 
-.PHONY: project build test lint hygiene check-pr test-ui-smoke test-ui-full test-model-gated release-dryrun install
+.PHONY: project build test lint hygiene check-pr check-pr-fast test-ui-smoke test-ui-full test-model-gated release-dryrun install
 
 project:
 	scripts/fetch-sparkle.sh
@@ -12,7 +12,7 @@ build:
 	swift build -Xswiftc -warnings-as-errors
 
 test:
-	swift test --parallel -Xswiftc -warnings-as-errors
+	scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors
 
 lint:
 	swiftlint lint --strict --no-cache
@@ -20,9 +20,12 @@ lint:
 hygiene:
 	scripts/check-repository-hygiene.sh
 
+# Fast local loop: strict lint and pooled tests without mutating .build for UpdateDryRun.
+check-pr-fast: lint test
+
 # Full local pre-PR gate matching CI: hygiene, strict lint, unit tests, and update-seam compile.
 check-pr: hygiene lint test
-	swift build --target DictationSession --traits UpdateDryRun -Xswiftc -warnings-as-errors
+	swift build --target DictationSession --traits UpdateDryRun --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors
 
 test-ui-smoke:
 	scripts/run-ui-tests.sh smoke

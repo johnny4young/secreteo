@@ -22,9 +22,10 @@ Update the document whose truth changed in the same commit. Tracked docs are wri
 ## Commands
 
 ```sh
+make check-pr-fast   # fast local loop (strict lint + pooled unit tests, keeps .build clean)
 make check-pr        # full local pre-PR gate (hygiene, strict lint, unit tests, update-seam build)
 swift build -Xswiftc -warnings-as-errors
-swift test --parallel -Xswiftc -warnings-as-errors
+make test            # single build-tests pass + pooled XCTest + Swift Testing
 swiftlint lint --strict --no-cache
 scripts/check-repository-hygiene.sh
 make project         # generate Secreteo.xcodeproj from project.yml; never edit it by hand
