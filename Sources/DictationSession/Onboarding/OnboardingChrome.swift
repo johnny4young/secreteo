@@ -66,44 +66,6 @@ struct OnboardingTitle: View {
     }
 }
 
-/// Ink for the screen's one primary action, a card for the rest.
-struct OnboardingButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary }
-
-    var kind = Kind.secondary
-    var isCompact = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        Face(kind: kind, isCompact: isCompact, configuration: configuration)
-    }
-
-    private struct Face: View {
-        let kind: Kind
-        let isCompact: Bool
-        let configuration: Configuration
-        @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.colorSchemeContrast) private var contrast
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 10)
-            configuration.label
-                .font(.system(size: isCompact ? 13 : 14, weight: .semibold))
-                .foregroundStyle(kind == .primary ? SecreteoDesign.onAccent : SecreteoDesign.text)
-                .padding(.horizontal, isCompact ? 14 : 18)
-                .padding(.vertical, isCompact ? 6 : 8)
-                .background(kind == .primary ? SecreteoDesign.accent : SecreteoDesign.card, in: shape)
-                .overlay {
-                    if kind == .secondary {
-                        shape.strokeBorder(
-                            SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
-                    }
-                }
-                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
-                .contentShape(shape)
-        }
-    }
-}
-
 private struct OnboardingCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     @Environment(\.colorSchemeContrast) private var contrast

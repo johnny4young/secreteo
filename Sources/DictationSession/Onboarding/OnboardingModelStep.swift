@@ -13,13 +13,13 @@ struct OnboardingModelStep: View {
             status.padding(.top, 32)
             if case .failed(let failure) = preparation.phase {
                 Text(failure.message)
-                    .font(.system(size: 13))
+                    .font(.secreteo(.body))
                     .foregroundStyle(SecreteoDesign.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                     .accessibilityIdentifier("onboarding-model-error")
                 Button("Continue Without the Model", action: continueWithout)
-                    .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                    .buttonStyle(.secreteo())
                     .settingsFocusRing(radius: 10)
                     .padding(.top, 10)
                     .accessibilityIdentifier("onboarding-model-continue-without")
@@ -55,7 +55,7 @@ struct OnboardingModelStep: View {
                 Spacer(minLength: 8)
                 if let fraction {
                     Text(verbatim: "\(Int(fraction * 100))%")
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .font(.secreteo(.body, .medium, design: .monospaced))
                         .accessibilityIdentifier("onboarding-model-percent")
                 }
             }
@@ -91,9 +91,9 @@ struct OnboardingModelStep: View {
 
     private func card(_ name: Text, _ status: OnboardingModelPreparation.PartStatus, identifier: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            name.font(.system(size: 14.5, weight: .semibold)).foregroundStyle(SecreteoDesign.text)
+            name.font(.secreteo(.headline, .semibold)).foregroundStyle(SecreteoDesign.text)
             Text(status.label)
-                .font(.system(size: 12.5, weight: status.isReady ? .semibold : .regular))
+                .font(.secreteo(.body, status.isReady ? .semibold : .regular))
                 .foregroundStyle(status.isReady ? SecreteoDesign.verified : SecreteoDesign.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(identifier)
@@ -143,7 +143,7 @@ private struct OnboardingModelCapsule<Content: View>: View {
             SecreteoGlyph(face, ink: SecreteoPalette.capsuleText.color).frame(width: 28, height: 26)
             content
         }
-        .font(.system(size: 14.5, weight: .medium))
+        .font(.secreteo(.headline, .medium))
         .foregroundStyle(SecreteoPalette.capsuleText.color)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
