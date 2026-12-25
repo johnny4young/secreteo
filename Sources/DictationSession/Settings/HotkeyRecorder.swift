@@ -30,7 +30,7 @@ struct HotkeyRecorder: View {
                 // The gaps between the keys take the click too.
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.secreteoPress(radius: 6, outset: 4))
             .settingsFocusRing(radius: 6, inset: -4)
             .accessibilityLabel(Text("Dictation Shortcut"))
             .accessibilityValue(recording ? L10n.text("Press keys…") : setting.label)

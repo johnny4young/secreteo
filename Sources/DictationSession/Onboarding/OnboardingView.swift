@@ -83,7 +83,7 @@ public struct OnboardingView: View {
         let offersTurnOn = step == 0 && !dictation.isEnabled
         return HStack(spacing: 10) {
             Button("Skip") { finish() }
-                .buttonStyle(.plain)
+                .buttonStyle(.secreteoPress(radius: 6, outset: 4))
                 .font(.secreteo(.callout, .medium))
                 .underline()
                 .foregroundStyle(SecreteoDesign.secondaryText)
