@@ -25,7 +25,7 @@ struct DictationVocabularyEditor: View {
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.secreteoPress(radius: 6))
                     .settingsFocusRing(radius: 6)
                     .accessibilityLabel(L10n.format("Remove “%@”", term))
                     .accessibilityIdentifier("settings-dictation-vocabulary-remove")

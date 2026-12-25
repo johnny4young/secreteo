@@ -156,7 +156,7 @@ struct AccessibilityGrantGuideView: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.secreteoPress(radius: 6))
             .settingsFocusRing(radius: 6)
             .accessibilityLabel(L10n.text("Close"))
             .accessibilityIdentifier("accessibility-guide-close")

@@ -143,7 +143,8 @@ struct DictationIndicatorChoice: View {
                         .allowsHitTesting(false))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // Over the picture alone, which stays dark on paper.
+        .buttonStyle(.secreteoPress(.light, radius: 9, outset: -3))
         .settingsFocusRing(radius: 12)
         .accessibilityLabel(caption)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -205,10 +206,7 @@ struct DictationPolishPreview: View {
     private func column<Words: View>(_ title: Text, @ViewBuilder words: () -> Words) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             title
-                .font(.secreteo(.micro, .medium, design: .monospaced))
-                .tracking(1.2)
-                .textCase(.uppercase)
-                .foregroundStyle(SecreteoDesign.tertiaryText)
+                .secreteoEyebrow()
             words()
                 .fixedSize(horizontal: false, vertical: true)
         }

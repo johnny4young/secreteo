@@ -99,33 +99,26 @@ struct SecreteoFoundationsTests {
         ("primary on lacquer", SecreteoPalette.capsulePrimaryText.light, SecreteoPalette.capsulePrimaryBottom.light,
          SecreteoPalette.capsuleInk.light),
         ("quiet on lacquer", SecreteoPalette.capsuleSecondaryText.light, SecreteoPalette.lacquer.light, 0xFFFFFF),
-        ("capsule text on lacquer", SecreteoPalette.capsuleText.light, SecreteoPalette.lacquer.light, 0xFFFFFF)
-    ])
-    func textStaysReadableUnderThePointer(_ spec: (String, UInt32, UInt32, UInt32)) {
+        ("capsule text on lacquer", SecreteoPalette.capsuleText.light, SecreteoPalette.lacquer.light, 0xFFFFFF),
+        ("delete on paper", SecreteoPalette.notSent.light, SecreteoPalette.window.light,
+         SecreteoPalette.text.light),
+        ("delete on dark paper", SecreteoPalette.notSent.dark, SecreteoPalette.window.dark,
+         SecreteoPalette.text.dark),
+        ("tertiary on paper", SecreteoPalette.tertiaryText.light, SecreteoPalette.window.light,
+         SecreteoPalette.text.light),
+        ("tertiary on dark paper", SecreteoPalette.tertiaryText.dark, SecreteoPalette.window.dark,
+         SecreteoPalette.text.dark),
+        ("link on a card", SecreteoPalette.accent.light, SecreteoPalette.card.light, nil),
+        ("link on a dark card", SecreteoPalette.accent.dark, SecreteoPalette.card.dark, nil)
+    ] as [(String, UInt32, UInt32, UInt32?)])
+    func textStaysReadableUnderThePointer(_ spec: (String, UInt32, UInt32, UInt32?)) {
         let (name, ink, surface, wash) = spec
-        let washedInk = Self.blend(wash, over: ink, alpha: Feedback.hoverWash)
-        let washedSurface = Self.blend(wash, over: surface, alpha: Feedback.hoverWash)
-        #expect(Self.contrast(washedInk, washedSurface) >= 4.5, "\(name)")
-    }
-
-    private static func blend(_ foreground: UInt32, over background: UInt32, alpha: Double) -> UInt32 {
-        func mix(_ shift: UInt32) -> UInt32 {
-            let front = Double((foreground >> shift) & 0xFF), back = Double((background >> shift) & 0xFF)
-            return UInt32((front * alpha + back * (1 - alpha)).rounded()) << shift
-        }
-        return mix(16) | mix(8) | mix(0)
-    }
-
-    private static func contrast(_ first: UInt32, _ second: UInt32) -> Double {
-        let lighter = max(luminance(first), luminance(second)), darker = min(luminance(first), luminance(second))
-        return (lighter + 0.05) / (darker + 0.05)
-    }
-
-    private static func luminance(_ hex: UInt32) -> Double {
-        func channel(_ shift: UInt32) -> Double {
-            let value = Double((hex >> shift) & 0xFF) / 255
-            return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        let opacity = Feedback.opacity(isEnabled: true, isPressed: false, isHovered: true, dimsOnHover: wash == nil)
+        let tint = wash ?? surface
+        let shownInk = SecreteoDesignTests.blend(
+            SecreteoDesignTests.blend(tint, over: ink, alpha: wash == nil ? 0 : Feedback.hoverWash),
+            over: surface, alpha: opacity)
+        let shownSurface = SecreteoDesignTests.blend(tint, over: surface, alpha: Feedback.hoverWash)
+        #expect(SecreteoDesignTests.contrast(shownInk, shownSurface) >= 4.5, "\(name)")
     }
 }

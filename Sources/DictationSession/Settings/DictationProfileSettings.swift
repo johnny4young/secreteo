@@ -62,7 +62,7 @@ struct DictationProfileSettings: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.secreteoPress(radius: 6, outset: 4))
         .settingsFocusRing(radius: 6, inset: -4)
         .accessibilityValue(showsProfiles ? Text("Expanded") : Text("Collapsed"))
         .accessibilityHint(L10n.text("Shows or hides rules for specific apps and websites."))
@@ -264,7 +264,7 @@ struct DictationProfileSettings: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 5))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.secreteoPress(active ? .onAccent : .ink, radius: 5))
         .settingsFocusRing(radius: 5)
         .help(L10n.text("Code"))
         .accessibilityLabel(L10n.text("Code") + ": " + displayName)

@@ -64,7 +64,7 @@ struct DictationRecipeSettings: View {
                     .accessibilityLabel(L10n.format("Edit %@", recipeName))
                     .accessibilityIdentifier("settings-dictation-recipe-edit-" + recipe.id)
                 Button("Delete", role: .destructive) { model.deleteRecipe(id: recipe.id) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.secreteoPress(radius: 5, outset: 4))
                     .settingsFocusRing(radius: 5, inset: -4)
                     .font(.secreteo(.body, .semibold))
                     .foregroundStyle(SecreteoDesign.notSent)
