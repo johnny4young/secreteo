@@ -23,26 +23,33 @@ const NOTICE = {
   en: ['your email', "this page's language", 'your new-apps choice', 'a bot-check code', 'The first character you enter loads'],
   es: ['tu correo', 'el idioma de esta página', 'tu elección sobre nuevas apps', 'el código de un control antibots', 'El primer carácter que ingresas carga'],
 };
+const FIRST_CHARACTER = {
+  en: 'The first character you enter in the email field loads Turnstile',
+  es: 'El primer carácter que ingresas en el campo de correo carga Turnstile',
+};
 
 // Runs site.js with only the page objects it uses, and records what it loads and sends.
-function openForm() {
+function openForm({ lang, crossPromo }) {
   const loaded = [];
   const sent = [];
   const on = {};
   const node = () => ({ dataset: {}, addEventListener(type, run) { on[type] = run; } });
   const form = {
     ...node(), action: 'https://form.example/', dataset: { turnstileSiteKey: 'key' }, querySelector: node, closest: node, reset() {},
-    elements: { email: { ...node(), value: 'a@example.com' }, crossPromo: { checked: true } },
+    elements: { email: { ...node(), value: 'a@example.com' }, crossPromo: { checked: crossPromo } },
   };
   runInNewContext(read('site/site.js'), {
     document: {
-      referrer: 'https://referrer.example/', documentElement: { lang: 'en' }, createElement: node,
+      referrer: 'https://referrer.example/', documentElement: { lang }, createElement: node,
       querySelector: selector => (selector === '[data-subscribe-form]' ? form : null),
       head: { append(script) { loaded.push(script.src); script.onload(); } },
     },
     window: { turnstile: { render: (_, options) => options.callback('token'), reset() {} } },
     matchMedia: () => ({}),
-    fetch: async (_, { body }) => { sent.push(JSON.parse(body)); return { ok: true }; },
+    fetch: async (url, init) => {
+      sent.push(JSON.parse(JSON.stringify({ url, ...init, body: JSON.parse(init.body) })));
+      return { ok: true };
+    },
   });
   return { loaded, sent, on };
 }
@@ -154,13 +161,18 @@ test('every form that collects an email has a notice and a privacy link', () => 
 });
 
 test('the form loads Turnstile on the first input, and the privacy pages list all it sends and every host', async () => {
-  const { loaded, sent, on } = openForm();
-  assert.deepEqual(loaded, [], 'something loads before the visitor enters anything');
-  on.input();
-  assert.equal(loaded.length, 1);
-  await on.submit({ preventDefault() {} });
-  const body = { email: 'a@example.com', product: 'secreteo', lang: 'en', crossPromo: true, source: 'site', turnstileToken: 'token' };
-  assert.deepEqual(sent, [body], 'the form sends something else: update both notices and both privacy pages');
+  let body;
+  for (const choice of [{ lang: 'en', crossPromo: true }, { lang: 'es', crossPromo: false }]) {
+    const { loaded, sent, on } = openForm(choice);
+    assert.deepEqual(loaded, [], 'something loads before the visitor enters anything');
+    assert.deepEqual(Object.keys(on).sort(), ['input', 'submit'], 'the form reacts to something else: check what it loads');
+    on.input();
+    assert.equal(loaded.length, 1);
+    await on.submit({ preventDefault() {} });
+    body = { email: 'a@example.com', product: 'secreteo', ...choice, source: 'site', turnstileToken: 'token' };
+    const request = { url: 'https://form.example/', method: 'POST', headers: { 'Content-Type': 'application/json' }, body };
+    assert.deepEqual(sent, [request], 'the form sends something else: update both notices and both privacy pages');
+  }
 
   const hosts = new Set([...read('site/site.js').matchAll(/https:\/\/([\w.-]+)/g)].map(match => match[1]).concat(pages.flatMap(page => formHosts(read(page)))));
   for (const page of ['site/privacy/index.html', 'site/es/privacy/index.html']) {
@@ -169,6 +181,7 @@ test('the form loads Turnstile on the first input, and the privacy pages list al
     assert.deepEqual(Object.keys(listed).sort(), Object.keys(body).sort(), page);
     for (const field of ['product', 'source']) assert.equal(listed[field], body[field], `${page}: ${field}`);
     for (const host of hosts) assert.ok(html.includes(host), `${page} does not name ${host}`);
+    assert.ok(html.includes(FIRST_CHARACTER[langOf(html)]), `${page} does not say when Turnstile loads`);
   }
 });
 
