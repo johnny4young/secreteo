@@ -54,7 +54,7 @@ public struct DictationMenuDashboard: View {
                     .accessibilityIdentifier("menu-state-title")
                 if let detail = dictation.menuDetail {
                     Text(detail)
-                        .font(.system(size: 11))
+                        .font(.secreteo(.caption))
                         .foregroundStyle(SecreteoDesign.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("menu-state-detail")
@@ -92,7 +92,7 @@ public struct DictationMenuDashboard: View {
                     title: dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate"), showsGlyph: true,
                     holdKey: dictation.holdKeyLabel, shortcut: dictation.dictationShortcutLabel)
             }
-            .buttonStyle(DictationMenuPressStyle())
+            .buttonStyle(.secreteoPressCapsule(.light))
             .settingsFocusRing(radius: 23)
             .accessibilityLabel(dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate"))
             .accessibilityValue(triggers)
@@ -101,7 +101,7 @@ public struct DictationMenuDashboard: View {
                 Button(action: dictation.openKeyboardSettings) {
                     HStack(spacing: 8) {
                         Text("Set 🌐 Key to Do Nothing…")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.secreteo(.footnote, .medium))
                             .foregroundStyle(SecreteoDesign.text)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -117,27 +117,28 @@ public struct DictationMenuDashboard: View {
                     .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(SecreteoDesign.controlBorder) }
                     .contentShape(RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(DictationMenuPressStyle())
+                .buttonStyle(.secreteoPress(radius: 9))
                 .settingsFocusRing(radius: 9)
                 .accessibilityIdentifier("menu-bar-fn-key-settings")
             }
         case .standingBy:
             Button(action: dictation.takeOwnership) {
                 Text("Use Secreteo for Dictation")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.secreteo(.body, .semibold))
                     .foregroundStyle(SecreteoPalette.capsuleInk.color)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(SecreteoPalette.capsuleAccent.color, in: RoundedRectangle(cornerRadius: 9))
                     .contentShape(RoundedRectangle(cornerRadius: 9))
             }
-            .buttonStyle(DictationMenuPressStyle())
+            .buttonStyle(.secreteoPress(.dark, radius: 9))
             .settingsFocusRing(radius: 9)
             .accessibilityIdentifier("menu-bar-take-ownership")
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DictationMenuStyle.capsule, in: RoundedRectangle(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DictationMenuStyle.rim) }
+            // A border that took clicks would cover the button under it.
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DictationMenuStyle.rim).allowsHitTesting(false) }
         case .setUp, .notReady:
             // Another app or a damaged state has its own instruction in Settings, not a setup step.
             let step = dictation.unavailableMessage == nil ? dictation.setupStep : nil
@@ -149,7 +150,7 @@ public struct DictationMenuDashboard: View {
                     shortcut: nil,
                     progress: step == .downloadingModel ? .some(dictation.modelDownloadFraction) : nil)
             }
-            .buttonStyle(DictationMenuPressStyle())
+            .buttonStyle(SecreteoPressStyle(wash: .light, outline: AnyShape(Capsule()), dimsWhenDisabled: false))
             .settingsFocusRing(radius: 23)
             .disabled(step == .downloadingModel)
             .accessibilityValue(downloadProgressAnnouncement(step: step))
@@ -172,14 +173,7 @@ enum DictationMenuStyle {
         center: UnitPoint(x: 0.5, y: 0.4), startRadius: 0, endRadius: 24)
     /// Keeps the dark surfaces apart from a dark window.
     static let rim = SecreteoPalette.capsuleText.color.opacity(0.12)
-    static let eyebrow = Font.system(size: 9.5, weight: .medium, design: .monospaced)
-    static let shortcut = Font.system(size: 11.5, design: .monospaced)
-}
-
-struct DictationMenuPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
-    }
+    static let shortcut = Font.secreteo(.footnote, design: .monospaced)
 }
 
 /// The always-dark capsule: the action on the left, its real triggers as key caps on the right.
@@ -214,7 +208,7 @@ private struct DictationMenuCapsuleLabel: View {
                     .frame(width: 22, height: 20)
             }
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.secreteo(.callout, .medium))
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .lineLimit(1)
                 .padding(.leading, showsGlyph ? 3 : 0)
@@ -239,13 +233,13 @@ private struct DictationMenuCapsuleLabel: View {
 
     private func word(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11))
+            .font(.secreteo(.caption))
             .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
     }
 
     private func keyCap(_ label: String, isHeld: Bool) -> some View {
         Text(label)
-            .font(.system(size: 11, weight: isHeld ? .semibold : .medium))
+            .font(.secreteo(.caption, isHeld ? .semibold : .medium))
             .foregroundStyle((isHeld ? SecreteoPalette.capsuleInk : SecreteoPalette.capsuleText).color)
             .lineLimit(1)
             .padding(.horizontal, 6)

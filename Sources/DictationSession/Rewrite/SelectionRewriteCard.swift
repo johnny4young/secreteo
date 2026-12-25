@@ -64,14 +64,14 @@ struct SelectionRewriteView: View {
             SecreteoGlyph(Layout.face(for: controller.phase), ink: SecreteoPalette.capsuleText.color)
                 .frame(width: 24, height: 22)
             Text(title)
-                .font(.system(size: isChoosing ? 14 : 13, weight: .semibold))
+                .font(.secreteo(isChoosing ? .callout : .body, .semibold))
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
                 .accessibilityIdentifier("rewrite-state")
             if isChoosing, let name = controller.applicationName {
                 Text(L10n.format("in %@", name))
-                    .font(.system(size: 12))
+                    .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
                     .lineLimit(1)
                     .accessibilityIdentifier("rewrite-target")
@@ -109,7 +109,7 @@ struct SelectionRewriteView: View {
             quote.accessibilityIdentifier("rewrite-original")
             if let notice = controller.notice {
                 Text(notice)
-                    .font(.system(size: 12))
+                    .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoPalette.capsuleNotSent.color)
                     .lineLimit(2)
                     .frame(height: Layout.noticeHeight, alignment: .topLeading)
@@ -132,7 +132,7 @@ struct SelectionRewriteView: View {
             liveInstruction.padding(.top, Layout.spacing)
             actions { EmptyView() } trailing: {
                 Button("Done") { controller.finishSayingHow() }
-                    .buttonStyle(DictationCardButtonStyle())
+                    .buttonStyle(.secreteo(size: .small, on: .lacquer))
                     .modifier(DictationCardFocusRing())
                     .accessibilityIdentifier("rewrite-say-how-done")
             }
@@ -151,7 +151,7 @@ struct SelectionRewriteView: View {
             .padding(.top, Layout.spacing)
             actions {
                 Button("Choose another") { controller.chooseAgain() }
-                    .buttonStyle(DictationCardButtonStyle())
+                    .buttonStyle(.secreteo(size: .small, on: .lacquer))
                     .modifier(DictationCardFocusRing())
                     .accessibilityIdentifier("rewrite-choose-again")
                 copyButton
@@ -267,7 +267,7 @@ struct SelectionRewriteView: View {
                 Text("Say how")
             }
         }
-        .buttonStyle(DictationCardButtonStyle())
+        .buttonStyle(.secreteo(size: .small, on: .lacquer))
         .modifier(DictationCardFocusRing())
         .disabled(controller.phase == .rewriting)
         .help(Text("Or hold your dictation shortcut and say how to rewrite it."))
@@ -276,7 +276,7 @@ struct SelectionRewriteView: View {
 
     private var confirmLineButton: some View {
         Button("Rewrite line") { controller.confirmWholeLine() }
-            .buttonStyle(DictationCardButtonStyle(kind: .primary))
+            .buttonStyle(.secreteo(.primary, size: .small, on: .lacquer))
             .focused($confirmLineIsFocused)
             .modifier(DictationCardFocusRing())
             .keyboardShortcut(.defaultAction)
@@ -290,7 +290,7 @@ struct SelectionRewriteView: View {
                 Text(verbatim: "↩").fontWeight(.medium).opacity(0.7).accessibilityHidden(true)
             }
         }
-        .buttonStyle(DictationCardButtonStyle(kind: .primary))
+        .buttonStyle(.secreteo(.primary, size: .small, on: .lacquer))
         .focused($replaceIsFocused)
         .modifier(DictationCardFocusRing())
         .keyboardShortcut(.defaultAction)
@@ -299,7 +299,7 @@ struct SelectionRewriteView: View {
 
     private var copyButton: some View {
         Button(controller.copied ? L10n.text("Copied") : L10n.text("Copy")) { controller.copyResult() }
-            .buttonStyle(DictationCardButtonStyle())
+            .buttonStyle(.secreteo(size: .small, on: .lacquer))
             .focused($copyIsFocused)
             .modifier(DictationCardFocusRing())
             .keyboardShortcut(controller.canReplace ? nil : .defaultAction)
@@ -352,7 +352,7 @@ struct SelectionRewriteChip: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         content
-            .font(.system(size: 12, weight: .semibold))
+            .font(.secreteo(.footnote, .semibold))
             .lineLimit(1)
             .truncationMode(.middle)
             .foregroundStyle(SecreteoPalette.capsuleText.color)
@@ -378,7 +378,11 @@ struct SelectionRewriteChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .modifier(SelectionRewriteChip(selected: selected))
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            // The chip dims itself, so the one chosen stays lit while a rewrite runs.
+            .modifier(SecreteoButtonResponse(
+                isPressed: configuration.isPressed, wash: .light,
+                outline: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)),
+                dimsWhenDisabled: false))
     }
 }
 

@@ -13,6 +13,8 @@ final class OpenAICompatibleChatCodecTests: XCTestCase {
 
         XCTAssertEqual(urlRequest.url?.absoluteString, "http://localhost:11434/v1/chat/completions")
         XCTAssertEqual(urlRequest.value(forHTTPHeaderField: "Authorization"), "Bearer ollama")
+        XCTAssertFalse(urlRequest.httpShouldHandleCookies)
+        XCTAssertEqual(urlRequest.cachePolicy, .reloadIgnoringLocalCacheData)
 
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(urlRequest.httpBody)) as? [String: Any])
         XCTAssertEqual(body["model"] as? String, "test-model")

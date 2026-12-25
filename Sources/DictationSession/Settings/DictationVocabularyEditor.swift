@@ -95,7 +95,7 @@ struct DictionaryLimitLabel: View {
 
     var body: some View {
         Text(L10n.format("%d of %d", count, limit))
-            .font(.caption)
+            .font(.secreteo(.micro))
             .monospacedDigit()
             .foregroundStyle(count >= limit ? SecreteoDesign.notSent : SecreteoDesign.secondaryText)
             .accessibilityIdentifier(identifier)

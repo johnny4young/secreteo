@@ -262,6 +262,7 @@ footer { padding-block: clamp(72px, 9vw, 128px) 40px; }
 .updates-input:focus-visible { border-color: var(--amber); }
 .updates-input:user-invalid { border-color: var(--bad); }
 .updates-submit { min-height: 48px; }
+.updates-note { margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }
 .updates-check { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .updates-check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--amber); cursor: pointer; }
 .updates-check label { padding-block: 6px; margin-block: -6px; font-size: 14px; line-height: 1.4; color: var(--muted); cursor: pointer; }

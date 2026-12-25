@@ -16,14 +16,14 @@ struct PortavozImportSheet: View {
         let skipped = shown?.skipped ?? DictationDictionaryBackup.Skipped()
         VStack(alignment: .leading, spacing: 12) {
             Text("Import from Portavoz")
-                .font(.headline)
+                .font(.secreteo(.body, .bold))
             ForEach(changes) { change in
                 Text(change.name)
                     .accessibilityIdentifier("settings-portavoz-import-item")
             }
             ForEach(skipped.messages, id: \.self) { message in
                 Text(message)
-                    .font(.callout)
+                    .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-portavoz-import-skipped")
             }

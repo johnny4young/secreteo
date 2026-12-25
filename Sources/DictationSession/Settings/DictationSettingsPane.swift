@@ -103,7 +103,7 @@ public struct DictationPortavozImportRow: View {
         if dictation.offersPortavozImport {
             SettingsRow(Text("Import Settings from Portavoz…"), hidesTitleFromAccessibility: true) {
                 Button("Import") { showsPortavozImport = true }
-                    .buttonStyle(SettingsLinkStyle())
+                    .buttonStyle(SecreteoLinkStyle())
                     .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityLabel(L10n.text("Import Settings from Portavoz…"))
                     .accessibilityIdentifier("settings-portavoz-import")
@@ -179,7 +179,7 @@ struct DictationTextTab: View {
             }
             if let dictionaryStatus {
                 Text(dictionaryStatus)
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-dictation-dictionary-status")
             }
