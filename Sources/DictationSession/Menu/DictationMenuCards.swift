@@ -19,10 +19,7 @@ struct DictationMenuLastCard: View {
                         .fixedSize()
                 }
             }
-            .font(DictationMenuStyle.eyebrow)
-            .tracking(1.1)
-            .textCase(.uppercase)
-            .foregroundStyle(SecreteoDesign.tertiaryText)
+            .secreteoEyebrow()
             Text(entry.text)
                 .font(.secreteoSerif(18))
                 .foregroundStyle(SecreteoDesign.text)
@@ -36,7 +33,7 @@ struct DictationMenuLastCard: View {
             } label: {
                 HStack {
                     Text("Paste Last Dictation")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.secreteo(.body, .semibold))
                         .foregroundStyle(SecreteoDesign.accent)
                     Spacer(minLength: 8)
                     if let shortcut = dictation.pasteLastShortcutLabel {
@@ -47,7 +44,7 @@ struct DictationMenuLastCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(DictationMenuPressStyle())
+            .buttonStyle(.secreteoPress(radius: 6, outset: 4))
             .settingsFocusRing(radius: 6)
             .accessibilityLabel(L10n.text("Paste Last Dictation"))
             .accessibilityIdentifier("menu-bar-paste-last")
@@ -62,7 +59,7 @@ struct DictationMenuLastCard: View {
         .padding(.vertical, 11)
         .background(SecreteoPalette.card.color, in: RoundedRectangle(cornerRadius: 14))
         .overlay {
-            RoundedRectangle(cornerRadius: 14).strokeBorder(SecreteoDesign.hairline)
+            RoundedRectangle(cornerRadius: 14).strokeBorder(SecreteoDesign.hairline).allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-last-dictation")
@@ -73,12 +70,12 @@ struct DictationMenuLastCard: View {
             inTargetApp { dictation.pasteLast(alternate: true) }
         } label: {
             Text(title)
-                .font(.system(size: 11.5))
+                .font(.secreteo(.footnote))
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(DictationMenuPressStyle())
+        .buttonStyle(.secreteoPress(radius: 5, outset: 4))
         .settingsFocusRing(radius: 5)
         .accessibilityIdentifier(identifier)
     }
@@ -93,10 +90,7 @@ struct DictationMenuToday: View {
         HStack(alignment: .bottom, spacing: 14) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Today")
-                    .font(DictationMenuStyle.eyebrow)
-                    .tracking(1.1)
-                    .textCase(.uppercase)
-                    .foregroundStyle(SecreteoDesign.tertiaryText)
+                    .secreteoEyebrow()
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(today.words.formatted(.number.locale(AppLanguage.current.locale)))
                         .font(.secreteoSerif(38))
@@ -109,7 +103,7 @@ struct DictationMenuToday: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("menu-today-words")
                 Text(DictationMenuFormat.detail(today))
-                    .font(.system(size: 11))
+                    .font(.secreteo(.caption))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("menu-today-detail")
             }

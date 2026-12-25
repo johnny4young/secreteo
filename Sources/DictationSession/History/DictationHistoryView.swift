@@ -119,7 +119,7 @@ public struct DictationHistoryView: View {
                     Text(model.policy.isEnabled
                          ? L10n.format("Kept on this Mac for %d days", model.policy.retentionDays)
                          : L10n.text("History is off. New dictations are not saved."))
-                        .font(.system(size: 13))
+                        .font(.secreteo(.body))
                         .foregroundStyle(SecreteoDesign.tertiaryText)
                         .accessibilityIdentifier("dictation-history-status")
                 }
@@ -154,13 +154,13 @@ public struct DictationHistoryView: View {
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.secreteoPress(nil))
                 .settingsFocusRing(radius: 5)
                 .accessibilityLabel(L10n.text("Clear Search"))
                 .accessibilityIdentifier("dictation-history-search-clear")
             }
         }
-        .font(.system(size: 13.5))
+        .font(.secreteo(.callout))
         .padding(.horizontal, 10)
         .frame(width: 230, height: 30)
         .background(SecreteoDesign.field, in: shape)
@@ -186,7 +186,7 @@ public struct DictationHistoryView: View {
                 .accessibilityIdentifier("dictation-history-no-results")
         } else if model.records.isEmpty, !model.policy.isEnabled {
             Button("Turn On History") { Task { await model.update(isEnabled: true) } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.secreteo(.primary))
                 .padding(.horizontal, 6)
                 .accessibilityIdentifier("dictation-history-enable")
         } else if model.records.isEmpty {
@@ -215,6 +215,7 @@ public struct DictationHistoryView: View {
             }
             if model.hasMore {
                 Button("Show Older Dictations") { Task { await model.loadMore() } }
+                    .buttonStyle(.secreteo(size: .small))
                     .padding(.horizontal, 6)
                     .padding(.top, 10)
                     .accessibilityIdentifier("dictation-history-more")
@@ -256,8 +257,8 @@ public struct DictationHistoryView: View {
             Spacer(minLength: 0)
             if !model.records.isEmpty {
                 Button("Delete All", role: .destructive) { confirmingDeleteAll = true }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
+                    .buttonStyle(.secreteoPress(nil))
+                    .font(.secreteo(.body, .medium))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .padding(.horizontal, 4)
                     .frame(minHeight: 24)

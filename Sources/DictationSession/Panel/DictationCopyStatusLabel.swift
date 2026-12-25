@@ -8,7 +8,7 @@ struct DictationCopyStatusLabel: View {
 
     var body: some View {
         Text(Self.message(status: status, privacy: privacy, inHistory: inHistory))
-            .font(.system(size: 11))
+            .font(.secreteo(.caption))
             .foregroundStyle(SecreteoPalette.capsuleTertiaryText.color)
             .lineLimit(3)
             .multilineTextAlignment(.trailing)
