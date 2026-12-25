@@ -5,10 +5,11 @@ import { lineOf, readSwiftSources } from './swift_sources.mjs';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const HELPER = 'Sources/Polish/LoopbackURLSession.swift';
-const SESSION = /(?<![\p{L}\p{N}_])URLSession(?:\s*\.\s*(?:shared|init)(?![\p{L}\p{N}_])|\s*=\s*\.|\s*\()/gu;
+const SESSION = /(?<![\p{L}\p{N}_])URLSession(?:\s*\.\s*(?:shared|init)(?![\p{L}\p{N}_])|[?!]?\s*=\s*\.|\s*\()/gu;
 // Implicit members too: models(session: .shared) never names the type.
 const SHARED = /\.\s*shared(?![\p{L}\p{N}_])/gu;
-const COMMENT = /^\s*(?:\/\/|\/\*|\*)/u;
+// Code after a leading /* */ still counts.
+const COMMENT = /^\s*(?:\/\/|\/\*(?!.*\*\/\s*\S)|\*)/u;
 
 function offenders(files) {
   return files.filter(([name]) => name !== HELPER).flatMap(([name, text]) => {
@@ -36,9 +37,14 @@ test('the check catches what it guards', () => {
     ['Sources/A/a.swift', 'URLSession(configuration: .ephemeral)', true],
     ['Sources/A/a.swift', 'URLSession.init(configuration: .default)', true],
     ['Apps/A/a.swift', 'let s: URLSession = .init(configuration: c)', true],
+    ['Sources/A/a.swift', 'let s: URLSession? = .shared', true],
+    ['Sources/A/a.swift', 'var s: URLSession! = .shared', true],
+    ['Sources/A/a.swift', '/* why */ let s = URLSession.shared', true],
     ['Sources/A/a.swift', 'URLSessionDataEgressGateway()', false],
     ['Sources/A/a.swift', 'NSWorkspace.shared.open(url)', false],
     ['Sources/A/a.swift', '// URLSession.shared', false],
+    ['Sources/A/a.swift', '/* URLSession.shared */', false],
+    ['Sources/A/a.swift', '/*\n * URLSession.shared\n */', false],
   ]) assert.equal(offenders([[name, text]]).length > 0, expected, text);
   assert.deepEqual(offenders([[HELPER, 'URLSession(configuration: c)']]), []);
 });
