@@ -167,15 +167,160 @@ struct DictationBrowserDomainSessionTests {
         var now = start
         func slow<Value>(_ read: @escaping (Node) -> Value) -> (Node) -> Value {
             { node in
-                now += .microseconds(200)
+                now += .milliseconds(2)
                 return read(node)
             }
         }
         let inspector = DictationBrowserURLReader.Inspector<Node>(
             role: slow(\.role), urlString: slow(\.urlString), parent: slow(\.parent), children: slow(\.children))
+        var searched = false
+        let host = DictationBrowserURLReader.activeHost(
+            focused: field, window: { searched = true; return window }, inspector: inspector,
+            deadline: start + DictationBrowserURLReader.timeBudget, now: { now })
+        #expect(host == "github.com")
+        #expect(searched)
+    }
+
+    enum SlowRead: CaseIterable { case role, url, parent }
+
+    @Test(arguments: SlowRead.allCases)
+    func oneSlowReadStillFindsTheHost(_ slow: SlowRead) {
+        typealias Node = DictationBrowserURLReader.SyntheticNode
+        let window = Node(role: "AXWindow")
+        let page = Node(role: "AXWebArea", urlString: "https://github.com/org/repo", parent: window)
+        let field = Node(role: "AXTextArea", parent: page)
+        let start = ContinuousClock.now
+        var now = start
+        func read<Value>(_ kind: SlowRead, _ value: @escaping (Node) -> Value) -> (Node) -> Value {
+            { node in
+                if kind == slow, node === page { now += .milliseconds(100) }
+                return value(node)
+            }
+        }
+        let inspector = DictationBrowserURLReader.Inspector<Node>(
+            role: read(.role, \.role), urlString: read(.url, \.urlString),
+            parent: read(.parent, \.parent), children: \.children)
         #expect(DictationBrowserURLReader.activeHost(
-            focused: field, window: { window }, inspector: inspector,
+            focused: field, window: { nil }, inspector: inspector,
             deadline: start + DictationBrowserURLReader.timeBudget, now: { now }) == "github.com")
+        #expect(now == start + .milliseconds(100))
+    }
+
+    @Test(arguments: [300, 60, 6])
+    func aReadThatTimesOutOutlastsTheDeadline(milliseconds: Int) throws {
+        let now = ContinuousClock.now
+        let timeout = try #require(DictationBrowserURLReader.remainingMessagingTimeout(
+            until: now + .milliseconds(milliseconds), now: now))
+        #expect(Double(timeout) > Double(milliseconds) / 1_000)
+        #expect(DictationBrowserURLReader.remainingMessagingTimeout(until: now, now: now) == nil)
+    }
+
+    /// Two panes side by side; the right one holds a field and an iframe with another.
+    private struct SplitView {
+        typealias Node = DictationBrowserURLReader.SyntheticNode
+        let window = Node(role: "AXWindow")
+        let left: Node
+        let right: Node
+        let addressBar: Node
+        let field: Node
+        let embeddedField: Node
+
+        init() {
+            left = Node(role: "AXWebArea", urlString: "https://left.example", parent: window)
+            right = Node(role: "AXWebArea", urlString: "https://right.example", parent: window)
+            addressBar = Node(role: "AXTextField", parent: window)
+            field = Node(role: "AXTextArea", parent: right)
+            let iframe = Node(role: "AXWebArea", urlString: "https://embed.example", parent: right)
+            embeddedField = Node(role: "AXTextArea", parent: iframe)
+            window.children = [left, right]
+        }
+
+        let inspector = DictationBrowserURLReader.Inspector<Node>(
+            role: \.role, urlString: \.urlString, parent: \.parent, children: \.children)
+    }
+
+    enum TimedOutRead: CaseIterable { case outerPageRole, splitPaneRole, otherPaneURL }
+
+    @Test(arguments: TimedOutRead.allCases)
+    func aReadThatTimesOutNeverGivesAnotherPagesHost(_ timedOut: TimedOutRead) {
+        let view = SplitView()
+        let start = ContinuousClock.now
+        let deadline = start + DictationBrowserURLReader.timeBudget
+        var now = start
+        func timeOut() -> String? {
+            let timeout = DictationBrowserURLReader.remainingMessagingTimeout(until: deadline, now: now) ?? 0
+            now += .seconds(Double(timeout))
+            return nil
+        }
+        let focus = switch timedOut {
+        case .outerPageRole: view.embeddedField
+        case .splitPaneRole: view.field
+        case .otherPaneURL: view.addressBar
+        }
+        let inspector = DictationBrowserURLReader.Inspector<SplitView.Node>(
+            role: { timedOut != .otherPaneURL && $0 === view.right ? timeOut() : $0.role },
+            urlString: { timedOut == .otherPaneURL && $0 === view.left ? timeOut() : $0.urlString },
+            parent: \.parent, children: \.children)
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: focus, currentFocus: { focus }, window: { view.window }, inspector: inspector,
+            deadline: deadline, now: { now }) == nil)
+        #expect(now > start)
+    }
+
+    @Test
+    func aFocusThatIsNotTheCapturedFieldGivesNoHost() {
+        let view = SplitView()
+        var searched = false
+        for focus in [view.addressBar, nil] {
+            let host = DictationBrowserURLReader.activeHost(
+                focused: view.field, currentFocus: { focus }, window: { searched = true; return view.window },
+                inspector: view.inspector)
+            #expect(host == nil)
+        }
+        #expect(!searched)
+    }
+
+    @Test
+    func aFocusThatMovesDuringTheWindowSearchGivesNoHost() {
+        let view = SplitView()
+        var focus = view.addressBar
+        func host(movingTo next: SplitView.Node) -> String? {
+            DictationBrowserURLReader.activeHost(
+                focused: view.addressBar, currentFocus: { focus },
+                window: { focus = next; return view.window }, inspector: view.inspector)
+        }
+        let unmoved = host(movingTo: view.addressBar)
+        let moved = host(movingTo: view.field)
+        #expect(unmoved == "left.example")
+        #expect(moved == nil)
+
+        // A second read that times out proves nothing, even when no field was focused before either.
+        let deadline = ContinuousClock.now + DictationBrowserURLReader.timeBudget
+        var now = ContinuousClock.now
+        var reads = 0
+        let unproven = DictationBrowserURLReader.activeHost(
+            focused: nil,
+            currentFocus: {
+                reads += 1
+                if reads == 2 { now = deadline }
+                return nil
+            },
+            window: { view.window }, inspector: view.inspector, deadline: deadline, now: { now })
+        #expect(unproven == nil)
+        #expect(reads == 2)
+    }
+
+    @Test
+    func withoutACapturedFieldTheFocusedPaneGivesTheHost() {
+        let view = SplitView()
+        func host(focus: SplitView.Node?) -> String? {
+            DictationBrowserURLReader.activeHost(
+                focused: nil, currentFocus: { focus }, window: { view.window }, inspector: view.inspector)
+        }
+        let focused = host(focus: view.field)
+        let unfocused = host(focus: nil)
+        #expect(focused == "right.example")
+        #expect(unfocused == "left.example")
     }
 
     @Test
@@ -472,6 +617,102 @@ struct DictationBrowserDomainSessionTests {
     }
 
     @Test
+    func theRecognizerWaitsForAWebsiteLanguageLongerThanDeliveryDoes() async throws {
+        let harness = DictationControllerHarness(text: "um check the build")
+        defer { harness.controller.cancel() }
+        harness.controller.browserDomainAwaitBudget = .milliseconds(1)
+        try Self.storeLanguageRules(in: harness)
+        var acquired: [String?] = []
+        var deps = harness.dependencies
+        let acquire = deps.acquireRuntime
+        deps.acquireRuntimeForLanguage = { language in
+            acquired.append(language)
+            return try await acquire()
+        }
+        deps.captureDestination = { [weak harness] in
+            Self.safari(harness, domain: Task {
+                try? await Task.sleep(for: .milliseconds(20))
+                return "github.com"
+            })
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(acquired == ["en"])
+        #expect(harness.insertions == ["check the build"])
+    }
+
+    @Test
+    func aDictationStoppedDuringTheLanguageWaitIsDeliveredWithoutTheSite() async throws {
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        try Self.storeLanguageRules(in: harness)
+        let gate = PreparationGate()
+        defer { gate.release() }
+        let lookup = Task<String?, Never> {
+            await gate.wait()
+            return "github.com"
+        }
+        var acquired: [String?] = []
+        var deps = harness.dependencies
+        let acquire = deps.acquireRuntime
+        deps.acquireRuntimeForLanguage = { language in
+            acquired.append(language)
+            return try await acquire()
+        }
+        deps.captureDestination = { [weak harness] in Self.safari(harness, domain: lookup) }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.phase == .listening && gate.started }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(lookup.isCancelled)
+        #expect(acquired == ["es"])
+        #expect(harness.insertions == ["check the build"])
+    }
+
+    @Test
+    func cancellingDuringTheLanguageWaitFreesTheNextDictation() async throws {
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        // The wait must end because of the cancellation, never because it ran out.
+        harness.controller.browserDomainAwaitBudget = .seconds(60)
+        try Self.storeLanguageRules(in: harness)
+        let gate = PreparationGate()
+        let lookup = Task<String?, Never> {
+            await gate.wait()
+            return "github.com"
+        }
+        var lookups = [lookup, Task { "example.org" }]
+        var acquired: [String?] = []
+        var deps = harness.dependencies
+        let acquire = deps.acquireRuntime
+        deps.acquireRuntimeForLanguage = { language in
+            acquired.append(language)
+            return try await acquire()
+        }
+        deps.captureDestination = { [weak harness] in Self.safari(harness, domain: lookups.removeFirst()) }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.phase == .listening && gate.started }
+        harness.controller.cancel()
+        #expect(lookup.isCancelled)
+        #expect(harness.controller.phase == .idle)
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        // The abandoned lookup answers late, while the next dictation runs.
+        gate.release()
+        #expect(await lookup.value == "github.com")
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.controller.destination?.activeDomain != "github.com")
+        #expect(acquired == ["es"])
+    }
+
+    @Test
     func aMultilingualEngineLoadsWhileTheWebsitesLanguageIsPending() async throws {
         let harness = DictationControllerHarness(text: "check the build")
         defer { harness.controller.cancel() }
@@ -590,6 +831,14 @@ struct DictationBrowserDomainSessionTests {
         try await eventually { harness.insertions.count == 1 }
         #expect(harness.insertions == ["check the build"])
         #expect(reads == 0)
+    }
+
+    private static func storeLanguageRules(in harness: DictationControllerHarness) throws {
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", mode: .literal, language: .spanish),
+            DictationApplicationTextProfile(
+                bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .clean, language: .english)
+        ], in: harness.defaults, temporary: true)
     }
 
     private static func safari(

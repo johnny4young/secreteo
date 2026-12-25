@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🌐 **Website rules in slow tabs**: a browser that takes a moment to answer no longer makes the dictation skip that site's mode or language.
+
 ## 1.6.0
 
 - 🧽 **Leftover deleted text is cleared at launch**: if another app was reading your history while you deleted, such as through `secreteo-mcp`, that text could stay in the database's log even after a restart. Secreteo now empties the log when it starts; if something is still reading then, the text stays until a later delete or launch.
