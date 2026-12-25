@@ -100,6 +100,7 @@ targets:
         SUFeedURL: https://github.com/johnny4young/secreteo/releases/latest/download/appcast.xml
         SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
         SUEnableAutomaticChecks: true
+        SUAllowsPackageUpdates: false
         NSHumanReadableCopyright: "© 2026 Johnny Young"
 
   secreteo-mcp:

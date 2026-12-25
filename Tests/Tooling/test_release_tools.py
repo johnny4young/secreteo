@@ -33,6 +33,7 @@ GOOD_INFO = {
     "LSUIElement": True,
     "SUFeedURL": verify_release.FEED,
     "SUEnableAutomaticChecks": True,
+    "SUAllowsPackageUpdates": False,
     "SUPublicEDKey": KEY,
     "ATSApplicationFontsPath": "Fonts",
     "CFBundleIconName": "AppIcon",
@@ -73,10 +74,20 @@ class InfoTests(unittest.TestCase):
         wrong = {"CFBundleIdentifier": "com.johnny4young.secreteo.dev", "CFBundleShortVersionString": "1.2.2",
                  "CFBundleVersion": "1", "LSMinimumSystemVersion": "14.0", "LSUIElement": False,
                  "SUFeedURL": "http://example.test/appcast.xml", "SUEnableAutomaticChecks": False,
+                 "SUAllowsPackageUpdates": True,
                  "CFBundleIconName": None, "SecreteoGlobalDictation": "NO", "DictationOwnershipProtocol": None,
                  "ATSApplicationFontsPath": None}
         for key, value in wrong.items():
             self.assertTrue(verify_release.info_problems(GOOD_INFO | {key: value}, VERSION), key)
+
+    def test_a_missing_package_update_refusal_fails(self):
+        info = {key: value for key, value in GOOD_INFO.items() if key != "SUAllowsPackageUpdates"}
+        self.assertTrue(verify_release.info_problems(info, VERSION))
+
+    def test_the_app_refuses_package_updates(self):
+        self.assertRegex((ROOT / "project.yml").read_text(), r"(?m)^        SUAllowsPackageUpdates: false$")
+        info = plistlib.loads((ROOT / "Apps/Secreteo/Info.plist").read_bytes())
+        self.assertIs(info.get("SUAllowsPackageUpdates"), False)
 
     def test_an_empty_or_malformed_key_fails(self):
         for key in ("", "not base64!", "c2hvcnQ="):
@@ -84,8 +95,8 @@ class InfoTests(unittest.TestCase):
 
 
 class PayloadTests(unittest.TestCase):
-    def problems(self, paths, sparkle="2.10.1"):
-        return verify_release.payload_problems(paths, sparkle, "2.10.1")
+    def problems(self, paths, sparkle="2.11.1"):
+        return verify_release.payload_problems(paths, sparkle, "2.11.1")
 
     def test_a_clean_payload_passes(self):
         self.assertEqual(self.problems(GOOD_PATHS), [])
@@ -113,7 +124,7 @@ class PayloadTests(unittest.TestCase):
             self.assertTrue(any(font in problem for problem in problems), font)
 
     def test_a_drifted_sparkle_fails(self):
-        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.10.0"))
+        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.10.1"))
 
 
 class SignatureTests(unittest.TestCase):
@@ -509,6 +520,12 @@ class ContractTests(unittest.TestCase):
             text = (ROOT / "scripts" / name).read_text()
             self.assertIn("set -euo pipefail", text)
             self.assertNotRegex(text, r"\|\|\s*true")
+
+    def test_the_sparkle_pin_has_the_known_security_fixes(self):
+        pin = re.search(r'(?m)^SPARKLE_VERSION="\$\{SPARKLE_VERSION:-(\d+)\.(\d+)\.(\d+)\}"$',
+                        (ROOT / "scripts/fetch-sparkle.sh").read_text())
+        self.assertIsNotNone(pin, "the pin must be a stable x.y.z version")
+        self.assertGreaterEqual(tuple(map(int, pin.groups())), (2, 11, 1))
 
     def test_every_sparkle_helper_is_signed_before_the_app(self):
         text = (ROOT / "scripts/sign-app.sh").read_text()
