@@ -166,7 +166,7 @@ struct DictationCapsuleView: View {
                 value: controller.statusFace)
             if let notice = controller.microphoneNotice {
                 Text(notice)
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -214,7 +214,7 @@ struct DictationCapsuleView: View {
     @ViewBuilder private var words: some View {
         if case .failed(let message) = controller.phase {
             Text(message)
-                .font(.system(size: 13, weight: .medium))
+                .font(.secreteo(.body, .medium))
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
@@ -229,10 +229,10 @@ struct DictationCapsuleView: View {
         } else {
             // No words yet: the state says what is happening, and the hint what to do.
             VStack(alignment: .leading, spacing: 1) {
-                stateTitle(size: 13, ink: SecreteoPalette.capsuleText.color)
+                stateTitle(.body, ink: SecreteoPalette.capsuleText.color)
                 if let hint {
                     Text(hint)
-                        .font(.system(size: 11))
+                        .font(.secreteo(.caption))
                         .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -244,9 +244,9 @@ struct DictationCapsuleView: View {
     }
 
     /// Seen here, read from the face: one element carries the state for assistive tech.
-    private func stateTitle(size: CGFloat, ink: Color) -> some View {
+    private func stateTitle(_ step: SecreteoType, ink: Color) -> some View {
         Text(title)
-            .font(.system(size: size, weight: .medium))
+            .font(.secreteo(step, .medium))
             .foregroundStyle(ink)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -256,7 +256,7 @@ struct DictationCapsuleView: View {
     private func chips(_ density: DictationCapsuleBudget.Density) -> some View {
         HStack(spacing: density == .tight || density == .minimal ? 4 : 6) {
             if hasWords, controller.phase == .delivering || showsModelLoading || showsSpaceMuted {
-                stateTitle(size: 12, ink: SecreteoPalette.capsuleSecondaryText.color)
+                stateTitle(.footnote, ink: SecreteoPalette.capsuleSecondaryText.color)
             }
             if let target = controller.targetApp, controller.isActive {
                 targetChip(target, named: density == .full)
@@ -350,7 +350,7 @@ struct DictationCapsuleView: View {
     private func skip(word: String, action: String, identifiers: (button: String, word: String)) -> some View {
         Button { controller.skipPolish() } label: {
             Text(verbatim: "esc")
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .font(.secreteo(.micro, .medium, design: .monospaced))
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .padding(.horizontal, 5)
                 .frame(height: 18)
@@ -363,7 +363,7 @@ struct DictationCapsuleView: View {
         .accessibilityLabel(action)
         .accessibilityIdentifier(identifiers.button)
         Text(word)
-            .font(.system(size: 12))
+            .font(.secreteo(.footnote))
             .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
             .fixedSize()
             .accessibilityIdentifier(identifiers.word)
@@ -463,7 +463,7 @@ struct DictationCapsuleChip: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 12, weight: .medium))
+            .font(.secreteo(.footnote, .medium))
             .foregroundStyle(ink)
             .padding(.horizontal, 8)
             .frame(height: 24)
@@ -524,7 +524,7 @@ private struct DictationCapsuleElapsed: View {
     private func label(at tick: Date) -> some View {
         Text(DictationCompactIndicator.elapsed(
             since: start, now: DictationCapsuleMotion.clock(tick: tick, stoppedAt: stoppedAt)))
-            .font(.system(size: 13, weight: .medium, design: .monospaced))
+            .font(.secreteo(.body, .medium, design: .monospaced))
             .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
             .lineLimit(1)
             .fixedSize()

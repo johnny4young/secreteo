@@ -20,7 +20,7 @@ struct PortavozImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Import from Portavoz")
-                .font(.headline)
+                .font(.secreteo(.body, .bold))
             ForEach(changes) { change in
                 Text(change.name)
                     .accessibilityIdentifier("settings-portavoz-import-item")
@@ -31,7 +31,7 @@ struct PortavozImportSheet: View {
                         ? L10n.text("1 dictionary entry skipped at the limit.")
                         : L10n.format("%d dictionary entries skipped at the limit.", skippedAtLimitCount)
                 )
-                .font(.callout)
+                .font(.secreteo(.footnote))
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityIdentifier("settings-portavoz-import-skipped")
             }

@@ -142,10 +142,10 @@ struct AccessibilityGrantGuideView: View {
                 .accessibilityIdentifier("accessibility-guide-icon")
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: appName)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.secreteo(.body, .semibold))
                     .foregroundStyle(SecreteoDesign.text)
                 Text("Drag into the list, then turn it on.")
-                    .font(.system(size: 12))
+                    .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize()
             }
@@ -167,6 +167,7 @@ struct AccessibilityGrantGuideView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+                .allowsHitTesting(false)
         }
         .padding(1)
         .accessibilityElement(children: .contain)

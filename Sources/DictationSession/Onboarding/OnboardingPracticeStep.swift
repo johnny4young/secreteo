@@ -27,14 +27,14 @@ struct OnboardingPracticeStep: View {
             Button(controller.isActive ? L10n.text("Finish") : L10n.text("Dictate Here")) {
                 dictation.toggleDictation()
             }
-            .buttonStyle(OnboardingButtonStyle())
+            .buttonStyle(.secreteo(size: .regular))
             .settingsFocusRing(radius: 10)
             .disabled(controller.phase == .delivering)
             .accessibilityIdentifier(identifiers.start)
             if !practice.text.isEmpty {
                 Button("Clear") { practice.clear() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.secreteo(.callout, .medium))
                     .underline()
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .padding(.horizontal, 6)
@@ -54,7 +54,7 @@ struct OnboardingPracticeStep: View {
         let label = Self.keyLabel(modifier: modifier, shortcut: controller.shortcut.setting.label)
         let shape = RoundedRectangle(cornerRadius: 10)
         return Text(verbatim: label)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.secreteo(.headline, .semibold))
             .foregroundStyle(SecreteoPalette.capsuleInk.color)
             .padding(.horizontal, 12)
             .frame(minWidth: 46, minHeight: 42)
@@ -112,13 +112,13 @@ struct OnboardingPracticeStep: View {
             delivered: practice.text, confirmed: controller.confirmedText, partial: controller.partialText,
             isLive: sessionIsHere)
         let settled = Text(live.settled)
-            .font(.system(size: 20, weight: .medium))
+            .font(.secreteo(.display, .medium))
             .foregroundStyle(SecreteoDesign.text)
         let provisional = Text(live.provisional)
             .font(.secreteoSerif(24, italic: true))
             .foregroundStyle(SecreteoDesign.secondaryText)
         let caret = Text(verbatim: sessionIsHere ? " |" : "")
-            .font(.system(size: 20, weight: .light))
+            .font(.secreteo(.display, .light))
             .foregroundStyle(SecreteoPalette.amberMark.color)
         return Text("\(settled)\(provisional)\(caret)")
     }

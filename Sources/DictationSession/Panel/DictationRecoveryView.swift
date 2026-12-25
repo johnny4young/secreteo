@@ -34,7 +34,7 @@ struct DictationRecoveryView: View {
     @ViewBuilder private var actionButtons: some View {
         if controller.canRetryDelivery {
             Button("Reinsert", action: controller.retryUndeliveredText)
-                .buttonStyle(DictationCardButtonStyle(kind: .primary))
+                .buttonStyle(.secreteo(.primary, size: .small, on: .lacquer))
                 .modifier(DictationCardFocusRing())
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("dictation-recovery-reinsert")
@@ -42,20 +42,20 @@ struct DictationRecoveryView: View {
         }
         if offersDirectPaste {
             Button("Paste Without Restoring", action: controller.pasteWithoutRestoringClipboard)
-                .buttonStyle(DictationCardButtonStyle(kind: .quiet))
+                .buttonStyle(.secreteo(size: .small, on: .lacquer))
                 .modifier(DictationCardFocusRing())
                 .accessibilityLabel(L10n.text("Paste Without Restoring Clipboard"))
                 .accessibilityIdentifier("dictation-recovery-paste-direct")
                 .disabled(controller.isRetryingDelivery)
         }
         Button("Copy", action: controller.copyPendingText)
-            .buttonStyle(DictationCardButtonStyle(kind: controller.canRetryDelivery ? .quiet : .primary))
+            .buttonStyle(.secreteo(controller.canRetryDelivery ? .secondary : .primary, size: .small, on: .lacquer))
             .modifier(DictationCardFocusRing())
             .accessibilityIdentifier("dictation-recovery-copy")
             .disabled(controller.isRetryingDelivery)
         // This abandons the pending operation; it does not delete an already saved history entry.
         Button("Discard", role: .cancel, action: controller.cancel)
-            .buttonStyle(DictationCardButtonStyle(kind: .bare))
+            .buttonStyle(.secreteo(.quiet, size: .small, on: .lacquer))
             .modifier(DictationCardFocusRing())
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("dictation-recovery-discard")
@@ -127,12 +127,12 @@ struct DictationFailureRecoveryView: View {
             textIdentifier: "dictation-recovery-text"
         ) {
             Button("Copy", action: controller.copyPendingText)
-                .buttonStyle(DictationCardButtonStyle(kind: .primary))
+                .buttonStyle(.secreteo(.primary, size: .small, on: .lacquer))
                 .modifier(DictationCardFocusRing())
                 .accessibilityIdentifier("dictation-recovery-copy")
                 .disabled(controller.isRetryingDelivery)
             Button("Discard", role: .cancel, action: controller.cancel)
-                .buttonStyle(DictationCardButtonStyle(kind: .bare))
+                .buttonStyle(.secreteo(.quiet, size: .small, on: .lacquer))
                 .modifier(DictationCardFocusRing())
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("dictation-recovery-discard")

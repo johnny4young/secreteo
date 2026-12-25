@@ -48,7 +48,7 @@ struct DictationOutcomeCard<Actions: View>: View {
 
     private var heading: some View {
         Text(title)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.secreteo(.headline, .semibold))
             .foregroundStyle(SecreteoPalette.capsuleText.color)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(titleIdentifier)
@@ -56,7 +56,7 @@ struct DictationOutcomeCard<Actions: View>: View {
 
     private var explanation: some View {
         Text(reason)
-            .font(.system(size: 12))
+            .font(.secreteo(.footnote))
             .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
             .accessibilityIdentifier(reasonIdentifier)
     }
@@ -99,48 +99,6 @@ private struct DictationOutcomeWords: View {
                     .init(color: continuesBelow ? .clear : .black, location: 1)
                 ],
                 startPoint: .top, endPoint: .bottom)
-        }
-    }
-}
-
-/// The card's buttons: one paper primary at most, the rest quiet.
-struct DictationCardButtonStyle: ButtonStyle {
-    enum Kind { case primary, quiet, bare }
-
-    var kind = Kind.quiet
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(ink)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background { fill.clipShape(shape) }
-            .overlay { if kind == .quiet { shape.strokeBorder(.white.opacity(0.13)) } }
-            .contentShape(shape)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
-    }
-
-    private var ink: Color {
-        switch kind {
-        case .primary: SecreteoPalette.capsulePrimaryText.color
-        case .quiet: SecreteoPalette.capsuleText.color
-        case .bare: SecreteoPalette.capsuleSecondaryText.color
-        }
-    }
-
-    @ViewBuilder private var fill: some View {
-        switch kind {
-        case .primary:
-            LinearGradient(
-                colors: [SecreteoPalette.capsulePrimaryTop.color, SecreteoPalette.capsulePrimaryBottom.color],
-                startPoint: .top, endPoint: .bottom)
-        case .quiet: Color.white.opacity(0.09)
-        case .bare: Color.clear
         }
     }
 }

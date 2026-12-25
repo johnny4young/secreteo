@@ -267,7 +267,7 @@ struct DictationSettingsControls: View {
                 if !showsFnNote {
                     Spacer(minLength: 4)
                     Button("Open Keyboard Settings") { dictation.openKeyboardSettings() }
-                        .buttonStyle(SettingsLinkStyle())
+                        .buttonStyle(SecreteoLinkStyle())
                         .settingsFocusRing(radius: 5, inset: -4)
                         .accessibilityIdentifier("settings-dictation-modifier-double-tap-settings")
                 }
@@ -285,7 +285,7 @@ struct DictationSettingsControls: View {
                     .accessibilityIdentifier("settings-dictation-modifier-fn-note")
                 Spacer(minLength: 4)
                 Button("Open Keyboard Settings") { dictation.openKeyboardSettings() }
-                    .buttonStyle(SettingsLinkStyle())
+                    .buttonStyle(SecreteoLinkStyle())
                     .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityIdentifier("settings-dictation-modifier-fn-settings")
             }

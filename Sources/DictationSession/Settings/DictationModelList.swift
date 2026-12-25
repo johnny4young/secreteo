@@ -85,7 +85,7 @@ struct DictationModelListSection: View {
                 if !entry.sharedWith.isEmpty {
                     Text(verbatim: L10n.format(
                         "Also used by %@", entry.sharedWith.formatted(.list(type: .and).locale(locale))))
-                        .font(.caption)
+                        .font(.secreteo(.micro))
                         .foregroundStyle(SecreteoDesign.secondaryText)
                         .accessibilityIdentifier("settings-model-shared-\(index)")
                 }
@@ -98,7 +98,7 @@ struct DictationModelListSection: View {
             }
             if dictation.canRemove(entry) {
                 Button("Remove") { dictation.modelList.pendingRemoval = entry }
-                    .buttonStyle(SettingsLinkStyle())
+                    .buttonStyle(SecreteoLinkStyle())
                     .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityLabel(L10n.format("Remove %@", entry.name))
                     .accessibilityIdentifier("settings-model-remove-\(index)")
