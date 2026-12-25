@@ -45,6 +45,16 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(other.menuDetail, "Dictation is ready to turn on here")
     }
 
+    func testTheSwitchStaysWhenTheCapsuleCannotTurnDictationOn() throws {
+        for seed in ["-seed-dictation-legacy-peer", "-seed-dictation-corrupt-ownership"] {
+            let feature = try makeFeature(makeDefaults(enabled: false), arguments: [seed])
+            feature.start()
+            XCTAssertEqual(feature.menuState, .setUp, seed)
+            XCTAssertNotNil(feature.unavailableMessage, seed)
+            XCTAssertTrue(feature.showsMenuSwitch, seed)
+        }
+    }
+
     func testTheLastDictationLeavesTheMenuWithPasteLast() throws {
         let feature = try makeFeature(makeDefaults())
         feature.controller.lastText.remember("Send the report.", app: "Mail")

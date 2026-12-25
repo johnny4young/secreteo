@@ -44,13 +44,18 @@ extension DictationFeature {
             lastDictation: lastDictation?.storedAt, showsToday: showsMenuToday)
     }
 
-    var showsMenuSwitch: Bool {
-        Self.showsMenuSwitch(isEnabled: isEnabled, isActive: isActive)
+    /// Another app or a damaged state has its own instruction in Settings, not a setup step.
+    var menuCapsuleStep: DictationSetupStep? {
+        menuState == .ready || menuState == .live || unavailableMessage != nil ? nil : setupStep
     }
 
-    /// Off, the capsule is what turns dictation on; mid-dictation the switch would throw away the words being spoken.
-    nonisolated static func showsMenuSwitch(isEnabled: Bool, isActive: Bool) -> Bool {
-        isEnabled && !isActive
+    var showsMenuSwitch: Bool {
+        Self.showsMenuSwitch(capsuleStep: menuCapsuleStep, isActive: isActive)
+    }
+
+    /// Hidden while the capsule offers Turn On, and mid-dictation, where it would throw away the words being spoken.
+    nonisolated static func showsMenuSwitch(capsuleStep: DictationSetupStep?, isActive: Bool) -> Bool {
+        capsuleStep != .turnOn && !isActive
     }
 
     var showsMenuToday: Bool {

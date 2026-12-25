@@ -21,9 +21,12 @@ struct DictationMenuStateTests {
         #expect(state == expected)
     }
 
-    @Test(arguments: [(true, false, true), (false, false, false), (true, true, false)])
-    func theSwitchShowsOnlyWhileDictationIsOnAndQuiet(_ enabled: Bool, _ active: Bool, _ expected: Bool) {
-        #expect(DictationFeature.showsMenuSwitch(isEnabled: enabled, isActive: active) == expected)
+    @Test
+    func theSwitchHidesWhileTheCapsuleTurnsDictationOnAndMidDictation() {
+        #expect(!DictationFeature.showsMenuSwitch(capsuleStep: .turnOn, isActive: false))
+        #expect(!DictationFeature.showsMenuSwitch(capsuleStep: nil, isActive: true))
+        #expect(DictationFeature.showsMenuSwitch(capsuleStep: nil, isActive: false))
+        #expect(DictationFeature.showsMenuSwitch(capsuleStep: .practice, isActive: false))
     }
 
     @Test

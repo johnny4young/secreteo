@@ -151,8 +151,7 @@ public struct DictationMenuDashboard: View {
 
     private var capsule: some View {
         let dictates = dictation.menuState == .ready || dictation.menuState == .live
-        // Another app or a damaged state has its own instruction in Settings, not a setup step.
-        let step = dictates || dictation.unavailableMessage != nil ? nil : dictation.setupStep
+        let step = dictation.menuCapsuleStep
         let action = dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate")
         let title = dictates ? action : step?.title ?? L10n.text("Set Up Dictation…")
         return Button {
