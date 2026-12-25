@@ -8,7 +8,7 @@ struct DictationHistoryDivider: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(title.uppercased(with: AppLanguage.current.locale))
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(.secreteo(.caption, .medium, design: .monospaced))
                 .tracking(1.5)
                 .foregroundStyle(SecreteoDesign.tertiaryText)
             Rectangle().fill(SecreteoDesign.hairline).frame(height: 1).accessibilityHidden(true)
@@ -88,7 +88,7 @@ struct DictationHistoryRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             Text(DictationHistoryFormat.time(record.createdAt))
-                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .font(.secreteo(.body, .medium, design: .monospaced))
                 .foregroundStyle(SecreteoDesign.tertiaryText)
                 .lineLimit(1)
                 .fixedSize()
@@ -102,7 +102,7 @@ struct DictationHistoryRow: View {
                 .accessibilityIdentifier("dictation-history-state-\(index)")
             VStack(alignment: .leading, spacing: 6) {
                 Text(record.text)
-                    .font(.system(size: 16.5))
+                    .font(.secreteo(.lead))
                     .lineSpacing(3)
                     .textSelection(.enabled)
                     .lineLimit(6)
@@ -118,7 +118,7 @@ struct DictationHistoryRow: View {
                     Text(details).accessibilityIdentifier("dictation-history-details-\(index)")
                     if record.originalText != nil { originalToggle }
                 }
-                .font(.system(size: 12))
+                .font(.secreteo(.footnote))
                 .foregroundStyle(SecreteoDesign.tertiaryText)
             }
             Spacer(minLength: 0)
@@ -147,7 +147,7 @@ struct DictationHistoryRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.secreteoPress(nil))
         .dictationHistoryFocusRing()
         .accessibilityLabel(L10n.text("Original"))
         .accessibilityValue(showsOriginal ? L10n.text("Expanded") : L10n.text("Collapsed"))
@@ -198,7 +198,7 @@ struct DictationHistoryRow: View {
             .help(L10n.text("Delete"))
             .accessibilityIdentifier("dictation-history-delete-\(index)")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.secreteoPress(radius: 7))
         .foregroundStyle(SecreteoDesign.secondaryText)
     }
 
@@ -245,7 +245,7 @@ private struct DictationHistoryCopyStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         if showsTitle {
             configuration.title
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.secreteo(.body, .semibold))
                 .foregroundStyle(SecreteoDesign.accent)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -307,14 +307,13 @@ private struct DictationHistoryTeachPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Teach Replacement")
-                .font(.headline)
+                .font(.secreteo(.body, .bold))
             if !words.isEmpty {
                 ScrollView(.horizontal, showsIndicators: true) {
                     HStack(spacing: 6) {
                         ForEach(Array(words.enumerated()), id: \.offset) { chipIndex, word in
                             Button(word) { appendHeard(word) }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(.secreteo(size: .small))
                                 .accessibilityHint(L10n.text("Appends this word to Heard."))
                                 .accessibilityIdentifier("dictation-history-teach-word-\(chipIndex)")
                         }
@@ -338,8 +337,7 @@ private struct DictationHistoryTeachPopover: View {
                     HStack(spacing: 6) {
                         ForEach(Array(vocabulary.prefix(24).enumerated()), id: \.offset) { chipIndex, term in
                             Button(term) { replacement = term }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .buttonStyle(.secreteo(size: .small))
                                 .accessibilityHint(L10n.text("Sets Type Instead to this vocabulary term."))
                                 .accessibilityIdentifier("dictation-history-teach-vocab-\(chipIndex)")
                         }
@@ -354,8 +352,7 @@ private struct DictationHistoryTeachPopover: View {
                 }
                 Spacer()
                 Button("Save") { saveIfValid() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(.secreteo(.primary, size: .small))
                     .disabled(!canSave)
                     .accessibilityIdentifier("dictation-history-teach-save")
             }

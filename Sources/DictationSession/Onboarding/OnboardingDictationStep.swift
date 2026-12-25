@@ -18,7 +18,7 @@ struct OnboardingDictationStep: View {
                             record: { dictation.recordShortcut($0) },
                             recordingChanged: { dictation.shortcutRecording($0) },
                             retry: { dictation.triggersChanged() })
-                            .font(.system(size: 13))
+                            .font(.secreteo(.body))
                     }
                 }
                 .padding(.top, 24)
@@ -67,7 +67,7 @@ struct OnboardingDictationStep: View {
                     Image(systemName: "globe")
                 } status: {
                     Button("Set to Do Nothing…") { dictation.openKeyboardSettings() }
-                        .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                        .buttonStyle(.secreteo())
                         .settingsFocusRing(radius: 10)
                         .accessibilityLabel(L10n.text("Set 🌐 Key to Do Nothing…"))
                         .accessibilityIdentifier("onboarding-dictation-modifier-fn-settings")
@@ -84,14 +84,14 @@ struct OnboardingDictationStep: View {
     ) -> some View {
         if isGranted {
             Label("Allowed", systemImage: "checkmark")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.secreteo(.callout, .semibold))
                 .foregroundStyle(SecreteoDesign.verified)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(allowedLabel)
                 .accessibilityIdentifier(allowed)
         } else {
             Button("Allow", action: request)
-                .buttonStyle(OnboardingButtonStyle(kind: .primary, isCompact: true))
+                .buttonStyle(.secreteo(.primary))
                 .settingsFocusRing(radius: 10)
                 .accessibilityLabel(allowLabel)
                 .accessibilityIdentifier(allow)
@@ -103,12 +103,12 @@ struct OnboardingDictationStep: View {
     ) -> some View {
         HStack(spacing: 14) {
             icon()
-                .font(.system(size: 16, weight: .medium))
+                .font(.secreteo(.reading, .medium))
                 .foregroundStyle(SecreteoDesign.accent)
                 .frame(width: 38, height: 38)
                 .background(SecreteoDesign.control, in: RoundedRectangle(cornerRadius: 11))
                 .accessibilityHidden(true)
-            title.font(.system(size: 14.5, weight: .semibold)).foregroundStyle(SecreteoDesign.text)
+            title.font(.secreteo(.headline, .semibold)).foregroundStyle(SecreteoDesign.text)
             Spacer()
             status()
         }

@@ -21,7 +21,7 @@ enum SelectionRewriteLayout {
     static let chipPadding: CGFloat = 11
     static let maximumChipLabelWidth: CGFloat = 128
     /// The height of the card family's buttons.
-    static let buttonHeight: CGFloat = 28
+    static let buttonHeight = SecreteoButtonStyle.smallHeight
     static let maximumPreviewLines = 5
     static let spacing: CGFloat = 10
     static let actionsSpacing: CGFloat = 14
@@ -167,7 +167,7 @@ enum SelectionRewriteLayout {
     }
 
     static func chipWidth(for label: String) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let font = SecreteoType.footnote.nsFont(.semibold)
         let text = (label as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
         return min(text, maximumChipLabelWidth) + chipPadding * 2
     }

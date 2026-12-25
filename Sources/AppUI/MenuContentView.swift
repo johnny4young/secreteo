@@ -63,6 +63,7 @@ private struct MenuRow: View {
     let action: () -> Void
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isLit = isHovered || isFocused
@@ -73,11 +74,11 @@ private struct MenuRow: View {
                 Spacer(minLength: 0)
                 if let shortcut {
                     Text(shortcut)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .font(.secreteo(.footnote, design: .monospaced))
                         .foregroundStyle(isLit ? SecreteoDesign.onAccent : SecreteoDesign.tertiaryText)
                 }
             }
-            .font(.system(size: 13))
+            .font(.secreteo(.body))
             .foregroundStyle(isLit ? SecreteoDesign.onAccent : SecreteoDesign.text)
             .padding(.horizontal, 9)
             .frame(height: 28)
@@ -91,6 +92,7 @@ private struct MenuRow: View {
         .onHover { isHovered = $0 }
         // A closing popover never reports the pointer leaving, so a reopened menu would keep a lit row.
         .onDisappear { isHovered = false }
+        .animation(SecreteoMotion.quick.animation(reduceMotion: reduceMotion), value: isLit)
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)
     }
