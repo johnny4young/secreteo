@@ -1,15 +1,58 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { buildRss } from '../../scripts/generate-rss.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SCRIPT = join(ROOT, 'scripts/generate-rss.mjs');
 const read = rel => readFileSync(join(ROOT, rel), 'utf8');
+const ORIGIN = 'https://secreteo.app';
+const pages = readdirSync(join(ROOT, 'site'), { recursive: true }).filter(rel => rel.endsWith('.html')).map(rel => `site/${rel}`);
+const urlOf = page => new URL(page.replace(/^site\//, '/').replace(/index\.html$/, ''), ORIGIN);
+const fileOf = url => `site${url.pathname}${url.pathname.endsWith('/') ? 'index.html' : ''}`;
+const langOf = html => /<html lang="([^"]+)"/.exec(html)?.[1];
+const formHosts = html => [...html.matchAll(/<form\b[^>]*\baction="([^"]+)"/g)].map(match => new URL(match[1]).host);
+
+// What each notice must say: every value the visitor gives, and when Turnstile loads.
+const NOTICE = {
+  en: ['your email', "this page's language", 'your new-apps choice', 'a bot-check code', 'The first character you enter loads'],
+  es: ['tu correo', 'el idioma de esta página', 'tu elección sobre nuevas apps', 'el código de un control antibots', 'El primer carácter que ingresas carga'],
+};
+const FIRST_CHARACTER = {
+  en: 'The first character you enter in the email field loads Turnstile',
+  es: 'El primer carácter que ingresas en el campo de correo carga Turnstile',
+};
+
+// Runs site.js with only the page objects it uses, and records what it loads and sends.
+function openForm({ lang, crossPromo }) {
+  const loaded = [];
+  const sent = [];
+  const on = {};
+  const node = () => ({ dataset: {}, addEventListener(type, run) { on[type] = run; } });
+  const form = {
+    ...node(), action: 'https://form.example/', dataset: { turnstileSiteKey: 'key' }, querySelector: node, closest: node, reset() {},
+    elements: { email: { ...node(), value: 'a@example.com' }, crossPromo: { checked: crossPromo } },
+  };
+  runInNewContext(read('site/site.js'), {
+    document: {
+      referrer: 'https://referrer.example/', documentElement: { lang }, createElement: node,
+      querySelector: selector => (selector === '[data-subscribe-form]' ? form : null),
+      head: { append(script) { loaded.push(script.src); script.onload(); } },
+    },
+    window: { turnstile: { render: (_, options) => options.callback('token'), reset() {} } },
+    matchMedia: () => ({}),
+    fetch: async (url, init) => {
+      sent.push(JSON.parse(JSON.stringify({ url, ...init, body: JSON.parse(init.body) })));
+      return { ok: true };
+    },
+  });
+  return { loaded, sent, on };
+}
 
 function withScratch(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'secreteo-rss-'));
@@ -82,7 +125,7 @@ test('the CLI writes the feed, and fails without writing when nothing is release
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' }).status, 1);
 }));
 
-test('both pages advertise the feed and keep the signup hidden with no third-party script', () => {
+test('both landing pages advertise the feed and keep the signup hidden', () => {
   for (const page of ['site/index.html', 'site/es/index.html']) {
     const html = read(page);
     assert.match(html, /<link rel="alternate" type="application\/rss\+xml" title="[^"]+" href="\/rss\.xml">/, page);
@@ -91,6 +134,69 @@ test('both pages advertise the feed and keep the signup hidden with no third-par
     assert.match(html, /<div class="updates" data-updates hidden>/, page);
     assert.match(html, /data-turnstile-site-key="__TURNSTILE_SITE_KEY__"/, page);
     assert.match(html, /data-form-status[^>]+data-ok="[^"]+" data-verify="[^"]+" data-error="[^"]+"/, page);
-    assert.doesNotMatch(html, /<script[^>]+src="https?:/, page);
   }
+});
+
+test('no page loads a third-party script', () => {
+  assert.notEqual(pages.length, 0);
+  for (const page of pages) assert.doesNotMatch(read(page), /<script[^>]+src="(?:https?:)?\/\//, page);
+});
+
+test('every form that collects an email has a notice and a privacy link', () => {
+  const collecting = pages.filter(page => /<input[^>]+type="email"/.test(read(page)));
+  assert.notEqual(collecting.length, 0);
+  for (const page of collecting) {
+    const html = read(page);
+    const id = /<input(?=[^>]+type="email")[^>]+aria-describedby="([^"]+)"/.exec(html)?.[1];
+    assert.ok(id, `${page}: the email field has no description`);
+    const text = new RegExp(`<(\\w+)\\b[^>]* id="${id}"[^>]*>(.*?)</\\1>`, 's').exec(html)?.[2] ?? '';
+    for (const words of [...formHosts(html), 'Cloudflare Turnstile', ...NOTICE[langOf(html)]]) assert.ok(text.includes(words), `${page}: the notice does not say "${words}"`);
+    for (const block of [/<form\b.*?<\/form>/s, /<section id="privacy".*?<\/section>/s]) {
+      assert.match(block.exec(html)?.[0] ?? '', /<a\b[^>]* href="privacy\/"/, `${page}: ${block} has no privacy link`);
+    }
+    const target = fileOf(new URL('privacy/', urlOf(page)));
+    assert.ok(existsSync(join(ROOT, target)), `${target} does not exist`);
+    assert.equal(langOf(read(target)), langOf(html), target);
+  }
+});
+
+test('the form loads Turnstile on the first input, and the privacy pages list all it sends and every host', async () => {
+  let body;
+  for (const choice of [{ lang: 'en', crossPromo: true }, { lang: 'es', crossPromo: false }]) {
+    const { loaded, sent, on } = openForm(choice);
+    assert.deepEqual(loaded, [], 'something loads before the visitor enters anything');
+    assert.deepEqual(Object.keys(on).sort(), ['input', 'submit'], 'the form reacts to something else: check what it loads');
+    on.input();
+    assert.equal(loaded.length, 1);
+    await on.submit({ preventDefault() {} });
+    body = { email: 'a@example.com', product: 'secreteo', ...choice, source: 'site', turnstileToken: 'token' };
+    const request = { url: 'https://form.example/', method: 'POST', headers: { 'Content-Type': 'application/json' }, body };
+    assert.deepEqual(sent, [request], 'the form sends something else: update both notices and both privacy pages');
+  }
+
+  const hosts = new Set([...read('site/site.js').matchAll(/https:\/\/([\w.-]+)/g)].map(match => match[1]).concat(pages.flatMap(page => formHosts(read(page)))));
+  for (const page of ['site/privacy/index.html', 'site/es/privacy/index.html']) {
+    const html = read(page);
+    const listed = Object.fromEntries([...html.matchAll(/ data-field="([^"]+)">(?:<b>[^<]+<\/b>)?([^<]+)</g)].map(match => match.slice(1)));
+    assert.deepEqual(Object.keys(listed).sort(), Object.keys(body).sort(), page);
+    for (const field of ['product', 'source']) assert.equal(listed[field], body[field], `${page}: ${field}`);
+    for (const host of hosts) assert.ok(html.includes(host), `${page} does not name ${host}`);
+    assert.ok(html.includes(FIRST_CHARACTER[langOf(html)]), `${page} does not say when Turnstile loads`);
+  }
+});
+
+// The host answers 200 with the home page for an unknown path, so a broken link only shows here.
+test('local links resolve to a file and an id', () => {
+  let checked = 0;
+  for (const page of pages) {
+    for (const [, ref] of read(page).matchAll(/\s(?:href|src)="([^"]+)"/g)) {
+      const url = new URL(ref, urlOf(page));
+      if (url.origin !== ORIGIN || url.pathname === '/rss.xml') continue;
+      const file = fileOf(url);
+      assert.ok(existsSync(join(ROOT, file)), `${page}: ${ref} has no file`);
+      if (url.hash) assert.ok(read(file).includes(` id="${url.hash.slice(1)}"`), `${page}: ${ref} has no target`);
+      checked++;
+    }
+  }
+  assert.notEqual(checked, 0);
 });
