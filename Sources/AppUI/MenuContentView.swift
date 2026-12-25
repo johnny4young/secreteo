@@ -40,20 +40,18 @@ public struct MenuContentView: View {
                 }
             }
             if model.updateIsAvailable {
-                MenuRow(
-                    title: "Update Available…", symbol: "arrow.down.circle", identifier: "menu-update-available",
-                    action: model.checkForUpdates)
+                MenuRow(title: "Update Available…", symbol: "arrow.down.circle",
+                        identifier: "menu-update-available", action: model.checkForUpdates)
             }
             MenuRow(title: "Settings…", symbol: "gearshape", shortcut: "⌘,", key: ",", identifier: "menu-settings") {
                 model.openSettings()
             }
             if model.canCheckForUpdates {
-                MenuRow(
-                    title: "Check for Updates…", symbol: "arrow.triangle.2.circlepath",
-                    identifier: "menu-check-updates", action: model.checkForUpdates)
+                MenuRow(title: "Check for Updates…", symbol: "arrow.triangle.2.circlepath",
+                        identifier: "menu-check-updates", action: model.checkForUpdates)
             }
-            MenuRow(
-                title: "Quit Secreteo", symbol: "power", shortcut: "⌘Q", identifier: "menu-quit", action: model.quit)
+            MenuRow(title: "Quit Secreteo", symbol: "power", shortcut: "⌘Q", identifier: "menu-quit",
+                    action: model.quit)
         }
         .padding(14)
         .frame(width: Self.width)
