@@ -153,7 +153,9 @@ private struct OnboardingModelCapsule<Content: View>: View {
         .frame(height: DictationPanelLayout.capsuleHeight)
         .background { fill }
         .clipShape(Capsule())
-        .overlay { Capsule().strokeBorder(SecreteoPalette.capsuleSecondaryText.color.opacity(0.2)) }
+        .overlay {
+            Capsule().strokeBorder(SecreteoPalette.capsuleSecondaryText.color.opacity(0.2)).allowsHitTesting(false)
+        }
         .contentShape(Capsule())
         .environment(\.colorScheme, .dark)
     }

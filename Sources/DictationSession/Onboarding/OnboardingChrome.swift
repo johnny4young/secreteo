@@ -74,7 +74,10 @@ private struct OnboardingCardModifier: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)
         content
             .background(SecreteoDesign.card, in: shape)
-            .overlay { shape.strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast)) }
+            .overlay {
+                shape.strokeBorder(SecreteoDesign.hairline, lineWidth: SecreteoDesign.borderWidth(contrast))
+                    .allowsHitTesting(false)
+            }
     }
 }
 

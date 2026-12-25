@@ -59,7 +59,7 @@ struct DictationMenuLastCard: View {
         .padding(.vertical, 11)
         .background(SecreteoPalette.card.color, in: RoundedRectangle(cornerRadius: 14))
         .overlay {
-            RoundedRectangle(cornerRadius: 14).strokeBorder(SecreteoDesign.hairline)
+            RoundedRectangle(cornerRadius: 14).strokeBorder(SecreteoDesign.hairline).allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-last-dictation")
