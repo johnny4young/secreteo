@@ -243,6 +243,8 @@ struct DictationProfileLanguageAndTransferTests {
         }
 
         #expect(try await importing(["Known", long], into: ["Known"]) == "Too long: 1 not added.")
+        #expect(try await importing([long], into: []) == "Too long: 1 not added.")
+        #expect(try await importing(["!!!"], into: []) == "That dictionary file has no usable entries.")
         let full = (1...limit).map { "Term\($0)" }
         #expect(try await importing(["New"], into: full) == "Vocabulary full: 1 not added.")
         #expect(try await importing(["New1", "New2", long], into: Array(full.dropLast()))

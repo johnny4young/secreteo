@@ -468,6 +468,24 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         }
     }
 
+    func testAReplacementCanOnlyBeRemovedInLiteralMode() throws {
+        let rules = #"[{\"trigger\":\"portavos\",\"replacement\":\"Portavoz\"}]"#
+        let app = try launchEnabled(
+            defaults: #""dictationTextMode":"literal","dictationReplacements":"\#(rules)""#)
+        defer { finishUITestApplication(app) }
+        let remove = app.control(withIdentifier: "settings-dictation-dict-remove")
+        XCTAssertTrue(app.revealInSettings(remove, tab: .text))
+        attachScreenshot(named: "pr-settings-text-replacements-literal")
+        for identifier in ["trigger", "replacement", "add", "add-heard"] {
+            XCTAssertFalse(app.control(withIdentifier: "settings-dictation-dict-\(identifier)").isEnabled, identifier)
+        }
+        XCTAssertTrue(remove.isEnabled, "A full list needs room in every mode")
+
+        remove.click()
+
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !remove.exists })
+    }
+
     func testAFullVocabularyShowsItsLimitAndTakesNoNewTerm() throws {
         let terms = (1...100).map { "term\($0)" }.joined(separator: ", ")
         let app = try launchEnabled(defaults: #""customVocabulary":"\#(terms)""#)

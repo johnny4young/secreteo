@@ -120,7 +120,10 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
             version: raw.version,
             rawVocabulary: rawVocab,
             rawReplacements: rawRules)
-        guard !backup.isEmpty else { throw Failure.empty }
+        // Entries that are only too long still reach the merge, which counts them.
+        guard !backup.isEmpty
+            || DictationDictionaryMerge.tooLongCount(vocabulary: rawVocab, replacements: rawRules) > 0
+        else { throw Failure.empty }
         return backup
     }
 
@@ -199,22 +202,22 @@ public enum DictationDictionaryMerge {
             .folding(options: [.caseInsensitive], locale: nil)
     }
 
-    /// Distinct entries longer than a backup may hold, leaving out keys the merge already accounted for.
-    private static func tooLongCount(
-        vocabulary: [String], replacements: [DictationReplacement], knownTerms: Set<String>, knownTriggers: Set<String>
+    /// Distinct entries longer than a backup may hold that the user does not have yet.
+    /// A trigger given twice is judged by its newest rule, the one that would have won.
+    fileprivate static func tooLongCount(
+        vocabulary: [String], replacements: [DictationReplacement],
+        storedTerms: Set<String> = [], storedTriggers: Set<String> = []
     ) -> Int {
-        func trimmed(_ value: String) -> String {
-            value.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let terms = vocabulary.map(trimmed)
+        let terms = vocabulary
+            .map { $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.count > DictationDictionaryBackup.maximumVocabularyTermCharacters }
             .map(vocabularyKey)
-        let triggers = replacements.filter {
-            trimmed($0.trigger).count > DictationDictionaryBackup.maximumTriggerCharacters
+        let triggers = DictationTextRules.canonical(replacements).filter {
+            $0.trigger.count > DictationDictionaryBackup.maximumTriggerCharacters
                 || $0.replacement.precomposedStringWithCanonicalMapping.count
                 > DictationDictionaryBackup.maximumReplacementCharacters
-        }.map { triggerKey(trimmed($0.trigger)) }
-        return Set(terms).subtracting(knownTerms).count + Set(triggers).subtracting(knownTriggers).count
+        }.map { triggerKey($0.trigger) }
+        return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count
     }
 
     public static func merge(
@@ -242,7 +245,8 @@ public enum DictationDictionaryMerge {
         }
 
         var mergedRules = DictationTextRules.canonical(storedReplacements)
-        var seenTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        let storedTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        var seenTriggers = storedTriggers
         var importedRules = 0
         var replacementsAtLimit = 0
         for rule in DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false) {
@@ -264,6 +268,6 @@ public enum DictationDictionaryMerge {
                 replacementsAtLimit: replacementsAtLimit,
                 tooLong: tooLongCount(
                     vocabulary: incomingVocabulary, replacements: incomingReplacements,
-                    knownTerms: seenVocab, knownTriggers: seenTriggers)))
+                    storedTerms: seenVocab, storedTriggers: storedTriggers)))
     }
 }

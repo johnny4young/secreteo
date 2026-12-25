@@ -152,9 +152,10 @@ struct DictationTextTab: View {
         }
         // What replaces a word sits with what learns a replacement and what backs both lists up.
         SettingsCard {
-            DictationDictionaryEditor(stored: dictation.preference(DictationController.replacementsKey, default: ""))
+            DictationDictionaryEditor(
+                stored: dictation.preference(DictationController.replacementsKey, default: ""),
+                canAddRules: text.cleanModeInUse)
                 .labeledContentStyle(SettingsLabeledStyle())
-                .disabled(!text.cleanModeInUse)
             SettingsSwitch(
                 Text("Learn From Your Corrections"), identifier: "settings-dictation-edit-learning",
                 isOn: dictation.preference(DictationEditLearning.defaultsKey, default: false))

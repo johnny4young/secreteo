@@ -173,6 +173,23 @@ struct DictationDictionaryBackupTests {
         #expect(merged.skipped == DictationDictionaryBackup.Skipped(replacementsAtLimit: isFull ? 1 : 0))
     }
 
+    @Test(arguments: [false, true])
+    func anOverlongRuleIsReportedWhenAnOlderOneTakesItsPlace(isStored: Bool) {
+        let long = String(repeating: "b", count: DictationDictionaryBackup.maximumReplacementCharacters + 1)
+
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: [],
+            replacements: [
+                DictationReplacement(trigger: "sig", replacement: "old"),
+                DictationReplacement(trigger: "Sig", replacement: long)
+            ],
+            intoVocabulary: "",
+            replacements: isStored ? [DictationReplacement(trigger: "SIG", replacement: "mine")] : [])
+
+        #expect(merged.replacements.map(\.replacement) == [isStored ? "mine" : "old"])
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped(tooLong: isStored ? 0 : 1))
+    }
+
     @Test
     func omittedCountNamesDistinctEntriesBeyondTheBackupLimits() {
         let vocabulary = (1...101).map { "T\($0)" } + ["🚀", "t1", String(repeating: "a", count: 65)]
