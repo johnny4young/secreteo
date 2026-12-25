@@ -301,7 +301,8 @@
     <div class="wrap">
       <div class="head stack">
         <h2 id="privacy-h">Qué sale de tu Mac</h2>
-        <p class="lead">Nada por defecto.<span> Secreteo hace cuatro tipos de solicitud de red, y esta es la lista completa.</span></p>
+        <p class="lead">Nada por defecto.<span> La app hace cuatro tipos de solicitud de red, y esta es la lista completa.</span></p>
+        <p><a class="link" href="privacy/">Privacidad del sitio<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
       </div>
       <div class="split">
         <ul class="rows" role="list">
@@ -361,9 +362,10 @@
       <form class="updates-form" method="post" action="https://updates.johnny4young.dev/api/subscribe" aria-labelledby="updates-h" data-subscribe-form data-turnstile-site-key="__TURNSTILE_SITE_KEY__">
         <label class="updates-label" for="updates-email">Correo electrónico</label>
         <div class="updates-row">
-          <input id="updates-email" class="updates-input" type="email" name="email" required autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
+          <input id="updates-email" class="updates-input" type="email" name="email" required aria-describedby="updates-notice" autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
           <button class="btn updates-submit" type="submit">Suscribirme</button>
         </div>
+        <p class="updates-note"><span id="updates-notice">Al suscribirte se envían a updates.johnny4young.dev tu correo, el idioma de esta página, tu elección sobre nuevas apps y el código de un control antibots. Al ingresar un correo se carga ese control, Cloudflare Turnstile.</span> <a href="privacy/">Privacidad del sitio</a></p>
         <div class="updates-check">
           <input id="updates-cross-promo" type="checkbox" name="crossPromo">
           <label for="updates-cross-promo">También avísame cuando lance nuevas apps</label>

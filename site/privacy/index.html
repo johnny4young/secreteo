@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Website privacy | Secreteo</title>
+<meta name="description" content="What secreteo.app and its release updates form send, and where.">
+<meta name="theme-color" content="#0e0c0b">
+<link rel="icon" href="../favicon.png" type="image/png">
+<link rel="canonical" href="https://secreteo.app/privacy/">
+<link rel="alternate" hreflang="en" href="https://secreteo.app/privacy/">
+<link rel="alternate" hreflang="es" href="https://secreteo.app/es/privacy/">
+<link rel="preload" href="../fonts/InstrumentSerif-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../icon.png" alt="" width="28" height="28">Secreteo</a>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="wrap stack">
+      <h1>Website privacy</h1>
+      <p class="lead">What this site and its release updates form send, and where. For the app, see <a href="../#privacy">What leaves your Mac</a>.</p>
+      <h2>Visiting the site</h2>
+      <p>Cloudflare Pages serves this site, so Cloudflare receives each request, including your IP address.</p>
+      <h2>Release updates</h2>
+      <p>The Subscribe button sends these values to updates.johnny4young.dev. Like any web request, this one also carries your IP address and browser details.</p>
+      <ul class="rows" role="list">
+        <li data-field="email"><b>Email</b>The address you enter.</li>
+        <li data-field="crossPromo"><b>New apps</b>Whether you ticked "Also notify me when new apps launch". It starts unticked.</li>
+        <li data-field="lang"><b>Language</b>The language of the page you subscribe from.</li>
+        <li><b>Origin</b>Two fixed values, <code data-field="product">secreteo</code> and <code data-field="source">site</code>.</li>
+        <li data-field="turnstileToken"><b>Bot check</b>The code Cloudflare Turnstile returns.</li>
+      </ul>
+      <p>Entering an email loads Turnstile from challenges.cloudflare.com, before you press Subscribe. Cloudflare describes what it processes in the <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <p class="legal"><a href="../es/privacy/" hreflang="es" lang="es">Español</a></p>
+  </div>
+</footer>
+</body>
+</html>

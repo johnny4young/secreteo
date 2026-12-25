@@ -301,7 +301,8 @@
     <div class="wrap">
       <div class="head stack">
         <h2 id="privacy-h">What leaves your Mac</h2>
-        <p class="lead">Nothing by default.<span> Secreteo makes four kinds of network request, and this is the whole list.</span></p>
+        <p class="lead">Nothing by default.<span> The app makes four kinds of network request, and this is the whole list.</span></p>
+        <p><a class="link" href="privacy/">Website privacy<svg aria-hidden="true"><use href="#arrow"/></svg></a></p>
       </div>
       <div class="split">
         <ul class="rows" role="list">
@@ -361,9 +362,10 @@
       <form class="updates-form" method="post" action="https://updates.johnny4young.dev/api/subscribe" aria-labelledby="updates-h" data-subscribe-form data-turnstile-site-key="__TURNSTILE_SITE_KEY__">
         <label class="updates-label" for="updates-email">Email</label>
         <div class="updates-row">
-          <input id="updates-email" class="updates-input" type="email" name="email" required autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
+          <input id="updates-email" class="updates-input" type="email" name="email" required aria-describedby="updates-notice" autocomplete="email" inputmode="email" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
           <button class="btn updates-submit" type="submit">Subscribe</button>
         </div>
+        <p class="updates-note"><span id="updates-notice">Subscribing sends your email, this page's language, your new-apps choice and a bot-check code to updates.johnny4young.dev. Entering an email loads that check, Cloudflare Turnstile.</span> <a href="privacy/">Website privacy</a></p>
         <div class="updates-check">
           <input id="updates-cross-promo" type="checkbox" name="crossPromo">
           <label for="updates-cross-promo">Also notify me when new apps launch</label>
