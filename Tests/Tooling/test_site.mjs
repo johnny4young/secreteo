@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { buildRss } from '../../scripts/generate-rss.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -16,6 +17,35 @@ const urlOf = page => new URL(page.replace(/^site\//, '/').replace(/index\.html$
 const fileOf = url => `site${url.pathname}${url.pathname.endsWith('/') ? 'index.html' : ''}`;
 const langOf = html => /<html lang="([^"]+)"/.exec(html)?.[1];
 const formHosts = html => [...html.matchAll(/<form\b[^>]*\baction="([^"]+)"/g)].map(match => new URL(match[1]).host);
+
+// What each notice must say: every value the visitor gives, and when Turnstile loads.
+const NOTICE = {
+  en: ['your email', "this page's language", 'your new-apps choice', 'a bot-check code', 'The first character you enter loads'],
+  es: ['tu correo', 'el idioma de esta página', 'tu elección sobre nuevas apps', 'el código de un control antibots', 'El primer carácter que ingresas carga'],
+};
+
+// Runs site.js with only the page objects it uses, and records what it loads and sends.
+function openForm() {
+  const loaded = [];
+  const sent = [];
+  const on = {};
+  const node = () => ({ dataset: {}, addEventListener(type, run) { on[type] = run; } });
+  const form = {
+    ...node(), action: 'https://form.example/', dataset: { turnstileSiteKey: 'key' }, querySelector: node, closest: node, reset() {},
+    elements: { email: { ...node(), value: 'a@example.com' }, crossPromo: { checked: true } },
+  };
+  runInNewContext(read('site/site.js'), {
+    document: {
+      referrer: 'https://referrer.example/', documentElement: { lang: 'en' }, createElement: node,
+      querySelector: selector => (selector === '[data-subscribe-form]' ? form : null),
+      head: { append(script) { loaded.push(script.src); script.onload(); } },
+    },
+    window: { turnstile: { render: (_, options) => options.callback('token'), reset() {} } },
+    matchMedia: () => ({}),
+    fetch: async (_, { body }) => { sent.push(JSON.parse(body)); return { ok: true }; },
+  });
+  return { loaded, sent, on };
+}
 
 function withScratch(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'secreteo-rss-'));
@@ -113,7 +143,7 @@ test('every form that collects an email has a notice and a privacy link', () => 
     const id = /<input(?=[^>]+type="email")[^>]+aria-describedby="([^"]+)"/.exec(html)?.[1];
     assert.ok(id, `${page}: the email field has no description`);
     const text = new RegExp(`<(\\w+)\\b[^>]* id="${id}"[^>]*>(.*?)</\\1>`, 's').exec(html)?.[2] ?? '';
-    for (const name of [...formHosts(html), 'Cloudflare Turnstile']) assert.ok(text.includes(name), `${page}: the notice does not name ${name}`);
+    for (const words of [...formHosts(html), 'Cloudflare Turnstile', ...NOTICE[langOf(html)]]) assert.ok(text.includes(words), `${page}: the notice does not say "${words}"`);
     for (const block of [/<form\b.*?<\/form>/s, /<section id="privacy".*?<\/section>/s]) {
       assert.match(block.exec(html)?.[0] ?? '', /<a\b[^>]* href="privacy\/"/, `${page}: ${block} has no privacy link`);
     }
@@ -123,15 +153,21 @@ test('every form that collects an email has a notice and a privacy link', () => 
   }
 });
 
-test('both privacy pages list every value the form sends and every host it reaches', () => {
-  const script = read('site/site.js');
-  const body = /JSON\.stringify\(\{(.*?)\}\)/s.exec(script)?.[1] ?? '';
-  const sent = [...body.matchAll(/(?:^|,)\s*(\w+)\s*(?=[:,]|$)/g)].map(match => match[1]).sort();
-  assert.notEqual(sent.length, 0);
-  const hosts = new Set([...script.matchAll(/https:\/\/([\w.-]+)/g)].map(match => match[1]).concat(pages.flatMap(page => formHosts(read(page)))));
+test('the form loads Turnstile on the first input, and the privacy pages list all it sends and every host', async () => {
+  const { loaded, sent, on } = openForm();
+  assert.deepEqual(loaded, [], 'something loads before the visitor enters anything');
+  on.input();
+  assert.equal(loaded.length, 1);
+  await on.submit({ preventDefault() {} });
+  const body = { email: 'a@example.com', product: 'secreteo', lang: 'en', crossPromo: true, source: 'site', turnstileToken: 'token' };
+  assert.deepEqual(sent, [body], 'the form sends something else: update both notices and both privacy pages');
+
+  const hosts = new Set([...read('site/site.js').matchAll(/https:\/\/([\w.-]+)/g)].map(match => match[1]).concat(pages.flatMap(page => formHosts(read(page)))));
   for (const page of ['site/privacy/index.html', 'site/es/privacy/index.html']) {
     const html = read(page);
-    assert.deepEqual([...html.matchAll(/ data-field="([^"]+)"/g)].map(match => match[1]).sort(), sent, page);
+    const listed = Object.fromEntries([...html.matchAll(/ data-field="([^"]+)">(?:<b>[^<]+<\/b>)?([^<]+)</g)].map(match => match.slice(1)));
+    assert.deepEqual(Object.keys(listed).sort(), Object.keys(body).sort(), page);
+    for (const field of ['product', 'source']) assert.equal(listed[field], body[field], `${page}: ${field}`);
     for (const host of hosts) assert.ok(html.includes(host), `${page} does not name ${host}`);
   }
 });

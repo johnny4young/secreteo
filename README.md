@@ -37,7 +37,7 @@ Nothing by default. Audio and text stay on the device.
 | Speech model download from Hugging Face | Once per model, after you agree |
 | Apple Speech or Translation language pack from Apple | Once per language, when you prepare it in Settings and macOS lacks it |
 | Update check through Sparkle | On schedule or when you ask |
-| Polish through Ollama | Only if you turn it on, to local models on the Ollama server on this Mac (`http://localhost:11434`) |
+| Polish through Ollama | When you use it or open its settings, to local models on the Ollama server on this Mac (`http://localhost:11434`) |
 
 ## Permissions
 
