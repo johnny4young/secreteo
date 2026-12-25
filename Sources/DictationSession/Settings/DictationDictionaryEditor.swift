@@ -61,6 +61,7 @@ struct DictationDictionaryEditor: View {
                     .disabled(!canAdd)
                     .accessibilityLabel(L10n.text("Add Replacement"))
                     .accessibilityIdentifier("settings-dictation-dict-add")
+                    .help(L10n.text("Add Replacement"))
                 }
                 if rules.count >= DictationDictionaryBackup.maximumReplacements || (hasInput && !canAdd) {
                     DictionaryLimitLabel(
@@ -117,6 +118,7 @@ struct DictationDictionaryEditor: View {
             .settingsFocusRing(radius: 5)
             .accessibilityLabel(L10n.format("Remove “%@”", heard))
             .accessibilityIdentifier("settings-dictation-dict-remove")
+            .help(L10n.format("Remove “%@”", heard))
         }
     }
 

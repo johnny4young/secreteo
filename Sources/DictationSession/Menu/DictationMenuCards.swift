@@ -85,6 +85,9 @@ struct DictationMenuLastCard: View {
 struct DictationMenuToday: View {
     let today: DictationStatsTotals
     let days: [DictationStatsDay]
+    /// False until the menu shows, so every opening raises the bars from their baseline.
+    @State private var hasRisen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 14) {
@@ -96,6 +99,7 @@ struct DictationMenuToday: View {
                         .font(.secreteoSerif(38))
                         .monospacedDigit()
                         .foregroundStyle(SecreteoDesign.text)
+                        .contentTransition(.numericText(value: Double(today.words)))
                     Text(today.words == 1 ? L10n.text("word") : L10n.text("words"))
                         .font(.secreteoSerif(20, italic: true))
                         .foregroundStyle(SecreteoDesign.secondaryText)
@@ -111,6 +115,9 @@ struct DictationMenuToday: View {
             bars
         }
         .padding(.horizontal, 4)
+        .animation(SecreteoMotion.gentle.animation(reduceMotion: reduceMotion), value: today.words)
+        .onAppear { hasRisen = true }
+        .onDisappear { hasRisen = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-today")
     }
@@ -121,7 +128,11 @@ struct DictationMenuToday: View {
             ForEach(Array(heights.enumerated()), id: \.offset) { index, height in
                 RoundedRectangle(cornerRadius: 2.5)
                     .fill(index == heights.count - 1 ? SecreteoPalette.amberMark.color : SecreteoPalette.dayBar.color)
-                    .frame(width: 8, height: max(3, 36 * height))
+                    .frame(width: 8, height: max(3, 36 * (hasRisen ? height : 0)))
+                    .animation(
+                        SecreteoMotion.gentle.animation(reduceMotion: reduceMotion)?
+                            .delay(DictationMenuFormat.barDelay(index)),
+                        value: hasRisen)
             }
         }
         .frame(height: 36, alignment: .bottom)

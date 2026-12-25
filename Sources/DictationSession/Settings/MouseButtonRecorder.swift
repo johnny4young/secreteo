@@ -42,6 +42,7 @@ struct MouseButtonRecorder: View {
                 .settingsFocusRing(radius: 6)
                 .accessibilityLabel(L10n.text("Remove the Push-to-Talk Mouse Button"))
                 .accessibilityIdentifier("settings-dictation-mouse-clear")
+                .help(L10n.text("Remove the Push-to-Talk Mouse Button"))
             }
         }
         .onDisappear(perform: stopRecording)

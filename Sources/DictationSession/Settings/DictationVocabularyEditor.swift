@@ -29,6 +29,7 @@ struct DictationVocabularyEditor: View {
                     .settingsFocusRing(radius: 6)
                     .accessibilityLabel(L10n.format("Remove “%@”", term))
                     .accessibilityIdentifier("settings-dictation-vocabulary-remove")
+                    .help(L10n.format("Remove “%@”", term))
                 }
             }
             HStack {

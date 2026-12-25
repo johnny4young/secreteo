@@ -7,6 +7,7 @@ public struct DictationMenuDashboard: View {
     private let openSettings: () -> Void
     /// Runs an action whose words go to the app with focus.
     private let inTargetApp: @MainActor (@escaping @MainActor () -> Void) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         dictation: DictationFeature, openSettings: @escaping () -> Void,
@@ -23,26 +24,33 @@ public struct DictationMenuDashboard: View {
             primaryAction
             if let entry = dictation.lastDictation {
                 DictationMenuLastCard(dictation: dictation, entry: entry, inTargetApp: inTargetApp)
+                    .transition(DictationMenuStyle.entrance)
             }
-            if dictation.stats.isEnabled, dictation.stats.week.totals.dictations > 0,
-               let today = dictation.stats.today {
+            if dictation.showsMenuToday, let today = dictation.stats.today {
                 DictationMenuToday(today: today, days: dictation.stats.week.days)
+                    .transition(.opacity)
             }
         }
+        .animation(SecreteoMotion.gentle.animation(reduceMotion: reduceMotion), value: dictation.menuArrangement)
         .task { await dictation.stats.refreshWeek() }
     }
 
     private var header: some View {
         let owns = dictation.menuState == .ready || dictation.menuState == .live
         return HStack(spacing: 12) {
-            SecreteoGlyph(
-                dictation.statusFace,
-                ink: (owns ? SecreteoPalette.capsuleText : SecreteoPalette.capsuleSecondaryText).color)
-                .frame(width: 26, height: 24)
-                .frame(width: 44, height: 44)
-                .background(DictationMenuStyle.well, in: Circle())
-                .overlay { Circle().strokeBorder(DictationMenuStyle.rim) }
-                .shadow(color: SecreteoDesign.amber.opacity(owns ? 0.45 : 0), radius: 9)
+            ZStack {
+                SecreteoGlyph(
+                    dictation.statusFace,
+                    ink: (owns ? SecreteoPalette.capsuleText : SecreteoPalette.capsuleSecondaryText).color)
+                    .frame(width: 26, height: 24)
+                    // A new face is a new view, so one fades into the next.
+                    .id(dictation.statusFace.rawValue + (owns ? "+" : "-"))
+                    .transition(.opacity)
+            }
+            .frame(width: 44, height: 44)
+            .background(DictationMenuStyle.well, in: Circle())
+            .overlay { Circle().strokeBorder(DictationMenuStyle.rim) }
+            .shadow(color: SecreteoDesign.amber.opacity(owns ? 0.45 : 0), radius: 9)
             VStack(alignment: .leading, spacing: 1) {
                 Text(dictation.menuTitle)
                     .font(.secreteoSerif(30))
@@ -51,24 +59,28 @@ public struct DictationMenuDashboard: View {
                     .minimumScaleFactor(0.7)
                     // Without this the well's height counts as too little room and shrinks the title.
                     .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
                     .accessibilityIdentifier("menu-state-title")
                 if let detail = dictation.menuDetail {
                     Text(detail)
                         .font(.secreteo(.caption))
                         .foregroundStyle(SecreteoDesign.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .transition(.opacity)
                         .accessibilityIdentifier("menu-state-detail")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Not offered mid-dictation, where it would throw away the words being spoken.
-            if !dictation.isActive {
+            if dictation.showsMenuSwitch {
                 Toggle(isOn: Binding(get: { dictation.isEnabled }, set: { dictation.setEnabled($0) })) {
                     Text("Dictate Anywhere")
                 }
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .help(L10n.text("Dictate Anywhere"))
+                .transition(.opacity)
                 .accessibilityIdentifier("menu-dictation-enabled")
             }
         }
@@ -84,20 +96,29 @@ public struct DictationMenuDashboard: View {
 
     @ViewBuilder private var primaryAction: some View {
         switch dictation.menuState {
-        case .ready, .live:
-            Button {
-                inTargetApp { dictation.toggleDictation() }
-            } label: {
-                DictationMenuCapsuleLabel(
-                    title: dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate"), showsGlyph: true,
-                    holdKey: dictation.holdKeyLabel, shortcut: dictation.dictationShortcutLabel)
+        case .standingBy:
+            Button(action: dictation.takeOwnership) {
+                Text("Use Secreteo for Dictation")
+                    .font(.secreteo(.body, .semibold))
+                    .foregroundStyle(SecreteoPalette.capsuleInk.color)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(SecreteoPalette.capsuleAccent.color, in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(RoundedRectangle(cornerRadius: 9))
             }
-            .buttonStyle(.secreteoPressCapsule(.light))
-            .settingsFocusRing(radius: 23)
-            .accessibilityLabel(dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate"))
-            .accessibilityValue(triggers)
-            .accessibilityIdentifier("menu-bar-dictate")
-            if dictation.fnKeyConflicts {
+            .buttonStyle(.secreteoPress(.dark, radius: 9))
+            .settingsFocusRing(radius: 9)
+            .accessibilityIdentifier("menu-bar-take-ownership")
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(DictationMenuStyle.capsule, in: RoundedRectangle(cornerRadius: 14))
+            // A border that took clicks would cover the button under it.
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DictationMenuStyle.rim).allowsHitTesting(false) }
+            .transition(.opacity)
+        case .ready, .live, .setUp, .notReady:
+            // One capsule for every state, so it stays put while its words change.
+            capsule
+            if dictation.menuArrangement.offersKeyboardSettings {
                 Button(action: dictation.openKeyboardSettings) {
                     HStack(spacing: 8) {
                         Text("Set 🌐 Key to Do Nothing…")
@@ -119,43 +140,38 @@ public struct DictationMenuDashboard: View {
                 }
                 .buttonStyle(.secreteoPress(radius: 9))
                 .settingsFocusRing(radius: 9)
+                .transition(.opacity)
                 .accessibilityIdentifier("menu-bar-fn-key-settings")
             }
-        case .standingBy:
-            Button(action: dictation.takeOwnership) {
-                Text("Use Secreteo for Dictation")
-                    .font(.secreteo(.body, .semibold))
-                    .foregroundStyle(SecreteoPalette.capsuleInk.color)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(SecreteoPalette.capsuleAccent.color, in: RoundedRectangle(cornerRadius: 9))
-                    .contentShape(RoundedRectangle(cornerRadius: 9))
-            }
-            .buttonStyle(.secreteoPress(.dark, radius: 9))
-            .settingsFocusRing(radius: 9)
-            .accessibilityIdentifier("menu-bar-take-ownership")
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(DictationMenuStyle.capsule, in: RoundedRectangle(cornerRadius: 14))
-            // A border that took clicks would cover the button under it.
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DictationMenuStyle.rim).allowsHitTesting(false) }
-        case .setUp, .notReady:
-            // Another app or a damaged state has its own instruction in Settings, not a setup step.
-            let step = dictation.unavailableMessage == nil ? dictation.setupStep : nil
-            Button {
-                if let step { dictation.perform(step, openSettings: openSettings) } else { openSettings() }
-            } label: {
-                DictationMenuCapsuleLabel(
-                    title: step?.title ?? L10n.text("Set Up Dictation…"), showsGlyph: false, holdKey: nil,
-                    shortcut: nil,
-                    progress: step == .downloadingModel ? .some(dictation.modelDownloadFraction) : nil)
-            }
-            .buttonStyle(SecreteoPressStyle(wash: .light, outline: AnyShape(Capsule()), dimsWhenDisabled: false))
-            .settingsFocusRing(radius: 23)
-            .disabled(step == .downloadingModel)
-            .accessibilityValue(downloadProgressAnnouncement(step: step))
-            .accessibilityIdentifier("menu-bar-set-up-dictation")
         }
+    }
+
+    private var capsule: some View {
+        let dictates = dictation.menuState == .ready || dictation.menuState == .live
+        // Another app or a damaged state has its own instruction in Settings, not a setup step.
+        let step = dictates || dictation.unavailableMessage != nil ? nil : dictation.setupStep
+        let action = dictation.isActive ? L10n.text("Stop Dictating") : L10n.text("Dictate")
+        let title = dictates ? action : step?.title ?? L10n.text("Set Up Dictation…")
+        return Button {
+            if dictates {
+                inTargetApp { dictation.toggleDictation() }
+            } else if let step {
+                dictation.perform(step, openSettings: openSettings)
+            } else {
+                openSettings()
+            }
+        } label: {
+            DictationMenuCapsuleLabel(
+                title: title, showsGlyph: dictates, holdKey: dictates ? dictation.holdKeyLabel : nil,
+                shortcut: dictates ? dictation.dictationShortcutLabel : nil,
+                progress: step == .downloadingModel ? .some(dictation.modelDownloadFraction) : nil)
+        }
+        .buttonStyle(SecreteoPressStyle(wash: .light, outline: AnyShape(Capsule()), dimsWhenDisabled: false))
+        .settingsFocusRing(radius: 23)
+        .disabled(step == .downloadingModel)
+        .accessibilityLabel(title)
+        .accessibilityValue(dictates ? triggers : downloadProgressAnnouncement(step: step))
+        .accessibilityIdentifier(dictates ? "menu-bar-dictate" : "menu-bar-set-up-dictation")
     }
 
     private func downloadProgressAnnouncement(step: DictationSetupStep?) -> String {
@@ -174,6 +190,8 @@ enum DictationMenuStyle {
     /// Keeps the dark surfaces apart from a dark window.
     static let rim = SecreteoPalette.capsuleText.color.opacity(0.12)
     static let shortcut = Font.secreteo(.footnote, design: .monospaced)
+    /// How a block of the menu arrives: it fades in while settling down from just above its place.
+    static var entrance: AnyTransition { .opacity.combined(with: .scale(scale: 0.96, anchor: .top)) }
 }
 
 /// The always-dark capsule: the action on the left, its real triggers as key caps on the right.
@@ -206,11 +224,13 @@ private struct DictationMenuCapsuleLabel: View {
             if showsGlyph {
                 SecreteoGlyph(.listening, ink: SecreteoPalette.capsuleText.color)
                     .frame(width: 22, height: 20)
+                    .transition(.opacity)
             }
             Text(title)
                 .font(.secreteo(.callout, .medium))
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .lineLimit(1)
+                .contentTransition(.opacity)
                 .padding(.leading, showsGlyph ? 3 : 0)
             Spacer(minLength: 4)
             if let holdKey, hints != .none {

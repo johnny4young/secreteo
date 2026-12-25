@@ -25,6 +25,7 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(off.menuState, .setUp)
         XCTAssertEqual(off.menuTitle, "Dictation is off")
         XCTAssertNil(off.menuDetail)
+        XCTAssertFalse(off.showsMenuSwitch, "Off, the capsule is what turns it on")
 
         let defaults = makeDefaults()
         defaults.set(LiveSpeechSelection.parakeet.rawValue, forKey: LiveSpeechSelection.dictationKey)
@@ -33,6 +34,8 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(owner.menuState, .ready)
         XCTAssertEqual(owner.menuTitle, "Ready")
         XCTAssertEqual(owner.menuDetail, "Parakeet · On this Mac")
+        XCTAssertTrue(owner.showsMenuSwitch)
+        XCTAssertNotEqual(owner.menuArrangement, off.menuArrangement)
 
         let other = try makeFeature(makeDefaults(), arguments: ["-seed-dictation-no-owner"])
         other.start()
