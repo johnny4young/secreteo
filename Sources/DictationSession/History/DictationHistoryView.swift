@@ -154,7 +154,7 @@ public struct DictationHistoryView: View {
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.secreteoPress(nil))
+                .buttonStyle(.secreteoPress(radius: 5))
                 .settingsFocusRing(radius: 5)
                 .accessibilityLabel(L10n.text("Clear Search"))
                 .accessibilityIdentifier("dictation-history-search-clear")
@@ -257,7 +257,7 @@ public struct DictationHistoryView: View {
             Spacer(minLength: 0)
             if !model.records.isEmpty {
                 Button("Delete All", role: .destructive) { confirmingDeleteAll = true }
-                    .buttonStyle(.secreteoPress(nil))
+                    .buttonStyle(.secreteoPress(radius: 5, outset: 4))
                     .font(.secreteo(.body, .medium))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .padding(.horizontal, 4)

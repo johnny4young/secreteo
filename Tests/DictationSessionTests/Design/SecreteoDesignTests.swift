@@ -247,7 +247,7 @@ struct SecreteoDesignTests {
         #expect(notices.contains("SIL OPEN FONT LICENSE Version 1.1"))
     }
 
-    private static func blend(_ foreground: UInt32, over background: UInt32, alpha: Double) -> UInt32 {
+    static func blend(_ foreground: UInt32, over background: UInt32, alpha: Double) -> UInt32 {
         func mix(_ shift: UInt32) -> UInt32 {
             let fg = Double((foreground >> shift) & 0xFF)
             let bg = Double((background >> shift) & 0xFF)
@@ -256,7 +256,7 @@ struct SecreteoDesignTests {
         return mix(16) | mix(8) | mix(0)
     }
 
-    private static func contrast(_ foreground: UInt32, _ background: UInt32) -> Double {
+    static func contrast(_ foreground: UInt32, _ background: UInt32) -> Double {
         let lighter = max(luminance(foreground), luminance(background))
         let darker = min(luminance(foreground), luminance(background))
         return (lighter + 0.05) / (darker + 0.05)

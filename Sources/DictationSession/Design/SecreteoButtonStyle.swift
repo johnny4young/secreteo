@@ -20,7 +20,7 @@ enum SecreteoButtonFeedback {
     static let pressedScale: CGFloat = 0.97
     static let hoverWash = 0.07
 
-    /// A control with no fill to tint dims under the pointer instead.
+    /// A text link dims under the pointer instead of taking a wash; only full ink stays readable dimmed.
     static func opacity(isEnabled: Bool, isPressed: Bool, isHovered: Bool, dimsOnHover: Bool) -> Double {
         guard isEnabled else { return disabledOpacity }
         if isPressed { return dimsOnHover ? 0.6 : 0.8 }
@@ -39,7 +39,7 @@ enum SecreteoButtonFeedback {
 /// Tracks the pointer and lays the shared feedback over a button's face.
 struct SecreteoButtonResponse: ViewModifier {
     let isPressed: Bool
-    /// Nil for a face with no fill: it dims instead, and does not shrink.
+    /// Nil for a text link: it dims instead, and does not shrink.
     var wash: SecreteoWash?
     var outline = AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     /// How far the wash reaches past a face that has no padding of its own.
@@ -229,7 +229,7 @@ struct SecreteoLinkStyle: ButtonStyle {
 
 /// The shared feedback alone, for a button that draws its own face.
 struct SecreteoPressStyle: ButtonStyle {
-    var wash: SecreteoWash? = .ink
+    var wash = SecreteoWash.ink
     var outline = AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     var outset: CGFloat = 0
     var dimsWhenDisabled = true
@@ -243,7 +243,7 @@ struct SecreteoPressStyle: ButtonStyle {
 
 extension ButtonStyle where Self == SecreteoPressStyle {
     static func secreteoPress(
-        _ wash: SecreteoWash? = .ink, radius: CGFloat = 8, outset: CGFloat = 0
+        _ wash: SecreteoWash = .ink, radius: CGFloat = 8, outset: CGFloat = 0
     ) -> SecreteoPressStyle {
         SecreteoPressStyle(
             wash: wash, outline: AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous)),

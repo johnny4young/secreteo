@@ -39,7 +39,7 @@ struct OnboardingModelStep: View {
                         ? Text("Download Speech Model") : Text("Prepare")
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.secreteoPressCapsule(.light))
             .settingsFocusRing(radius: DictationPanelLayout.capsuleHeight / 2)
             .accessibilityIdentifier("onboarding-model-prepare")
         case .preparing:
@@ -70,7 +70,7 @@ struct OnboardingModelStep: View {
             Button(action: prepare) {
                 OnboardingModelCapsule(face: .notSent, fraction: 0) { Text("Try Again") }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.secreteoPressCapsule(.light))
             .settingsFocusRing(radius: DictationPanelLayout.capsuleHeight / 2)
             .accessibilityIdentifier("onboarding-model-retry")
         }
@@ -184,7 +184,7 @@ private struct OnboardingModelCapsule<Content: View>: View {
                     }
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: fraction)
+            .animation(SecreteoMotion.gentle.animation(reduceMotion: reduceMotion), value: fraction)
         }
         .accessibilityHidden(true)
     }
