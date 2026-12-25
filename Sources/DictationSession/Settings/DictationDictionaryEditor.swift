@@ -5,13 +5,14 @@ import SwiftUI
 /// quick-add row plus the current rules, grouped by the spelling they type.
 /// Rules persist immediately on every change; the controller snapshots them
 /// when the next session starts. Literal mode leaves the rules configured but
-/// does not apply them.
+/// does not apply them, so they can be removed but not added.
 struct DictationDictionaryEditor: View {
     private enum Field { case trigger, replacement }
 
     /// Read live: a correction learned from the dictation strip must not be lost
     /// when this editor saves its next change.
     @Binding var stored: String
+    let canAddRules: Bool
     @State private var newTrigger = ""
     @State private var newReplacement = ""
     @FocusState private var focusedField: Field?
@@ -61,6 +62,7 @@ struct DictationDictionaryEditor: View {
                     .accessibilityLabel(L10n.text("Add Replacement"))
                     .accessibilityIdentifier("settings-dictation-dict-add")
                 }
+                .disabled(!canAddRules)
                 if rules.count >= DictationDictionaryBackup.maximumReplacements || (hasInput && !canAdd) {
                     DictionaryLimitLabel(
                         count: rules.count, limit: DictationDictionaryBackup.maximumReplacements,
@@ -142,6 +144,7 @@ struct DictationDictionaryEditor: View {
         }
         .buttonStyle(.secreteoPress(radius: 5))
         .settingsFocusRing(radius: 5)
+        .disabled(!canAddRules)
         .help(L10n.format("Add another way “%@” is heard", label))
         .accessibilityLabel(L10n.format("Add another way “%@” is heard", label))
         .accessibilityIdentifier("settings-dictation-dict-add-heard")

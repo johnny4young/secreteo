@@ -18,12 +18,27 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         case empty
     }
 
+    /// New entries a merge left out, by reason.
+    public struct Skipped: Equatable, Sendable {
+        public let vocabularyAtLimit: Int
+        public let replacementsAtLimit: Int
+        public let tooLong: Int
+
+        public init(vocabularyAtLimit: Int = 0, replacementsAtLimit: Int = 0, tooLong: Int = 0) {
+            self.vocabularyAtLimit = vocabularyAtLimit
+            self.replacementsAtLimit = replacementsAtLimit
+            self.tooLong = tooLong
+        }
+
+        public var hitsLimit: Bool { vocabularyAtLimit > 0 || replacementsAtLimit > 0 }
+    }
+
     public struct MergeResult: Equatable, Sendable {
         public let vocabulary: String
         public let replacements: [DictationReplacement]
         public let importedVocabularyCount: Int
         public let importedReplacementCount: Int
-        public let skippedAtLimitCount: Int
+        public let skipped: Skipped
     }
 
     public let version: Int
@@ -105,7 +120,10 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
             version: raw.version,
             rawVocabulary: rawVocab,
             rawReplacements: rawRules)
-        guard !backup.isEmpty else { throw Failure.empty }
+        // Entries that are only too long still reach the merge, which counts them.
+        guard !backup.isEmpty
+            || DictationDictionaryMerge.tooLongCount(vocabulary: rawVocab, replacements: rawRules) > 0
+        else { throw Failure.empty }
         return backup
     }
 
@@ -184,21 +202,22 @@ public enum DictationDictionaryMerge {
             .folding(options: [.caseInsensitive], locale: nil)
     }
 
-    /// Entries longer than a backup may hold, counted so an import never drops them silently.
-    private static func overlongCount(
-        vocabulary: [String], replacements: [DictationReplacement]
+    /// Distinct entries longer than a backup may hold that the user does not have yet.
+    /// A trigger given twice is judged by its newest rule, the one that would have won.
+    fileprivate static func tooLongCount(
+        vocabulary: [String], replacements: [DictationReplacement],
+        storedTerms: Set<String> = [], storedTriggers: Set<String> = []
     ) -> Int {
-        let terms = vocabulary.count {
-            $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).count
-                > DictationDictionaryBackup.maximumVocabularyTermCharacters
-        }
-        let rules = replacements.count {
-            $0.trigger.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines).count
-                > DictationDictionaryBackup.maximumTriggerCharacters
+        let terms = vocabulary
+            .map { $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.count > DictationDictionaryBackup.maximumVocabularyTermCharacters }
+            .map(vocabularyKey)
+        let triggers = DictationTextRules.canonical(replacements).filter {
+            $0.trigger.count > DictationDictionaryBackup.maximumTriggerCharacters
                 || $0.replacement.precomposedStringWithCanonicalMapping.count
                 > DictationDictionaryBackup.maximumReplacementCharacters
-        }
-        return terms + rules
+        }.map { triggerKey($0.trigger) }
+        return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count
     }
 
     public static func merge(
@@ -214,31 +233,29 @@ public enum DictationDictionaryMerge {
             vocabList.append(term)
         }
         var importedVocab = 0
-        var skipped = overlongCount(vocabulary: incomingVocabulary, replacements: incomingReplacements)
+        var vocabularyAtLimit = 0
         for term in DictationDictionaryBackup.canonicalVocabulary(incomingVocabulary, enforceLimit: false) {
-            let key = vocabularyKey(term)
-            guard !seenVocab.contains(key) else { continue }
+            guard seenVocab.insert(vocabularyKey(term)).inserted else { continue }
             if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
-                seenVocab.insert(key)
                 vocabList.append(term)
                 importedVocab += 1
             } else {
-                skipped += 1
+                vocabularyAtLimit += 1
             }
         }
 
         var mergedRules = DictationTextRules.canonical(storedReplacements)
-        var seenTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        let storedTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        var seenTriggers = storedTriggers
         var importedRules = 0
+        var replacementsAtLimit = 0
         for rule in DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false) {
-            let key = triggerKey(rule.trigger)
-            guard !seenTriggers.contains(key) else { continue }
+            guard seenTriggers.insert(triggerKey(rule.trigger)).inserted else { continue }
             if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
-                seenTriggers.insert(key)
                 mergedRules.append(rule)
                 importedRules += 1
             } else {
-                skipped += 1
+                replacementsAtLimit += 1
             }
         }
         return DictationDictionaryBackup.MergeResult(
@@ -246,6 +263,11 @@ public enum DictationDictionaryMerge {
             replacements: DictationTextRules.canonical(mergedRules),
             importedVocabularyCount: importedVocab,
             importedReplacementCount: importedRules,
-            skippedAtLimitCount: skipped)
+            skipped: .init(
+                vocabularyAtLimit: vocabularyAtLimit,
+                replacementsAtLimit: replacementsAtLimit,
+                tooLong: tooLongCount(
+                    vocabulary: incomingVocabulary, replacements: incomingReplacements,
+                    storedTerms: seenVocab, storedTriggers: storedTriggers)))
     }
 }

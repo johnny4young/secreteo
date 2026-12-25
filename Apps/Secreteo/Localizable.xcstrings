@@ -98,23 +98,6 @@
         }
       }
     },
-    "%d dictionary entries skipped at the limit." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d dictionary entries skipped at the limit."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se omitieron %d entradas del diccionario por el límite."
-          }
-        }
-      }
-    },
     "%d min" : {
       "localizations" : {
         "en" : {
@@ -271,23 +254,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 dictado · ~%d min ahorrados"
-          }
-        }
-      }
-    },
-    "1 dictionary entry skipped at the limit." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 dictionary entry skipped at the limit."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se omitió 1 entrada del diccionario por el límite."
           }
         }
       }
@@ -2823,6 +2789,23 @@
         }
       }
     },
+    "Edit Dictionary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Dictionary"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar diccionario"
+          }
+        }
+      }
+    },
     "Email" : {
       "localizations" : {
         "en" : {
@@ -3319,22 +3302,6 @@
         }
       }
     },
-    "Imported %d dictionary entries. Additional entries exceeded the limit." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported %d dictionary entries. Additional entries exceeded the limit."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se importaron %d entradas al diccionario. Las demás superaron el límite."
-          }
-        }
-      }
-    },
     "Imported 1 dictionary entry." : {
       "localizations" : {
         "en" : {
@@ -3347,22 +3314,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se importó 1 entrada al diccionario."
-          }
-        }
-      }
-    },
-    "Imported 1 dictionary entry. Additional entries exceeded the limit." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported 1 dictionary entry. Additional entries exceeded the limit."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se importó 1 entrada al diccionario. Las demás superaron el límite."
           }
         }
       }
@@ -6923,6 +6874,23 @@
         }
       }
     },
+    "Text Replacements full: %d not added." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text Replacements full: %d not added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazos de texto llenos: %d sin agregar."
+          }
+        }
+      }
+    },
     "Text mode" : {
       "localizations" : {
         "en" : {
@@ -7435,6 +7403,23 @@
         }
       }
     },
+    "Too long: %d not added." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too long: %d not added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longitud excedida: %d sin agregar."
+          }
+        }
+      }
+    },
     "Translate Dictation Into" : {
       "localizations" : {
         "en" : {
@@ -7853,6 +7838,23 @@
         }
       }
     },
+    "Vocabulary full: %d not added." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulary full: %d not added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulario lleno: %d sin agregar."
+          }
+        }
+      }
+    },
     "Voice Detection" : {
       "localizations" : {
         "en" : {
@@ -8073,22 +8075,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu diccionario ya tiene todas estas entradas."
-          }
-        }
-      }
-    },
-    "Your dictionary is already full." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your dictionary is already full."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu diccionario ya alcanzó el límite."
           }
         }
       }

@@ -198,7 +198,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
         XCTAssertEqual(
             first.values[DictationController.vocabularyKey] as? String,
             "Parakeet, Secreteo, Portavoz, Herdr")
-        XCTAssertEqual(first.skippedAtLimitCount, 0)
+        XCTAssertEqual(first.skipped, DictationDictionaryBackup.Skipped())
 
         for (key, value) in first.values { defaults.set(value, forKey: key) }
         let second = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
@@ -216,7 +216,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
         XCTAssertEqual(found.values[DictationController.vocabularyKey] as? String, "Masse, Maße, Herdr")
     }
 
-    func testEntriesLongerThanABackupHoldsAreCountedAsSkipped() throws {
+    func testEntriesLongerThanABackupHoldsAreCountedAsTooLong() throws {
         let defaults = scratchDefaults()
         let portavoz: [String: Any] = [
             DictationController.replacementsKey: DictationTextRules.encode([
@@ -229,7 +229,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
 
         XCTAssertNil(found.values[DictationController.replacementsKey])
         XCTAssertNil(found.values[DictationController.vocabularyKey])
-        XCTAssertEqual(found.skippedAtLimitCount, 2)
+        XCTAssertEqual(found.skipped, DictationDictionaryBackup.Skipped(tooLong: 2))
     }
 
     func testReplacementsImportMergesCaseInsensitivelyWithoutOverwritingExistingTriggers() throws {
@@ -268,7 +268,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
         let partial = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
         XCTAssertEqual(partial.changes.map(\.key), [DictationController.vocabularyKey])
         XCTAssertEqual(partial.changes.first?.name, L10n.text("Vocabulary (add 1 term)"))
-        XCTAssertEqual(partial.skippedAtLimitCount, 2)
+        XCTAssertEqual(partial.skipped, DictationDictionaryBackup.Skipped(vocabularyAtLimit: 2))
         let storedTerms = DictationVocabularyNormalizer.parse(
             try XCTUnwrap(partial.values[DictationController.vocabularyKey] as? String))
         XCTAssertEqual(storedTerms.count, limit)
@@ -279,7 +279,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
         let atLimit = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
         XCTAssertEqual(atLimit.changes, [])
         XCTAssertTrue(atLimit.values.isEmpty)
-        XCTAssertEqual(atLimit.skippedAtLimitCount, 2)
+        XCTAssertEqual(atLimit.skipped, DictationDictionaryBackup.Skipped(vocabularyAtLimit: 2))
     }
 
     func testVocabularyAndReplacementsDeduplicateAcrossUnicodeNormalizationForms() throws {
@@ -323,7 +323,7 @@ final class PortavozPreferenceImportTests: XCTestCase {
         let found = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
         XCTAssertEqual(found.changes.map(\.key), [DictationController.replacementsKey])
         XCTAssertEqual(found.changes.first?.name, L10n.text("Text Replacements (add 1 rule)"))
-        XCTAssertEqual(found.skippedAtLimitCount, 1)
+        XCTAssertEqual(found.skipped, DictationDictionaryBackup.Skipped(replacementsAtLimit: 1))
         let merged = DictationTextRules.decode(
             replacements: try XCTUnwrap(found.values[DictationController.replacementsKey] as? String))
         XCTAssertEqual(merged.count, limit)
@@ -390,5 +390,96 @@ struct PortavozImportIntoOpenSettingsTests {
 
         #expect(defaults.string(forKey: DictationController.vocabularyKey) == "Portavoz")
         #expect(feature.textSettings.globalTranslationTarget == .off)
+    }
+
+    private func feature(
+        _ defaults: UserDefaults, isEnabled: Bool = true, portavoz: [String: any Sendable]
+    ) throws -> DictationFeature {
+        defaults.set(isEnabled, forKey: DictationController.defaultsKey)
+        var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
+        environment.portavozPreferences = { portavoz }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: [], defaults: defaults, environment: environment)
+        feature.refreshPortavozImport()
+        return feature
+    }
+
+    private static let fullVocabulary = (1...DictationDictionaryBackup.maximumVocabularyTerms)
+        .map { "Term\($0)" }.joined(separator: ", ")
+
+    @Test
+    func aFullVocabularyIsOfferedUntilThereIsRoom() throws {
+        let suite = ScratchDefaults("PortavozImportFullVocabularyTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set(Self.fullVocabulary, forKey: DictationController.vocabularyKey)
+        let feature = try feature(defaults, portavoz: [DictationController.vocabularyKey: "NewTerm"])
+
+        #expect(feature.offersPortavozImport)
+        #expect(feature.portavozImport?.changes == [])
+        #expect(feature.portavozImport?.skipped == DictationDictionaryBackup.Skipped(vocabularyAtLimit: 1))
+
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == Self.fullVocabulary)
+        #expect(feature.offersPortavozImport)
+
+        defaults.set("Term1", forKey: DictationController.vocabularyKey)
+        feature.refreshPortavozImport()
+        #expect(feature.portavozImport?.changes.map(\.key) == [DictationController.vocabularyKey])
+
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == "Term1, NewTerm")
+        #expect(!feature.offersPortavozImport)
+    }
+
+    @Test
+    func fullReplacementsAreOfferedAndNothingIsWritten() throws {
+        let suite = ScratchDefaults("PortavozImportFullReplacementsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let stored = DictationTextRules.encode((1...DictationDictionaryBackup.maximumReplacements).map {
+            DictationReplacement(trigger: "t\($0)", replacement: "x")
+        })
+        defaults.set(stored, forKey: DictationController.replacementsKey)
+        let incoming = DictationTextRules.encode([DictationReplacement(trigger: "new", replacement: "New")])
+        let feature = try feature(defaults, portavoz: [DictationController.replacementsKey: incoming])
+
+        #expect(feature.offersPortavozImport)
+        #expect(feature.portavozImport?.changes == [])
+        #expect(feature.portavozImport?.skipped == DictationDictionaryBackup.Skipped(replacementsAtLimit: 1))
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == stored)
+    }
+
+    @Test
+    func aFullListAloneIsOfferedOnlyWhileDictationIsOn() throws {
+        let suite = ScratchDefaults("PortavozImportDictationOffTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set(Self.fullVocabulary, forKey: DictationController.vocabularyKey)
+        let off = try feature(defaults, isEnabled: false, portavoz: [DictationController.vocabularyKey: "NewTerm"])
+        #expect(!off.offersPortavozImport, "The Text tab that makes room is hidden")
+
+        off.setEnabled(true)
+        #expect(off.offersPortavozImport)
+    }
+
+    @Test
+    func aChangeIsOfferedWhileDictationIsOff() throws {
+        let suite = ScratchDefaults("PortavozImportChangeWhileOffTests")
+        defer { suite.remove() }
+        let feature = try feature(
+            suite.defaults, isEnabled: false, portavoz: [DictationController.vocabularyKey: "NewTerm"])
+        #expect(feature.offersPortavozImport)
+    }
+
+    @Test
+    func overlongEntriesAloneAreNotOffered() throws {
+        let suite = ScratchDefaults("PortavozImportOverlongTests")
+        defer { suite.remove() }
+        let long = String(repeating: "a", count: DictationDictionaryBackup.maximumVocabularyTermCharacters + 1)
+        let feature = try feature(suite.defaults, portavoz: [DictationController.vocabularyKey: long])
+        #expect(feature.portavozImport == nil)
+        #expect(!feature.offersPortavozImport)
     }
 }

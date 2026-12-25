@@ -114,20 +114,16 @@ extension DictationFeature {
 
     private static func importStatusMessage(for merged: DictationDictionaryBackup.MergeResult) -> String {
         let total = merged.importedVocabularyCount + merged.importedReplacementCount
-        let hitLimit = merged.skippedAtLimitCount > 0
+        var sentences = merged.skipped.messages
         if total == 0 {
-            return hitLimit
-                ? L10n.text("Your dictionary is already full.")
-                : L10n.text("Your dictionary already has all of these entries.")
+            return sentences.isEmpty
+                ? L10n.text("Your dictionary already has all of these entries.") : sentences.joined(separator: " ")
         }
-        if total == 1 {
-            return hitLimit
-                ? L10n.text("Imported 1 dictionary entry. Additional entries exceeded the limit.")
-                : L10n.text("Imported 1 dictionary entry.")
-        }
-        return hitLimit
-            ? L10n.format("Imported %d dictionary entries. Additional entries exceeded the limit.", total)
-            : L10n.format("Imported %d dictionary entries.", total)
+        sentences.insert(
+            total == 1
+                ? L10n.text("Imported 1 dictionary entry.") : L10n.format("Imported %d dictionary entries.", total),
+            at: 0)
+        return sentences.joined(separator: " ")
     }
 
     /// Resolves symlinks, then opens non-blocking and checks `S_ISREG` on the descriptor so pipes and devices are rejected.
@@ -149,5 +145,22 @@ extension DictationFeature {
             throw DictationDictionaryBackup.Failure.tooLarge
         }
         return try handle.read(upToCount: maximumBytes + 1) ?? Data()
+    }
+}
+
+extension DictationDictionaryBackup.Skipped {
+    /// One sentence per reason. The count comes last, so each reads right for one and for many.
+    var messages: [String] {
+        var messages: [String] = []
+        if vocabularyAtLimit > 0 {
+            messages.append(L10n.format("Vocabulary full: %d not added.", vocabularyAtLimit))
+        }
+        if replacementsAtLimit > 0 {
+            messages.append(L10n.format("Text Replacements full: %d not added.", replacementsAtLimit))
+        }
+        if tooLong > 0 {
+            messages.append(L10n.format("Too long: %d not added.", tooLong))
+        }
+        return messages
     }
 }
