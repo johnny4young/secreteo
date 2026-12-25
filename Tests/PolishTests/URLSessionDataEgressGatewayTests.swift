@@ -12,6 +12,19 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         EgressStubProtocol.reset()
     }
 
+    func testTheDefaultSessionIgnoresProxiesAndKeepsNothing() {
+        let session = URLSessionDataEgressGateway().session
+        let configuration = session.configuration
+
+        XCTAssertEqual(configuration.connectionProxyDictionary?.isEmpty, true, "nil would follow the system proxy")
+        XCTAssertNil(configuration.urlCache)
+        XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertIdentical(session, URLSessionDataEgressGateway().session, "a session per gateway would leak")
+    }
+
     func testAnswerWithinTheCapComesBackWithItsStatus() async throws {
         let body = Data(#"{"choices":[]}"#.utf8)
         for status in [200, 500] {

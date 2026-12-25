@@ -5,6 +5,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🧭 **A livelier menu**: menu rows carry icons, and the header, the capsule and the last-dictation card ease between states instead of jumping. Today's word count rolls to its new value and the week's bars rise when the menu opens. While dictation is off, **Turn On Dictation** is the one control that turns it on, and icon-only buttons in Settings, History and the cards now show a tooltip. Nothing moves under Reduce Motion.
+- 🔒 **Safer updates**: Secreteo now uses Sparkle 2.11.1, which fixes security problems in the updater, and refuses installer packages as updates.
+- 🔒 **Ollama works behind a proxy**: Polish and Rewrite now connect straight to Ollama on your Mac even when macOS uses a proxy, so your text never passes through it.
 - 🖱️ **Buttons answer the pointer**: buttons, tabs, segments and chips in the menu, Settings, History, onboarding and the capsule's cards now respond to hover and press the same way, and History's buttons match the rest of the app. Small text sits on one type scale that never goes below 10 points, and none of it moves under Reduce Motion.
 
 ## 1.6.0

@@ -111,6 +111,7 @@ Run in series.
 - `.nvmrc` and `engines.node` agree.
 - `THIRD-PARTY-NOTICES.md` matches the pinned dependencies.
 - Tests that build session dependencies by hand choose their stop tail; fixture dependencies skip the real one. Tests take a `UserDefaults` suite only from `ScratchDefaults`, which names it by a scratch path: a named suite leaves a plist in the real `~/Library/Preferences`, and unlinking it loses to a later rewrite by the preferences daemon. These checks and the log checks run in Node during local hygiene and CI. Their shared Git discovery reads NUL-delimited tracked/untracked paths, including spaces, Unicode and embedded newlines, and rejects malformed UTF-8 source.
+- App code creates no `URLSession` except `LoopbackURLSession`, because a default session follows the system proxy. This Node text check guards against accidents: it does not see a type alias or other network APIs.
 - Logs carry no dictated text: no value is logged as public, crash messages are plain literals, and only the MCP command prints, to stdout.
 
 ## Ported code

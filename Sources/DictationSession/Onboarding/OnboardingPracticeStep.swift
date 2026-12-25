@@ -33,7 +33,7 @@ struct OnboardingPracticeStep: View {
             .accessibilityIdentifier(identifiers.start)
             if !practice.text.isEmpty {
                 Button("Clear") { practice.clear() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.secreteoPress(radius: 6, outset: 4))
                     .font(.secreteo(.callout, .medium))
                     .underline()
                     .foregroundStyle(SecreteoDesign.secondaryText)

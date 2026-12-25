@@ -89,11 +89,10 @@ struct SelectionRewriteView: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SecreteoPressStyle(wash: .light, outline: AnyShape(Circle()), outset: -5))
             .modifier(DictationCardFocusRing(isRound: true, inset: 2))
             .padding(.trailing, -5)
             .disabled(controller.phase == .replacing)
-            .opacity(controller.phase == .replacing ? 0.4 : 1)
             .accessibilityLabel(L10n.text("Cancel rewrite"))
             .accessibilityIdentifier("rewrite-cancel")
             .help(L10n.text("Cancel rewrite"))
@@ -221,6 +220,7 @@ struct SelectionRewriteView: View {
                     .accessibilityAddTraits(isChosen(.more, shown: shown) ? .isSelected : [])
                     .accessibilityIdentifier("rewrite-recipes")
                     .modifier(SelectionRewriteChip(selected: isChosen(.more, shown: shown)))
+                    .modifier(SelectionRewriteChipStyle.response(isPressed: false))
                     .focused($focusedChip, equals: .more)
                     .modifier(DictationCardFocusRing())
                 }
@@ -379,11 +379,14 @@ struct SelectionRewriteChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .modifier(SelectionRewriteChip(selected: selected))
-            // The chip dims itself, so the one chosen stays lit while a rewrite runs.
-            .modifier(SecreteoButtonResponse(
-                isPressed: configuration.isPressed, wash: .light,
-                outline: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)),
-                dimsWhenDisabled: false))
+            .modifier(Self.response(isPressed: configuration.isPressed))
+    }
+
+    /// The chip dims itself, so the one chosen stays lit while a rewrite runs.
+    static func response(isPressed: Bool) -> SecreteoButtonResponse {
+        SecreteoButtonResponse(
+            isPressed: isPressed, wash: .light,
+            outline: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)), dimsWhenDisabled: false)
     }
 }
 

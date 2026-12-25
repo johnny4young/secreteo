@@ -147,7 +147,7 @@ struct DictationHistoryRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.secreteoPress(nil))
+        .buttonStyle(.secreteoPress(radius: 5, outset: 4))
         .dictationHistoryFocusRing()
         .accessibilityLabel(L10n.text("Original"))
         .accessibilityValue(showsOriginal ? L10n.text("Expanded") : L10n.text("Collapsed"))

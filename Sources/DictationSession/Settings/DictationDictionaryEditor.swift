@@ -51,11 +51,10 @@ struct DictationDictionaryEditor: View {
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .foregroundStyle(canAdd ? SecreteoDesign.accent : SecreteoDesign.tertiaryText)
-                            .opacity(canAdd ? 1 : 0.6)
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.secreteoPress(radius: 6))
                     .settingsFocusRing(radius: 6)
                     .padding(.top, 1)
                     .disabled(!canAdd)
@@ -114,7 +113,7 @@ struct DictationDictionaryEditor: View {
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.secreteoPress(radius: 5))
             .settingsFocusRing(radius: 5)
             .accessibilityLabel(L10n.format("Remove “%@”", heard))
             .accessibilityIdentifier("settings-dictation-dict-remove")
@@ -143,7 +142,7 @@ struct DictationDictionaryEditor: View {
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.secreteoPress(radius: 5))
         .settingsFocusRing(radius: 5)
         .help(L10n.format("Add another way “%@” is heard", label))
         .accessibilityLabel(L10n.format("Add another way “%@” is heard", label))

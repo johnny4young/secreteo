@@ -38,7 +38,7 @@ struct MouseButtonRecorder: View {
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.secreteoPress(radius: 6))
                 .settingsFocusRing(radius: 6)
                 .accessibilityLabel(L10n.text("Remove the Push-to-Talk Mouse Button"))
                 .accessibilityIdentifier("settings-dictation-mouse-clear")
