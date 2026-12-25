@@ -57,10 +57,14 @@ public struct DictationSettingsPane: View {
 public struct DictationSettingsHost: ViewModifier {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
+    let openTextTab: () -> Void
 
-    public init(dictation: DictationFeature, showsPortavozImport: Binding<Bool>) {
+    public init(
+        dictation: DictationFeature, showsPortavozImport: Binding<Bool>, openTextTab: @escaping () -> Void
+    ) {
         self.dictation = dictation
         _showsPortavozImport = showsPortavozImport
+        self.openTextTab = openTextTab
     }
 
     public func body(content: Content) -> some View {
@@ -68,12 +72,15 @@ public struct DictationSettingsHost: ViewModifier {
             .modifier(DictationModelListHost(dictation: dictation))
             .sheet(isPresented: $showsPortavozImport) {
                 PortavozImportSheet(
-                    changes: dictation.portavozImport?.changes ?? [],
-                    skippedAtLimitCount: dictation.portavozImport?.skippedAtLimitCount ?? 0
-                ) {
-                    showsPortavozImport = false
-                    dictation.importPortavozPreferences()
-                }
+                    offer: dictation.portavozImport,
+                    editDictionary: {
+                        showsPortavozImport = false
+                        openTextTab()
+                    },
+                    onImport: {
+                        showsPortavozImport = false
+                        dictation.importPortavozPreferences()
+                    })
             }
             // The Settings window is reused, and either app may have changed a value since.
             .onAppear { dictation.refreshPortavozImport() }
@@ -82,7 +89,7 @@ public struct DictationSettingsHost: ViewModifier {
     }
 }
 
-/// Shown only while Portavoz has a setting this app does not.
+/// Shown while Portavoz has something to import, or a dictionary entry that a full list left out.
 public struct DictationPortavozImportRow: View {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
@@ -93,7 +100,7 @@ public struct DictationPortavozImportRow: View {
     }
 
     public var body: some View {
-        if dictation.portavozImport != nil {
+        if dictation.offersPortavozImport {
             SettingsRow(Text("Import Settings from Portavoz…"), hidesTitleFromAccessibility: true) {
                 Button("Import") { showsPortavozImport = true }
                     .buttonStyle(SecreteoLinkStyle())
@@ -145,9 +152,10 @@ struct DictationTextTab: View {
         }
         // What replaces a word sits with what learns a replacement and what backs both lists up.
         SettingsCard {
-            DictationDictionaryEditor(stored: dictation.preference(DictationController.replacementsKey, default: ""))
+            DictationDictionaryEditor(
+                stored: dictation.preference(DictationController.replacementsKey, default: ""),
+                canAddRules: text.cleanModeInUse)
                 .labeledContentStyle(SettingsLabeledStyle())
-                .disabled(!text.cleanModeInUse)
             SettingsSwitch(
                 Text("Learn From Your Corrections"), identifier: "settings-dictation-edit-learning",
                 isOn: dictation.preference(DictationEditLearning.defaultsKey, default: false))

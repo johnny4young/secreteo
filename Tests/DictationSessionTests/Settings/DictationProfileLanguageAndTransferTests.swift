@@ -209,4 +209,45 @@ struct DictationProfileLanguageAndTransferTests {
         #expect(await feature.importDictionary(from: url) == "Imported 1 dictionary entry.")
         #expect(defaults.string(forKey: DictationController.replacementsKey) == unreadable)
     }
+
+    @Test
+    func skippedEntriesNameTheirReason() {
+        typealias Skipped = DictationDictionaryBackup.Skipped
+        #expect(Skipped().messages == [])
+        #expect(Skipped(vocabularyAtLimit: 1).messages == ["Vocabulary full: 1 not added."])
+        #expect(Skipped(vocabularyAtLimit: 3, replacementsAtLimit: 1, tooLong: 3).messages == [
+            "Vocabulary full: 3 not added.",
+            "Text Replacements full: 1 not added.",
+            "Too long: 3 not added."
+        ])
+    }
+
+    @Test
+    func dictionaryImportSaysWhichEntriesDidNotFitAndWhy() async throws {
+        let suite = ScratchDefaults("DictationDictionaryTransferTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let url = tempDir.appendingPathComponent("dict.json")
+        let limit = DictationDictionaryBackup.maximumVocabularyTerms
+        let long = String(repeating: "a", count: DictationDictionaryBackup.maximumVocabularyTermCharacters + 1)
+        func importing(_ vocabulary: [String], into stored: [String]) async throws -> String {
+            defaults.set(stored.joined(separator: ", "), forKey: DictationController.vocabularyKey)
+            // The public initializer drops overlong terms, so the file is written by hand.
+            try JSONSerialization.data(withJSONObject: ["version": 1, "vocabulary": vocabulary] as [String: Any])
+                .write(to: url)
+            return await feature.importDictionary(from: url)
+        }
+
+        #expect(try await importing(["Known", long], into: ["Known"]) == "Too long: 1 not added.")
+        #expect(try await importing([long], into: []) == "Too long: 1 not added.")
+        #expect(try await importing(["!!!"], into: []) == "That dictionary file has no usable entries.")
+        let full = (1...limit).map { "Term\($0)" }
+        #expect(try await importing(["New"], into: full) == "Vocabulary full: 1 not added.")
+        #expect(try await importing(["New1", "New2", long], into: Array(full.dropLast()))
+            == "Imported 1 dictionary entry. Vocabulary full: 1 not added. Too long: 1 not added.")
+    }
 }

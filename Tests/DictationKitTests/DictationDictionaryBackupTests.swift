@@ -40,7 +40,7 @@ struct DictationDictionaryBackupTests {
         ])
         #expect(merged.importedVocabularyCount == 6)
         #expect(merged.importedReplacementCount == 1)
-        #expect(merged.skippedAtLimitCount == 0)
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped())
     }
 
     @Test
@@ -89,7 +89,7 @@ struct DictationDictionaryBackupTests {
         #expect(merged.vocabulary.hasPrefix("Term1,"))
         #expect(!merged.vocabulary.contains("ExtraTerm"))
         #expect(merged.importedVocabularyCount == 0)
-        #expect(merged.skippedAtLimitCount == 1)
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped(vocabularyAtLimit: 1))
     }
 
     @Test
@@ -107,8 +107,87 @@ struct DictationDictionaryBackupTests {
         let merged = backup.merging(intoVocabulary: existingVocab, replacements: [])
         #expect(DictationVocabularyNormalizer.parse(merged.vocabulary).count == 100)
         #expect(merged.importedVocabularyCount == 50)
-        // 20 new terms beyond the 100 cap + 1 overlong entry.
-        #expect(merged.skippedAtLimitCount == 21)
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped(vocabularyAtLimit: 20, tooLong: 1))
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func everyNewEntryIsImportedAtTheLimitOrTooLong(isVocabulary: Bool, isFull: Bool) {
+        let limit = isVocabulary
+            ? DictationDictionaryBackup.maximumVocabularyTerms : DictationDictionaryBackup.maximumReplacements
+        let longest = isVocabulary
+            ? DictationDictionaryBackup.maximumVocabularyTermCharacters
+            : DictationDictionaryBackup.maximumTriggerCharacters
+        let stored = isFull ? (1...limit).map { "Stored\($0)" } : []
+        let long = String(repeating: "a", count: longest + 1)
+        // The long entry is one new entry, however often it is repeated.
+        let incoming = ["New1", "New2", long, " \(long.uppercased()) "]
+        func rules(_ keys: [String]) -> [DictationReplacement] {
+            keys.map { DictationReplacement(trigger: $0, replacement: "x") }
+        }
+
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: isVocabulary ? incoming : [],
+            replacements: isVocabulary ? [] : rules(incoming),
+            intoVocabulary: isVocabulary ? stored.joined(separator: ", ") : "",
+            replacements: isVocabulary ? [] : rules(stored))
+
+        let imported = merged.importedVocabularyCount + merged.importedReplacementCount
+        #expect(imported == (isFull ? 0 : 2))
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped(
+            vocabularyAtLimit: isFull && isVocabulary ? 2 : 0,
+            replacementsAtLimit: isFull && !isVocabulary ? 2 : 0,
+            tooLong: 1))
+        #expect(merged.skipped.hitsLimit == isFull)
+    }
+
+    @Test
+    func anOverlongEntryTheUserAlreadyHasIsNotSkipped() {
+        let term = String(repeating: "a", count: DictationDictionaryBackup.maximumVocabularyTermCharacters + 1)
+        let rule = DictationReplacement(
+            trigger: "sig",
+            replacement: String(repeating: "b", count: DictationDictionaryBackup.maximumReplacementCharacters + 1))
+
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: [term.uppercased()], replacements: [rule], intoVocabulary: term, replacements: [rule])
+
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped())
+    }
+
+    @Test(arguments: [false, true])
+    func aTriggerGivenBothOverlongAndFittingCountsOnce(isFull: Bool) {
+        let stored = isFull
+            ? (1...DictationDictionaryBackup.maximumReplacements).map {
+                DictationReplacement(trigger: "t\($0)", replacement: "x")
+            } : []
+        let long = String(repeating: "b", count: DictationDictionaryBackup.maximumReplacementCharacters + 1)
+
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: [],
+            replacements: [
+                DictationReplacement(trigger: "sig", replacement: long),
+                DictationReplacement(trigger: "Sig", replacement: "fits")
+            ],
+            intoVocabulary: "", replacements: stored)
+
+        #expect(merged.importedReplacementCount == (isFull ? 0 : 1))
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped(replacementsAtLimit: isFull ? 1 : 0))
+    }
+
+    @Test(arguments: [false, true])
+    func anOverlongRuleIsReportedWhenAnOlderOneTakesItsPlace(isStored: Bool) {
+        let long = String(repeating: "b", count: DictationDictionaryBackup.maximumReplacementCharacters + 1)
+
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: [],
+            replacements: [
+                DictationReplacement(trigger: "sig", replacement: "old"),
+                DictationReplacement(trigger: "Sig", replacement: long)
+            ],
+            intoVocabulary: "",
+            replacements: isStored ? [DictationReplacement(trigger: "SIG", replacement: "mine")] : [])
+
+        #expect(merged.replacements.map(\.replacement) == [isStored ? "mine" : "old"])
+        #expect(merged.skipped == DictationDictionaryBackup.Skipped(tooLong: isStored ? 0 : 1))
     }
 
     @Test

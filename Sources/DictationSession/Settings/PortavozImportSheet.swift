@@ -1,23 +1,19 @@
+import DictationKit
 import SwiftUI
 
 /// Lists what an import would change before anything is written.
 struct PortavozImportSheet: View {
-    let changes: [PortavozPreferenceImport.Change]
-    let skippedAtLimitCount: Int
+    let offer: PortavozPreferenceImport?
+    let editDictionary: () -> Void
     let onImport: () -> Void
+    /// Importing refreshes the offer while the sheet closes, so the closing sheet keeps what it showed.
+    @State private var frozen: PortavozPreferenceImport?
     @Environment(\.dismiss) private var dismiss
 
-    init(
-        changes: [PortavozPreferenceImport.Change],
-        skippedAtLimitCount: Int = 0,
-        onImport: @escaping () -> Void
-    ) {
-        self.changes = changes
-        self.skippedAtLimitCount = skippedAtLimitCount
-        self.onImport = onImport
-    }
-
     var body: some View {
+        let shown = frozen ?? offer
+        let changes = shown?.changes ?? []
+        let skipped = shown?.skipped ?? DictationDictionaryBackup.Skipped()
         VStack(alignment: .leading, spacing: 12) {
             Text("Import from Portavoz")
                 .font(.secreteo(.body, .bold))
@@ -25,27 +21,30 @@ struct PortavozImportSheet: View {
                 Text(change.name)
                     .accessibilityIdentifier("settings-portavoz-import-item")
             }
-            if skippedAtLimitCount > 0 {
-                Text(
-                    skippedAtLimitCount == 1
-                        ? L10n.text("1 dictionary entry skipped at the limit.")
-                        : L10n.format("%d dictionary entries skipped at the limit.", skippedAtLimitCount)
-                )
-                .font(.secreteo(.footnote))
-                .foregroundStyle(SecreteoDesign.secondaryText)
-                .accessibilityIdentifier("settings-portavoz-import-skipped")
+            ForEach(skipped.messages, id: \.self) { message in
+                Text(message)
+                    .font(.secreteo(.footnote))
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .accessibilityIdentifier("settings-portavoz-import-skipped")
             }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("settings-portavoz-import-cancel")
-                Button("Import") {
-                    onImport()
-                    dismiss()
+                if changes.isEmpty, skipped.hitsLimit {
+                    Button("Edit Dictionary", action: editDictionary)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("settings-portavoz-import-edit-dictionary")
+                } else {
+                    Button("Import") {
+                        frozen = shown
+                        onImport()
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("settings-portavoz-import-confirm")
                 }
-                .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("settings-portavoz-import-confirm")
             }
         }
         .padding(20)
