@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 📖 **Imports say what did not fit**: importing from Portavoz or a dictionary file now tells you whether vocabulary, text replacements or both are full, or an entry is too long. With a full list the Portavoz import stays in Settings › General, with a button to edit your dictionary.
+
 ## 1.6.0
 
 - 🧽 **Leftover deleted text is cleared at launch**: if another app was reading your history while you deleted, such as through `secreteo-mcp`, that text could stay in the database's log even after a restart. Secreteo now empties the log when it starts; if something is still reading then, the text stays until a later delete or launch.

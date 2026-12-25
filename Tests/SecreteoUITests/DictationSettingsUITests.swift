@@ -282,12 +282,26 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertEqual(items.count, 2)
         let skipped = app.control(withIdentifier: "settings-portavoz-import-skipped")
         XCTAssertTrue(skipped.waitForExistence(timeout: 5))
-        XCTAssertEqual(renderedText(of: skipped), "3 dictionary entries skipped at the limit.")
+        XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
         attachScreenshot(named: "pr-settings-portavoz-import-merge")
 
         confirm.click()
 
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !importRow.exists }, "Nothing is left to import")
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !confirm.exists })
+        XCTAssertTrue(importRow.waitForStableFrame(timeout: 5), "Three terms still wait for room")
+        importRow.click()
+
+        let editDictionary = app.control(withIdentifier: "settings-portavoz-import-edit-dictionary")
+        XCTAssertTrue(editDictionary.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
+        XCTAssertEqual(items.count, 0)
+        XCTAssertFalse(confirm.exists, "There is nothing to import")
+        attachScreenshot(named: "pr-settings-portavoz-import-full")
+
+        editDictionary.click()
+
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !editDictionary.exists })
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-vocabulary-remove").waitForExistence(timeout: 5))
     }
 
     func testADownloadShowsHowFarItGot() throws {

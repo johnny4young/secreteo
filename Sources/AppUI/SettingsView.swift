@@ -57,7 +57,9 @@ public struct SettingsView: View {
         .onChange(of: tab, initial: true) { _, active in
             practiceShown(active == .dictation)
         }
-        .modifier(DictationHost(dictation: model.dictation, showsPortavozImport: $showsPortavozImport))
+        .modifier(DictationHost(dictation: model.dictation, showsPortavozImport: $showsPortavozImport) {
+            model.selectedSettingsTab = .text
+        })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-root")
         .tint(SecreteoDesign.tint)
@@ -142,10 +144,12 @@ public struct SettingsView: View {
 private struct DictationHost: ViewModifier {
     let dictation: DictationFeature?
     @Binding var showsPortavozImport: Bool
+    let openTextTab: () -> Void
 
     func body(content: Content) -> some View {
         if let dictation {
-            content.modifier(DictationSettingsHost(dictation: dictation, showsPortavozImport: $showsPortavozImport))
+            content.modifier(DictationSettingsHost(
+                dictation: dictation, showsPortavozImport: $showsPortavozImport, openTextTab: openTextTab))
         } else {
             content
         }

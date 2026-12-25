@@ -1,9 +1,15 @@
 import Foundation
 
 extension DictationFeature {
+    /// A full list alone is offered only while dictation is on, because the Text tab that makes room needs it.
+    var offersPortavozImport: Bool {
+        guard let portavozImport else { return false }
+        return !portavozImport.changes.isEmpty || isEnabled
+    }
+
     func refreshPortavozImport() {
         let found = PortavozPreferenceImport(portavoz: environment.portavozPreferences(), current: defaults)
-        portavozImport = found.changes.isEmpty ? nil : found
+        portavozImport = found.changes.isEmpty && !found.skipped.hitsLimit ? nil : found
     }
 
     func importPortavozPreferences() {
