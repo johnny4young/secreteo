@@ -36,6 +36,10 @@ enum SecreteoButtonFeedback {
     }
 }
 
+enum DiagFlags {
+    static func has(_ name: String) -> Bool { ProcessInfo.processInfo.arguments.contains("-diag-" + name) }
+}
+
 /// Tracks the pointer and lays the shared feedback over a button's face.
 struct SecreteoButtonResponse: ViewModifier {
     let isPressed: Bool
@@ -50,28 +54,33 @@ struct SecreteoButtonResponse: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        let quick = SecreteoMotion.quick.animation(reduceMotion: reduceMotion)
-        content
-            .overlay {
-                if let wash {
-                    outline
-                        .fill(wash.color.opacity(
-                            SecreteoButtonFeedback.wash(isEnabled: isEnabled, isHovered: isHovered)))
-                        .padding(-outset)
-                        .allowsHitTesting(false)
+        let quick = DiagFlags.has("noanim") ? nil : SecreteoMotion.quick.animation(reduceMotion: reduceMotion)
+        if DiagFlags.has("plain") {
+            content.opacity(isPressed ? 0.8 : 1)
+        } else {
+            content
+                .overlay {
+                    if let wash, !DiagFlags.has("nooverlay") {
+                        outline
+                            .fill(wash.color.opacity(
+                                SecreteoButtonFeedback.wash(isEnabled: isEnabled, isHovered: isHovered)))
+                            .padding(-outset)
+                            .allowsHitTesting(false)
+                    }
                 }
-            }
-            .opacity(SecreteoButtonFeedback.opacity(
-                isEnabled: isEnabled || !dimsWhenDisabled, isPressed: isPressed, isHovered: isHovered,
-                dimsOnHover: wash == nil))
-            .scaleEffect(
-                wash == nil ? 1 : SecreteoButtonFeedback.scale(isPressed: isPressed, reduceMotion: reduceMotion))
-            .onHover { isHovered = $0 }
-            // A closing popover never reports the pointer leaving.
-            .onDisappear { isHovered = false }
-            .animation(quick, value: isHovered)
-            .animation(quick, value: isPressed)
+                .opacity(SecreteoButtonFeedback.opacity(
+                    isEnabled: isEnabled || !dimsWhenDisabled, isPressed: isPressed, isHovered: isHovered,
+                    dimsOnHover: wash == nil))
+                .scaleEffect(
+                    wash == nil || DiagFlags.has("noscale")
+                        ? 1 : SecreteoButtonFeedback.scale(isPressed: isPressed, reduceMotion: reduceMotion))
+                .onHover { if !DiagFlags.has("nohover") { isHovered = $0 } }
+                .onDisappear { isHovered = false }
+                .animation(quick, value: isHovered)
+                .animation(quick, value: isPressed)
+        }
     }
 }
 

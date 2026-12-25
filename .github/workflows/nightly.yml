@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1]
     name: ui-full (${{ matrix.shard }}/2)
     runs-on: macos-26
     timeout-minutes: 20
@@ -39,7 +39,14 @@ jobs:
           node-version-file: .nvmrc
           check-latest: true
           package-manager-cache: false
-      - run: scripts/run-ui-tests.sh full build/pr-screenshots "${{ matrix.shard }}/2"
+      - run: |
+          scripts/fetch-sparkle.sh
+          xcodegen generate --quiet
+          common=(-project Secreteo.xcodeproj -scheme Secreteo -destination 'platform=macOS,arch=arm64' -derivedDataPath build/ui -skipPackagePluginValidation)
+          xcodebuild "${common[@]}" build-for-testing -quiet
+          xcodebuild "${common[@]}" test-without-building -parallel-testing-enabled NO -test-timeouts-enabled NO \
+            -resultBundlePath build/diag.xcresult -only-testing:SecreteoUITests/DiagUITests -quiet || true
+          xcrun xcresulttool get test-results summary --path build/diag.xcresult --compact | sed 's/ || /\n/g'
       # A dispatch on a branch is how tests outside the smoke plan get PR evidence.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

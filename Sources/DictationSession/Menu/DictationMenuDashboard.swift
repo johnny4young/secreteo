@@ -8,6 +8,8 @@ public struct DictationMenuDashboard: View {
     /// Runs an action whose words go to the app with focus.
     private let inTargetApp: @MainActor (@escaping @MainActor () -> Void) -> Void
 
+    @State private var diagTaps = 0
+
     public init(
         dictation: DictationFeature, openSettings: @escaping () -> Void,
         inTargetApp: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void
@@ -122,7 +124,7 @@ public struct DictationMenuDashboard: View {
                 .accessibilityIdentifier("menu-bar-fn-key-settings")
             }
         case .standingBy:
-            Button(action: dictation.takeOwnership) {
+            Button(action: { diagTaps += 1; dictation.takeOwnership() }) {
                 Text("Use Secreteo for Dictation")
                     .font(.secreteo(.body, .semibold))
                     .foregroundStyle(SecreteoPalette.capsuleInk.color)
@@ -133,6 +135,7 @@ public struct DictationMenuDashboard: View {
             }
             .buttonStyle(.secreteoPress(.dark, radius: 9))
             .settingsFocusRing(radius: 9)
+            .accessibilityValue("taps \(diagTaps) problem \(String(describing: dictation.handoffProblem))")
             .accessibilityIdentifier("menu-bar-take-ownership")
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
