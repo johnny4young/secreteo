@@ -13,7 +13,7 @@ enum DictationScreenVocabularyReader {
     static let timeBudget: Duration = .milliseconds(35)
     static let deliveryAwaitBudget: Duration = .milliseconds(50)
 
-    private static let editableContainerRoles: Set<String> = [
+    static let editableContainerRoles: Set<String> = [
         "AXTextArea", "AXTextField", "AXComboBox", "AXSearchField", "AXWebArea"
     ]
     private static let valueBearingRoles: Set<String> = ["AXStaticText", "AXHeading"]

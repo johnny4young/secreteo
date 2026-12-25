@@ -111,8 +111,8 @@ extension DictationController {
     /// Paste Last captures a fresh destination, whose website rule may still turn off caret recasing.
     private static func applyBrowserDomain(of destination: CapturedDictationDestination) async {
         guard let task = destination.domainTask,
-              let host = (await DictationBoundedRace.awaitValue(
-                  task, budget: DictationBrowserURLReader.deliveryAwaitBudget)).flatMap({ $0 })
+              let host = await DictationBrowserURLReader.awaitHost(
+                  task, budget: DictationBrowserURLReader.deliveryAwaitBudget)
         else { return }
         destination.applyResolvedDomain(host)
     }

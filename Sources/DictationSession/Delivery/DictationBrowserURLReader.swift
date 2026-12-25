@@ -1,6 +1,7 @@
 import ApplicationServices
 import DictationKit
 import Foundation
+import os
 
 /// Bounded Accessibility reader that resolves only the active page's hostname
 /// (`AXWebArea` -> `AXURL` -> `host`) without Apple Events / Automation permissions,
@@ -10,11 +11,11 @@ enum DictationBrowserURLReader {
     static let maximumDepth = 40
     /// Climbing reads one parent per hop, so nested pages can go far deeper than the tree search.
     static let maximumAncestors = 200
-    /// A climb past `maximumDepth` leaves this much of the budget to search the window instead.
-    static let treeSearchReserve: Duration = .milliseconds(15)
-    static let timeBudget: Duration = .milliseconds(35)
+    static let timeBudget: Duration = .milliseconds(300)
     /// Maximum wait on delivery if the off-main-thread host lookup is still running.
     static let deliveryAwaitBudget: Duration = .milliseconds(75)
+    /// Outlasts the lookup, because recognition that starts in the wrong language cannot be repaired later.
+    static let languageAwaitBudget: Duration = timeBudget + .milliseconds(50)
 
     /// `AXUIElement` is a thread-safe Core Foundation IPC handle; boxing it transfers a captured
     /// focused element to the detached reader task. The reader never mutates the passed-in
@@ -47,14 +48,17 @@ enum DictationBrowserURLReader {
         case host(String)
         /// The focused page has no web host, so no other page's rule applies.
         case unhostedPage
+        /// A text field of the browser's own interface.
         case noPage
+        /// The page that holds the field stays unknown.
         case incomplete
     }
 
     enum WebAreaPage: Equatable, Sendable {
         case hosted(String)
         case unhosted
-        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one; see through it.
+        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one. The climb sees
+        /// through it; the window search gives no host.
         case browserInterface
     }
 
@@ -68,7 +72,8 @@ enum DictationBrowserURLReader {
         let role: (Node) -> String?
         let urlString: (Node) -> String?
         let parent: (Node) -> Node?
-        let children: (Node) -> [Node]
+        /// Nil when they could not be read.
+        let children: (Node) -> [Node]?
     }
 
     static func shouldResolve(
@@ -149,32 +154,22 @@ enum DictationBrowserURLReader {
         let deadline = ContinuousClock.now + timeBudget
         // Safari/WebKit host AXWebArea nodes in out-of-process WebContent helpers, so once the
         // window or focused element is pinned to the browser, descendants only guard against ownProcessID.
-        let isSharedFocus: (AXUIElement) -> Bool = { element in
-            guard let focusedElement else { return false }
-            return CFEqual(element, focusedElement)
-        }
         let inspector = Inspector<AXUIElement>(
             role: {
                 stringAttribute(
-                    kAXRoleAttribute, of: $0, deadline: deadline,
-                    updatesTimeout: !isSharedFocus($0))
+                    kAXRoleAttribute, of: $0, deadline: deadline, updatesTimeout: $0 !== focusedElement)
             },
-            urlString: {
-                urlAttribute(of: $0, deadline: deadline, updatesTimeout: !isSharedFocus($0))
-            },
+            urlString: { urlAttribute(of: $0, deadline: deadline, updatesTimeout: $0 !== focusedElement) },
             parent: {
                 parentElement(
                     of: $0, ownProcessID: ownProcessID, deadline: deadline,
-                    updatesTimeout: !isSharedFocus($0))
+                    updatesTimeout: $0 !== focusedElement)
             },
-            children: {
-                childElements(
-                    of: $0, ownProcessID: ownProcessID, deadline: deadline,
-                    updatesTimeout: !isSharedFocus($0))
-            })
+            children: { childElements(of: $0, ownProcessID: ownProcessID, deadline: deadline) })
 
-        return activeHost(
+        let host = activeHost(
             focused: focusedElement,
+            currentFocus: { currentFocus(in: processID, deadline: deadline) },
             window: {
                 guard !Task.isCancelled, let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
                 let appElement = AXUIElementCreateApplication(processID)
@@ -183,6 +178,8 @@ enum DictationBrowserURLReader {
             },
             inspector: inspector,
             deadline: deadline)
+        if host == nil, !Task.isCancelled, ContinuousClock.now >= deadline { logTimeout() }
+        return host
     }
 
     static func activeHostFromFocused(
@@ -200,28 +197,46 @@ enum DictationBrowserURLReader {
         activeHostInTree(root: window, inspector: syntheticInspector)
     }
 
+    /// A host needs proof that its page holds the field: the field's own ancestors or, when they cannot
+    /// be read or lead from a native container, a window with a single site. Without a captured field, the
+    /// focus is only known from the first read that answers, so an earlier tab switch goes unnoticed.
     static func activeHost<Node: Hashable>(
-        focused: Node?,
+        focused captured: Node?,
+        currentFocus: (() -> Node?)? = nil,
         window resolveWindow: () -> Node?,
         inspector: Inspector<Node>,
         maximumNodes nodeLimit: Int = maximumNodes,
         deadline: ContinuousClock.Instant = .now + timeBudget,
         now: () -> ContinuousClock.Instant = { .now }
     ) -> String? {
-        if let focused {
-            switch activeHostInAncestors(
-                from: focused, inspector: inspector, deadline: deadline, now: now
-            ) {
-            case let .host(host): return host
-            case .unhostedPage: return nil
-            case .noPage, .incomplete: break
+        let readFocus = currentFocus ?? { captured }
+        var focus = readFocus()
+        while true {
+            let holdsFocus = captured == nil || focus == captured
+            // The reference just read is preferred: the captured one keeps its short delivery timeout.
+            if let field = holdsFocus ? focus : captured {
+                switch activeHostInAncestors(
+                    from: field, inspector: inspector, deadline: deadline, now: now
+                ) {
+                case let .host(host): return host
+                case .unhostedPage, .noPage: return nil
+                case .incomplete: break
+                }
             }
+            guard holdsFocus, now() < deadline else { return nil }
+            let host = resolveWindow().flatMap {
+                activeHostInTree(
+                    root: $0, inspector: inspector,
+                    maximumNodes: nodeLimit, deadline: deadline, now: now)
+            }
+            // The search is not tied to the field, so a tab switched meanwhile would lend its host.
+            let next = readFocus()
+            guard now() < deadline else { return nil }
+            if next == focus { return host }
+            // A field that only now became readable can name its own page.
+            guard focus == nil else { return nil }
+            focus = next
         }
-        guard now() < deadline, let window = resolveWindow() else { return nil }
-        return activeHostInTree(
-            root: window, inspector: inspector,
-            maximumNodes: nodeLimit,
-            deadline: deadline, now: now)
     }
 
     private static var syntheticInspector: Inspector<SyntheticNode> {
@@ -239,9 +254,14 @@ enum DictationBrowserURLReader {
         var seen: Set<Node> = []
         var hops = 0
         var outermostPage: WebAreaPage?
+        var startsInTextField = false
         while let node = current, hops <= depthLimit, !Task.isCancelled, now() < deadline {
             guard seen.insert(node).inserted else { return .incomplete }
-            let role = inspector.role(node)
+            // An unread node could be the outer page.
+            guard let role = inspector.role(node) else { return .incomplete }
+            if hops == 0 {
+                startsInTextField = DictationScreenVocabularyReader.editableContainerRoles.contains(role)
+            }
             if role == "AXWebArea" {
                 // An unhosted outer page overwrites too, so an inner iframe host never leaks.
                 let page = page(urlString: inspector.urlString(node))
@@ -251,18 +271,19 @@ enum DictationBrowserURLReader {
                 switch outermostPage {
                 case let .hosted(host): return .host(host)
                 case .unhosted: return .unhostedPage
-                case .browserInterface, nil: return .noPage
+                // Focus on the window or a native container does not say where the field is.
+                case .browserInterface, nil: return startsInTextField ? .noPage : .incomplete
                 }
             }
-            guard hops < depthLimit,
-                  hops < maximumDepth || now() < deadline - treeSearchReserve
-            else { return .incomplete }
+            guard hops < depthLimit else { return .incomplete }
             current = inspector.parent(node)
             hops += 1
         }
         return .incomplete
     }
 
+    /// The host shared by every page under `root`. Nil when any page could belong to another site,
+    /// which includes a tree that was not read to the end.
     static func activeHostInTree<Node: Hashable>(
         root: Node,
         inspector: Inspector<Node>,
@@ -274,37 +295,54 @@ enum DictationBrowserURLReader {
         var queue: [(node: Node, depth: Int)] = [(root, 0)]
         var seen: Set<Node> = [root]
         var head = 0
-        var visited = 0
+        var host: String?
 
-        while head < queue.count, visited < nodeLimit, !Task.isCancelled, now() < deadline {
+        while head < queue.count {
+            guard !Task.isCancelled, now() < deadline else { return nil }
             let (current, depth) = queue[head]
             head += 1
-            visited += 1
 
-            if inspector.role(current) == "AXWebArea" {
+            guard let role = inspector.role(current) else { return nil }
+            if role == "AXWebArea" {
                 switch page(urlString: inspector.urlString(current)) {
-                case let .hosted(host): return host
-                // Do not descend into child iframes of an unhosted outer page (e.g. file:// or about:blank).
-                case .unhosted: continue
-                case .browserInterface: break
+                case let .hosted(found):
+                    guard host == nil || host == found else { return nil }
+                    host = found
+                    continue
+                // An extension's page can hold the field itself, and a site inside it be only a frame.
+                case .unhosted, .browserInterface: return nil
                 }
             }
-            guard depth < depthLimit, !Task.isCancelled, now() < deadline else { continue }
-            for child in inspector.children(current) where seen.insert(child).inserted {
+            guard depth < depthLimit, let children = inspector.children(current) else { return nil }
+            for child in children where seen.insert(child).inserted {
+                guard queue.count < nodeLimit else { return nil }
                 queue.append((child, depth + 1))
-                if queue.count >= nodeLimit { break }
             }
         }
-        return nil
+        return host
     }
 
-    private static func remainingMessagingTimeout(until deadline: ContinuousClock.Instant) -> Float? {
+    /// All the time left plus a margin, with no cap: a timeout reads as a missing attribute, so a
+    /// shorter one would give up on a page that can still answer in time.
+    static func remainingMessagingTimeout(
+        until deadline: ContinuousClock.Instant, now: ContinuousClock.Instant = .now
+    ) -> Float? {
         guard !Task.isCancelled else { return nil }
-        let remaining = ContinuousClock.now.duration(to: deadline)
+        let remaining = now.duration(to: deadline)
         guard remaining > .zero else { return nil }
         let seconds = Double(remaining.components.seconds)
             + Double(remaining.components.attoseconds) / 1e18
-        return Float(max(0.005, min(0.05, seconds)))
+        return Float(seconds + 0.005)
+    }
+
+    private static func currentFocus(in processID: pid_t, deadline: ContinuousClock.Instant) -> AXUIElement? {
+        guard let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+        let owner = AXUIElementCreateApplication(processID)
+        _ = AXUIElementSetMessagingTimeout(owner, timeout)
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(owner, kAXFocusedUIElementAttribute as CFString, &value)
+        guard status == .success, let value else { return nil }
+        return TextInserter.checkedCFValue(value, as: .accessibilityElement)
     }
 
     private static func focusedOrMainWindow(
@@ -351,14 +389,14 @@ enum DictationBrowserURLReader {
     private static func childElements(
         of element: AXUIElement,
         ownProcessID: pid_t,
-        deadline: ContinuousClock.Instant,
-        updatesTimeout: Bool
-    ) -> [AXUIElement] {
+        deadline: ContinuousClock.Instant
+    ) -> [AXUIElement]? {
+        var status = AXError.success
         for attribute in [kAXVisibleChildrenAttribute, kAXChildrenAttribute] {
-            guard let timeout = remainingMessagingTimeout(until: deadline) else { return [] }
-            if updatesTimeout { _ = AXUIElementSetMessagingTimeout(element, timeout) }
+            guard let timeout = remainingMessagingTimeout(until: deadline) else { return nil }
+            _ = AXUIElementSetMessagingTimeout(element, timeout)
             var value: CFTypeRef?
-            let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+            status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
             guard status == .success, let array = value as? [AnyObject], !array.isEmpty else { continue }
             var result: [AXUIElement] = []
             for item in array.prefix(maximumNodes) {
@@ -374,7 +412,7 @@ enum DictationBrowserURLReader {
             }
             if !result.isEmpty { return result }
         }
-        return []
+        return [.success, .noValue, .attributeUnsupported].contains(status) ? [] : nil
     }
 
     private static func stringAttribute(
@@ -409,5 +447,22 @@ enum DictationBrowserURLReader {
             return cfString as String
         }
         return nil
+    }
+}
+
+extension DictationBrowserURLReader {
+    /// A wait that runs out cancels the lookup, which then cannot log the timeout itself.
+    @MainActor
+    static func awaitHost(
+        _ lookup: Task<String?, Never>, budget: Duration, onTimeout: () -> Void = logTimeout
+    ) async -> String? {
+        if let answer = await DictationBoundedRace.awaitValue(lookup, budget: budget) { return answer }
+        if !Task.isCancelled { onTimeout() }
+        return nil
+    }
+
+    static func logTimeout() {
+        Logger(subsystem: "com.johnny4young.secreteo", category: "dictation-website-rules")
+            .notice("The browser did not answer in time, so no website rule was applied")
     }
 }
