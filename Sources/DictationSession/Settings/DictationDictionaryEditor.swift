@@ -84,7 +84,7 @@ struct DictationDictionaryEditor: View {
                 if let heard = term.heard.first { heardChip(heard) }
                 replacementTail(term, label: label)
             }
-            .font(.callout)
+            .font(.secreteo(.footnote))
         } else {
             VStack(alignment: .trailing, spacing: 3) {
                 TrailingFlowLayout(spacing: 6) {
@@ -96,7 +96,7 @@ struct DictationDictionaryEditor: View {
                     replacementTail(term, label: label)
                 }
             }
-            .font(.callout)
+            .font(.secreteo(.footnote))
         }
     }
 

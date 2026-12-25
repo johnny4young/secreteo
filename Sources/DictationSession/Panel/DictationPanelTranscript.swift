@@ -62,7 +62,7 @@ struct DictationCapsuleTranscript: View {
     private var line: some View {
         let visible = DictationPanelTranscript.visible(confirmed: confirmed, partial: partial)
         let settled = Text(visible.confirmed)
-            .font(.system(size: 17, weight: .medium))
+            .font(.secreteo(.lead, .medium))
             .foregroundStyle(SecreteoPalette.capsuleText.color)
         let provisional = Text(visible.partial)
             .font(.secreteoSerif(20, italic: true))
