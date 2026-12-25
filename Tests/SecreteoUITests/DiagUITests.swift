@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class DiagUITests: SecreteoUITestCase {
     private enum Step { case click, hoverThenClick, longPress }
 
@@ -18,13 +19,13 @@ final class DiagUITests: SecreteoUITestCase {
         ]
         for round in 1...2 {
             for (name, flags, dark, step) in cases {
-                lines.append("\(round) \(name): " + (try run(flags: flags, dark: dark, step: step)))
+                lines.append("\(round) \(name): " + (try probe(flags: flags, dark: dark, step: step)))
             }
         }
         XCTFail(lines.joined(separator: " || "))
     }
 
-    private func run(flags: [String], dark: Bool, step: Step) throws -> String {
+    private func probe(flags: [String], dark: Bool, step: Step) throws -> String {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += ["-seed-dictation-no-owner"] + flags + (dark ? ["-AppleInterfaceStyle", "Dark"] : [])
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
