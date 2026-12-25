@@ -32,7 +32,12 @@ enum DictationControllerModelProbe {
         var proposedText = ""
         var inputCompleted = false
         let suite = ScratchDefaults("dictation-controller-probe")
-        defer { suite.remove() }
+        // The domain is process-wide, so a key left here is read by whichever suite runs next.
+        let originalArguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer {
+            UserDefaults.standard.setVolatileDomain(originalArguments, forName: UserDefaults.argumentDomain)
+            suite.remove()
+        }
         let defaults = suite.defaults
         defaults.setVolatileDomain([
             DictationController.fillerFilterKey: false,
