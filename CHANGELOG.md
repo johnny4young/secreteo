@@ -5,6 +5,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🌐 **Website rules in slow tabs**: a browser that takes a moment to answer no longer makes the dictation skip that site's mode or language.
+- 🪟 **Website rules in split view**: when Secreteo cannot tell which page holds your field, it uses the browser's profile instead of the first site in the window. The address bar uses it too.
 
 ## 1.6.0
 

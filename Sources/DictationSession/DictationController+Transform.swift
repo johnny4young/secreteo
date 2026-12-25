@@ -339,7 +339,7 @@ extension DictationController {
         let budget = atDelivery
             ? browserDomainAwaitBudget
             : max(browserDomainAwaitBudget, DictationBrowserURLReader.languageAwaitBudget)
-        let host = (await DictationBoundedRace.awaitValue(task, budget: budget)).flatMap { $0 }
+        let host = await DictationBrowserURLReader.awaitHost(task, budget: budget)
         guard !Task.isCancelled, activeSessionID == sessionID, let host else { return }
         applyResolvedBrowserDomain(host, sessionID: sessionID, atDelivery: atDelivery, dependencies: dependencies)
     }

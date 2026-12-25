@@ -255,7 +255,7 @@ struct DictationBrowserDomainSessionTests {
         let focus = switch timedOut {
         case .outerPageRole: view.embeddedField
         case .splitPaneRole: view.field
-        case .otherPaneURL: view.addressBar
+        case .otherPaneURL: nil as SplitView.Node?
         }
         let inspector = DictationBrowserURLReader.Inspector<SplitView.Node>(
             role: { timedOut != .otherPaneURL && $0 === view.right ? timeOut() : $0.role },
@@ -267,15 +267,36 @@ struct DictationBrowserDomainSessionTests {
         #expect(now > start)
     }
 
+    /// A window with one page, and a field whose link to that page cannot be read.
+    private struct SinglePage {
+        typealias Node = DictationBrowserURLReader.SyntheticNode
+        let window = Node(role: "AXWindow")
+        let page: Node
+        let field = Node(role: "AXTextArea")
+
+        init() {
+            page = Node(role: "AXWebArea", urlString: "https://github.com/org/repo", parent: window)
+            window.children = [Node(role: "AXToolbar"), page]
+        }
+    }
+
     @Test
-    func aFocusThatIsNotTheCapturedFieldGivesNoHost() {
+    func aCapturedFieldNamesItsOwnPageWhereverTheFocusIs() {
         let view = SplitView()
         var searched = false
-        for focus in [view.addressBar, nil] {
-            let host = DictationBrowserURLReader.activeHost(
-                focused: view.field, currentFocus: { focus }, window: { searched = true; return view.window },
+        func host(field: SplitView.Node, focus: SplitView.Node?) -> String? {
+            DictationBrowserURLReader.activeHost(
+                focused: field, currentFocus: { focus }, window: { searched = true; return SinglePage().window },
                 inspector: view.inspector)
-            #expect(host == nil)
+        }
+        for focus in [view.left, view.addressBar, nil] {
+            let own = host(field: view.field, focus: focus)
+            let embedded = host(field: view.embeddedField, focus: focus)
+            // The only page of the window may be the tab the user moved to.
+            let unknown = host(field: SplitView.Node(role: "AXTextArea"), focus: focus)
+            #expect(own == "right.example")
+            #expect(embedded == "right.example")
+            #expect(unknown == nil)
         }
         #expect(!searched)
     }
@@ -283,15 +304,16 @@ struct DictationBrowserDomainSessionTests {
     @Test
     func aFocusThatMovesDuringTheWindowSearchGivesNoHost() {
         let view = SplitView()
-        var focus = view.addressBar
+        let single = SinglePage()
         func host(movingTo next: SplitView.Node) -> String? {
-            DictationBrowserURLReader.activeHost(
-                focused: view.addressBar, currentFocus: { focus },
-                window: { focus = next; return view.window }, inspector: view.inspector)
+            var focus = single.field
+            return DictationBrowserURLReader.activeHost(
+                focused: single.field, currentFocus: { focus },
+                window: { focus = next; return single.window }, inspector: view.inspector)
         }
-        let unmoved = host(movingTo: view.addressBar)
+        let unmoved = host(movingTo: single.field)
         let moved = host(movingTo: view.field)
-        #expect(unmoved == "left.example")
+        #expect(unmoved == "github.com")
         #expect(moved == nil)
 
         // A second read that times out proves nothing, even when no field was focused before either.
@@ -305,7 +327,7 @@ struct DictationBrowserDomainSessionTests {
                 if reads == 2 { now = deadline }
                 return nil
             },
-            window: { view.window }, inspector: view.inspector, deadline: deadline, now: { now })
+            window: { single.window }, inspector: view.inspector, deadline: deadline, now: { now })
         #expect(unproven == nil)
         #expect(reads == 2)
     }
@@ -313,14 +335,123 @@ struct DictationBrowserDomainSessionTests {
     @Test
     func withoutACapturedFieldTheFocusedPaneGivesTheHost() {
         let view = SplitView()
-        func host(focus: SplitView.Node?) -> String? {
-            DictationBrowserURLReader.activeHost(
-                focused: nil, currentFocus: { focus }, window: { view.window }, inspector: view.inspector)
+        func host(first: SplitView.Node?, then second: SplitView.Node?, window: SplitView.Node?) -> String? {
+            var reads = [first, second]
+            return DictationBrowserURLReader.activeHost(
+                focused: nil, currentFocus: { reads.count > 1 ? reads.removeFirst() : reads[0] },
+                window: { window }, inspector: view.inspector)
         }
-        let focused = host(focus: view.field)
-        let unfocused = host(focus: nil)
+        let focused = host(first: view.field, then: view.field, window: view.window)
         #expect(focused == "right.example")
-        #expect(unfocused == "left.example")
+        // The browser starts to report the field while the window is searched.
+        for window in [view.window, SinglePage().window, nil] {
+            let late = host(first: nil, then: view.field, window: window)
+            #expect(late == "right.example")
+        }
+        let moved = host(first: SplitView.Node(role: "AXTextArea"), then: view.field, window: SinglePage().window)
+        #expect(moved == nil)
+        let unknownInSplitView = host(first: nil, then: nil, window: view.window)
+        let unknownInSinglePage = host(first: nil, then: nil, window: SinglePage().window)
+        #expect(unknownInSplitView == nil)
+        #expect(unknownInSinglePage == "github.com")
+    }
+
+    @Test
+    func aFieldOutsideEveryPageGivesNoHost() {
+        let view = SplitView()
+        let single = SinglePage()
+        func host(focus: SplitView.Node) -> String? {
+            DictationBrowserURLReader.activeHost(
+                focused: focus, currentFocus: { focus }, window: { single.window }, inspector: view.inspector)
+        }
+        let addressBar = host(focus: SplitView.Node(role: "AXTextField", parent: single.window))
+        // Focus on the window itself does not say where the field is.
+        let window = host(focus: single.window)
+        #expect(addressBar == nil)
+        #expect(window == "github.com")
+    }
+
+    enum BrokenClimb: CaseIterable { case stalled, parent, outerPageRole }
+
+    @Test(arguments: BrokenClimb.allCases)
+    func aClimbThatBreaksNeverGivesAnotherPagesHost(_ broken: BrokenClimb) {
+        let view = SplitView()
+        let deepField = (0..<100).reduce(view.right) { parent, _ in SplitView.Node(role: "AXGroup", parent: parent) }
+        let field = broken == .stalled ? deepField : view.embeddedField
+        var hosts: Set<String?> = []
+        var searches = 0
+        for stall in broken == .stalled ? Array(200...300) : [0] {
+            let start = ContinuousClock.now
+            var now = start + .milliseconds(stall)
+            func slow<Value>(_ read: @escaping (SplitView.Node) -> Value) -> (SplitView.Node) -> Value {
+                { node in
+                    now += .microseconds(200)
+                    return read(node)
+                }
+            }
+            let inspector = DictationBrowserURLReader.Inspector<SplitView.Node>(
+                role: slow { broken == .outerPageRole && $0 === view.right ? nil : $0.role },
+                urlString: slow(\.urlString),
+                parent: slow { broken == .parent && $0 === view.right ? nil : $0.parent },
+                children: slow(\.children))
+            hosts.insert(DictationBrowserURLReader.activeHost(
+                focused: field, currentFocus: { field }, window: { searches += 1; return view.window },
+                inspector: inspector, deadline: start + DictationBrowserURLReader.timeBudget, now: { now }))
+        }
+        #expect(hosts == (broken == .stalled ? ["right.example", nil] : [nil]))
+        #expect(searches > 0)
+    }
+
+    @Test
+    func aWindowGivesAHostOnlyWhenEveryPageAgrees() {
+        typealias Node = DictationBrowserURLReader.SyntheticNode
+        func page(_ url: String?, _ children: [Node] = []) -> Node {
+            Node(role: "AXWebArea", urlString: url, children: children)
+        }
+        func host(_ children: [Node]) -> String? {
+            DictationBrowserURLReader.activeHostInWindow(Node(role: "AXWindow", children: children))
+        }
+        let github = page("https://github.com/a", [page("https://embed.example")])
+        let vivaldi = page("chrome-extension://browser/index.html", [github])
+        #expect(host([github]) == "github.com")
+        #expect(host([github, page("https://github.com/b")]) == "github.com")
+        #expect(host([vivaldi]) == "github.com")
+        #expect(host([github, page("https://example.org")]) == nil)
+        #expect(host([github, page("file:///notes.html")]) == nil)
+        #expect(host([github, page(nil)]) == nil)
+        #expect(host([github, page("chrome-extension://panel/index.html")]) == nil)
+        // What was not read could be another page.
+        #expect(host([github, Node(role: nil)]) == nil)
+        #expect(host([github] + (0..<DictationBrowserURLReader.maximumNodes).map { _ in Node(role: "AXButton") }) == nil)
+        let deep = (0...DictationBrowserURLReader.maximumDepth).reduce(Node(role: "AXButton")) { child, _ in
+            Node(role: "AXGroup", children: [child])
+        }
+        #expect(host([github, deep]) == nil)
+        let window = Node(role: "AXWindow", children: [github, Node(role: "AXGroup")])
+        let unread = DictationBrowserURLReader.Inspector<Node>(
+            role: \.role, urlString: \.urlString, parent: \.parent,
+            children: { $0.role == "AXGroup" ? nil : $0.children })
+        #expect(DictationBrowserURLReader.activeHostInTree(root: window, inspector: unread) == nil)
+    }
+
+    @Test
+    func aWaitThatRunsOutReportsTheTimeout() async {
+        var timeouts = 0
+        let unhosted = Task<String?, Never> { nil }
+        let none = await DictationBrowserURLReader.awaitHost(unhosted, budget: .seconds(30)) { timeouts += 1 }
+        #expect(none == nil)
+        #expect(timeouts == 0)
+
+        let gate = PreparationGate()
+        let stalled = Task<String?, Never> {
+            await gate.wait()
+            return "github.com"
+        }
+        let late = await DictationBrowserURLReader.awaitHost(stalled, budget: .milliseconds(1)) { timeouts += 1 }
+        gate.release()
+        #expect(late == nil)
+        #expect(stalled.isCancelled)
+        #expect(timeouts == 1)
     }
 
     @Test
