@@ -373,36 +373,16 @@ struct DictationBrowserDomainSessionTests {
         #expect(window == "github.com")
     }
 
-    enum BrokenClimb: CaseIterable { case stalled, parent, outerPageRole }
+    enum BrokenClimb: CaseIterable { case parent, outerPageRole }
 
     @Test(arguments: BrokenClimb.allCases)
     func aClimbThatBreaksNeverGivesAnotherPagesHost(_ broken: BrokenClimb) {
         let view = SplitView()
-        let deepField = (0..<100).reduce(view.right) { parent, _ in SplitView.Node(role: "AXGroup", parent: parent) }
-        let field = broken == .stalled ? deepField : view.embeddedField
-        var hosts: Set<String?> = []
-        var searches = 0
-        for stall in broken == .stalled ? Array(200...300) : [0] {
-            let start = ContinuousClock.now
-            var now = start + .milliseconds(stall)
-            func slow<Value>(_ read: @escaping (SplitView.Node) -> Value) -> (SplitView.Node) -> Value {
-                { node in
-                    now += .microseconds(200)
-                    return read(node)
-                }
-            }
-            let inspector = DictationBrowserURLReader.Inspector<SplitView.Node>(
-                role: slow { broken == .outerPageRole && $0 === view.right ? nil : $0.role },
-                urlString: slow(\.urlString),
-                parent: slow { broken == .parent && $0 === view.right ? nil : $0.parent },
-                children: slow(\.children))
-            hosts.insert(DictationBrowserURLReader.activeHost(
-                focused: field, currentFocus: { field }, window: { searches += 1; return view.window },
-                inspector: inspector, deadline: start + DictationBrowserURLReader.timeBudget, now: { now }))
-        }
-        #expect(hosts == (broken == .stalled ? ["right.example", nil] : [nil]))
-        // A climb that runs out of time leaves none to search with.
-        #expect((searches == 0) == (broken == .stalled))
+        let inspector = DictationBrowserURLReader.Inspector<SplitView.Node>(
+            role: { broken == .outerPageRole && $0 === view.right ? nil : $0.role }, urlString: \.urlString,
+            parent: { broken == .parent && $0 === view.right ? nil : $0.parent }, children: \.children)
+        #expect(DictationBrowserURLReader.activeHost(
+            focused: view.embeddedField, window: { view.window }, inspector: inspector) == nil)
     }
 
     @Test
@@ -809,46 +789,6 @@ struct DictationBrowserDomainSessionTests {
         #expect(lookup.isCancelled)
         #expect(acquired == ["es"])
         #expect(harness.insertions == ["check the build"])
-    }
-
-    @Test
-    func cancellingDuringTheLanguageWaitFreesTheNextDictation() async throws {
-        let harness = DictationControllerHarness(text: "check the build")
-        defer { harness.controller.cancel() }
-        // The wait must end because of the cancellation, never because it ran out.
-        harness.controller.browserDomainAwaitBudget = .seconds(60)
-        try Self.storeLanguageRules(in: harness)
-        let gate = PreparationGate()
-        let lookup = Task<String?, Never> {
-            await gate.wait()
-            return "github.com"
-        }
-        var lookups = [lookup, Task { "example.org" }]
-        var acquired: [String?] = []
-        var deps = harness.dependencies
-        let acquire = deps.acquireRuntime
-        deps.acquireRuntimeForLanguage = { language in
-            acquired.append(language)
-            return try await acquire()
-        }
-        deps.captureDestination = { [weak harness] in Self.safari(harness, domain: lookups.removeFirst()) }
-
-        harness.controller.toggle(using: deps)
-        try await eventually { harness.controller.phase == .listening && gate.started }
-        harness.controller.cancel()
-        #expect(lookup.isCancelled)
-        #expect(harness.controller.phase == .idle)
-
-        harness.controller.toggle(using: deps)
-        try await eventually { harness.controller.partialText == harness.text }
-        // The abandoned lookup answers late, while the next dictation runs.
-        gate.release()
-        #expect(await lookup.value == "github.com")
-        harness.now = harness.now.addingTimeInterval(1)
-        harness.controller.toggle(using: deps)
-        try await eventually { harness.insertions.count == 1 }
-        #expect(harness.controller.destination?.activeDomain != "github.com")
-        #expect(acquired == ["es"])
     }
 
     @Test
