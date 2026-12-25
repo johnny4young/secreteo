@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🔒 **Safer updates**: Secreteo now uses Sparkle 2.11.1, which fixes security problems in the updater, and refuses installer packages as updates.
+
 ## 1.6.0
 
 - 🧽 **Leftover deleted text is cleared at launch**: if another app was reading your history while you deleted, such as through `secreteo-mcp`, that text could stay in the database's log even after a restart. Secreteo now empties the log when it starts; if something is still reading then, the text stays until a later delete or launch.

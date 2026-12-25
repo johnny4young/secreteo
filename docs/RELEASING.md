@@ -162,6 +162,7 @@ Delete the local copies of the private keys once they are stored safely.
 
 - The EdDSA key belongs to this app. Back it up with `generate_keys -x` before the first public build. Losing it leaves users without automatic updates.
 - Framework and tools come from one checksum-pinned fetch at one version.
+- Updates are DMG only: `SUAllowsPackageUpdates` is false, so moving to `.pkg` needs an earlier release that drops the key.
 - The public key is `SPARKLE_PUBLIC_ED_KEY` in `project.yml`. Debug builds and `make install` blank it, so only a release build checks the real feed. With it empty, the updater stays off.
 
 ## Homebrew
