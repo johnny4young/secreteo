@@ -137,7 +137,8 @@ public struct DictationMenuDashboard: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DictationMenuStyle.capsule, in: RoundedRectangle(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DictationMenuStyle.rim) }
+            // A border that took clicks would cover the button under it.
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(DictationMenuStyle.rim).allowsHitTesting(false) }
         case .setUp, .notReady:
             // Another app or a damaged state has its own instruction in Settings, not a setup step.
             let step = dictation.unavailableMessage == nil ? dictation.setupStep : nil

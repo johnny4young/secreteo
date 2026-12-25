@@ -167,6 +167,7 @@ struct AccessibilityGrantGuideView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+                .allowsHitTesting(false)
         }
         .padding(1)
         .accessibilityElement(children: .contain)

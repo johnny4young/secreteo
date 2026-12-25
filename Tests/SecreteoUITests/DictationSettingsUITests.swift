@@ -747,7 +747,8 @@ final class DictationSettingsUITests: SecreteoUITestCase {
             app.buttons["menu-bar-dictate"].waitForExistence(timeout: 5),
             "Dictation was not taken; the menu says \(renderedText(of: title))")
         XCTAssertFalse(take.exists)
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: title).contains("Ready") }, renderedText(of: title))
+        XCTAssertTrue(
+            waitForUITestCondition(timeout: 5) { renderedText(of: title).contains("Ready") }, renderedText(of: title))
     }
 
     func testAllPermissionsGrantedOfferNoActions() throws {
