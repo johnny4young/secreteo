@@ -30,6 +30,8 @@ enum OpenAICompatibleChatCodec {
 
         var urlRequest = URLRequest(url: endpoint.appendingPathComponent("chat/completions"))
         urlRequest.httpMethod = "POST"
+        urlRequest.httpShouldHandleCookies = false
+        urlRequest.cachePolicy = .reloadIgnoringLocalCacheData
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
