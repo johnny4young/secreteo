@@ -373,6 +373,20 @@ struct DictationBrowserDomainSessionTests {
         #expect(window == "github.com")
     }
 
+    /// A browser whose page tree is still dormant can report a native container as focused.
+    @Test(arguments: ["AXGroup", "AXButton"])
+    func aFocusThatIsNoTextFieldLeavesTheWindowToDecide(role: String) {
+        let view = SplitView()
+        let single = SinglePage()
+        func host(in window: SplitView.Node) -> String? {
+            let focus = SplitView.Node(role: role, parent: window)
+            return DictationBrowserURLReader.activeHost(
+                focused: focus, window: { window }, inspector: view.inspector)
+        }
+        #expect(host(in: single.window) == "github.com")
+        #expect(host(in: view.window) == nil)
+    }
+
     enum BrokenClimb: CaseIterable { case parent, outerPageRole }
 
     @Test(arguments: BrokenClimb.allCases)

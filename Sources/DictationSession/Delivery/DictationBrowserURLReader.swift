@@ -48,7 +48,7 @@ enum DictationBrowserURLReader {
         case host(String)
         /// The focused page has no web host, so no other page's rule applies.
         case unhostedPage
-        /// The field belongs to the browser's own interface.
+        /// A text field of the browser's own interface.
         case noPage
         /// The page that holds the field stays unknown.
         case incomplete
@@ -198,7 +198,8 @@ enum DictationBrowserURLReader {
     }
 
     /// A host needs proof that its page holds the field: the field's own ancestors or, when they cannot
-    /// be read, a window with a single site while the field keeps the focus.
+    /// be read or lead from a native container, a window with a single site. Without a captured field, the
+    /// focus is only known from the first read that answers, so an earlier tab switch goes unnoticed.
     static func activeHost<Node: Hashable>(
         focused captured: Node?,
         currentFocus: (() -> Node?)? = nil,
@@ -253,22 +254,25 @@ enum DictationBrowserURLReader {
         var seen: Set<Node> = []
         var hops = 0
         var outermostPage: WebAreaPage?
+        var startsInTextField = false
         while let node = current, hops <= depthLimit, !Task.isCancelled, now() < deadline {
             guard seen.insert(node).inserted else { return .incomplete }
             // An unread node could be the outer page.
             guard let role = inspector.role(node) else { return .incomplete }
+            if hops == 0 {
+                startsInTextField = DictationScreenVocabularyReader.editableContainerRoles.contains(role)
+            }
             if role == "AXWebArea" {
                 // An unhosted outer page overwrites too, so an inner iframe host never leaks.
                 let page = page(urlString: inspector.urlString(node))
                 if page != .browserInterface { outermostPage = page }
             }
             if role == kAXWindowRole as String || role == kAXApplicationRole as String {
-                // Focus on the window itself names no field.
-                guard hops > 0 else { return .incomplete }
                 switch outermostPage {
                 case let .hosted(host): return .host(host)
                 case .unhosted: return .unhostedPage
-                case .browserInterface, nil: return .noPage
+                // Focus on the window or a native container does not say where the field is.
+                case .browserInterface, nil: return startsInTextField ? .noPage : .incomplete
                 }
             }
             guard hops < depthLimit else { return .incomplete }
