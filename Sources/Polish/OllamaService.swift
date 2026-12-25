@@ -34,7 +34,11 @@ public enum OllamaService {
     }
 
     /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
-    public static func models(session: URLSession = .shared) async throws -> [Model] {
+    public static func models() async throws -> [Model] {
+        try await models(session: LoopbackURLSession.session)
+    }
+
+    static func models(session: URLSession) async throws -> [Model] {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
         request.timeoutInterval = 3
         request.httpShouldHandleCookies = false

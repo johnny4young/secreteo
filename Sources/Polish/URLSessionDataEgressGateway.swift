@@ -4,9 +4,13 @@ import Foundation
 /// URLSession can observe the payload, and nothing is journaled.
 public struct URLSessionDataEgressGateway: DataEgressGateway {
     static let maximumResponseBytes = 2 * 1_024 * 1_024
-    private let session: URLSession
+    let session: URLSession
 
-    public init(session: URLSession = .shared) {
+    public init() {
+        self.init(session: LoopbackURLSession.session)
+    }
+
+    init(session: URLSession) {
         self.session = session
     }
 
