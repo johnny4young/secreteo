@@ -11,8 +11,6 @@ enum DictationBrowserURLReader {
     static let maximumDepth = 40
     /// Climbing reads one parent per hop, so nested pages can go far deeper than the tree search.
     static let maximumAncestors = 200
-    /// A climb past `maximumDepth` leaves this much of the budget to search the window instead.
-    static let treeSearchReserve: Duration = .milliseconds(15)
     static let timeBudget: Duration = .milliseconds(300)
     /// Maximum wait on delivery if the off-main-thread host lookup is still running.
     static let deliveryAwaitBudget: Duration = .milliseconds(75)
@@ -272,9 +270,7 @@ enum DictationBrowserURLReader {
                 case .browserInterface, nil: return .noPage
                 }
             }
-            guard hops < depthLimit,
-                  hops < maximumDepth || now() < deadline - treeSearchReserve
-            else { return .incomplete }
+            guard hops < depthLimit else { return .incomplete }
             current = inspector.parent(node)
             hops += 1
         }
@@ -291,16 +287,14 @@ enum DictationBrowserURLReader {
         deadline: ContinuousClock.Instant = .now + timeBudget,
         now: () -> ContinuousClock.Instant = { .now }
     ) -> String? {
-        var queue: [(node: Node, depth: Int, interface: Node?)] = [(root, 0, nil)]
+        var queue: [(node: Node, depth: Int)] = [(root, 0)]
         var seen: Set<Node> = [root]
         var head = 0
         var host: String?
-        // An interface page that wraps no tab, such as an extension's side panel, can hold the field itself.
-        var interfacesWithoutPage: Set<Node> = []
 
         while head < queue.count {
             guard !Task.isCancelled, now() < deadline else { return nil }
-            var (current, depth, interface) = queue[head]
+            let (current, depth) = queue[head]
             head += 1
 
             guard let role = inspector.role(current) else { return nil }
@@ -309,21 +303,18 @@ enum DictationBrowserURLReader {
                 case let .hosted(found):
                     guard host == nil || host == found else { return nil }
                     host = found
-                    if let interface { interfacesWithoutPage.remove(interface) }
                     continue
-                case .unhosted: return nil
-                case .browserInterface:
-                    interfacesWithoutPage.insert(current)
-                    interface = current
+                // An extension's page can hold the field itself, and a site inside it be only a frame.
+                case .unhosted, .browserInterface: return nil
                 }
             }
             guard depth < depthLimit, let children = inspector.children(current) else { return nil }
             for child in children where seen.insert(child).inserted {
                 guard queue.count < nodeLimit else { return nil }
-                queue.append((child, depth + 1, interface))
+                queue.append((child, depth + 1))
             }
         }
-        return interfacesWithoutPage.isEmpty ? host : nil
+        return host
     }
 
     /// All the time left plus a margin, with no cap: a timeout reads as a missing attribute, so a

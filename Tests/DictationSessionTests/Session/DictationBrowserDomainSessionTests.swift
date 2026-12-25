@@ -156,18 +156,20 @@ struct DictationBrowserDomainSessionTests {
             focused: field, window: { window }, inspector: inspector) == "github.com")
     }
 
-    @Test
-    func aSlowDeepClimbLeavesTimeToSearchTheWindow() {
+    /// The climb takes 40.8 ms: 102 roles, 101 parents and one URL at 0.2 ms each.
+    @Test(arguments: [(left: 41, host: "github.com"), (left: 40, host: nil)])
+    func aSlowDeepClimbUsesAllTheTimeLeft(left: Int, host expected: String?) {
         typealias Node = DictationBrowserURLReader.SyntheticNode
         let window = Node(role: "AXWindow")
         let page = Node(role: "AXWebArea", urlString: "https://github.com/org/repo", parent: window)
-        window.children = [page]
+        window.children = (0..<60).map { _ in Node(role: "AXButton") } + [page]
         let field = (0..<100).reduce(page) { parent, _ in Node(role: "AXGroup", parent: parent) }
         let start = ContinuousClock.now
+        let deadline = start + .milliseconds(left)
         var now = start
         func slow<Value>(_ read: @escaping (Node) -> Value) -> (Node) -> Value {
             { node in
-                now += .milliseconds(2)
+                now += .microseconds(200)
                 return read(node)
             }
         }
@@ -176,9 +178,9 @@ struct DictationBrowserDomainSessionTests {
         var searched = false
         let host = DictationBrowserURLReader.activeHost(
             focused: field, window: { searched = true; return window }, inspector: inspector,
-            deadline: start + DictationBrowserURLReader.timeBudget, now: { now })
-        #expect(host == "github.com")
-        #expect(searched)
+            deadline: deadline, now: { now })
+        #expect(host == expected)
+        #expect(!searched)
     }
 
     enum SlowRead: CaseIterable { case role, url, parent }
@@ -399,7 +401,8 @@ struct DictationBrowserDomainSessionTests {
                 inspector: inspector, deadline: start + DictationBrowserURLReader.timeBudget, now: { now }))
         }
         #expect(hosts == (broken == .stalled ? ["right.example", nil] : [nil]))
-        #expect(searches > 0)
+        // A climb that runs out of time leaves none to search with.
+        #expect((searches == 0) == (broken == .stalled))
     }
 
     @Test
@@ -412,14 +415,14 @@ struct DictationBrowserDomainSessionTests {
             DictationBrowserURLReader.activeHostInWindow(Node(role: "AXWindow", children: children))
         }
         let github = page("https://github.com/a", [page("https://embed.example")])
-        let vivaldi = page("chrome-extension://browser/index.html", [github])
         #expect(host([github]) == "github.com")
         #expect(host([github, page("https://github.com/b")]) == "github.com")
-        #expect(host([vivaldi]) == "github.com")
         #expect(host([github, page("https://example.org")]) == nil)
         #expect(host([github, page("file:///notes.html")]) == nil)
         #expect(host([github, page(nil)]) == nil)
         #expect(host([github, page("chrome-extension://panel/index.html")]) == nil)
+        // The field may be in the extension's own page, and the site only a frame inside it.
+        #expect(host([page("chrome-extension://options/index.html", [github])]) == nil)
         // What was not read could be another page.
         #expect(host([github, Node(role: nil)]) == nil)
         #expect(host([github] + (0..<DictationBrowserURLReader.maximumNodes).map { _ in Node(role: "AXButton") }) == nil)
@@ -481,7 +484,12 @@ struct DictationBrowserDomainSessionTests {
         browserUI.children = [tab]
         window.children = [browserUI]
         #expect(DictationBrowserURLReader.activeHostFromFocused(field) == .host("github.com"))
-        #expect(DictationBrowserURLReader.activeHostInWindow(window) == "github.com")
+        let nestedUI = DictationBrowserURLReader.SyntheticNode(
+            role: "AXWebArea", urlString: "chrome-extension://nested/panel.html", parent: browserUI)
+        tab.parent = nestedUI
+        #expect(DictationBrowserURLReader.activeHostFromFocused(field) == .host("github.com"))
+        // Only the field's own ancestors tell a tab from a frame inside an extension's page.
+        #expect(DictationBrowserURLReader.activeHostInWindow(window) == nil)
 
         let addressBar = DictationBrowserURLReader.SyntheticNode(role: "AXTextField", parent: browserUI)
         #expect(DictationBrowserURLReader.activeHostFromFocused(addressBar) == .noPage)
