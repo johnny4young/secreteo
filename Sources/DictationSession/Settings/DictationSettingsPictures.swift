@@ -120,7 +120,7 @@ struct DictationIndicatorChoice: View {
                 .frame(maxWidth: .infinity, minHeight: 72)
                 .overlay(alignment: .bottomLeading) {
                     caption
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.secreteo(.caption, .medium))
                         .foregroundStyle(SecreteoPalette.capsuleText.color)
                         .padding(.leading, 9)
                         .padding(.bottom, 6)
@@ -194,7 +194,7 @@ struct DictationPolishPreview: View {
                 .accessibilityHidden(true)
             column(Text("Typed")) {
                 Text("I will send the report tomorrow before noon.")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.secreteo(.body, .medium))
             }
         }
         .padding(.vertical, 5)
@@ -205,7 +205,7 @@ struct DictationPolishPreview: View {
     private func column<Words: View>(_ title: Text, @ViewBuilder words: () -> Words) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             title
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .font(.secreteo(.micro, .medium, design: .monospaced))
                 .tracking(1.2)
                 .textCase(.uppercase)
                 .foregroundStyle(SecreteoDesign.tertiaryText)

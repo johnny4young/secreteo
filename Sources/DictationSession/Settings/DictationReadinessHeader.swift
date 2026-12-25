@@ -33,9 +33,9 @@ struct DictationReadinessHeader: View {
                     model
                     if dictation.practiceIsShown { practice }
                 }
-                .font(.system(size: 11))
+                .font(.secreteo(.caption))
                 .foregroundStyle(SecreteoDesign.secondaryText)
-                .buttonStyle(SettingsLinkStyle())
+                .buttonStyle(SecreteoLinkStyle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Toggle(isOn: Binding(get: { dictation.isEnabled }, set: { dictation.setEnabled($0) })) {
@@ -125,8 +125,8 @@ struct DictationReadinessHeader: View {
         }
     }
 
-    private func stepStyle(_ step: DictationSetupStep) -> SettingsStepStyle {
-        SettingsStepStyle(isNext: dictation.setupStep == step)
+    private func stepStyle(_ step: DictationSetupStep) -> SecreteoLinkStyle {
+        SecreteoLinkStyle(isProminent: dictation.setupStep == step)
     }
 
     private var hasStatus: Bool {

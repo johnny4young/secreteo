@@ -74,7 +74,7 @@ struct DictationProfileSettings: View {
         VStack(alignment: .leading, spacing: 10) {
             if model.hasInvalidProfiles {
                 Text("Application profiles could not be read. Dictation uses the default mode until you reset them.")
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-dictation-profiles-invalid")
                 Button("Reset Application Profiles") { model.resetProfiles() }
@@ -90,7 +90,7 @@ struct DictationProfileSettings: View {
             }
             if let error = model.selectionError {
                 selectionErrorText(error)
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityIdentifier("settings-dictation-profile-error")
             }
@@ -191,7 +191,7 @@ struct DictationProfileSettings: View {
                 Button("Remove") {
                     model.removeProfile(bundleIdentifier: profile.bundleIdentifier, domain: profile.domain)
                 }
-                .buttonStyle(SettingsLinkStyle())
+                .buttonStyle(SecreteoLinkStyle())
                 .settingsFocusRing(radius: 5, inset: -4)
                 .fixedSize()
                 .accessibilityLabel(L10n.text("Remove Application Profile") + ": " + title)

@@ -88,7 +88,7 @@ struct DictationStatsPanel: View {
     private func figure(_ title: String, _ value: String, identifier: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value).font(.secreteoSerif(25)).monospacedDigit()
-            Text(title).font(.system(size: 12)).foregroundStyle(SecreteoDesign.tertiaryText)
+            Text(title).font(.secreteo(.footnote)).foregroundStyle(SecreteoDesign.tertiaryText)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
@@ -135,7 +135,7 @@ private struct DictationStatsShares: View {
                         .accessibilityIdentifier("dictation-stats-app-\(index)")
                     }
                 }
-                .font(.system(size: 12))
+                .font(.secreteo(.footnote))
                 .lineLimit(1)
             }
             .accessibilityElement(children: .contain)
@@ -189,7 +189,7 @@ private struct DictationStatsDays: View {
 
     /// Fixed height and no width, so a wide caption never moves a thin bar.
     private func caption(_ text: String) -> some View {
-        Color.clear.frame(height: 11).overlay { Text(text).font(.system(size: 10.5)).fixedSize() }
+        Color.clear.frame(height: 11).overlay { Text(text).font(.secreteo(.caption)).fixedSize() }
     }
 
     private func fill(words: Int, isToday: Bool) -> Color {

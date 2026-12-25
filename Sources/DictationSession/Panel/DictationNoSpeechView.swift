@@ -13,11 +13,11 @@ struct DictationNoSpeechView: View {
             textIdentifier: "dictation-no-speech-text"
         ) {
             Button("Copy", action: controller.copyPendingText)
-                .buttonStyle(DictationCardButtonStyle(kind: .primary))
+                .buttonStyle(.secreteo(.primary, size: .small, on: .lacquer))
                 .modifier(DictationCardFocusRing())
                 .accessibilityIdentifier("dictation-no-speech-copy")
             Button("Discard", role: .cancel, action: controller.cancel)
-                .buttonStyle(DictationCardButtonStyle(kind: .bare))
+                .buttonStyle(.secreteo(.quiet, size: .small, on: .lacquer))
                 .modifier(DictationCardFocusRing())
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("dictation-no-speech-discard")

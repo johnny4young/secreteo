@@ -734,17 +734,21 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         let take = app.buttons["menu-bar-take-ownership"]
         let title = app.control(withIdentifier: "menu-state-title")
-        XCTAssertTrue(take.waitForStableFrame(timeout: 30))
+        XCTAssertTrue(
+            take.waitForStableFrame(timeout: 30), "The ownership button cannot be clicked: exists \(take.exists)")
         XCTAssertFalse(app.buttons["menu-bar-dictate"].exists)
         XCTAssertFalse(app.buttons["menu-bar-set-up-dictation"].exists, "Setup is done; only ownership is missing")
-        XCTAssertTrue(renderedText(of: title).contains("Standing by"))
+        XCTAssertTrue(renderedText(of: title).contains("Standing by"), renderedText(of: title))
         attachScreenshot(named: "pr-menu-standing-by")
 
         take.click()
 
-        XCTAssertTrue(app.buttons["menu-bar-dictate"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.buttons["menu-bar-dictate"].waitForExistence(timeout: 5),
+            "Dictation was not taken; the menu says \(renderedText(of: title))")
         XCTAssertFalse(take.exists)
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: title).contains("Ready") })
+        XCTAssertTrue(
+            waitForUITestCondition(timeout: 5) { renderedText(of: title).contains("Ready") }, renderedText(of: title))
     }
 
     func testAllPermissionsGrantedOfferNoActions() throws {

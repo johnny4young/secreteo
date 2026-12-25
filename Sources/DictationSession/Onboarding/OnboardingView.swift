@@ -66,7 +66,7 @@ public struct OnboardingView: View {
                 Button("Back to Setup") {
                     step = dictation.isEnabled ? 1 : 0
                 }
-                .buttonStyle(OnboardingButtonStyle(isCompact: true))
+                .buttonStyle(.secreteo())
                 .settingsFocusRing(radius: 10)
                 .padding(.top, 14)
                 .accessibilityIdentifier("onboarding-practice-setup")
@@ -84,7 +84,7 @@ public struct OnboardingView: View {
         return HStack(spacing: 10) {
             Button("Skip") { finish() }
                 .buttonStyle(.plain)
-                .font(.system(size: 14, weight: .medium))
+                .font(.secreteo(.callout, .medium))
                 .underline()
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .padding(.horizontal, 6)
@@ -95,21 +95,21 @@ public struct OnboardingView: View {
             Spacer()
             if step > 0 {
                 Button("Back") { step -= 1 }
-                    .buttonStyle(OnboardingButtonStyle())
+                    .buttonStyle(.secreteo(size: .regular))
                     .settingsFocusRing(radius: 10)
                     .accessibilityIdentifier("onboarding-back")
             }
             Button(step == lastStep ? L10n.text("Done") : L10n.text("Continue")) {
                 if step == lastStep { finish() } else { step += 1 }
             }
-            .buttonStyle(OnboardingButtonStyle(kind: offersTurnOn ? .secondary : .primary))
+            .buttonStyle(.secreteo(offersTurnOn ? .secondary : .primary, size: .regular))
             .settingsFocusRing(radius: 10)
             // Return keeps meaning Continue, so it never registers a global shortcut.
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("onboarding-continue")
             if offersTurnOn {
                 Button("Turn On Dictation") { dictation.setEnabled(true) }
-                    .buttonStyle(OnboardingButtonStyle(kind: .primary))
+                    .buttonStyle(.secreteo(.primary, size: .regular))
                     .settingsFocusRing(radius: 10)
                     .accessibilityIdentifier("onboarding-dictation-turn-on")
             }

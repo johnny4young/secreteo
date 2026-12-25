@@ -169,7 +169,7 @@ struct DictationAsideBody: View {
                 .transition(.opacity)
             if let time {
                 Text(verbatim: time)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .font(.secreteo(.footnote, .semibold, design: .monospaced))
                     .foregroundStyle(SecreteoPalette.capsuleText.color)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
