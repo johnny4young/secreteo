@@ -57,7 +57,8 @@ enum DictationBrowserURLReader {
     enum WebAreaPage: Equatable, Sendable {
         case hosted(String)
         case unhosted
-        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one; see through it.
+        /// A browser drawing its own interface as a page (Vivaldi) wraps its tabs in one. The climb sees
+        /// through it; the window search gives no host.
         case browserInterface
     }
 
