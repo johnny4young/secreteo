@@ -29,21 +29,29 @@ public struct MenuContentView: View {
                     .padding(.top, 12)
                     .padding(.bottom, 6)
                 if dictation.canRewriteSelection {
-                    MenuRow(title: "Rewrite Selection…", shortcut: dictation.rewriteSelectionShortcutLabel,
+                    MenuRow(title: "Rewrite Selection…", symbol: "pencil.line",
+                            shortcut: dictation.rewriteSelectionShortcutLabel,
                             identifier: "menu-bar-rewrite-selection") {
                         inTargetApp { dictation.rewriteSelection() }
                     }
                 }
-                MenuRow(title: "Dictation History…", identifier: "menu-bar-history") { model.openHistory() }
+                MenuRow(title: "Dictation History…", symbol: "clock.arrow.circlepath", identifier: "menu-bar-history") {
+                    model.openHistory()
+                }
             }
             if model.updateIsAvailable {
-                MenuRow(title: "Update Available…", identifier: "menu-update-available", action: model.checkForUpdates)
+                MenuRow(title: "Update Available…", symbol: "arrow.down.circle",
+                        identifier: "menu-update-available", action: model.checkForUpdates)
             }
-            MenuRow(title: "Settings…", shortcut: "⌘,", key: ",", identifier: "menu-settings") { model.openSettings() }
+            MenuRow(title: "Settings…", symbol: "gearshape", shortcut: "⌘,", key: ",", identifier: "menu-settings") {
+                model.openSettings()
+            }
             if model.canCheckForUpdates {
-                MenuRow(title: "Check for Updates…", identifier: "menu-check-updates", action: model.checkForUpdates)
+                MenuRow(title: "Check for Updates…", symbol: "arrow.triangle.2.circlepath",
+                        identifier: "menu-check-updates", action: model.checkForUpdates)
             }
-            MenuRow(title: "Quit Secreteo", shortcut: "⌘Q", identifier: "menu-quit", action: model.quit)
+            MenuRow(title: "Quit Secreteo", symbol: "power", shortcut: "⌘Q", identifier: "menu-quit",
+                    action: model.quit)
         }
         .padding(14)
         .frame(width: Self.width)
@@ -56,6 +64,7 @@ public struct MenuContentView: View {
 
 private struct MenuRow: View {
     let title: LocalizedStringKey
+    let symbol: String
     var shortcut: String?
     /// Set when the shortcut works only while the menu is open; the main menu owns the others.
     var key: KeyEquivalent?
@@ -69,7 +78,12 @@ private struct MenuRow: View {
         let isLit = isHovered || isFocused
         Button(action: action) {
             // Inside the label: a plain button only responds where its label has a shape.
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isLit ? SecreteoDesign.onAccent : SecreteoDesign.secondaryText)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
                 Text(title)
                 Spacer(minLength: 0)
                 if let shortcut {

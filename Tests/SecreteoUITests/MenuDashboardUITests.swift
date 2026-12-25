@@ -41,6 +41,10 @@ final class MenuDashboardUITests: SecreteoUITestCase {
         XCTAssertTrue(app.buttons["menu-bar-paste-last"].exists)
         XCTAssertTrue(app.buttons["menu-bar-paste-unpolished"].exists)
         XCTAssertTrue(app.buttons["menu-settings"].isHittable, "The window grew with the card")
+        let title = app.control(withIdentifier: "menu-state-title")
+        XCTAssertTrue(
+            waitForUITestCondition(timeout: 10) { renderedText(of: title).contains("Ready") },
+            "The header goes back to Ready once the delivery is shown")
         attachScreenshot(named: "pr-menu-dashboard")
     }
 
@@ -71,7 +75,7 @@ final class MenuDashboardUITests: SecreteoUITestCase {
         XCTAssertFalse(app.buttons["menu-bar-fn-key-settings"].exists)
     }
 
-    func testTheHeaderSwitchTurnsDictationOffAndOn() throws {
+    func testTheHeaderSwitchTurnsDictationOffAndTheCapsuleBackOn() throws {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += ["-seed-dictation", "-seed-dictation-verified", "-seed-fn-key-free"]
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
@@ -88,12 +92,15 @@ final class MenuDashboardUITests: SecreteoUITestCase {
         let setUp = app.buttons["menu-bar-set-up-dictation"]
         XCTAssertTrue(setUp.waitForExistence(timeout: 5), "Off, the menu offers to turn it back on")
         XCTAssertFalse(dictate.exists)
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { enabled.value as? Int == 0 || enabled.value as? String == "0" })
+        XCTAssertTrue(renderedText(of: setUp).contains("Turn On Dictation"))
+        XCTAssertTrue(enabled.waitForNonExistence(timeout: 5), "Off, the capsule is the one way back on")
         attachScreenshot(named: "pr-menu-off")
 
-        enabled.click()
+        setUp.click()
 
         XCTAssertTrue(dictate.waitForExistence(timeout: 5))
         XCTAssertFalse(setUp.exists)
+        XCTAssertTrue(enabled.waitForExistence(timeout: 5), "On again, the switch is back")
+        XCTAssertTrue(enabled.value as? Int == 1 || enabled.value as? String == "1")
     }
 }

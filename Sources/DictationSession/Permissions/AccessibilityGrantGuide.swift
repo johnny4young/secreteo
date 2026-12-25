@@ -160,6 +160,7 @@ struct AccessibilityGrantGuideView: View {
             .settingsFocusRing(radius: 6)
             .accessibilityLabel(L10n.text("Close"))
             .accessibilityIdentifier("accessibility-guide-close")
+            .help(L10n.text("Close"))
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)

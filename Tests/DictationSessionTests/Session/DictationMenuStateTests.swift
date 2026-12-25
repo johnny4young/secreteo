@@ -21,6 +21,20 @@ struct DictationMenuStateTests {
         #expect(state == expected)
     }
 
+    @Test
+    func theSwitchHidesWhileTheCapsuleTurnsDictationOnAndMidDictation() {
+        #expect(!DictationFeature.showsMenuSwitch(capsuleStep: .turnOn, isActive: false))
+        #expect(!DictationFeature.showsMenuSwitch(capsuleStep: nil, isActive: true))
+        #expect(DictationFeature.showsMenuSwitch(capsuleStep: nil, isActive: false))
+        #expect(DictationFeature.showsMenuSwitch(capsuleStep: .practice, isActive: false))
+    }
+
+    @Test
+    func theLastBarStartsBeforeTheFirstLands() {
+        #expect(DictationMenuFormat.barDelay(0) == 0)
+        #expect(DictationMenuFormat.barDelay(6) < SecreteoMotion.gentle.duration)
+    }
+
     @Test @MainActor
     func aRangeChangeDuringARefreshKeepsTheWeekAtSevenDays() async throws {
         let store = SuspendingStatsStore()

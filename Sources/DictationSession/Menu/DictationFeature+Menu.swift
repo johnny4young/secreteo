@@ -12,7 +12,56 @@ enum DictationMenuState: Equatable {
     case setUp
 }
 
+/// The popover keeps its views between openings, so only this tells one opening from the next.
+struct DictationMenuOpening: Equatable {
+    var number = 0
+    /// Today's words as this opening and the one before it found them.
+    var words: Int?
+    var earlierWords: Int?
+}
+
+/// What decides which blocks the menu shows; a change of it moves them together.
+struct DictationMenuArrangement: Equatable {
+    let state: DictationMenuState
+    let step: DictationSetupStep?
+    let title: String
+    let detail: String?
+    let face: SecreteoGlyphFace
+    let isActive: Bool
+    let showsSwitch: Bool
+    let offersKeyboardSettings: Bool
+    let lastDictation: Date?
+    let showsToday: Bool
+}
+
 extension DictationFeature {
+    var menuArrangement: DictationMenuArrangement {
+        let state = menuState
+        return DictationMenuArrangement(
+            state: state, step: setupStep, title: menuTitle, detail: menuDetail, face: statusFace,
+            isActive: isActive, showsSwitch: showsMenuSwitch,
+            offersKeyboardSettings: (state == .ready || state == .live) && fnKeyConflicts,
+            lastDictation: lastDictation?.storedAt, showsToday: showsMenuToday)
+    }
+
+    /// Another app or a damaged state has its own instruction in Settings, not a setup step.
+    var menuCapsuleStep: DictationSetupStep? {
+        menuState == .ready || menuState == .live || unavailableMessage != nil ? nil : setupStep
+    }
+
+    var showsMenuSwitch: Bool {
+        Self.showsMenuSwitch(capsuleStep: menuCapsuleStep, isActive: isActive)
+    }
+
+    /// Hidden while the capsule offers Turn On, and mid-dictation, where it would throw away the words being spoken.
+    nonisolated static func showsMenuSwitch(capsuleStep: DictationSetupStep?, isActive: Bool) -> Bool {
+        capsuleStep != .turnOn && !isActive
+    }
+
+    var showsMenuToday: Bool {
+        stats.isEnabled && stats.week.totals.dictations > 0 && stats.today != nil
+    }
+
     var menuState: DictationMenuState {
         Self.menuState(
             isIdle: controller.phase == .idle, canDictate: canDictate, isEnabled: isEnabled,
@@ -29,6 +78,8 @@ extension DictationFeature {
 
     /// The popover keeps one view, so a day that turned while it was closed needs an explicit refresh.
     public func menuWillOpen() {
+        menuOpening = DictationMenuOpening(
+            number: menuOpening.number + 1, words: stats.today?.words, earlierWords: menuOpening.words)
         Task { await stats.refreshWeek() }
     }
 
@@ -147,5 +198,10 @@ enum DictationMenuFormat {
     static func bars(_ days: [DictationStatsDay]) -> [Double] {
         let peak = max(days.map(\.totals.words).max() ?? 0, 1)
         return days.map { Double($0.totals.words) / Double(peak) }
+    }
+
+    /// Each bar starts a little after the one before it, oldest first.
+    static func barDelay(_ index: Int) -> TimeInterval {
+        Double(index) * 0.03
     }
 }

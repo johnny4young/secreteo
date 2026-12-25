@@ -95,6 +95,7 @@ struct SelectionRewriteView: View {
             .disabled(controller.phase == .replacing)
             .accessibilityLabel(L10n.text("Cancel rewrite"))
             .accessibilityIdentifier("rewrite-cancel")
+            .help(L10n.text("Cancel rewrite"))
         }
         .frame(height: showsOnlyHeader ? Layout.loneHeaderHeight : Layout.headerHeight)
     }

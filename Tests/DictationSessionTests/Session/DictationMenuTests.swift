@@ -25,6 +25,7 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(off.menuState, .setUp)
         XCTAssertEqual(off.menuTitle, "Dictation is off")
         XCTAssertNil(off.menuDetail)
+        XCTAssertFalse(off.showsMenuSwitch, "Off, the capsule is what turns it on")
 
         let defaults = makeDefaults()
         defaults.set(LiveSpeechSelection.parakeet.rawValue, forKey: LiveSpeechSelection.dictationKey)
@@ -33,6 +34,8 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(owner.menuState, .ready)
         XCTAssertEqual(owner.menuTitle, "Ready")
         XCTAssertEqual(owner.menuDetail, "Parakeet · On this Mac")
+        XCTAssertTrue(owner.showsMenuSwitch)
+        XCTAssertNotEqual(owner.menuArrangement, off.menuArrangement)
 
         let other = try makeFeature(makeDefaults(), arguments: ["-seed-dictation-no-owner"])
         other.start()
@@ -40,6 +43,16 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertTrue(standsBy)
         XCTAssertEqual(other.menuTitle, "Standing by")
         XCTAssertEqual(other.menuDetail, "Dictation is ready to turn on here")
+    }
+
+    func testTheSwitchStaysWhenTheCapsuleCannotTurnDictationOn() throws {
+        for seed in ["-seed-dictation-legacy-peer", "-seed-dictation-corrupt-ownership"] {
+            let feature = try makeFeature(makeDefaults(enabled: false), arguments: [seed])
+            feature.start()
+            XCTAssertEqual(feature.menuState, .setUp, seed)
+            XCTAssertNotNil(feature.unavailableMessage, seed)
+            XCTAssertTrue(feature.showsMenuSwitch, seed)
+        }
     }
 
     func testTheLastDictationLeavesTheMenuWithPasteLast() throws {
@@ -115,6 +128,21 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(model.today, .zero)
         XCTAssertEqual(model.week.totals.words, 80)
         XCTAssertEqual(DictationMenuFormat.bars(model.week.days), [0, 0, 0, 0, 0, 1, 0])
+    }
+
+    func testEachOpeningRemembersTheCountTheOneBeforeFound() async throws {
+        let feature = try makeFeature(makeDefaults())
+        await feature.stats.update(isEnabled: true)
+        feature.menuWillOpen()
+        XCTAssertEqual(feature.menuOpening, DictationMenuOpening(number: 1, words: 0, earlierWords: nil))
+
+        feature.stats.record(DictationStatsSample(
+            id: DictationRecordID(), day: DictationStatsCalendar.day(of: Date(), calendar: .current),
+            words: 80, spokenDuration: 30, applicationName: "Mail", delivered: true))
+        let counted = await TestPolling.until { feature.stats.today?.words == 80 }
+        XCTAssertTrue(counted)
+        feature.menuWillOpen()
+        XCTAssertEqual(feature.menuOpening, DictationMenuOpening(number: 2, words: 80, earlierWords: 0))
     }
 
     func testTheCardAndTodayAreWorded() {

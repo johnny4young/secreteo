@@ -158,6 +158,7 @@ public struct DictationHistoryView: View {
                 .settingsFocusRing(radius: 5)
                 .accessibilityLabel(L10n.text("Clear Search"))
                 .accessibilityIdentifier("dictation-history-search-clear")
+                .help(L10n.text("Clear Search"))
             }
         }
         .font(.secreteo(.callout))
