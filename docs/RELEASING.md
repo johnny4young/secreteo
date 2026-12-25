@@ -13,7 +13,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
 
    README and both landing pages describe the latest release, because that is what their links download. `Tests/Tooling/test_site_dmg_size.mjs` holds their minimum macOS to the one in `project.yml` at that release's tag. So a PR that changes the minimum mid-cycle leaves them alone, and copy for an unreleased feature waits for this PR.
    - If the minimum changed since the last release, update `README.md`, `site/index.html` and `site/es/index.html` here.
-   - `scripts/verify_release.py`, `scripts/verify_appcast.py` and `packaging/Casks/secreteo.rb` must already hold the new minimum: the two scripts otherwise fail only after the owner's approval.
+   - `scripts/verify_release.py`, `scripts/verify_appcast.py` and `packaging/Casks/secreteo.rb` must already hold the new minimum. A stale `verify_release.py` fails only after the owner's approval, and a stale `verify_appcast.py` only after the release is published.
    - Merging this PR deploys the site, so that copy is early until the release is out.
 
    No README or site string names the app version. Check it before pushing:
