@@ -92,6 +92,7 @@ final class DictationPreferenceStoreTests: XCTestCase {
     }
 
     func testChoosingCleanIsWhatADictationReads() throws {
+        isolateArgumentDomain()
         let (defaults, _) = makeDefaults()
         let feature = try makeFeature(defaults)
         XCTAssertEqual(feature.textSettings.globalMode, .literal)
