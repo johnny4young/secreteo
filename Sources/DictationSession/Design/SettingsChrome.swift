@@ -71,7 +71,7 @@ public struct SettingsTabBar: View {
                     .font(.system(size: 16))
                     .frame(height: 18)
                 tab.title
-                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                    .font(.secreteo(.caption, selected ? .semibold : .medium))
             }
             .foregroundStyle(selected ? SecreteoDesign.accent : SecreteoDesign.secondaryText)
             .frame(width: 72, height: 48)
@@ -85,7 +85,7 @@ public struct SettingsTabBar: View {
                     .allowsHitTesting(false))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.secreteoPress())
         .settingsFocusRing(radius: 8)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings-tab-" + tab.rawValue)
@@ -102,10 +102,7 @@ public struct SettingsEyebrow: View {
 
     public var body: some View {
         title
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .tracking(1.4)
-            .textCase(.uppercase)
-            .foregroundStyle(SecreteoDesign.tertiaryText)
+            .secreteoEyebrow()
             .padding(.horizontal, 5)
             .padding(.top, 8)
             .accessibilityAddTraits(.isHeader)
@@ -316,7 +313,7 @@ struct SettingsSegments<Value: Hashable>: View {
                     selection = option.value
                 } label: {
                     option.title
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.secreteo(.footnote, .semibold))
                         .foregroundStyle(selected ? SecreteoDesign.segmentText : SecreteoDesign.secondaryText)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 4)
@@ -329,7 +326,7 @@ struct SettingsSegments<Value: Hashable>: View {
                                 .allowsHitTesting(false))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.secreteoPress(radius: 6))
                 .settingsFocusRing(radius: 6)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier(identifier + "-" + option.suffix)
@@ -382,7 +379,7 @@ struct SettingsKeyCaps: View {
                 let lit = index == highlighted
                 let shape = RoundedRectangle(cornerRadius: 5)
                 Text(verbatim: key)
-                    .font(.system(size: small ? 9.5 : 11, weight: .medium))
+                    .font(.secreteo(small ? .micro : .caption, .medium))
                     .foregroundStyle(
                         lit ? SecreteoDesign.onAmber : small ? SecreteoDesign.secondaryText : SecreteoDesign.text)
                     .padding(.horizontal, 4)
@@ -427,38 +424,6 @@ struct SettingsFlow: Layout {
             widest = max(widest, x - spacing)
         }
         return (points, CGSize(width: widest, height: y + lineHeight))
-    }
-}
-
-/// A text action inside a row, for a fix or an edit. Underlined, since ink alone reads as a label.
-struct SettingsLinkStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .fontWeight(.semibold)
-            .underline()
-            .foregroundStyle(SecreteoDesign.accent)
-            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
-            .contentShape(Rectangle())
-    }
-}
-
-/// A missing setup item: filled when it is the next fix, so one thing reads as first, else a link.
-struct SettingsStepStyle: ButtonStyle {
-    let isNext: Bool
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .fontWeight(.semibold)
-            .underline(!isNext)
-            .foregroundStyle(isNext ? SecreteoDesign.onAccent : SecreteoDesign.accent)
-            .padding(.horizontal, isNext ? 9 : 0)
-            .padding(.vertical, isNext ? 3 : 0)
-            .background(isNext ? SecreteoDesign.accent : .clear, in: Capsule())
-            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.6 : 1)
-            .contentShape(Capsule())
     }
 }
 

@@ -5,6 +5,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🔒 **Ollama works behind a proxy**: Polish and Rewrite now connect straight to Ollama on your Mac even when macOS uses a proxy, so your text never passes through it.
+- 🖱️ **Buttons answer the pointer**: buttons, tabs, segments and chips in the menu, Settings, History, onboarding and the capsule's cards now respond to hover and press the same way, and History's buttons match the rest of the app. Small text sits on one type scale that never goes below 10 points, and none of it moves under Reduce Motion.
 
 ## 1.6.0
 

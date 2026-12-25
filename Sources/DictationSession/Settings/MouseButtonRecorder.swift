@@ -21,7 +21,7 @@ struct MouseButtonRecorder: View {
                 recording ? stopRecording() : startRecording()
             } label: {
                 Text(currentLabel)
-                    .font(.body.monospaced())
+                    .font(.secreteo(.body, design: .monospaced))
                     .frame(minWidth: 90)
             }
             .accessibilityLabel(Text("Push-to-Talk Mouse Button"))

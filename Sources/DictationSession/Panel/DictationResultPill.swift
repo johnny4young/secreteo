@@ -13,7 +13,7 @@ struct DictationResultPill: View {
             pill
             if let notice = controller.polishNotice {
                 Text(notice)
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoPalette.capsuleSecondaryText.color)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -47,7 +47,7 @@ struct DictationResultPill: View {
             SecreteoGlyph(face, ink: SecreteoPalette.capsuleText.color)
                 .frame(width: 28, height: 26)
             Text(controller.correctionSummary ?? insertedTitle)
-                .font(.system(size: 15, weight: .medium))
+                .font(.secreteo(.headline, .medium))
                 .foregroundStyle(SecreteoPalette.capsuleText.color)
                 .lineLimit(1)
                 .accessibilityIdentifier("dictation-panel-delivery-status")
@@ -80,7 +80,7 @@ struct DictationResultPill: View {
     /// What Secreteo kept is read aloud on every pill and drawn only when saving failed.
     private func kept(visible: Bool) -> some View {
         Text(controller.deliveryPrivacyLine)
-            .font(.system(size: visible ? 12 : 15, weight: visible ? .regular : .medium))
+            .font(.secreteo(visible ? .footnote : .headline, visible ? .regular : .medium))
             .foregroundStyle(visible ? SecreteoPalette.capsuleNotSent.color : .clear)
             .lineLimit(1)
             .frame(maxWidth: visible ? nil : .infinity, alignment: .leading)

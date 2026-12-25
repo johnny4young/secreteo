@@ -10,7 +10,7 @@ struct DictationRecipeSettings: View {
         Group {
             if model.hasInvalidRecipes {
                 Text("Your recipes could not be read. Polish uses the built-in ones until you reset them.")
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-recipes-invalid")
@@ -21,7 +21,7 @@ struct DictationRecipeSettings: View {
             Button("New Recipe…") {
                 draft = DictationRecipe(id: UUID().uuidString, name: "", instruction: "")
             }
-            .buttonStyle(SettingsLinkStyle())
+            .buttonStyle(SecreteoLinkStyle())
             .settingsFocusRing(radius: 5, inset: -4)
             .disabled(!model.canAddRecipe)
             .accessibilityIdentifier("settings-dictation-recipe-new")
@@ -39,7 +39,7 @@ struct DictationRecipeSettings: View {
                 Text(verbatim: recipeName)
                     .fontWeight(.semibold)
                 Text(verbatim: recipe.instruction)
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .lineLimit(2)
             }
@@ -52,21 +52,21 @@ struct DictationRecipeSettings: View {
                         id: UUID().uuidString, name: recipeName,
                         instruction: recipe.instruction)
                 }
-                .buttonStyle(SettingsLinkStyle())
+                .buttonStyle(SecreteoLinkStyle())
                 .settingsFocusRing(radius: 5, inset: -4)
                 .disabled(!model.canAddRecipe)
                 .accessibilityLabel(L10n.format("Duplicate %@", recipeName))
                 .accessibilityIdentifier("settings-dictation-recipe-duplicate-" + recipe.id)
             } else {
                 Button("Edit") { draft = recipe }
-                    .buttonStyle(SettingsLinkStyle())
+                    .buttonStyle(SecreteoLinkStyle())
                     .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityLabel(L10n.format("Edit %@", recipeName))
                     .accessibilityIdentifier("settings-dictation-recipe-edit-" + recipe.id)
                 Button("Delete", role: .destructive) { model.deleteRecipe(id: recipe.id) }
                     .buttonStyle(.plain)
                     .settingsFocusRing(radius: 5, inset: -4)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.secreteo(.body, .semibold))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityLabel(L10n.format("Delete %@", recipeName))
                     .accessibilityIdentifier("settings-dictation-recipe-delete-" + recipe.id)
@@ -92,7 +92,7 @@ struct DictationRecipeEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Polish Recipe")
-                .font(.headline)
+                .font(.secreteo(.body, .bold))
             TextField("Name", text: $recipe.name, prompt: Text("Status update"))
                 .textFieldStyle(.roundedBorder)
                 .focused($focusedField, equals: .name)
@@ -101,14 +101,14 @@ struct DictationRecipeEditor: View {
             if trimmed.name.count > DictationRecipe.maximumNameLength {
                 Text(L10n.format(
                     "%d of %d characters", trimmed.name.count, DictationRecipe.maximumNameLength))
-                    .font(.caption2)
+                    .font(.secreteo(.micro, .medium))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityIdentifier("dictation-recipe-name-count")
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Instruction")
                 TextEditor(text: $recipe.instruction)
-                    .font(.body)
+                    .font(.secreteo(.body))
                     .frame(height: 92)
                     .focused($focusedField, equals: .instruction)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(SecreteoDesign.controlBorder))
@@ -129,7 +129,7 @@ struct DictationRecipeEditor: View {
                     .accessibilityIdentifier("dictation-recipe-instruction")
                 Text(L10n.format(
                     "%d of %d characters", trimmed.instruction.count, DictationRecipe.maximumInstructionLength))
-                    .font(.caption2)
+                    .font(.secreteo(.micro, .medium))
                     .foregroundStyle(
                         trimmed.instruction.count > DictationRecipe.maximumInstructionLength
                             ? SecreteoDesign.notSent : SecreteoDesign.secondaryText)
@@ -137,7 +137,7 @@ struct DictationRecipeEditor: View {
             }
             if failed {
                 Text("This recipe could not be saved.")
-                    .font(.caption)
+                    .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .accessibilityIdentifier("dictation-recipe-error")
             }
