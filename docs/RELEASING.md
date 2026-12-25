@@ -7,11 +7,16 @@ A `v*` tag runs `release.yml`. The owner approves the `release` Environment, and
 Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to bottom; the sections below hold the detail. Nothing is built, signed or notarized on a local Mac: a tag does all of it on a hosted runner.
 
 1. **Pick the version.** Compare the `## Unreleased` entries in `CHANGELOG.md` with the last tag, `git tag --list 'v*' | sort -V | tail -1`. Use a minor version when they add features and a patch version when they only fix. Say why in the preparation PR. If `## Unreleased` is empty, there is nothing to release.
-2. **Open the preparation PR** from a worktree on `origin/main`, on branch `chore/prepare-<version>`, titled `chore: prepare <version>`. It changes two files:
+2. **Open the preparation PR** from a worktree on `origin/main`, on branch `chore/prepare-<version>`, titled `chore: prepare <version>`. It changes two files, plus the copy below when the minimum macOS changed:
    - `project.yml`: `MARKETING_VERSION: "<version>"`. `CURRENT_PROJECT_VERSION` follows it.
    - `CHANGELOG.md`: a `## <version>` line under `## Unreleased`, so the entries move under it and `## Unreleased` stays, empty, on top. The heading carries no date. That section becomes the release notes and the appcast's embedded notes.
 
-   No README or site string names the version. Check it before pushing:
+   README and both landing pages describe the latest release, because that is what their links download. `Tests/Tooling/test_site_dmg_size.mjs` holds their minimum macOS to the one in `project.yml` at that release's tag. So a PR that changes the minimum mid-cycle leaves them alone, and copy for an unreleased feature waits for this PR.
+   - If the minimum changed since the last release, update `README.md`, `site/index.html` and `site/es/index.html` here.
+   - `scripts/verify_release.py`, `scripts/verify_appcast.py` and `packaging/Casks/secreteo.rb` must already hold the new minimum: the two scripts otherwise fail only after the owner's approval.
+   - Merging this PR deploys the site, so that copy is early until the release is out.
+
+   No README or site string names the app version. Check it before pushing:
 
    ```sh
    python3 scripts/check_release.py notes <version>   # prints the section; fails if it is empty
@@ -68,6 +73,8 @@ Rerunning a failed job finishes the same release, and `publish` never touches a 
   git tag -f v<version> <fix-sha>
   git push origin v<version>
   ```
+
+  If the fix changes the minimum macOS, delete the tag first, on GitHub and locally (`git tag -d v<version>`), before CI runs on the fix PR: the copy check reads the minimum at that tag.
 
 - After `publish`, a fix needs the next patch version. Sparkle and the cask only move forward. If the release itself is wrong, see [Rollback](#rollback).
 
@@ -205,3 +212,7 @@ The owner decides on a rollback. Delete the release and its tag, then revert the
 ```sh
 gh release delete v<version> --yes --cleanup-tag
 ```
+
+Then revert the preparation commit in a PR. That restores `MARKETING_VERSION`, the CHANGELOG and any copy it changed, and its merge redeploys the site. Until then the copy check takes the withdrawn version for one in preparation: if that release changed the minimum, it accepts the false copy and rejects a PR that corrects only the copy. If `CHANGELOG.md` conflicts because newer entries sit under `## Unreleased`, remove only the version heading and keep every entry.
+
+The next release needs a version higher than the withdrawn one. With its tag gone, `check_release.py` would accept the same number, but Sparkle would not offer it to anyone who already installed it.
