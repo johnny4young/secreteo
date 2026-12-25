@@ -27,7 +27,10 @@ public struct DictationMenuDashboard: View {
                     .transition(DictationMenuStyle.entrance)
             }
             if dictation.showsMenuToday, let today = dictation.stats.today {
-                DictationMenuToday(today: today, days: dictation.stats.week.days)
+                DictationMenuToday(
+                    today: today, days: dictation.stats.week.days, earlierWords: dictation.menuOpening.earlierWords)
+                    // A new view per opening, so the bars and the count move again.
+                    .id(dictation.menuOpening.number)
                     .transition(.opacity)
             }
         }

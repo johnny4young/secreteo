@@ -120,6 +120,21 @@ final class DictationMenuTests: XCTestCase {
         XCTAssertEqual(DictationMenuFormat.bars(model.week.days), [0, 0, 0, 0, 0, 1, 0])
     }
 
+    func testEachOpeningRemembersTheCountTheOneBeforeFound() async throws {
+        let feature = try makeFeature(makeDefaults())
+        await feature.stats.update(isEnabled: true)
+        feature.menuWillOpen()
+        XCTAssertEqual(feature.menuOpening, DictationMenuOpening(number: 1, words: 0, earlierWords: nil))
+
+        feature.stats.record(DictationStatsSample(
+            id: DictationRecordID(), day: DictationStatsCalendar.day(of: Date(), calendar: .current),
+            words: 80, spokenDuration: 30, applicationName: "Mail", delivered: true))
+        let counted = await TestPolling.until { feature.stats.today?.words == 80 }
+        XCTAssertTrue(counted)
+        feature.menuWillOpen()
+        XCTAssertEqual(feature.menuOpening, DictationMenuOpening(number: 2, words: 80, earlierWords: 0))
+    }
+
     func testTheCardAndTodayAreWorded() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(DictationMenuFormat.age(of: now.addingTimeInterval(-59), now: now), "Just now")

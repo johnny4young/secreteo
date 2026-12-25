@@ -12,6 +12,14 @@ enum DictationMenuState: Equatable {
     case setUp
 }
 
+/// The popover keeps its views between openings, so only this tells one opening from the next.
+struct DictationMenuOpening: Equatable {
+    var number = 0
+    /// Today's words as this opening and the one before it found them.
+    var words: Int?
+    var earlierWords: Int?
+}
+
 /// What decides which blocks the menu shows; a change of it moves them together.
 struct DictationMenuArrangement: Equatable {
     let state: DictationMenuState
@@ -65,6 +73,8 @@ extension DictationFeature {
 
     /// The popover keeps one view, so a day that turned while it was closed needs an explicit refresh.
     public func menuWillOpen() {
+        menuOpening = DictationMenuOpening(
+            number: menuOpening.number + 1, words: stats.today?.words, earlierWords: menuOpening.words)
         Task { await stats.refreshWeek() }
     }
 

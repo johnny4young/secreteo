@@ -60,6 +60,7 @@ public final class DictationFeature: AppServices {
     var preferenceRevision = 0
     /// Bumped when the Settings window becomes key, so its panes re-read what changed while it was closed.
     var settingsActivations = 0
+    var menuOpening = DictationMenuOpening()
     var portavozImport: PortavozPreferenceImport?
     @ObservationIgnored private var preferencesObserver: (any NSObjectProtocol)?
     let controller: DictationController
