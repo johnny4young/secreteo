@@ -30,13 +30,30 @@ public enum SettingsMetrics {
     public static let barHeight: CGFloat = 84
     static let rowHeight: CGFloat = 40
     static let cardRadius: CGFloat = 11
+    static let menuHeight: CGFloat = 24
+}
+
+/// The plate under the chosen tab or segment. One identity in a namespace, so it slides between choices.
+struct SettingsSelectionPlate: View {
+    let fill: Color
+    let radius: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(fill)
+            .strokeBorder(SecreteoDesign.selectedBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+            // A plate that took clicks would cover the choice it sits under.
+            .allowsHitTesting(false)
+    }
 }
 
 /// Icon over label; the selected tab gets an ink wash.
 public struct SettingsTabBar: View {
     let tabs: [SettingsTab]
     @Binding var selection: SettingsTab
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var plate
 
     public init(tabs: [SettingsTab], selection: Binding<SettingsTab>) {
         self.tabs = tabs
@@ -49,6 +66,7 @@ public struct SettingsTabBar: View {
                 button(tab)
             }
         }
+        .animation(SecreteoMotion.standard.animation(reduceMotion: reduceMotion), value: selection)
         .modifier(SettingsArrowKeys(radius: 8) {
             selection = SettingsArrowKeys.neighbor(of: selection, in: tabs, by: $0)
         })
@@ -75,14 +93,12 @@ public struct SettingsTabBar: View {
             }
             .foregroundStyle(selected ? SecreteoDesign.accent : SecreteoDesign.secondaryText)
             .frame(width: 72, height: 48)
-            .background(
-                selected ? SecreteoDesign.accentWash : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(
-                        selected ? SecreteoDesign.selectedBorder : .clear,
-                        lineWidth: SecreteoDesign.borderWidth(contrast))
-                    .allowsHitTesting(false))
+            .background {
+                if selected {
+                    SettingsSelectionPlate(fill: SecreteoDesign.accentWash, radius: 8)
+                        .matchedGeometryEffect(id: "plate", in: plate)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.secreteoPress())
@@ -304,6 +320,8 @@ struct SettingsSegments<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [Option]
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var plate
 
     var body: some View {
         HStack(spacing: 0) {
@@ -317,13 +335,12 @@ struct SettingsSegments<Value: Hashable>: View {
                         .foregroundStyle(selected ? SecreteoDesign.segmentText : SecreteoDesign.secondaryText)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 4)
-                        .background(selected ? SecreteoDesign.segment : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(
-                                    selected ? SecreteoDesign.selectedBorder : .clear,
-                                    lineWidth: SecreteoDesign.borderWidth(contrast))
-                                .allowsHitTesting(false))
+                        .background {
+                            if selected {
+                                SettingsSelectionPlate(fill: SecreteoDesign.segment, radius: 6)
+                                    .matchedGeometryEffect(id: "plate", in: plate)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.secreteoPress(radius: 6))
@@ -333,6 +350,7 @@ struct SettingsSegments<Value: Hashable>: View {
             }
         }
         .padding(2)
+        .animation(SecreteoMotion.standard.animation(reduceMotion: reduceMotion), value: selection)
         .background(SecreteoDesign.control, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)

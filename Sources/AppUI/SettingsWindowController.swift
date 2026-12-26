@@ -55,7 +55,16 @@ public final class SettingsWindowController {
         guard let window else { return }
         let frame = Self.fitted(window.frame, height: height, in: window.screen?.visibleFrame)
         guard frame != window.frame else { return }
-        window.setFrame(frame, display: true)
+        // The first fit is the window finding its size, before anyone sees it.
+        guard window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.setFrame(frame, display: true)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = SecreteoMotion.standard.duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(frame, display: true)
+        }
     }
 
     /// The top edge stays put while the window fits on the screen. Otherwise it moves up, and a tab

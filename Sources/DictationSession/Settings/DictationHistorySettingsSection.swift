@@ -15,16 +15,12 @@ struct DictationHistorySettingsSection: View {
                 isOn: binding(\.isEnabled) { await model.update(isEnabled: $0) })
             if model.policy.isEnabled {
                 SettingsRow(Text("Keep Dictations For"), hidesTitleFromAccessibility: true) {
-                    Picker(selection: retention) {
-                        ForEach(DictationHistoryPolicy.retentionChoices, id: \.self) { days in
-                            Text(L10n.format("%d days", days)).tag(days)
-                        }
-                    } label: {
-                        Text("Keep Dictations For")
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("settings-dictation-history-retention")
+                    SettingsMenu(
+                        identifier: "settings-dictation-history-retention", label: Text("Keep Dictations For"),
+                        selection: retention,
+                        options: DictationHistoryPolicy.retentionChoices.map {
+                            .init(value: $0, title: L10n.format("%d days", $0))
+                        })
                 }
                 SettingsSwitch(
                     Text("Also Keep the Words Before Clean Mode"), identifier: "settings-dictation-history-original",

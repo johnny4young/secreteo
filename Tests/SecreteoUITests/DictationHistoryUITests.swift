@@ -83,13 +83,20 @@ final class DictationHistoryUITests: SecreteoUITestCase {
         })
         attachScreenshot(named: "pr-history-day-log")
 
-        app.control(withIdentifier: "dictation-history-undelivered-filter").click()
+        let undelivered = app.control(withIdentifier: "dictation-history-undelivered-filter")
+        XCTAssertFalse(undelivered.isSelected)
+        undelivered.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: newest) == "Send the report on Friday." })
+        XCTAssertTrue(undelivered.isSelected, "The chip says the filter is on")
         XCTAssertFalse(app.control(withIdentifier: text(1)).exists)
         app.buttons[delete(0)].click()
         XCTAssertTrue(app.control(withIdentifier: "dictation-history-no-results").waitForExistence(timeout: 5))
-        app.control(withIdentifier: "dictation-history-undelivered-filter").click()
+        undelivered.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: newest) == "No borres estas notas." })
+        XCTAssertFalse(undelivered.isSelected)
+        // A quiet row keeps its actions out of sight, and they still answer the pointer.
+        XCTAssertTrue(app.buttons[copy(0)].isHittable)
+        XCTAssertTrue(app.buttons[delete(0)].isHittable)
 
         app.buttons["dictation-history-delete-all"].click()
         let confirm = app.buttons["dictation-history-delete-all-confirm"]
@@ -238,7 +245,10 @@ final class DictationHistoryUITests: SecreteoUITestCase {
         attachScreenshot(named: "pr-dictation-stats")
 
         XCTAssertTrue(app.control(withIdentifier: "dictation-stats-range").exists)
-        app.radioButtons["30 days"].click()
+        let month = app.buttons["dictation-stats-range-30"]
+        XCTAssertTrue(app.buttons["dictation-stats-range-7"].isSelected)
+        month.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { month.isSelected })
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: dictations).contains("4") })
     }
 

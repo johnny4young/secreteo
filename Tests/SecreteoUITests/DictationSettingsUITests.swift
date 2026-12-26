@@ -617,6 +617,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         picker.click()
         let offItem = picker.menuItems[spanish ? "Apagado" : "Off"]
         XCTAssertTrue(offItem.waitForExistenceFast(timeout: 5))
+        attachScreenshot(named: "pr-settings-menu-open")
         offItem.click()
         XCTAssertTrue(doubleTap.waitForDisappearance(timeout: 5), "Hidden instead of disabled when key is Off")
         XCTAssertFalse(doubleTap.exists)
@@ -625,6 +626,9 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         let rightOptionItem = picker.menuItems[spanish ? "Option derecha" : "Right Option"]
         XCTAssertTrue(rightOptionItem.waitForExistenceFast(timeout: 5))
         rightOptionItem.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            (picker.value as? String) == (spanish ? "Option derecha" : "Right Option")
+        }, "The closed menu shows the choice")
         let restored = app.control(withIdentifier: "settings-dictation-modifier-double-tap")
         XCTAssertTrue(restored.waitForExistence(timeout: 5))
         XCTAssertTrue(switchIsOn(restored), "Selecting a key again restores the saved double-tap preference")

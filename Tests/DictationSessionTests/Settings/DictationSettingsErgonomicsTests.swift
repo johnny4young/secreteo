@@ -25,6 +25,19 @@ struct DictationSettingsErgonomicsTests {
     }
 
     @Test
+    func aPreferenceThatAddsARowChangesTheArrangement() throws {
+        let (feature, _, suite) = try makeFeature()
+        defer { suite.remove() }
+        let before = feature.settingsArrangement
+        let isSteady = feature.settingsArrangement == before
+        #expect(isSteady, "Nothing changed, so nothing animates")
+
+        feature.preference(DictationAutoStop.defaultsKey, default: false).wrappedValue = true
+        let changed = feature.settingsArrangement != before
+        #expect(changed, "The pause length row is about to appear")
+    }
+
+    @Test
     func applicationDisplayResolvesInstalledStaleKnownAndMissingApps() {
         let icon = NSImage(size: NSSize(width: 16, height: 16))
         let resolved = DictationApplicationDisplay.resolve(

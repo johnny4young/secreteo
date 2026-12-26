@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎛️ **Settings and History in motion**: the selected tab and segment slide to the choice, rows ease in and out, and the Settings window follows their height. Every menu in Settings and History shares one look, with a check beside the current choice. In History, a row's actions appear when the pointer or the keyboard reaches it, deleted rows fade out, Copy answers with a check, and an empty page shows why. Nothing moves under Reduce Motion.
 - 🧭 **A livelier menu**: menu rows carry icons, and the header, the capsule and the last-dictation card ease between states instead of jumping. Today's word count rolls to its new value and the week's bars rise when the menu opens. When the menu offers **Turn On Dictation**, that is the one control that turns dictation on, and icon-only buttons in Settings, History and the cards now show a tooltip. Nothing moves under Reduce Motion.
 - 📖 **Imports say what did not fit**: importing from Portavoz or a dictionary file now tells you whether vocabulary, text replacements or both are full, or an entry is too long. With a full list the Portavoz import stays in Settings › General, with a button to edit your dictionary, and text replacements can be removed in every Text Mode.
 - 🔒 **Safer updates**: Secreteo now uses Sparkle 2.11.1, which fixes security problems in the updater, and refuses installer packages as updates.
