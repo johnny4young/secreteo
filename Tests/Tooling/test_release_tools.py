@@ -366,7 +366,26 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_the_default_token_is_read_only(self):
         for name in self.workflow_names():
-            self.assertRegex(self.workflow(name), r"(?m)^permissions:\n  contents: read$", name)
+            self.assertRegex(
+                self.workflow(name),
+                r"(?m)^permissions:(?: \{\}|\n  contents: read)$",
+                name,
+            )
+
+    def test_no_workflow_inherits_all_secrets(self):
+        for name in self.workflow_names():
+            self.assertNotRegex(self.workflow(name), r"(?m)^\s*secrets:\s*inherit\b", name)
+
+    def test_release_verify_uses_pooled_tests_and_matches_nightly_ui_timeout(self):
+        text = self.workflow("release.yml")
+        verify = re.search(r"^  verify:\n(.*?)^  verify-ui:", text, re.MULTILINE | re.DOTALL).group(1)
+        self.assertIn(
+            "scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors",
+            verify,
+        )
+        self.assertNotIn("swift test --parallel", verify)
+        verify_ui = re.search(r"^  verify-ui:\n(.*?)^  package:", text, re.MULTILINE | re.DOTALL).group(1)
+        self.assertRegex(verify_ui, r"(?m)^    timeout-minutes:\s*30$")
 
     def test_nothing_privileged_runs_on_untrusted_input(self):
         for name in ("release.yml", "update-cask.yml", "pages.yml"):
