@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// A menu's closed face: the choice, then the two chevrons of a pop-up.
-struct SettingsMenuLabel: View {
-    let title: Text
+struct SettingsMenuLabel<Title: View>: View {
+    let title: Title
 
     var body: some View {
         HStack(spacing: 6) {
@@ -47,6 +47,32 @@ private struct SettingsMenuChrome: ViewModifier {
 
 extension View {
     func settingsMenuChrome() -> some View { modifier(SettingsMenuChrome()) }
+
+    /// For a menu the capsule shares: it wears the Settings face only inside Settings.
+    func settingsMenuChromeInSettings() -> some View { modifier(SettingsSharedMenuChrome()) }
+}
+
+extension EnvironmentValues {
+    /// True inside a Settings card, where a shared menu takes the Settings face.
+    @Entry var usesSettingsMenuFace = false
+}
+
+/// The closed face of a menu the capsule shares: its own there, the Settings face inside Settings.
+struct SettingsSharedMenuLabel<Title: View>: View {
+    @ViewBuilder let title: Title
+    @Environment(\.usesSettingsMenuFace) private var usesSettingsFace
+
+    var body: some View {
+        if usesSettingsFace { SettingsMenuLabel(title: title) } else { title }
+    }
+}
+
+private struct SettingsSharedMenuChrome: ViewModifier {
+    @Environment(\.usesSettingsMenuFace) private var usesSettingsFace
+
+    func body(content: Content) -> some View {
+        if usesSettingsFace { content.settingsMenuChrome() } else { content }
+    }
 }
 
 /// Holds the check's place beside the rows that are not chosen, so every title starts on one line.

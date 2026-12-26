@@ -148,6 +148,7 @@ public struct SettingsCard<Content: View>: View {
                 }
             }
         }
+        .environment(\.usesSettingsMenuFace, true)
         .background(SecreteoDesign.card, in: RoundedRectangle(cornerRadius: SettingsMetrics.cardRadius))
         // A border that took clicks would cover the controls under it.
         .overlay(
