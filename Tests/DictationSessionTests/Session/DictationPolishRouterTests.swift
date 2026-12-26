@@ -137,6 +137,28 @@ final class DictationPolishRouterTests: XCTestCase {
         XCTAssertEqual(built.count, 0)
     }
 
+    func testGatewayLocalityRefusalsMapToLocalizedUnavailableReasons() async {
+        let ollama = EngineSelectionBox(.ollama)
+        await assertUnavailable(
+            makeRouter(
+                selected: ollama,
+                ollama: ThrowingPolisher(error: DataEgressGatewayError.remoteModelRefused("qwen-local")),
+                ollamaModels: nil),
+            "Polish only uses models on this Mac.")
+        await assertUnavailable(
+            makeRouter(
+                selected: ollama,
+                ollama: ThrowingPolisher(error: DataEgressGatewayError.modelNotInstalled("qwen-local")),
+                ollamaModels: nil),
+            "Ollama model “qwen-local” is not installed.")
+        await assertUnavailable(
+            makeRouter(
+                selected: ollama,
+                ollama: ThrowingPolisher(error: DataEgressGatewayError.unreadableModelList),
+                ollamaModels: nil),
+            "Ollama's model list could not be read.")
+    }
+
     func testMissingServicesAreUnavailable() async {
         let router = DictationPolishRouter(
             selection: { nil },
@@ -191,7 +213,7 @@ final class DictationPolishRouterTests: XCTestCase {
         capability: FoundationModelsCapability = .available,
         ollama: any DictationTextPolishing = FixedPolisher(text: "ollama"),
         built: BuildCounter = BuildCounter(),
-        ollamaModels: @escaping @Sendable () async throws -> [OllamaService.Model] = {
+        ollamaModels: (@Sendable () async throws -> [OllamaService.Model])? = {
             [OllamaService.Model(name: "qwen-local:latest", parameterSize: "", bytes: 1)]
         }
     ) -> DictationPolishRouter {

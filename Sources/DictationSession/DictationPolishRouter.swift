@@ -44,7 +44,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     let selection: @MainActor @Sendable () -> DictationPolishSelection?
     let makeApple: @MainActor @Sendable () -> any DictationTextPolishing
     let makeOllama: @Sendable (_ endpoint: URL, _ model: String) -> any DictationTextPolishing
-    let ollamaModels: @Sendable () async throws -> [OllamaService.Model]
+    let ollamaModels: (@Sendable () async throws -> [OllamaService.Model])?
 
     func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
         try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
@@ -91,17 +91,22 @@ struct DictationPolishRouter: DictationTextPolishing {
             throw DictationPolishUnavailable(reason: L10n.text("Polish only uses Ollama on this Mac."))
         }
         guard !OllamaService.isRemoteModelName(model) else { throw Self.remoteModelRefusal }
-        // A renamed cloud model shows only in the list's metadata.
-        guard let listed = OllamaService.model(named: model, in: try await listedModels()) else {
-            throw DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
+        if let ollamaModels {
+            // Tests inject a fake model list; live calls enforce locality atomically in URLSessionDataEgressGateway.
+            let models = try await listedModels(using: ollamaModels)
+            guard let listed = OllamaService.model(named: model, in: models) else {
+                throw DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
+            }
+            guard !listed.isRemote else { throw Self.remoteModelRefusal }
         }
-        guard !listed.isRemote else { throw Self.remoteModelRefusal }
         return makeOllama(current.ollamaEndpoint, model)
     }
 
-    private func listedModels() async throws -> [OllamaService.Model] {
+    private func listedModels(
+        using fetch: @Sendable () async throws -> [OllamaService.Model]
+    ) async throws -> [OllamaService.Model] {
         do {
-            return try await ollamaModels()
+            return try await fetch()
         } catch where !(error is URLError || error is CancellationError) {
             throw DictationPolishUnavailable(reason: L10n.text("Ollama's model list could not be read."))
         }
@@ -111,10 +116,22 @@ struct DictationPolishRouter: DictationTextPolishing {
         DictationPolishUnavailable(reason: L10n.text("Polish only uses models on this Mac."))
     }
 
-    /// An unreachable engine becomes a short reason; cancellation and generation
-    /// failures pass through unchanged.
+    /// An unreachable engine or gateway refusal becomes a short reason; cancellation and
+    /// generation failures pass through unchanged.
     static func presented(_ error: any Error) -> any Error {
         if error is DictationPolishUnavailable || error is CancellationError { return error }
+        if let gatewayError = error as? DataEgressGatewayError {
+            switch gatewayError {
+            case .remoteModelRefused:
+                return Self.remoteModelRefusal
+            case .modelNotInstalled(let model):
+                return DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
+            case .unreadableModelList:
+                return DictationPolishUnavailable(reason: L10n.text("Ollama's model list could not be read."))
+            case .invalidMetadata, .nonHTTPResponse, .responseTooLarge:
+                break
+            }
+        }
         if let url = error as? URLError, unreachableCodes.contains(url.code) {
             return DictationPolishUnavailable(reason: L10n.text(
                 "Ollama is not responding on localhost:11434. Install it and run “ollama serve”."))
@@ -138,7 +155,7 @@ extension DictationPolishRouter {
                 OpenAICompatibleDictationPolisher(
                     endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway())
             },
-            ollamaModels: { try await OllamaService.models() })
+            ollamaModels: nil)
     }
 }
 

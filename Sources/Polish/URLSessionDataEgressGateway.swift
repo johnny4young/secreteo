@@ -18,33 +18,10 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         _ networkRequest: URLRequest,
         metadata: DataEgressRequest
     ) async throws -> DataEgressResponse {
-        try Self.validate(networkRequest, metadata: metadata)
-        let (bytes, response) = try await session.bytes(
-            for: networkRequest,
-            delegate: DataEgressRedirectBlocker())
-        guard let http = response as? HTTPURLResponse else {
-            throw DataEgressGatewayError.nonHTTPResponse
-        }
-        let maximumBytes = Self.maximumResponseBytes
-        if http.expectedContentLength > Int64(maximumBytes) {
-            throw DataEgressGatewayError.responseTooLarge(
-                actualBytes: Int(clamping: http.expectedContentLength),
-                maximumBytes: maximumBytes)
-        }
-        var data = Data()
-        if http.expectedContentLength > 0 {
-            data.reserveCapacity(min(
-                Int(clamping: http.expectedContentLength),
-                maximumBytes))
-        }
-        for try await byte in bytes {
-            guard data.count < maximumBytes else {
-                throw DataEgressGatewayError.responseTooLarge(
-                    actualBytes: maximumBytes + 1,
-                    maximumBytes: maximumBytes)
-            }
-            data.append(byte)
-        }
+        let (url, modelID) = try Self.validateRequest(networkRequest, metadata: metadata)
+        try await enforceModelLocality(for: url, modelID: modelID)
+        let (data, http) = try await LoopbackURLSession.perform(
+            networkRequest, session: session, maximumBytes: Self.maximumResponseBytes)
         return DataEgressResponse(data: data, statusCode: http.statusCode)
     }
 
@@ -52,9 +29,46 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         _ networkRequest: URLRequest,
         metadata: DataEgressRequest
     ) throws {
+        _ = try validateRequest(networkRequest, metadata: metadata)
+    }
+
+    private static func validateRequest(
+        _ networkRequest: URLRequest,
+        metadata: DataEgressRequest
+    ) throws -> (url: URL, modelID: String) {
         let url = try validateDestination(networkRequest, metadata: metadata)
         try validateProvider(metadata.providerDisclosure, for: url)
-        try validateDictationPolishRequest(networkRequest, metadata: metadata)
+        let modelID = try validateDictationPolishRequest(networkRequest, metadata: metadata)
+        return (url, modelID)
+    }
+
+    /// Refuses Ollama cloud/remote or missing models right before the POST body leaves the process.
+    private func enforceModelLocality(for url: URL, modelID: String) async throws {
+        guard url.port == OllamaService.baseURL.port,
+              let serviceBase = Self.serviceBaseURL(for: url)
+        else { return }
+        let listed: [OllamaService.Model]
+        do {
+            listed = try await OllamaService.models(baseURL: serviceBase, session: session)
+        } catch where error is URLError || error is CancellationError {
+            throw error
+        } catch {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        guard let model = OllamaService.model(named: modelID, in: listed) else {
+            throw DataEgressGatewayError.modelNotInstalled(modelID)
+        }
+        guard !model.isRemote else {
+            throw DataEgressGatewayError.remoteModelRefused(modelID)
+        }
+    }
+
+    private static func serviceBaseURL(for url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        return components.url
     }
 
     private static func validateDestination(
@@ -94,12 +108,13 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
     private static func validateDictationPolishRequest(
         _ networkRequest: URLRequest,
         metadata: DataEgressRequest
-    ) throws {
+    ) throws -> String {
         let modelID = metadata.providerDisclosure.modelID?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard networkRequest.httpMethod == "POST",
               networkRequest.httpBody?.isEmpty == false,
-              modelID?.isEmpty == false
+              let modelID,
+              !modelID.isEmpty
         else {
             throw DataEgressGatewayError.invalidMetadata(
                 "Dictation polish egress requires a non-empty model POST")
@@ -108,6 +123,10 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
             throw DataEgressGatewayError.invalidMetadata(
                 "Dictation polish requires a loopback destination")
         }
+        guard !OllamaService.isRemoteModelName(modelID) else {
+            throw DataEgressGatewayError.remoteModelRefused(modelID)
+        }
+        return modelID
     }
 }
 
