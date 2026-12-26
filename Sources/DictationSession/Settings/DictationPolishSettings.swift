@@ -48,27 +48,17 @@ struct DictationPolishSettings: View {
                 || OllamaService.model(named: model.wrappedValue, in: ollamaModels)?.isRemote == true
             if !localModels.isEmpty || !model.wrappedValue.isEmpty {
                 SettingsRow(Text("Ollama Model"), hidesTitleFromAccessibility: true) {
-                    Picker(selection: model) {
-                        if model.wrappedValue.isEmpty {
-                            Text("None").tag("")
-                        }
-                        ForEach(localModels) { entry in
-                            Text(verbatim: entry.name).tag(entry.name)
-                        }
-                        if !model.wrappedValue.isEmpty,
-                           !localModels.contains(where: { $0.name == model.wrappedValue }) {
-                            if savedIsRemote {
-                                Text(L10n.format("%@ (Cloud)", model.wrappedValue)).tag(model.wrappedValue)
-                            } else {
-                                Text(L10n.format("%@ (Not Installed)", model.wrappedValue)).tag(model.wrappedValue)
-                            }
-                        }
-                    } label: {
-                        Text("Ollama Model")
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 250, alignment: .trailing)
-                    .accessibilityIdentifier("settings-dictation-polish-ollama-model")
+                    let saved = model.wrappedValue
+                    let isListed = localModels.contains { $0.name == saved }
+                    SettingsMenu(
+                        identifier: "settings-dictation-polish-ollama-model", label: Text("Ollama Model"),
+                        selection: model,
+                        options: (saved.isEmpty ? [.init(value: "", title: L10n.text("None"))] : [])
+                            + localModels.map { .init(value: $0.name, title: $0.name) }
+                            + (saved.isEmpty || isListed ? [] : [.init(
+                                value: saved,
+                                title: savedIsRemote
+                                    ? L10n.format("%@ (Cloud)", saved) : L10n.format("%@ (Not Installed)", saved))]))
                 }
             }
             if savedIsRemote {

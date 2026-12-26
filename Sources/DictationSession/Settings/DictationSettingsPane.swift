@@ -1,4 +1,5 @@
 import AppKit
+import DictationKit
 import SwiftUI
 
 /// What dictation shows in one Settings tab. The window owns the tabs.
@@ -50,6 +51,26 @@ public struct DictationSettingsPane: View {
                 }
             }
         }
+    }
+}
+
+/// Everything that adds or removes a Settings row. One animation keyed on it eases the rows,
+/// and the window follows the height they settle at.
+public struct DictationSettingsArrangement: Equatable {
+    let isEnabled: Bool
+    let preferences: Int
+    let history: DictationHistoryPolicy
+    let countsStatistics: Bool
+    let profiles: Int
+    let recipes: Int
+}
+
+extension DictationFeature {
+    public var settingsArrangement: DictationSettingsArrangement {
+        DictationSettingsArrangement(
+            isEnabled: isEnabled, preferences: preferenceRevision, history: history.policy,
+            countsStatistics: stats.isEnabled, profiles: textSettingsIfCreated?.profiles.count ?? 0,
+            recipes: textSettingsIfCreated?.recipes.count ?? 0)
     }
 }
 

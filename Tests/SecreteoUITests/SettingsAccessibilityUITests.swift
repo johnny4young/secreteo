@@ -52,7 +52,7 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         ] {
             let control = app.control(withIdentifier: identifier)
             XCTAssertTrue(app.revealInSettings(control), identifier)
-            XCTAssertEqual(control.label, expectedLabel, identifier)
+            XCTAssertEqual(announcedLabel(of: control), expectedLabel, identifier)
         }
         let mouse = app.control(withIdentifier: "settings-dictation-mouse-recorder")
         XCTAssertEqual(mouse.label, "Push-to-Talk Mouse Button")
@@ -110,7 +110,7 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         app.openSettingsTab(.polish)
         let ollamaModel = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
         XCTAssertTrue(ollamaModel.waitForStableFrame(timeout: 5))
-        XCTAssertEqual(ollamaModel.label, "Ollama Model")
+        XCTAssertEqual(announcedLabel(of: ollamaModel), "Ollama Model")
         let duplicateBullets = app.buttons["settings-dictation-recipe-duplicate-builtin.bullets"]
         XCTAssertTrue(app.revealInSettings(duplicateBullets))
         XCTAssertTrue(duplicateBullets.label.contains("Bullet list"))
@@ -143,7 +143,7 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         historyToggle.click()
         let retention = app.control(withIdentifier: "settings-dictation-history-retention")
         XCTAssertTrue(retention.waitForExistenceFast(timeout: 5))
-        XCTAssertEqual(retention.label, "Keep Dictations For")
+        XCTAssertEqual(announcedLabel(of: retention), "Keep Dictations For")
 
         app.openSettingsTab(.general)
         let firstModel = app.control(withIdentifier: "settings-model-0")
@@ -193,7 +193,9 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertTrue(originalToggle.waitForExistenceFast(timeout: 5))
         XCTAssertEqual(originalToggle.label, "Original")
         XCTAssertEqual(originalToggle.value as? String, "Collapsed")
-        XCTAssertEqual(app.control(withIdentifier: "dictation-history-app-filter").label, "App")
+        let appFilter = app.control(withIdentifier: "dictation-history-app-filter")
+        XCTAssertEqual(announcedLabel(of: appFilter), "App")
+        XCTAssertEqual(appFilter.value as? String, "All Apps")
 
         let teachButton = app.buttons["dictation-history-teach-0"]
         teachButton.click()
