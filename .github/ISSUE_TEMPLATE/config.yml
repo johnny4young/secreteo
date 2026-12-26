@@ -3,3 +3,9 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/johnny4young/secreteo/security/policy
     about: Do not file public issues for security problems. Follow SECURITY.md instead.
+  - name: Known limits & platform gaps
+    url: https://github.com/johnny4young/secreteo/blob/main/docs/GAPS.md
+    about: Check documented macOS, delivery, and hardware limits before filing a report.
+  - name: Contributing & building from source
+    url: https://github.com/johnny4young/secreteo/blob/main/CONTRIBUTING.md
+    about: Ground rules, local build instructions, and pre-PR gates.

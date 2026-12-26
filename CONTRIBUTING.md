@@ -30,10 +30,8 @@ make install SIGN_IDENTITY=-   # builds the app and installs it as /Applications
 3. Run the gates before pushing:
 
    ```sh
-   swift build -Xswiftc -warnings-as-errors
-   swift test --parallel -Xswiftc -warnings-as-errors
-   swiftlint lint --strict --no-cache
-   scripts/check-repository-hygiene.sh
+   make check-pr-fast   # fast daily loop: strict lint + pooled unit tests
+   make check-pr        # full pre-PR gate: hygiene, strict lint, pooled unit tests, UpdateDryRun seam
    python3 -I -m unittest discover -s Tests/Tooling -p 'test_*.py'
    ```
 
