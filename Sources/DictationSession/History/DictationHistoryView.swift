@@ -295,7 +295,8 @@ private struct DictationHistoryEmptyState<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            SecreteoGlyph(face, ink: SecreteoDesign.tertiaryText)
+            // Untinted: history that is off is a choice, not a failure.
+            SecreteoGlyph(face, ink: SecreteoDesign.tertiaryText, tinted: false)
                 .frame(width: 48, height: 44)
                 .accessibilityHidden(true)
             content
