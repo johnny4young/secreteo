@@ -117,6 +117,6 @@ Settings discovers browsers for **Add Website…** from installed applications t
 
 When a field does not expose its selection through Accessibility, Rewrite Selection reads it with ⌘C, and many editors answer with the current line when nothing is selected. VS Code says so in the copy, and a single line that ends in a line break is confirmed first and offered as Copy only. An editor that copies the line without its line break and without saying so, such as CodeMirror 6, cannot be told apart from a real selection. Neither can several empty VS Code cursors on one line, which VS Code reports exactly like a selected line of plain text. In both cases the card offers Replace, and it pastes the rewrite next to the original line.
 
-## G25. The release-updates service is not checked here
+## G25. The release-updates service lives in a separate repository
 
-The service behind `updates.johnny4young.dev` is not in this repository. Its Turnstile verification, rate limits, email confirmation, unsubscribe link, storage, retention and deletion are not verified here, and the website's privacy pages do not describe them.
+The service behind `updates.johnny4young.dev` lives in a separate private repository (`johnny4young/newsletter-worker`), outside this repository's CI. It implements server-side Turnstile verification, per-IP and per-email KV rate limiting, 48-hour double opt-in confirmation via Resend, and per-product or global unsubscribe across Cloudflare D1 and Resend, which the website's privacy pages describe. Dashboard-only Cloudflare settings (such as Turnstile pre-clearance cookies or Web Analytics) remain outside version control in both repositories.

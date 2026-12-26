@@ -182,6 +182,9 @@ test('the form loads Turnstile on the first input, and the privacy pages list al
     for (const field of ['product', 'source']) assert.equal(listed[field], body[field], `${page}: ${field}`);
     for (const host of hosts) assert.ok(html.includes(host), `${page} does not name ${host}`);
     assert.ok(html.includes(FIRST_CHARACTER[langOf(html)]), `${page} does not say when Turnstile loads`);
+    for (const detail of ['hello@johnny4young.dev', 'Cloudflare D1', 'Cloudflare KV', 'Resend', '48', 'List-Unsubscribe=One-Click']) {
+      assert.ok(html.includes(detail), `${page} does not document ${detail}`);
+    }
   }
 });
 

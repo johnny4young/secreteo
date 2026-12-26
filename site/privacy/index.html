@@ -36,6 +36,16 @@
         <li data-field="turnstileToken"><b>Bot check</b>The code Cloudflare Turnstile returns.</li>
       </ul>
       <p>The first character you enter in the email field loads Turnstile from challenges.cloudflare.com, before you press Subscribe. Cloudflare describes what it processes in the <a href="https://www.cloudflare.com/turnstile-privacy-policy/">Turnstile Privacy Addendum</a>.</p>
+      <h2>How your email is handled</h2>
+      <p>This list is operated by Johnny Young (<a href="mailto:hello@johnny4young.dev">hello@johnny4young.dev</a>). Your address is used only to send Secreteo release updates — and, only if you tick the optional box, occasional announcements when new apps launch. Addresses are never sold or shared beyond the infrastructure providers below.</p>
+      <ul class="rows" role="list">
+        <li><b>Confirmation</b>Subscribing saves a pending record in Cloudflare D1 and emails a single-use confirmation link (valid for 48 hours) from <code>updates@johnny4young.dev</code> via Resend. No release email is sent until you confirm.</li>
+        <li><b>Abuse prevention</b>The service verifies the Cloudflare Turnstile token on the server and stores truncated SHA-256 hashes of your IP address (15 requests/hour) and email (5 requests/hour) in Cloudflare KV for up to one hour to enforce rate limits.</li>
+        <li><b>Storage and delivery</b>Confirmed subscriptions are stored in Cloudflare D1 and synced to Resend (<code>api.resend.com</code>) to deliver emails.</li>
+      </ul>
+      <h2>Unsubscribing, retention, and deletion</h2>
+      <p>Every email includes an unsubscribe link and supports one-click unsubscribe (<code>List-Unsubscribe=One-Click</code>). You can unsubscribe from Secreteo alone or from all products at once; both Cloudflare D1 and Resend are updated immediately.</p>
+      <p>Your address stays stored while your subscription is active, or marked unsubscribed so your opt-out is honored. Write to <a href="mailto:hello@johnny4young.dev">hello@johnny4young.dev</a> at any time to request access to or full deletion of your address from Cloudflare D1 and Resend.</p>
     </div>
   </section>
 </main>
