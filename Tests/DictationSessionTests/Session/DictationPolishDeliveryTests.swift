@@ -26,11 +26,11 @@ struct DictationPolishDeliveryTests {
         var dependencies = harness.dependencies
         dependencies.beginCapture = { { recorder.capturesEnded += 1 } }
         dependencies.beginHistory = { { record in recorder.records.append(record); return true } }
-        dependencies.polishDictation = { text, _, _, recipe in
-            recorder.polishCalls.append(text)
-            recorder.recipes.append(recipe)
+        dependencies.polishDictation = { request in
+            recorder.polishCalls.append(request.text)
+            recorder.recipes.append(request.recipe)
             recorder.capturesEndedBeforePolish = recorder.capturesEnded
-            return await polish(text)
+            return await polish(request.text)
         }
         return dependencies
     }
@@ -175,6 +175,51 @@ struct DictationPolishDeliveryTests {
         #expect(harness.insertions.last == "So we ship it tomorrow.")
         #expect(harness.controller.lastText.currentAlternate == "so we ship it tomorrow")
         #expect(harness.controller.hasAlternateText, "pasting the same words again keeps Paste Without Polish")
+    }
+
+    private struct ScriptedPolisher: DictationTextPolishing {
+        let reply: @Sendable (String) async throws -> String
+
+        func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String {
+            try await reply(text)
+        }
+    }
+
+    @Test
+    func sharedPolishingFactoryRestoresQuantitiesAndProtectsLiteralEscapesEndToEnd() async throws {
+        // LLM spells out Clean's formatted "$20" -> shared factory restores "$20".
+        let quantityHarness = DictationControllerHarness(text: "it costs twenty dollars today")
+        defer { quantityHarness.controller.cancel() }
+        quantityHarness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var quantityDeps = quantityHarness.dependencies
+        quantityDeps.polishDictation = DictationSessionDependencies.polishing(
+            using: ScriptedPolisher { _ in "It costs twenty dollars today." })
+        try await dictate(quantityHarness, quantityDeps)
+        try await eventually { quantityHarness.insertions.count == 1 }
+        #expect(quantityHarness.insertions == ["It costs $20 today."])
+
+        // Escaped literal phrase survives Clean + Polish untouched and blocks post-Polish quantity formatting.
+        let literalHarness = DictationControllerHarness(text: "type literal twenty dollars please")
+        defer { literalHarness.controller.cancel() }
+        literalHarness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var literalDeps = literalHarness.dependencies
+        literalDeps.polishDictation = DictationSessionDependencies.polishing(
+            using: ScriptedPolisher { _ in "Type twenty dollars please." })
+        try await dictate(literalHarness, literalDeps)
+        try await eventually { literalHarness.insertions.count == 1 }
+        #expect(literalHarness.insertions == ["Type twenty dollars please."])
+
+        // If Polish rewrites an escaped literal phrase, fidelity refuses it and pastes Clean.
+        let violatedHarness = DictationControllerHarness(text: "type literal twenty dollars please")
+        defer { violatedHarness.controller.cancel() }
+        violatedHarness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var violatedDeps = violatedHarness.dependencies
+        violatedDeps.polishDictation = DictationSessionDependencies.polishing(
+            using: ScriptedPolisher { _ in "Type $20 please." })
+        try await dictate(violatedHarness, violatedDeps)
+        try await eventually { violatedHarness.insertions.count == 1 }
+        #expect(violatedHarness.insertions == ["type twenty dollars please"])
+        #expect(violatedHarness.controller.polishNotice != nil)
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {

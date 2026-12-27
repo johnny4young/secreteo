@@ -206,15 +206,9 @@ final class DictationUITestFixture {
 
     static func polishing(
         _ fixture: DictationUITestFixture?
-    ) -> (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome {
-        { text, replacements, vocabulary, recipe in
-            await PolishDictation(polisher: FixturePolisher(behavior: fixture?.polish ?? .polishes))(
-                text,
-                protectedTerms: replacements.map(\.replacement),
-                vocabulary: vocabulary,
-                recipe: recipe,
-                accentCorrections: replacements)
-        }
+    ) -> (DictationPolishRequest) async -> DictationPolishOutcome {
+        DictationSessionDependencies.polishing(
+            using: FixturePolisher(behavior: fixture?.polish ?? .polishes))
     }
 
     /// No engine: the fixture edits punctuation, holds, or drops the first word.

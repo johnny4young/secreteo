@@ -290,7 +290,8 @@ extension DictationController {
         }
         let measurement = self.measurement
         var original = DictationAssembler.text(confirmed: confirmedText, partial: partialText)
-        var text = textPolicy.applying(to: original)
+        var clean = textPolicy.applyingWithMetadata(to: original)
+        var text = clean.text
         let hasLiveWords = DictationAssembler.hasLexicalContent(text)
         // The batch pass settles after the capture clock retires; the spoken time is fixed here.
         let stoppedAt = dependencies.now()
@@ -316,7 +317,8 @@ extension DictationController {
             using: engine, hints: batchFinalizeHints(from: hints), sessionID: sessionID,
             finalAudio: finalAudio, mayOverlap: !hasLiveWords) {
             original = finalized
-            text = textPolicy.applying(to: original)
+            clean = textPolicy.applyingWithMetadata(to: original)
+            text = clean.text
             prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
         }
         guard activeSessionID == sessionID, !Task.isCancelled else { return }
@@ -326,7 +328,8 @@ extension DictationController {
         }
         if await correctsLastInsertion(original: original, sessionID: sessionID, dependencies: dependencies) { return }
         guard activeSessionID == sessionID, let delivery = await textToDeliver(
-            text, original: original, sessionID: sessionID, dependencies: dependencies, capture: capture)
+            text, original: original, sessionID: sessionID, dependencies: dependencies, capture: capture,
+            literalTerms: clean.literalProtectedTerms)
         else { return }
         await commitDelivery(
             delivery, cleanText: text, destination: destination, sessionID: sessionID, dependencies: dependencies)

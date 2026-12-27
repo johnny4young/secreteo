@@ -36,7 +36,9 @@ public struct PolishDictation: Sendable {
         protectedTerms: [String] = [],
         vocabulary: [String] = [],
         recipe: String? = nil,
-        accentCorrections: [DictationReplacement] = []
+        accentCorrections: [DictationReplacement] = [],
+        literalTerms: [String] = [],
+        formatSpokenQuantities: Bool = false
     ) async -> DictationPolishOutcome {
         guard DictationPolishFidelity.words(in: clean).count >= Self.minimumWords else { return .kept(.tooShort) }
         guard clean.count <= Self.maximumCharacters else { return .kept(.tooLong) }
@@ -58,12 +60,47 @@ public struct PolishDictation: Sendable {
         var seen = Set<String>()
         let allProtected = (protectedTerms + vocabulary + accentCorrections.map(\.replacement))
             .filter { seen.insert($0).inserted }
+        let formattedCandidate: String
+        if formatSpokenQuantities {
+            let excluded = Self.excludedSpans(
+                for: literalTerms + protectedTerms + accentCorrections.map(\.replacement),
+                in: candidate)
+            formattedCandidate = DictationSpokenQuantities.applying(to: candidate, excludedRanges: excluded)
+        } else {
+            formattedCandidate = candidate
+        }
+        let allowsRestructuring = recipe != nil
         if let violation = DictationPolishFidelity.violation(
-            original: clean, candidate: candidate, protectedTerms: allProtected,
-            allowsRestructuring: recipe != nil) {
+            original: clean,
+            candidate: formattedCandidate,
+            protectedTerms: allProtected,
+            literalTerms: literalTerms,
+            allowsRestructuring: allowsRestructuring) {
+            if violation == .numbers, formattedCandidate != candidate {
+                let rawViolation = DictationPolishFidelity.violation(
+                    original: clean,
+                    candidate: candidate,
+                    protectedTerms: allProtected,
+                    literalTerms: literalTerms,
+                    allowsRestructuring: allowsRestructuring)
+                guard let rawViolation else { return .polished(candidate) }
+                return .kept(.changedMeaning(rawViolation))
+            }
             return .kept(.changedMeaning(violation))
         }
-        return .polished(candidate)
+        return .polished(formattedCandidate)
+    }
+
+    private static func excludedSpans(for terms: [String], in text: String) -> [Range<String.Index>] {
+        let unique = Array(Set(terms.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }))
+        guard !unique.isEmpty, !text.isEmpty else { return [] }
+        let alternatives = unique.sorted { $0.count > $1.count }
+            .map(NSRegularExpression.escapedPattern(for:))
+            .joined(separator: "|")
+        let pattern = "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text) }
     }
 
     /// Nil when the deadline wins; the losing branch is cancelled either way.

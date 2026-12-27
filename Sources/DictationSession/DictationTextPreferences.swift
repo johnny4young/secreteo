@@ -33,7 +33,11 @@ struct DictationTextPreferenceSnapshot: Sendable {
     }
 
     func applying(to text: String) -> String {
-        DictationTextRules.apply(
+        applyingWithMetadata(to: text).text
+    }
+
+    func applyingWithMetadata(to text: String) -> DictationTextRules.CleanResult {
+        DictationTextRules.applyWithMetadata(
             text, replacements: mode.appliesCleanRules ? replacements : [],
             removeFillers: mode.appliesCleanRules && removeFillers, spokenCommands: mode.appliesCleanRules,
             vocabulary: mode.appliesCleanRules ? effectiveVocabulary : [],

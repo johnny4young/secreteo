@@ -56,7 +56,7 @@ extension DictationController {
         let command = normalizedCorrectionCommand(parsed)
         // Sleep, lock or 15 minutes end Paste last, and with it the right to edit that text.
         let reference = lastInsertion?.text ?? pasted
-        guard let edit = command.edit(in: reference) else { return false }
+        guard let edit = resolveCorrectionEdit(for: command, in: reference) else { return false }
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
@@ -110,6 +110,38 @@ extension DictationController {
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
         else { return command }
         return .replace(target, with: normalized)
+    }
+
+    private func resolveCorrectionEdit(
+        for command: DictationCorrectionCommand, in reference: String
+    ) -> DictationCorrectionCommand.Edit? {
+        if let direct = command.edit(in: reference) { return direct }
+        guard textPolicy.mode.appliesCleanRules else { return nil }
+        switch command {
+        case .replace(let target, with: let replacement):
+            guard let normalizedTarget = normalizedCorrectionTarget(target) else { return nil }
+            return DictationCorrectionCommand.replace(normalizedTarget, with: replacement).edit(in: reference)
+        case .delete(let target):
+            guard let normalizedTarget = normalizedCorrectionTarget(target) else { return nil }
+            return DictationCorrectionCommand.delete(normalizedTarget).edit(in: reference)
+        case .deleteLast:
+            return nil
+        }
+    }
+
+    private func normalizedCorrectionTarget(_ target: String) -> String? {
+        let normalized = DictationTextRules.apply(
+            target,
+            replacements: textPolicy.replacements,
+            removeFillers: false,
+            spokenCommands: true,
+            vocabulary: textPolicy.effectiveVocabulary,
+            preservesCodeTokens: textPolicy.preservesCodeTokens)
+        guard !normalized.isEmpty,
+              normalized != target,
+              !normalized.contains(where: \.isNewline),
+              normalized.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+        return normalized
     }
 
     private static func correctionSummary(

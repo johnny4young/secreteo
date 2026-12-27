@@ -63,37 +63,147 @@ enum DictationSpokenDomains {
             + "|double[ \\t]+slash|doble[ \\t]+(?:barra|diagonal))[.,]?[ \\t]+))$",
         options: [.caseInsensitive])
 
+    struct Options {
+        var claimed: (String) -> Bool = { _ in false }
+        var excludedRanges: (String) -> [Range<String.Index>] = { _ in [] }
+        var vocabulary: [String] = []
+        var preservesCodeTokens: Bool = false
+        var lexicon: DictationLexicon = .system
+    }
+
     /// `claimed` keeps a phrase holding a user's trigger literal; `excludedRanges`
     /// protects spans owned by longer replacement triggers before they run.
     static func applying(
         to rawText: String,
-        claimed: (String) -> Bool,
-        excludedRanges: (String) -> [Range<String.Index>] = { _ in [] },
+        claimed: @escaping (String) -> Bool,
+        excludedRanges: @escaping (String) -> [Range<String.Index>] = { _ in [] },
         lexicon: DictationLexicon
     ) -> String {
+        var unusedLiterals: [Range<String.Index>] = []
+        let options = Options(claimed: claimed, excludedRanges: excludedRanges, lexicon: lexicon)
+        return applying(to: rawText, options: options, shifting: &unusedLiterals)
+    }
+
+    static func applying(
+        to rawText: String,
+        options: Options,
+        shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         let text = rawText.precomposedStringWithCanonicalMapping
+        var shiftedLiterals = DictationCleanCommands.mapRanges(literalRanges, from: rawText, to: text)
         let withDomains = applyingSpokenDots(
-            to: text, claimed: claimed, excludedRanges: excludedRanges, lexicon: lexicon)
-        let withSchemes = attachingSchemes(to: withDomains, claimed: claimed, excluded: excludedRanges(withDomains))
-        let result = attachingPaths(
-            to: withSchemes, claimed: claimed, excluded: excludedRanges(withSchemes), lexicon: lexicon)
-        // Text without an address keeps its original Unicode form.
-        return result == text ? rawText : result
+            to: text, options: options, shifting: &shiftedLiterals)
+        let withSchemes = attachingSchemes(
+            to: withDomains, options: options, shifting: &shiftedLiterals)
+        let withPaths = attachingPaths(
+            to: withSchemes, options: options, shifting: &shiftedLiterals)
+        let result = applyingCodeMentions(
+            to: withPaths, options: options, shifting: &shiftedLiterals)
+        // Text without an address or mention keeps its original Unicode form.
+        guard result != text else { return rawText }
+        literalRanges = shiftedLiterals
+        return result
+    }
+
+    /// Returns the end index of a spoken web address or code mention anchored at `start`.
+    static func anchoredDomainOrMentionEnd(
+        at start: String.Index, in text: String, options: Options
+    ) -> String.Index? {
+        let domainEnd = anchoredDomainEnd(at: start, in: text, options: options)
+        let mentionEnd = anchoredCodeMentionEnd(at: start, in: text, options: options)
+        switch (domainEnd, mentionEnd) {
+        case (let lhs?, let rhs?): return max(lhs, rhs)
+        case (let lhs?, nil): return lhs
+        case (nil, let rhs?): return rhs
+        case (nil, nil): return nil
+        }
+    }
+
+    private static func anchoredDomainEnd(
+        at start: String.Index, in text: String, options: Options
+    ) -> String.Index? {
+        let tail = String(text[start...])
+        let probeOptions = Options(
+            claimed: options.claimed,
+            excludedRanges: { _ in [] },
+            vocabulary: [],
+            preservesCodeTokens: false,
+            lexicon: options.lexicon)
+        var passEdits: [[(start: Int, end: Int, replacementLength: Int)]] = []
+        var unused: [Range<String.Index>] = []
+        var anchoredEndInCurrent: Int?
+
+        let withDomains = applyingSpokenDots(
+            to: tail, options: probeOptions, shifting: &unused, recordedEdits: &passEdits)
+        if let zeroEdit = passEdits.last?.first(where: { $0.start == 0 }) {
+            anchoredEndInCurrent = zeroEdit.replacementLength
+        }
+        let withSchemes = attachingSchemes(
+            to: withDomains, options: probeOptions, shifting: &unused, recordedEdits: &passEdits)
+        if let zeroEdit = passEdits.last?.first(where: { $0.start == 0 }) {
+            anchoredEndInCurrent = zeroEdit.replacementLength
+        }
+        _ = attachingPaths(
+            to: withSchemes, options: probeOptions, shifting: &unused, recordedEdits: &passEdits)
+        if let zeroEdit = passEdits.last?.first(where: { $0.start == 0 }) {
+            anchoredEndInCurrent = zeroEdit.replacementLength
+        }
+        guard var offset = anchoredEndInCurrent else { return nil }
+        for edits in passEdits.reversed() {
+            offset = mapBackUTF16Offset(offset, before: edits)
+        }
+        guard offset > 0 else { return nil }
+        let startUTF16 = start.utf16Offset(in: text)
+        let targetUTF16 = startUTF16 + offset
+        guard targetUTF16 <= text.utf16.count else { return nil }
+        return String.Index(utf16Offset: targetUTF16, in: text)
+    }
+
+    private static func mapBackUTF16Offset(
+        _ offset: Int, before edits: [(start: Int, end: Int, replacementLength: Int)]
+    ) -> Int {
+        var current = offset
+        // Edits were recorded in reverse document order; invert in forward order.
+        for edit in edits.reversed() {
+            let delta = edit.replacementLength - (edit.end - edit.start)
+            let newEnd = edit.start + edit.replacementLength
+            if current >= newEnd {
+                current -= delta
+            } else if current > edit.start {
+                current = edit.end
+            }
+        }
+        return current
     }
 
     private static func applyingSpokenDots(
-        to text: String, claimed: (String) -> Bool,
-        excludedRanges: (String) -> [Range<String.Index>], lexicon: DictationLexicon
+        to text: String, options: Options, shifting literalRanges: inout [Range<String.Index>]
     ) -> String {
-        guard let expression else { return text }
-        let text = droppingLettersBeforeWeb(text, claimed: claimed, excluded: excludedRanges(text))
-        let excluded = excludedRanges(text)
-        let source = text as NSString
-        let result = NSMutableString(string: text)
-        let matches = expression.matches(in: text, range: NSRange(location: 0, length: source.length))
+        var ignored: [[(start: Int, end: Int, replacementLength: Int)]] = []
+        return applyingSpokenDots(to: text, options: options, shifting: &literalRanges, recordedEdits: &ignored)
+    }
+
+    private static func applyingSpokenDots(
+        to text: String,
+        options: Options,
+        shifting literalRanges: inout [Range<String.Index>],
+        recordedEdits: inout [[(start: Int, end: Int, replacementLength: Int)]]
+    ) -> String {
+        guard let expression else {
+            recordedEdits.append([])
+            return text
+        }
+        var dropEdits: [(start: Int, end: Int, replacementLength: Int)] = []
+        var output = droppingLettersBeforeWeb(
+            text, options: options, shifting: &literalRanges, recordedEdits: &dropEdits)
+        recordedEdits.append(dropEdits)
+        var dotEdits: [(start: Int, end: Int, replacementLength: Int)] = []
+        let excluded = (options.excludedRanges(output) + literalRanges).map { NSRange($0, in: output) }
+        let source = output as NSString
+        let matches = expression.matches(in: output, range: NSRange(location: 0, length: source.length))
         for match in matches.reversed() {
-            if let matchRange = Range(match.range, in: text),
-               excluded.contains(where: { $0.overlaps(matchRange) }) {
+            guard !excluded.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
+                  let matchRange = Range(match.range, in: output) else {
                 continue
             }
             let labels = source.substring(with: match.range(at: 1))
@@ -103,53 +213,90 @@ enum DictationSpokenDomains {
             let spanish = source.substring(with: match.range(at: 2)).lowercased() == "punto"
             let determiners = spanish ? spanishDeterminers : englishDeterminers
             let precededByScheme = hasSchemePrefix(before: match.range.location, in: source)
-            let followedByPath = startsWithPathWord(after: NSMaxRange(match.range), in: source, lexicon: lexicon)
+            let followedByPath = startsWithPathWord(
+                after: NSMaxRange(match.range), in: source, lexicon: options.lexicon)
             guard let first = labels.first?.lowercased(), !determiners.contains(first),
                   !determiners.contains(word(before: match.range.location, in: source)),
-                  !claimed(source.substring(with: match.range)),
+                  !options.claimed(source.substring(with: match.range)),
                   precededByScheme || followedByPath
-                      || !isProse(first, spanish: spanish, lexicon: lexicon,
+                      || !isProse(first, spanish: spanish, lexicon: options.lexicon,
                                   followedByWord: startsWithWord(after: NSMaxRange(match.range), in: source))
             else { continue }
-            let domain = (labels + [source.substring(with: match.range(at: 3))]).joined(separator: ".")
-            result.replaceCharacters(in: match.range, with: domain.lowercased())
+            let domain = (labels + [source.substring(with: match.range(at: 3))]).joined(separator: ".").lowercased()
+            dotEdits.append((match.range.location, NSMaxRange(match.range), domain.utf16.count))
+            DictationCleanCommands.replace(
+                matchRange, with: domain, in: &output, shifting: &literalRanges)
         }
-        return result as String
+        recordedEdits.append(dotEdits)
+        return output
     }
 
     private static func attachingSchemes(
-        to text: String, claimed: (String) -> Bool, excluded: [Range<String.Index>]
+        to text: String, options: Options, shifting literalRanges: inout [Range<String.Index>]
     ) -> String {
-        guard let schemeExpression else { return text }
-        let source = text as NSString
-        let result = NSMutableString(string: text)
-        let matches = schemeExpression.matches(in: text, range: NSRange(location: 0, length: source.length))
+        var ignored: [[(start: Int, end: Int, replacementLength: Int)]] = []
+        return attachingSchemes(to: text, options: options, shifting: &literalRanges, recordedEdits: &ignored)
+    }
+
+    private static func attachingSchemes(
+        to text: String,
+        options: Options,
+        shifting literalRanges: inout [Range<String.Index>],
+        recordedEdits: inout [[(start: Int, end: Int, replacementLength: Int)]]
+    ) -> String {
+        guard let schemeExpression else {
+            recordedEdits.append([])
+            return text
+        }
+        var edits: [(start: Int, end: Int, replacementLength: Int)] = []
+        var output = text
+        let excluded = (options.excludedRanges(output) + literalRanges).map { NSRange($0, in: output) }
+        let source = output as NSString
+        let matches = schemeExpression.matches(in: output, range: NSRange(location: 0, length: source.length))
         for match in matches.reversed() {
-            if let matchRange = Range(match.range, in: text),
-               excluded.contains(where: { $0.overlaps(matchRange) }) {
+            guard !excluded.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
+                  let matchRange = Range(match.range, in: output) else {
                 continue
             }
-            guard !claimed(source.substring(with: match.range)) else { continue }
+            guard !options.claimed(source.substring(with: match.range)) else { continue }
             let scheme = source.substring(with: match.range(at: 1)).lowercased()
             let domain = source.substring(with: match.range(at: 2)).lowercased()
-            result.replaceCharacters(in: match.range, with: "\(scheme)://\(domain)")
+            let replacement = "\(scheme)://\(domain)"
+            edits.append((match.range.location, NSMaxRange(match.range), replacement.utf16.count))
+            DictationCleanCommands.replace(
+                matchRange, with: replacement, in: &output, shifting: &literalRanges)
         }
-        return result as String
+        recordedEdits.append(edits)
+        return output
     }
 
     private static func attachingPaths(
-        to text: String, claimed: (String) -> Bool, excluded: [Range<String.Index>], lexicon: DictationLexicon
+        to text: String, options: Options, shifting literalRanges: inout [Range<String.Index>]
     ) -> String {
-        guard let pathExpression, let pathSplitExpression else { return text }
-        let source = text as NSString
-        let result = NSMutableString(string: text)
-        let matches = pathExpression.matches(in: text, range: NSRange(location: 0, length: source.length))
+        var ignored: [[(start: Int, end: Int, replacementLength: Int)]] = []
+        return attachingPaths(to: text, options: options, shifting: &literalRanges, recordedEdits: &ignored)
+    }
+
+    private static func attachingPaths(
+        to text: String,
+        options: Options,
+        shifting literalRanges: inout [Range<String.Index>],
+        recordedEdits: inout [[(start: Int, end: Int, replacementLength: Int)]]
+    ) -> String {
+        guard let pathExpression, let pathSplitExpression else {
+            recordedEdits.append([])
+            return text
+        }
+        var edits: [(start: Int, end: Int, replacementLength: Int)] = []
+        var output = text
+        let excluded = (options.excludedRanges(output) + literalRanges).map { NSRange($0, in: output) }
+        let source = output as NSString
+        let matches = pathExpression.matches(in: output, range: NSRange(location: 0, length: source.length))
         for match in matches.reversed() {
-            if let matchRange = Range(match.range, in: text),
-               excluded.contains(where: { $0.overlaps(matchRange) }) {
+            guard !excluded.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else {
                 continue
             }
-            guard !claimed(source.substring(with: match.range)) else { continue }
+            guard !options.claimed(source.substring(with: match.range)) else { continue }
             let base = source.substring(with: match.range(at: 1))
             let tail = source.substring(with: match.range(at: 2)) as NSString
             let separators = pathSplitExpression.matches(
@@ -165,7 +312,7 @@ enum DictationSpokenDomains {
             if !lowered.hasPrefix("http"), !lowered.hasPrefix("www.") {
                 var followedByWord = startsWithWord(after: NSMaxRange(match.range), in: source)
                 while let last = segments.last, isProseSegment(
-                    last.word, spanish: last.spanish, lexicon: lexicon, followedByWord: followedByWord) {
+                    last.word, spanish: last.spanish, lexicon: options.lexicon, followedByWord: followedByWord) {
                     segments.removeLast()
                     followedByWord = true
                 }
@@ -173,9 +320,14 @@ enum DictationSpokenDomains {
             guard !segments.isEmpty else { continue }
             let keptTail = segments.count == separators.count ? tail.length : separators[segments.count].range.location
             let replaced = NSRange(location: match.range.location, length: (base as NSString).length + keptTail)
-            result.replaceCharacters(in: replaced, with: base + segments.map { "/" + $0.word }.joined())
+            guard let replacedRange = Range(replaced, in: output) else { continue }
+            let replacement = base + segments.map { "/" + $0.word }.joined()
+            edits.append((replaced.location, NSMaxRange(replaced), replacement.utf16.count))
+            DictationCleanCommands.replace(
+                replacedRange, with: replacement, in: &output, shifting: &literalRanges)
         }
-        return result as String
+        recordedEdits.append(edits)
+        return output
     }
 
     private static func hasSchemePrefix(before location: Int, in source: NSString) -> Bool {
@@ -222,20 +374,27 @@ enum DictationSpokenDomains {
     }
 
     private static func droppingLettersBeforeWeb(
-        _ text: String, claimed: (String) -> Bool, excluded: [Range<String.Index>]
+        _ text: String,
+        options: Options,
+        shifting literalRanges: inout [Range<String.Index>],
+        recordedEdits: inout [(start: Int, end: Int, replacementLength: Int)]
     ) -> String {
         guard let lettersBeforeWeb else { return text }
-        let source = text as NSString
-        let result = NSMutableString(string: text)
-        for match in lettersBeforeWeb.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
-            if let matchRange = Range(match.range, in: text),
-               excluded.contains(where: { $0.overlaps(matchRange) }) {
+        var output = text
+        let excluded = (options.excludedRanges(output) + literalRanges).map { NSRange($0, in: output) }
+        let source = output as NSString
+        for match in lettersBeforeWeb.matches(
+            in: output, range: NSRange(location: 0, length: source.length)).reversed() {
+            guard !excluded.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
+                  !options.claimed(source.substring(with: match.range)),
+                  let dropRange = Range(match.range(at: 1), in: output) else {
                 continue
             }
-            guard !claimed(source.substring(with: match.range)) else { continue }
-            result.replaceCharacters(in: match.range(at: 1), with: "")
+            let dropNS = match.range(at: 1)
+            recordedEdits.append((dropNS.location, NSMaxRange(dropNS), 0))
+            DictationCleanCommands.replace(dropRange, with: "", in: &output, shifting: &literalRanges)
         }
-        return result as String
+        return output
     }
 
     private static func word(before location: Int, in source: NSString) -> String {

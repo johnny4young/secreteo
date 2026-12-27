@@ -5,7 +5,7 @@ import Foundation
 /// Runs only in Clean/Polish mode and yields to any explicit user replacement trigger.
 public enum DictationCleanCommands {
     // Escaped non-ASCII so the English-source guard never misreads Spanish phrases as prose.
-    private static let selfCorrectionCues = [
+    static let selfCorrectionCues = [
         "scratch that",
         "borra eso",
         "olvida eso"
@@ -44,6 +44,29 @@ public enum DictationCleanCommands {
         "abre par\u{E9}ntesis", "abre parentesis"
     ]
 
+    static var spokenPunctuationPhrases: [String] {
+        terminalPunctuation.flatMap(\.phrases) + closeParenPhrases + openParenPhrases
+    }
+
+    struct ShiftPreservation {
+        var start: String.Index?
+        var leadingUTF16 = 0
+    }
+
+    struct EditShift {
+        let editStart: Int
+        let editEnd: Int
+        let delta: Int
+        let preservedStart: Int
+        let leadingUTF16: Int
+
+        func applied(to offsets: [(Int, Int)], in text: String) -> [Range<String.Index>] {
+            DictationCleanCommands.shiftOffsets(
+                offsets, editStart: editStart, editEnd: editEnd, delta: delta,
+                preservedStart: preservedStart, leadingUTF16: leadingUTF16, in: text)
+        }
+    }
+
     static let sentenceEnders: Set<Character> = [".", "!", "?", "\u{2026}", "\n"]
     static let openingQuotes: Set<Character> = ["\"", "\u{201C}", "'", "\u{2018}", "\u{AB}"]
     private static let prosodicDelimiters = ",;:.!?\u{2026}\u{2014}-"
@@ -54,16 +77,23 @@ public enum DictationCleanCommands {
         claimed: (String) -> Bool = { _ in false },
         excludedRanges: [Range<String.Index>] = []
     ) -> String {
+        var unusedLiterals: [Range<String.Index>] = []
+        return applyingSelfCorrections(
+            to: rawText, claimed: claimed, excludedRanges: excludedRanges, shifting: &unusedLiterals)
+    }
+
+    static func applyingSelfCorrections(
+        to rawText: String,
+        claimed: (String) -> Bool = { _ in false },
+        excludedRanges: [Range<String.Index>] = [],
+        shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         let activeCues = selfCorrectionCues.filter { !claimed($0) }
         guard !activeCues.isEmpty, !rawText.isEmpty else { return rawText }
         var text = rawText.precomposedStringWithCanonicalMapping
         var exclusions = mapRanges(excludedRanges, from: rawText, to: text)
-        let alternatives = activeCues.sorted { $0.count > $1.count }
-            .map(NSRegularExpression.escapedPattern(for:))
-            .joined(separator: "|")
-        let pattern = "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
-        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-        else { return rawText }
+        var shiftedLiterals = mapRanges(literalRanges, from: rawText, to: text)
+        guard let expression = wholeWordRegex(for: activeCues) else { return rawText }
 
         var searchStart = text.startIndex
         var repeatedAfterCollapseAt: (index: String.Index, capital: Bool, inverter: Character?)?
@@ -72,6 +102,7 @@ public enum DictationCleanCommands {
             guard let match = expression.firstMatch(in: text, range: searchRange),
                   let range = Range(match.range, in: text) else { break }
             if exclusions.contains(where: { $0.overlaps(range) })
+                || shiftedLiterals.contains(where: { $0.overlaps(range) })
                 || isLiteralCueUse(range: range, in: text)
                 || !isAtProsodicBoundary(range: range, in: text) {
                 repeatedAfterCollapseAt = nil
@@ -101,20 +132,32 @@ public enum DictationCleanCommands {
             }
             if afterEnd == text.endIndex {
                 let trimStart = trimmingTrailingSpaces(before: clauseStart, in: text)
-                text.replaceSubrange(trimStart..<afterEnd, with: "")
+                replaceDual(
+                    trimStart..<afterEnd, with: "", in: &text,
+                    primary: &exclusions, secondary: &shiftedLiterals)
                 break
             }
             let contentStart = afterEnd
             let (prefix, leadingUTF16) = buildReplacementPrefix(
                 afterEnd: &afterEnd, in: text, hadCapitalStart: hadCapitalStart, leadingInverter: leadingInverter)
-            replace(
-                clauseStart..<afterEnd, with: prefix, in: &text, shifting: &exclusions,
-                preservingFrom: contentStart, leadingUTF16: leadingUTF16)
+            replaceDual(
+                clauseStart..<afterEnd, with: prefix, in: &text,
+                primary: &exclusions, secondary: &shiftedLiterals,
+                preserving: ShiftPreservation(start: contentStart, leadingUTF16: leadingUTF16))
             // Re-scan from clauseStart so chained "scratch that, scratch that" fires cleanly.
             repeatedAfterCollapseAt = (clauseStart, hadCapitalStart, leadingInverter)
             searchStart = clauseStart
         }
+        literalRanges = shiftedLiterals
         return text
+    }
+
+    private static func wholeWordRegex(for phrases: [String]) -> NSRegularExpression? {
+        let alternatives = phrases.sorted { $0.count > $1.count }
+            .map(NSRegularExpression.escapedPattern(for:))
+            .joined(separator: "|")
+        return try? NSRegularExpression(
+            pattern: "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
     }
 
     /// Replaces unambiguous spoken punctuation commands in English and Spanish while
@@ -124,30 +167,51 @@ public enum DictationCleanCommands {
         claimed: (String) -> Bool = { _ in false },
         excludedRanges: [Range<String.Index>] = []
     ) -> String {
+        var unusedLiterals: [Range<String.Index>] = []
+        return applyingSpokenPunctuation(
+            to: rawText, claimed: claimed, excludedRanges: excludedRanges, shifting: &unusedLiterals)
+    }
+
+    static func applyingSpokenPunctuation(
+        to rawText: String,
+        claimed: (String) -> Bool = { _ in false },
+        excludedRanges: [Range<String.Index>] = [],
+        shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         guard !rawText.isEmpty else { return rawText }
         var text = rawText.precomposedStringWithCanonicalMapping
         var exclusions = mapRanges(excludedRanges, from: rawText, to: text)
+        var shiftedLiterals = mapRanges(literalRanges, from: rawText, to: text)
         for (phrases, symbol) in terminalPunctuation {
+            let rule = PunctuationRule(phrases: phrases, symbol: symbol, kind: .terminal)
             text = replacingPunctuation(
-                phrases: phrases, symbol: symbol, kind: .terminal,
-                in: text, claimed: claimed, exclusions: &exclusions)
+                rule, in: text, claimed: claimed, exclusions: &exclusions, literalRanges: &shiftedLiterals)
         }
+        let closeRule = PunctuationRule(phrases: closeParenPhrases, symbol: ")", kind: .closeParen)
         text = replacingPunctuation(
-            phrases: closeParenPhrases, symbol: ")", kind: .closeParen,
-            in: text, claimed: claimed, exclusions: &exclusions)
+            closeRule, in: text, claimed: claimed, exclusions: &exclusions, literalRanges: &shiftedLiterals)
+        let openRule = PunctuationRule(phrases: openParenPhrases, symbol: "(", kind: .openParen)
         text = replacingPunctuation(
-            phrases: openParenPhrases, symbol: "(", kind: .openParen,
-            in: text, claimed: claimed, exclusions: &exclusions)
+            openRule, in: text, claimed: claimed, exclusions: &exclusions, literalRanges: &shiftedLiterals)
+        literalRanges = shiftedLiterals
         return text
     }
 
     private enum PunctuationKind { case terminal, openParen, closeParen }
 
+    private struct PunctuationRule {
+        let phrases: [String]
+        let symbol: String
+        let kind: PunctuationKind
+    }
+
     private static func replacingPunctuation(
-        phrases: [String], symbol: String, kind: PunctuationKind,
-        in text: String, claimed: (String) -> Bool, exclusions: inout [Range<String.Index>]
+        _ rule: PunctuationRule,
+        in text: String, claimed: (String) -> Bool,
+        exclusions: inout [Range<String.Index>],
+        literalRanges: inout [Range<String.Index>]
     ) -> String {
-        let active = phrases.filter { !claimed($0) }.sorted { $0.count > $1.count }
+        let active = rule.phrases.filter { !claimed($0) }.sorted { $0.count > $1.count }
         guard !active.isEmpty else { return text }
         let alternatives = active.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
         let pattern = "(?<![\\p{L}\\p{N}])(?:\(alternatives))(?![\\p{L}\\p{N}])"
@@ -159,10 +223,13 @@ public enum DictationCleanCommands {
         var output = text
         for match in matches.reversed() {
             guard let range = Range(match.range, in: output) else { continue }
-            if exclusions.contains(where: { $0.overlaps(range) }) { continue }
+            if exclusions.contains(where: { $0.overlaps(range) })
+                || literalRanges.contains(where: { $0.overlaps(range) }) { continue }
             if hasDeterminerBefore(range.lowerBound, in: output) { continue }
-            let replacementRange = punctuationSpan(for: range, kind: kind, in: output)
-            replace(replacementRange, with: symbol, in: &output, shifting: &exclusions)
+            let replacementRange = punctuationSpan(for: range, kind: rule.kind, in: output)
+            replaceDual(
+                replacementRange, with: rule.symbol, in: &output,
+                primary: &exclusions, secondary: &literalRanges)
         }
         return output
     }
@@ -379,24 +446,54 @@ public enum DictationCleanCommands {
             return start..<end
         }
     }
+}
 
-    /// Applies one edit and moves the exclusions with it, so a protected trigger later in the text stays protected.
-    private static func replace(
+extension DictationCleanCommands {
+    static func utf16Offsets(of ranges: [Range<String.Index>], in text: String) -> [(Int, Int)] {
+        ranges.map { ($0.lowerBound.utf16Offset(in: text), $0.upperBound.utf16Offset(in: text)) }
+    }
+
+    /// Applies one edit and returns the UTF-16 shift descriptor for moving tracked ranges.
+    static func replace(
         _ range: Range<String.Index>, with replacement: String,
-        in text: inout String, shifting exclusions: inout [Range<String.Index>],
-        preservingFrom preservedStart: String.Index? = nil, leadingUTF16: Int = 0
-    ) {
+        in text: inout String, preserving: ShiftPreservation = .init()
+    ) -> EditShift {
         let editStart = range.lowerBound.utf16Offset(in: text)
         let editEnd = range.upperBound.utf16Offset(in: text)
-        let preservedOffset = (preservedStart ?? range.upperBound).utf16Offset(in: text)
-        let offsets = exclusions.map {
-            ($0.lowerBound.utf16Offset(in: text), $0.upperBound.utf16Offset(in: text))
-        }
+        let preservedOffset = (preserving.start ?? range.upperBound).utf16Offset(in: text)
         text.replaceSubrange(range, with: replacement)
-        exclusions = shiftOffsets(
-            offsets, editStart: editStart, editEnd: editEnd,
+        return EditShift(
+            editStart: editStart,
+            editEnd: editEnd,
             delta: replacement.utf16.count - (editEnd - editStart),
-            preservedStart: preservedOffset, leadingUTF16: leadingUTF16, in: text)
+            preservedStart: preservedOffset,
+            leadingUTF16: preserving.leadingUTF16)
+    }
+
+    /// Applies one edit and moves one range array with it, so protected spans stay protected.
+    static func replace(
+        _ range: Range<String.Index>, with replacement: String,
+        in text: inout String, shifting exclusions: inout [Range<String.Index>],
+        preserving: ShiftPreservation = .init()
+    ) {
+        let offsets = utf16Offsets(of: exclusions, in: text)
+        let shift = replace(range, with: replacement, in: &text, preserving: preserving)
+        exclusions = shift.applied(to: offsets, in: text)
+    }
+
+    /// Applies one edit and shifts two tracked range arrays together.
+    static func replaceDual(
+        _ range: Range<String.Index>, with replacement: String,
+        in text: inout String,
+        primary: inout [Range<String.Index>],
+        secondary: inout [Range<String.Index>],
+        preserving: ShiftPreservation = .init()
+    ) {
+        let primaryOffsets = utf16Offsets(of: primary, in: text)
+        let secondaryOffsets = utf16Offsets(of: secondary, in: text)
+        let shift = replace(range, with: replacement, in: &text, preserving: preserving)
+        primary = shift.applied(to: primaryOffsets, in: text)
+        secondary = shift.applied(to: secondaryOffsets, in: text)
     }
 
     /// Offsets after the edit move by `delta`; an exclusion whose first character was only uppercased stays intact.

@@ -583,4 +583,64 @@ struct DictationCorrectionDeliveryTests {
         try await Task.sleep(for: .milliseconds(30))
         #expect(third.controller.learnableCorrection == nil)
     }
+
+    @Test
+    func spokenCorrectionsMatchCleanFormattedQuantitiesAndCodeMentions() async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "costs twenty dollars")
+        defer { first.controller.cancel() }
+        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        #expect(receiver.text == "costs $20")
+
+        let replace = DictationControllerHarness(
+            text: "change twenty dollars to thirty dollars", controller: first.controller)
+        replace.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(replace, dependencies(replace, receiver: receiver))
+        #expect(receiver.text == "costs $30")
+
+        // Delete against a Clean-formatted @file mention when preservesCodeTokens is enabled.
+        let codeReceiver = DictationFixtureReceiver()
+        let codeBundle = "com.secreteo.test.code-editor"
+        let profile = DictationApplicationTextProfile(
+            bundleIdentifier: codeBundle, mode: .clean, preservesCodeTokens: true)
+        let profileJSON = try DictationTextPreferences.encodeProfiles([profile])
+
+        func codeDeps(_ harness: DictationControllerHarness) -> DictationSessionDependencies {
+            harness.defaults.set(profileJSON, forKey: DictationTextPreferences.profilesKey)
+            var deps = dependencies(harness, receiver: codeReceiver)
+            deps.captureDestination = {
+                var destination = CapturedDictationDestination(
+                    name: "Code", bundleIdentifier: codeBundle, canRetry: true
+                ) { codeReceiver.insert($0) }
+                destination.lastInsertion = { codeReceiver.last }
+                return destination
+            }
+            return deps
+        }
+
+        let codeFirst = DictationControllerHarness(text: "check at Package.swift please")
+        defer { codeFirst.controller.cancel() }
+        try await dictate(codeFirst, codeDeps(codeFirst))
+        #expect(codeReceiver.text == "check @Package.swift please")
+
+        let codeDelete = DictationControllerHarness(
+            text: "delete at Package.swift", controller: codeFirst.controller)
+        try await dictate(codeDelete, codeDeps(codeDelete))
+        #expect(codeReceiver.text == "check please")
+
+        // Pure punctuation commands must not match via target normalization ("delete question mark").
+        let punctReceiver = DictationFixtureReceiver()
+        let punctFirst = DictationControllerHarness(text: "is it ready question mark")
+        defer { punctFirst.controller.cancel() }
+        punctFirst.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(punctFirst, dependencies(punctFirst, receiver: punctReceiver))
+        #expect(punctReceiver.text == "is it ready?")
+
+        let punctDelete = DictationControllerHarness(
+            text: "delete question mark", controller: punctFirst.controller)
+        punctDelete.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(punctDelete, dependencies(punctDelete, receiver: punctReceiver))
+        #expect(punctReceiver.text.hasPrefix("is it ready?"))
+    }
 }

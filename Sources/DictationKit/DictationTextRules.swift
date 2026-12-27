@@ -15,9 +15,20 @@ public struct DictationReplacement: Codable, Equatable, Sendable {
 }
 
 /// The deterministic tier of the dictation dictionary: explicit trigger rules,
-/// filler removal, spoken layout/domain commands, and personal vocabulary
+/// filler removal, spoken layout/domain/quantity commands, and personal vocabulary
 /// normalization. Runs AFTER transcription, on the final text only.
 public enum DictationTextRules {
+    /// Output of deterministic Clean rules alongside any inline `literal`-escaped
+    /// phrases that survived all Clean passes (for downstream Polish fidelity).
+    public struct CleanResult: Equatable, Sendable {
+        public let text: String
+        public let literalProtectedTerms: [String]
+
+        public init(text: String, literalProtectedTerms: [String] = []) {
+            self.text = text
+            self.literalProtectedTerms = literalProtectedTerms
+        }
+    }
     /// Non-lexical hesitation fillers in the two supported dictation
     /// languages. Deliberately conservative: every entry is meaningless in
     /// BOTH languages as a standalone token, so real words ("este", "pues",
@@ -53,6 +64,26 @@ public enum DictationTextRules {
         preservesCodeTokens: Bool = false,
         lexicon: DictationLexicon = .system
     ) -> String {
+        applyWithMetadata(
+            text,
+            replacements: replacements,
+            removeFillers: removeFillers,
+            spokenCommands: spokenCommands,
+            vocabulary: vocabulary,
+            preservesCodeTokens: preservesCodeTokens,
+            lexicon: lexicon
+        ).text
+    }
+
+    public static func applyWithMetadata(
+        _ text: String,
+        replacements: [DictationReplacement],
+        removeFillers: Bool,
+        spokenCommands: Bool = false,
+        vocabulary: [String] = [],
+        preservesCodeTokens: Bool = false,
+        lexicon: DictationLexicon = .system
+    ) -> CleanResult {
         var result = text
         if removeFillers {
             result = strippingFillers(result)
@@ -61,63 +92,100 @@ public enum DictationTextRules {
         let triggers = ordered.map(\.trigger)
         let claimed = claims(triggers)
         var keepsBreaks = false
+        var literalRanges: [Range<String.Index>] = []
+        var survivingLiterals: [String] = []
         if spokenCommands {
-            let commanded = applyingSpokenCommands(to: result, except: triggers)
+            let escaped = DictationLiteralEscape.applying(
+                to: result,
+                options: .init(
+                    claimed: claimed,
+                    userReplacementRanges: replacementRanges(for: ordered, in: result),
+                    vocabulary: vocabulary,
+                    preservesCodeTokens: preservesCodeTokens,
+                    lexicon: lexicon))
+            result = escaped.text
+            literalRanges = escaped.literalRanges
+            let commanded = applyingSpokenCommands(to: result, except: triggers, shifting: &literalRanges)
             keepsBreaks = commanded != result
             let punctExcluded = replacementRanges(for: ordered, in: commanded)
             result = DictationCleanCommands.applyingSpokenPunctuation(
-                to: commanded, claimed: claimed, excludedRanges: punctExcluded)
+                to: commanded, claimed: claimed, excludedRanges: punctExcluded, shifting: &literalRanges)
             let correctionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingSelfCorrections(
-                to: result, claimed: claimed, excludedRanges: correctionExcluded)
+                to: result, claimed: claimed, excludedRanges: correctionExcluded, shifting: &literalRanges)
             let parallelExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingParallelRepairs(
                 to: result, claimed: claimed, excludedRanges: parallelExcluded,
-                heard: removeFillers ? droppingFillerWords(text) : nil)
+                heard: removeFillers ? droppingFillerWords(text) : nil, shifting: &literalRanges)
             result = DictationSpokenDomains.applying(
                 to: result,
-                claimed: claimed,
-                excludedRanges: { replacementRanges(for: ordered, in: $0) },
-                lexicon: lexicon)
+                options: .init(
+                    claimed: claimed,
+                    excludedRanges: { replacementRanges(for: ordered, in: $0) },
+                    vocabulary: vocabulary,
+                    preservesCodeTokens: preservesCodeTokens,
+                    lexicon: lexicon),
+                shifting: &literalRanges)
+            let quantityExcluded = replacementRanges(for: ordered, in: result)
+            result = DictationSpokenQuantities.applying(
+                to: result, claimed: claimed, excludedRanges: quantityExcluded, shifting: &literalRanges)
             let questionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingImplicitQuestions(
                 to: result, claimed: claimed, excludedRanges: questionExcluded,
-                preservesCodeTokens: preservesCodeTokens)
+                preservesCodeTokens: preservesCodeTokens, shifting: &literalRanges)
+            survivingLiterals = literalRanges.map { String(result[$0]) }
         }
         if !vocabulary.isEmpty {
-            let excluded = replacementRanges(for: ordered, in: result)
+            let excluded = replacementRanges(for: ordered, in: result) + literalRanges
             result = DictationVocabularyNormalizer.applying(
                 vocabulary, to: result, claimed: claimed, excludedRanges: excluded,
                 preservesCodeTokens: preservesCodeTokens, lexicon: lexicon)
         }
         result = applying(ordered, to: result)
         // A break the user asked for at either end is part of the text.
-        return result.trimmingCharacters(in: keepsBreaks ? .whitespaces : .whitespacesAndNewlines)
+        let trimmed = result.trimmingCharacters(in: keepsBreaks ? .whitespaces : .whitespacesAndNewlines)
+        return CleanResult(text: trimmed, literalProtectedTerms: survivingLiterals)
     }
 
     /// The phrase becomes a line or paragraph break when not framed as prose.
     /// Recognizer commas and closing punctuation around a command are dropped;
     /// sentence punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").
     static func applyingSpokenCommands(to text: String, except triggers: [String]) -> String {
+        var unusedLiterals: [Range<String.Index>] = []
+        return applyingSpokenCommands(to: text, except: triggers, shifting: &unusedLiterals)
+    }
+
+    static func applyingSpokenCommands(
+        to text: String, except triggers: [String], shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         let claimed = claims(triggers)
         let longestFirst = wholeWordExpression(for: triggers.sorted { $0.count > $1.count })
         // Decomposed accents (i + U+0301) must match the precomposed phrases.
         var result = text.precomposedStringWithCanonicalMapping
+        var shiftedLiterals = DictationCleanCommands.mapRanges(literalRanges, from: text, to: result)
+        var didMutate = false
         for (phrases, replacement) in [(paragraphCommands, "\n\n"), (lineBreakCommands, "\n")] {
             let active = phrases.filter { !claimed($0) }.sorted { $0.count > $1.count }
             guard let expression = wholeWordExpression(for: active) else { continue }
             // A longer user trigger keeps the command inside it; found anew after each pass's edits.
-            let userRanges = longestFirst?.matches(in: result, range: NSRange(result.startIndex..., in: result))
-                .compactMap { Range($0.range, in: result) } ?? []
+            let userNSRanges = longestFirst?.matches(in: result, range: NSRange(result.startIndex..., in: result))
+                .map(\.range) ?? []
+            let codeNSRanges = DictationLiteralEscape.codeSpanRanges(in: result)
+                .map { NSRange($0, in: result) }
             let matches = expression.matches(in: result, range: NSRange(result.startIndex..., in: result))
             for match in matches.reversed() {
                 guard let phrase = Range(match.range, in: result),
-                      !userRanges.contains(where: { $0.clamped(to: phrase) == phrase }),
+                      !userNSRanges.contains(where: { NSIntersectionRange($0, match.range) == match.range }),
+                      !codeNSRanges.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
+                      !shiftedLiterals.contains(where: { $0.overlaps(phrase) }),
                       !readsAsProse(phrase, in: result) else { continue }
-                result.replaceSubrange(layoutCommandSpan(for: phrase, in: result), with: replacement)
+                let span = layoutCommandSpan(for: phrase, in: result)
+                DictationCleanCommands.replace(span, with: replacement, in: &result, shifting: &shiftedLiterals)
+                didMutate = true
             }
         }
-        return result
+        if didMutate { literalRanges = shiftedLiterals }
+        return didMutate ? result : text
     }
 
     private static func readsAsProse(_ phrase: Range<String.Index>, in text: String) -> Bool {

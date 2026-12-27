@@ -23,8 +23,8 @@ struct DictationTranslationDeliveryTests {
     ) -> DictationSessionDependencies {
         var dependencies = harness.dependencies
         dependencies.beginHistory = { { record in recorder.records.append(record); return true } }
-        dependencies.polishDictation = { text, _, _, _ in
-            recorder.polishCalls.append(text)
+        dependencies.polishDictation = { request in
+            recorder.polishCalls.append(request.text)
             return .polished("No borres estas notas!")
         }
         dependencies.translateDictation = { text, source, target in

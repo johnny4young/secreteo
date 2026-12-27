@@ -2,7 +2,7 @@ import Foundation
 
 extension DictationCleanCommands {
     // Escaped non-ASCII so the English-source guard never misreads Spanish tokens as prose.
-    private static let parallelRepairCues: [(canonical: String, first: String, second: String)] = [
+    static let parallelRepairCues: [(canonical: String, first: String, second: String)] = [
         ("actually wait", "actually", "wait"),
         ("no perd\u{F3}n", "no", "perd\u{F3}n"),
         ("no perdon", "no", "perdon"),
@@ -113,10 +113,24 @@ extension DictationCleanCommands {
         excludedRanges: [Range<String.Index>] = [],
         heard: String? = nil
     ) -> String {
+        var unusedLiterals: [Range<String.Index>] = []
+        return applyingParallelRepairs(
+            to: rawText, claimed: claimed, excludedRanges: excludedRanges,
+            heard: heard, shifting: &unusedLiterals)
+    }
+
+    static func applyingParallelRepairs(
+        to rawText: String,
+        claimed: (String) -> Bool = { _ in false },
+        excludedRanges: [Range<String.Index>] = [],
+        heard: String? = nil,
+        shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         let active = parallelRepairCues.filter { !claimed($0.canonical) }
         guard !active.isEmpty, !rawText.isEmpty else { return rawText }
         var text = rawText.precomposedStringWithCanonicalMapping
         var exclusions = mapRanges(excludedRanges, from: rawText, to: text)
+        var shiftedLiterals = mapRanges(literalRanges, from: rawText, to: text)
         let expression = active.count == parallelRepairCues.count
             ? defaultParallelRepairExpression
             : buildParallelRepairExpression(cues: active)
@@ -129,6 +143,7 @@ extension DictationCleanCommands {
             guard let match = expression.firstMatch(in: text, range: nsRange),
                   let cueRange = Range(match.range, in: text) else { break }
             if exclusions.contains(where: { $0.overlaps(cueRange) })
+                || shiftedLiterals.contains(where: { $0.overlaps(cueRange) })
                 || isBlockedBeforeRepairCue(cueRange.lowerBound, in: text) {
                 searchStart = cueRange.upperBound
                 continue
@@ -147,19 +162,15 @@ extension DictationCleanCommands {
                 searchStart = cueRange.upperBound
                 continue
             }
-            let offsets = exclusions.map {
-                (NSRange($0, in: text).location, NSMaxRange(NSRange($0, in: text)))
-            }
-            let editNSRange = NSRange(repair.range, in: text)
-            let replacementUTF16 = (repair.replacement as NSString).length
-            let delta = replacementUTF16 - editNSRange.length
-            text.replaceSubrange(repair.range, with: repair.replacement)
-            exclusions = shiftOffsets(
-                offsets, editStart: editNSRange.location, editEnd: NSMaxRange(editNSRange),
-                delta: delta, in: text)
+            let exclusionOffsets = utf16Offsets(of: exclusions, in: text)
+            let literalOffsets = utf16Offsets(of: shiftedLiterals, in: text)
+            let shift = replace(repair.range, with: repair.replacement, in: &text)
+            exclusions = shift.applied(to: exclusionOffsets, in: text)
+            shiftedLiterals = shift.applied(to: literalOffsets, in: text)
             didMutate = true
-            searchStart = String.Index(utf16Offset: editNSRange.location + replacementUTF16, in: text)
+            searchStart = String.Index(utf16Offset: shift.editStart + repair.replacement.utf16.count, in: text)
         }
+        if didMutate { literalRanges = shiftedLiterals }
         return didMutate ? text : rawText
     }
 
@@ -170,10 +181,24 @@ extension DictationCleanCommands {
         excludedRanges: [Range<String.Index>] = [],
         preservesCodeTokens: Bool = false
     ) -> String {
+        var unusedLiterals: [Range<String.Index>] = []
+        return applyingImplicitQuestions(
+            to: rawText, claimed: claimed, excludedRanges: excludedRanges,
+            preservesCodeTokens: preservesCodeTokens, shifting: &unusedLiterals)
+    }
+
+    static func applyingImplicitQuestions(
+        to rawText: String,
+        claimed: (String) -> Bool = { _ in false },
+        excludedRanges: [Range<String.Index>] = [],
+        preservesCodeTokens: Bool = false,
+        shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         guard !preservesCodeTokens, !rawText.isEmpty else { return rawText }
         let text = rawText.precomposedStringWithCanonicalMapping
         guard !text.contains("\n"), !text.contains(":"), !text.contains(";") else { return rawText }
         let exclusions = mapRanges(excludedRanges, from: rawText, to: text)
+        var shiftedLiterals = mapRanges(literalRanges, from: rawText, to: text)
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard let first = trimmed.first, let last = trimmed.last,
               first != "\u{A1}", !openingQuotes.contains(first),
@@ -193,10 +218,14 @@ extension DictationCleanCommands {
         if claimed(words[0]) || claimed("\(words[0]) \(words[1])") { return rawText }
 
         if isSpanishDirectQuestion(words: words) {
-            return formatQuestion(text, addSpanishOpener: true)
+            let formatted = formatQuestion(text, addSpanishOpener: true, shifting: &shiftedLiterals)
+            literalRanges = shiftedLiterals
+            return formatted
         }
         if last != "?", isEnglishDirectQuestion(words: words) {
-            return formatQuestion(text, addSpanishOpener: false)
+            let formatted = formatQuestion(text, addSpanishOpener: false, shifting: &shiftedLiterals)
+            literalRanges = shiftedLiterals
+            return formatted
         }
         return rawText
     }
@@ -437,20 +466,22 @@ extension DictationCleanCommands {
         return false
     }
 
-    private static func formatQuestion(_ text: String, addSpanishOpener: Bool) -> String {
+    private static func formatQuestion(
+        _ text: String, addSpanishOpener: Bool, shifting literalRanges: inout [Range<String.Index>]
+    ) -> String {
         var out = text
         if let lastNonSpace = out.lastIndex(where: { !$0.isWhitespace }) {
             let ch = out[lastNonSpace]
             if ".,\u{2014}-".contains(ch) {
-                out.replaceSubrange(lastNonSpace...lastNonSpace, with: "?")
+                replace(lastNonSpace..<out.index(after: lastNonSpace), with: "?", in: &out, shifting: &literalRanges)
             } else if ch != "?" {
                 let next = out.index(after: lastNonSpace)
-                out.insert("?", at: next)
+                replace(next..<next, with: "?", in: &out, shifting: &literalRanges)
             }
         }
         if addSpanishOpener, let firstNonSpace = out.firstIndex(where: { !$0.isWhitespace }),
            out[firstNonSpace] != "\u{BF}" {
-            out.insert("\u{BF}", at: firstNonSpace)
+            replace(firstNonSpace..<firstNonSpace, with: "\u{BF}", in: &out, shifting: &literalRanges)
         }
         return out
     }
