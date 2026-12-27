@@ -111,6 +111,40 @@ final class DictationTextRulesTests: XCTestCase {
         XCTAssertEqual(DictationTextRules.decode(replacements: ""), [])
     }
 
+    func testDecodeStoredDistinguishesMissingReadableAndUnreadable() {
+        for raw in [nil, "", "   \n\t "] as [String?] {
+            let decoded = DictationTextRules.decodeStored(replacements: raw)
+            XCTAssertEqual(decoded, .missing)
+            XCTAssertEqual(decoded.rules, [])
+            XCTAssertEqual(decoded.writableRules, [])
+            XCTAssertFalse(decoded.isUnreadable)
+        }
+
+        XCTAssertEqual(DictationTextRules.decodeStored(replacements: "[]"), .readable([]))
+        let additive = #"[{"trigger":"  sig ","replacement":"Signature","futureField":true}]"#
+        let expected = [DictationReplacement(trigger: "sig", replacement: "Signature")]
+        let readable = DictationTextRules.decodeStored(replacements: additive)
+        XCTAssertEqual(readable, .readable(expected))
+        XCTAssertEqual(readable.writableRules, expected)
+
+        let unreadableInputs = [
+            "not json",
+            #"[{"trigger":"sig""#,
+            #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
+            "{}",
+            "null",
+            "42"
+        ]
+        for raw in unreadableInputs {
+            let decoded = DictationTextRules.decodeStored(replacements: raw)
+            XCTAssertEqual(decoded, .unreadable, raw)
+            XCTAssertEqual(decoded.rules, [], raw)
+            XCTAssertNil(decoded.writableRules, raw)
+            XCTAssertTrue(decoded.isUnreadable, raw)
+            XCTAssertEqual(DictationTextRules.decode(replacements: raw), [], raw)
+        }
+    }
+
     func testCodecCanonicalizesCorruptOrDuplicateStoredRules() {
         let rules = [
             DictationReplacement(trigger: "  gancho  ", replacement: "old"),

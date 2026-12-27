@@ -260,12 +260,42 @@ public enum DictationTextRules {
 
     // MARK: - Storage codec (UserDefaults carries the rules as one JSON string)
 
-    public static func decode(replacements json: String) -> [DictationReplacement] {
+    public enum DecodedReplacements: Equatable, Sendable {
+        case missing
+        case readable([DictationReplacement])
+        case unreadable
+
+        public var rules: [DictationReplacement] {
+            switch self {
+            case .readable(let rules): rules
+            case .missing, .unreadable: []
+            }
+        }
+
+        /// Rules safe to modify and write back; `nil` when stored data is unreadable.
+        public var writableRules: [DictationReplacement]? {
+            switch self {
+            case .missing: []
+            case .readable(let rules): rules
+            case .unreadable: nil
+            }
+        }
+
+        public var isUnreadable: Bool { self == .unreadable }
+    }
+
+    public static func decodeStored(replacements json: String?) -> DecodedReplacements {
+        guard let json, !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .missing
+        }
         guard let data = json.data(using: .utf8),
-            let rules = try? JSONDecoder().decode(
-                [DictationReplacement].self, from: data)
-        else { return [] }
-        return canonical(rules)
+              let rules = try? JSONDecoder().decode([DictationReplacement].self, from: data)
+        else { return .unreadable }
+        return .readable(canonical(rules))
+    }
+
+    public static func decode(replacements json: String) -> [DictationReplacement] {
+        decodeStored(replacements: json).rules
     }
 
     public static func encode(_ replacements: [DictationReplacement]) -> String {

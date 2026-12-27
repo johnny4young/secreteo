@@ -25,6 +25,7 @@ struct PortavozImportSheet: View {
                 Text(message)
                     .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoDesign.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-portavoz-import-skipped")
             }
             HStack {
@@ -32,7 +33,7 @@ struct PortavozImportSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("settings-portavoz-import-cancel")
-                if changes.isEmpty, skipped.hitsLimit {
+                if changes.isEmpty, skipped.needsDictionaryEdit {
                     Button("Edit Dictionary", action: editDictionary)
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("settings-portavoz-import-edit-dictionary")

@@ -220,6 +220,9 @@ struct DictationProfileLanguageAndTransferTests {
             "Text Replacements full: 1 not added.",
             "Too long: 3 not added."
         ])
+        #expect(Skipped(replacementsUnreadable: true).messages == [
+            "Your saved Text Replacements could not be read, so none were added."
+        ])
     }
 
     @Test
@@ -249,5 +252,114 @@ struct DictationProfileLanguageAndTransferTests {
         #expect(try await importing(["New"], into: full) == "Vocabulary full: 1 not added.")
         #expect(try await importing(["New1", "New2", long], into: Array(full.dropLast()))
             == "Imported 1 dictionary entry. Vocabulary full: 1 not added. Too long: 1 not added.")
+    }
+
+    @Test
+    func dictionaryTransferProtectsUnreadableStoredReplacementsAndWarnsOnExport() async throws {
+        let suite = ScratchDefaults("DictationUnreadableTransferTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let rulesOnlyURL = tempDir.appendingPathComponent("rules-only.json")
+        try DictationDictionaryBackup(
+            vocabulary: [], replacements: [DictationReplacement(trigger: "sig", replacement: "Signature")]
+        ).encode().write(to: rulesOnlyURL)
+        let mixedURL = tempDir.appendingPathComponent("mixed.json")
+        try DictationDictionaryBackup(
+            vocabulary: ["FastAPI"],
+            replacements: [DictationReplacement(trigger: "sig", replacement: "Signature")]
+        ).encode().write(to: mixedURL)
+        let exportURL = tempDir.appendingPathComponent("export.json")
+
+        let unreadableValues: [Any] = [
+            #"[{"trigger":"sig""#,
+            #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
+            ["sig"]
+        ]
+        for (index, raw) in unreadableValues.enumerated() {
+            defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
+            defaults.removeObject(forKey: DictationController.vocabularyKey)
+            defaults.set(raw, forKey: DictationController.replacementsKey)
+            let rulesStatus = await feature.importDictionary(from: rulesOnlyURL)
+            #expect(rulesStatus == "Your saved Text Replacements could not be read, so none were added.")
+            #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
+
+            let mixedStatus = await feature.importDictionary(from: mixedURL)
+            #expect(mixedStatus
+                == "Imported 1 dictionary entry. Your saved Text Replacements could not be read, so none were added.")
+            #expect(feature.customVocabularyTerms == ["FastAPI"])
+            #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
+
+            let exportStatus = await feature.exportDictionary(to: exportURL)
+            #expect(exportStatus
+                == "Dictionary exported. Your saved Text Replacements could not be read and were not exported.",
+                "index \(index)")
+            #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
+        }
+
+        for empty in [nil, ""] as [String?] {
+            defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
+            if let empty {
+                defaults.set(empty, forKey: DictationController.replacementsKey)
+            } else {
+                defaults.removeObject(forKey: DictationController.replacementsKey)
+            }
+            #expect(await feature.importDictionary(from: rulesOnlyURL) == "Imported 1 dictionary entry.")
+        }
+    }
+
+    @Test
+    func nonStringPlistValuesForRecipesAndProfilesAreMarkedInvalid() {
+        let suite = ScratchDefaults("DictationNonStringListsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set(["not-a-json-string"], forKey: DictationTextPreferences.recipesKey)
+        defaults.set(["not-a-json-string"], forKey: DictationTextPreferences.profilesKey)
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        #expect(model.hasInvalidRecipes)
+        #expect(model.hasInvalidProfiles)
+
+        defaults.set("[]", forKey: DictationTextPreferences.profilesKey)
+        defaults.set(["not-a-json-string"], forKey: DictationTextPreferences.websiteProfilesKey)
+        model.reload()
+        #expect(model.hasInvalidProfiles)
+        #expect(throws: DictationTextPreferences.ProfileFailure.invalid) {
+            _ = try DictationTextPreferences.loadRecipes(in: defaults)
+        }
+        #expect(throws: DictationTextPreferences.ProfileFailure.invalid) {
+            _ = try DictationTextPreferences.loadProfiles(in: defaults)
+        }
+    }
+
+    @Test
+    func updateReplacementsPreservesLiveWritesRefusesUnreadableAndRecoversAfterReset() throws {
+        let suite = ScratchDefaults("DictationUpdateReplacementsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set("not json", forKey: DictationController.replacementsKey)
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
+
+        #expect(feature.storedReplacements.isUnreadable)
+        #expect(!feature.updateReplacements { $0 + [DictationReplacement(trigger: "sig", replacement: "Signature")] })
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == "not json")
+
+        feature.resetReplacements()
+        #expect(feature.storedReplacements == .readable([]))
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == "[]")
+
+        // Simulate a rule learned from the dictation strip before the Settings add runs.
+        let external = DictationReplacement(trigger: "friday", replacement: "monday")
+        DictationTextPreferences.store(
+            DictationTextRules.encode([external]), forKey: DictationController.replacementsKey,
+            in: defaults, temporary: true)
+
+        #expect(!feature.updateReplacements { _ in nil })
+        let added = DictationReplacement(trigger: "sig", replacement: "Signature")
+        #expect(feature.updateReplacements { $0 + [added] })
+        #expect(feature.storedReplacements == .readable([external, added]))
     }
 }

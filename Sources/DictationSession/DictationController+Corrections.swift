@@ -18,8 +18,8 @@ struct DictationLearnableCorrection {
         // Strip fluke recognizer pause punctuation between words so the learned rule matches future clean phrases too.
         let heard = rawHeard.replacingOccurrences(
             of: #"(?<=[\p{L}\p{N}])[.,][ \t]+"#, with: " ", options: .regularExpression)
-        let rules = Self.rules(in: dependencies.defaults)
-        guard DictationTextRules.learning(heard, as: edit.replacement, into: rules) != nil else { return nil }
+        guard let rules = Self.rules(in: dependencies.defaults),
+              DictationTextRules.learning(heard, as: edit.replacement, into: rules) != nil else { return nil }
         rule = DictationReplacement(trigger: heard, replacement: edit.replacement)
         defaults = dependencies.defaults
         temporary = dependencies.storesPreferencesTemporarily
@@ -28,8 +28,8 @@ struct DictationLearnableCorrection {
 
     @MainActor
     init?(rule: DictationReplacement, dependencies: DictationSessionDependencies) {
-        let rules = Self.rules(in: dependencies.defaults)
-        guard DictationTextRules.learning(rule.trigger, as: rule.replacement, into: rules) != nil else { return nil }
+        guard let rules = Self.rules(in: dependencies.defaults),
+              DictationTextRules.learning(rule.trigger, as: rule.replacement, into: rules) != nil else { return nil }
         self.rule = rule
         defaults = dependencies.defaults
         temporary = dependencies.storesPreferencesTemporarily
@@ -37,8 +37,8 @@ struct DictationLearnableCorrection {
     }
 
     @MainActor
-    static func rules(in defaults: UserDefaults) -> [DictationReplacement] {
-        DictationTextRules.decode(replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+    static func rules(in defaults: UserDefaults) -> [DictationReplacement]? {
+        DictationTextPreferences.storedReplacements(in: defaults).writableRules
     }
 }
 
@@ -165,7 +165,7 @@ extension DictationController {
                 continue
             }
             if edited.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-            let rules = DictationLearnableCorrection.rules(in: dependencies.defaults)
+            guard let rules = DictationLearnableCorrection.rules(in: dependencies.defaults) else { return }
             if let candidate = DictationEditLearner.extract(pasted: pasted, edited: edited, existing: rules),
                let offer = DictationLearnableCorrection(rule: candidate, dependencies: dependencies) {
                 presentLearnedEdit(
@@ -234,8 +234,8 @@ extension DictationController {
         guard let learnable = learnableCorrection else { return }
         learnableCorrection = nil
         let rule = learnable.rule
-        guard let learned = DictationTextRules.learning(
-            rule.trigger, as: rule.replacement, into: DictationLearnableCorrection.rules(in: learnable.defaults))
+        guard let existing = DictationLearnableCorrection.rules(in: learnable.defaults),
+              let learned = DictationTextRules.learning(rule.trigger, as: rule.replacement, into: existing)
         else { return }
         DictationTextPreferences.store(
             DictationTextRules.encode(learned), forKey: Self.replacementsKey,

@@ -482,4 +482,81 @@ struct PortavozImportIntoOpenSettingsTests {
         #expect(feature.portavozImport == nil)
         #expect(!feature.offersPortavozImport)
     }
+
+    @Test
+    func unreadableStoredReplacementsAreProtectedDuringPortavozImport() throws {
+        let incoming = DictationTextRules.encode([DictationReplacement(trigger: "sig", replacement: "Signature")])
+        let unreadableValues: [Any] = [
+            "not json",
+            #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
+            ["sig"]
+        ]
+        for raw in unreadableValues {
+            let suite = ScratchDefaults("PortavozImportUnreadableReplacementsTests")
+            defer { suite.remove() }
+            let defaults = suite.defaults
+            defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
+            defaults.set(raw, forKey: DictationController.replacementsKey)
+            let feature = try feature(
+                defaults, portavoz: [
+                    DictationController.vocabularyKey: "PortavozTerm",
+                    DictationController.replacementsKey: incoming
+                ])
+            let offer = try #require(feature.portavozImport)
+            #expect(offer.values[DictationController.replacementsKey] == nil)
+            #expect(offer.changes.map(\.key) == [DictationController.vocabularyKey])
+            #expect(offer.skipped == DictationDictionaryBackup.Skipped(replacementsUnreadable: true))
+            #expect(feature.offersPortavozImport)
+
+            feature.importPortavozPreferences()
+            #expect(defaults.string(forKey: DictationController.vocabularyKey) == "PortavozTerm")
+            #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
+            #expect(feature.offersPortavozImport, "Unreadable replacements stay offered while dictation is on")
+
+            feature.setEnabled(false)
+            #expect(!feature.offersPortavozImport, "The Text tab that resets replacements is hidden while off")
+        }
+
+        // Unreadable Portavoz source replacements are ignored cleanly when Secreteo's list is readable.
+        let cleanSuite = ScratchDefaults("PortavozImportCorruptSourceTests")
+        defer { cleanSuite.remove() }
+        cleanSuite.defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
+        let existing = DictationTextRules.encode([DictationReplacement(trigger: "keep", replacement: "Keep")])
+        cleanSuite.defaults.set(existing, forKey: DictationController.replacementsKey)
+        let cleanFeature = try feature(
+            cleanSuite.defaults, portavoz: [DictationController.replacementsKey: "not json"])
+        #expect(cleanFeature.portavozImport == nil)
+        #expect(!cleanFeature.offersPortavozImport)
+        #expect(cleanSuite.defaults.string(forKey: DictationController.replacementsKey) == existing)
+    }
+
+    @Test
+    func replacementsCorruptedAfterPreviewAreNotOverwrittenOnImport() throws {
+        let suite = ScratchDefaults("PortavozImportReplacementsTOCTOUTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let incoming = DictationTextRules.encode([DictationReplacement(trigger: "sig", replacement: "Signature")])
+        let feature = try feature(defaults, portavoz: [DictationController.replacementsKey: incoming])
+        #expect(feature.portavozImport?.values[DictationController.replacementsKey] != nil)
+
+        defaults.set("corrupted-after-preview", forKey: DictationController.replacementsKey)
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == "corrupted-after-preview")
+    }
+
+    @Test
+    func unreadableStoredRecipesAreNotOverwrittenByPortavozImport() throws {
+        let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
+        let incoming = try DictationTextPreferences.encodeRecipes([recipe])
+        for raw in ["not json", ["not-a-json-string"]] as [Any] {
+            let suite = ScratchDefaults("PortavozImportUnreadableRecipesTests")
+            defer { suite.remove() }
+            let defaults = suite.defaults
+            defaults.set(raw, forKey: DictationTextPreferences.recipesKey)
+            let found = PortavozPreferenceImport(
+                portavoz: [DictationTextPreferences.recipesKey: incoming], current: defaults)
+            #expect(found.values[DictationTextPreferences.recipesKey] == nil)
+            #expect(found.changes.isEmpty)
+        }
+    }
 }

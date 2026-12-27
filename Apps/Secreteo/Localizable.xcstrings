@@ -5736,6 +5736,22 @@
         }
       }
     },
+    "Reset Text Replacements" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Text Replacements"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer reemplazos de texto"
+          }
+        }
+      }
+    },
     "Retry Shortcut" : {
       "localizations" : {
         "en" : {
@@ -8123,6 +8139,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudieron leer tus recetas. Pulir usa las incluidas hasta que las restablezcas."
+          }
+        }
+      }
+    },
+    "Your saved Text Replacements could not be read and were not exported." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved Text Replacements could not be read and were not exported."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer tus reemplazos de texto guardados y no se exportaron."
+          }
+        }
+      }
+    },
+    "Your saved Text Replacements could not be read, so none were added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved Text Replacements could not be read, so none were added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer tus reemplazos de texto guardados, así que no se añadió ninguno."
+          }
+        }
+      }
+    },
+    "Your text replacements could not be read. Dictation runs without them until you reset them." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your text replacements could not be read. Dictation runs without them until you reset them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer tus reemplazos de texto. El dictado funciona sin ellos hasta que los restablezcas."
           }
         }
       }

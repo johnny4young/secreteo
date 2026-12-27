@@ -17,8 +17,7 @@ extension DictationFeature {
 
     private func storedDictionary() -> (vocabulary: [String], replacements: [DictationReplacement]) {
         (DictationVocabularyNormalizer.parse(defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
-         DictationTextRules.decode(
-            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+         DictationTextPreferences.storedReplacements(in: defaults).rules)
     }
 
     /// Exports Personal Vocabulary and Text Replacements to a user-selected JSON file.
@@ -39,7 +38,10 @@ extension DictationFeature {
 
     /// Writes the backup and names how many entries exceeded the backup limits.
     func exportDictionary(to url: URL) async -> String {
-        let (vocabulary, replacements) = storedDictionary()
+        let storedReplacements = DictationTextPreferences.storedReplacements(in: defaults)
+        let vocabulary = DictationVocabularyNormalizer.parse(
+            defaults.string(forKey: DictationController.vocabularyKey) ?? "")
+        let replacements = storedReplacements.rules
         let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
         do {
             let data = try backup.encode()
@@ -49,13 +51,16 @@ extension DictationFeature {
         } catch {
             return L10n.text("Could not export the dictionary.")
         }
+        let status: String
         switch DictationDictionaryBackup.omittedCount(vocabulary: vocabulary, replacements: replacements) {
-        case 0: return L10n.text("Dictionary exported.")
-        case 1: return L10n.text("Dictionary exported. 1 entry exceeded the backup limits and was left out.")
+        case 0: status = L10n.text("Dictionary exported.")
+        case 1: status = L10n.text("Dictionary exported. 1 entry exceeded the backup limits and was left out.")
         case let omitted:
-            return L10n.format(
+            status = L10n.format(
                 "Dictionary exported. %d entries exceeded the backup limits and were left out.", omitted)
         }
+        guard storedReplacements.isUnreadable else { return status }
+        return status + " " + L10n.text("Your saved Text Replacements could not be read and were not exported.")
     }
 
     /// Imports a versioned JSON dictionary and merges it into existing Vocabulary and Replacements.
@@ -84,13 +89,12 @@ extension DictationFeature {
             guard let backup else { return L10n.text("That dictionary file is empty.") }
             let merged = backup.merging(
                 intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-                replacements: DictationTextRules.decode(
-                    replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+                storedReplacements: DictationTextPreferences.storedReplacements(in: defaults))
             var updates: [String: Any] = [:]
             if merged.importedVocabularyCount > 0 {
                 updates[DictationController.vocabularyKey] = merged.vocabulary
             }
-            if merged.importedReplacementCount > 0 {
+            if merged.importedReplacementCount > 0, !merged.skipped.replacementsUnreadable {
                 updates[DictationController.replacementsKey] = DictationTextRules.encode(merged.replacements)
             }
             if !updates.isEmpty { store(updates) }
@@ -157,6 +161,9 @@ extension DictationDictionaryBackup.Skipped {
         }
         if replacementsAtLimit > 0 {
             messages.append(L10n.format("Text Replacements full: %d not added.", replacementsAtLimit))
+        }
+        if replacementsUnreadable {
+            messages.append(L10n.text("Your saved Text Replacements could not be read, so none were added."))
         }
         if tooLong > 0 {
             messages.append(L10n.format("Too long: %d not added.", tooLong))

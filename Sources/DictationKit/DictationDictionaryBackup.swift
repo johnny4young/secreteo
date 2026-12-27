@@ -23,14 +23,22 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         public let vocabularyAtLimit: Int
         public let replacementsAtLimit: Int
         public let tooLong: Int
+        public let replacementsUnreadable: Bool
 
-        public init(vocabularyAtLimit: Int = 0, replacementsAtLimit: Int = 0, tooLong: Int = 0) {
+        public init(
+            vocabularyAtLimit: Int = 0,
+            replacementsAtLimit: Int = 0,
+            tooLong: Int = 0,
+            replacementsUnreadable: Bool = false
+        ) {
             self.vocabularyAtLimit = vocabularyAtLimit
             self.replacementsAtLimit = replacementsAtLimit
             self.tooLong = tooLong
+            self.replacementsUnreadable = replacementsUnreadable
         }
 
         public var hitsLimit: Bool { vocabularyAtLimit > 0 || replacementsAtLimit > 0 }
+        public var needsDictionaryEdit: Bool { hitsLimit || replacementsUnreadable }
     }
 
     public struct MergeResult: Equatable, Sendable {
@@ -132,11 +140,19 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         intoVocabulary storedVocabulary: String,
         replacements storedReplacements: [DictationReplacement]
     ) -> MergeResult {
+        merging(intoVocabulary: storedVocabulary, storedReplacements: .readable(storedReplacements))
+    }
+
+    /// Appends unseen terms and replacement triggers while leaving an unreadable stored list untouched.
+    public func merging(
+        intoVocabulary storedVocabulary: String,
+        storedReplacements: DictationTextRules.DecodedReplacements
+    ) -> MergeResult {
         DictationDictionaryMerge.merge(
             vocabulary: rawVocabulary ?? vocabulary,
             replacements: rawReplacements ?? replacements,
             intoVocabulary: storedVocabulary,
-            replacements: storedReplacements)
+            storedReplacements: storedReplacements)
     }
 
     private struct RawPayload: Decodable {
@@ -220,11 +236,68 @@ public enum DictationDictionaryMerge {
         return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count
     }
 
+    private struct ReplacementMerge {
+        let mergedRules: [DictationReplacement]
+        let importedRules: Int
+        let replacementsAtLimit: Int
+        let storedTriggers: Set<String>
+        let replacementsUnreadable: Bool
+    }
+
+    private static func mergeReplacements(
+        _ incomingReplacements: [DictationReplacement],
+        into storedReplacements: DictationTextRules.DecodedReplacements
+    ) -> ReplacementMerge {
+        let incomingUsable = DictationDictionaryBackup.canonicalReplacements(
+            incomingReplacements, enforceLimit: false)
+        guard let existing = storedReplacements.writableRules else {
+            return ReplacementMerge(
+                mergedRules: [],
+                importedRules: 0,
+                replacementsAtLimit: 0,
+                storedTriggers: [],
+                replacementsUnreadable: !incomingUsable.isEmpty)
+        }
+        var mergedRules = DictationTextRules.canonical(existing)
+        let storedTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        var seenTriggers = storedTriggers
+        var importedRules = 0
+        var replacementsAtLimit = 0
+        for rule in incomingUsable {
+            guard seenTriggers.insert(triggerKey(rule.trigger)).inserted else { continue }
+            if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
+                mergedRules.append(rule)
+                importedRules += 1
+            } else {
+                replacementsAtLimit += 1
+            }
+        }
+        return ReplacementMerge(
+            mergedRules: DictationTextRules.canonical(mergedRules),
+            importedRules: importedRules,
+            replacementsAtLimit: replacementsAtLimit,
+            storedTriggers: storedTriggers,
+            replacementsUnreadable: false)
+    }
+
     public static func merge(
         vocabulary incomingVocabulary: [String],
         replacements incomingReplacements: [DictationReplacement],
         intoVocabulary storedVocabulary: String,
         replacements storedReplacements: [DictationReplacement]
+    ) -> DictationDictionaryBackup.MergeResult {
+        merge(
+            vocabulary: incomingVocabulary,
+            replacements: incomingReplacements,
+            intoVocabulary: storedVocabulary,
+            storedReplacements: .readable(storedReplacements))
+    }
+
+    public static func merge(
+        vocabulary incomingVocabulary: [String],
+        replacements incomingReplacements: [DictationReplacement],
+        intoVocabulary storedVocabulary: String,
+        storedReplacements: DictationTextRules.DecodedReplacements
     ) -> DictationDictionaryBackup.MergeResult {
         var vocabList: [String] = []
         var seenVocab = Set<String>()
@@ -244,30 +317,20 @@ public enum DictationDictionaryMerge {
             }
         }
 
-        var mergedRules = DictationTextRules.canonical(storedReplacements)
-        let storedTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
-        var seenTriggers = storedTriggers
-        var importedRules = 0
-        var replacementsAtLimit = 0
-        for rule in DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false) {
-            guard seenTriggers.insert(triggerKey(rule.trigger)).inserted else { continue }
-            if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
-                mergedRules.append(rule)
-                importedRules += 1
-            } else {
-                replacementsAtLimit += 1
-            }
-        }
+        let replacementsMerge = mergeReplacements(incomingReplacements, into: storedReplacements)
         return DictationDictionaryBackup.MergeResult(
             vocabulary: vocabList.joined(separator: ", "),
-            replacements: DictationTextRules.canonical(mergedRules),
+            replacements: replacementsMerge.mergedRules,
             importedVocabularyCount: importedVocab,
-            importedReplacementCount: importedRules,
+            importedReplacementCount: replacementsMerge.importedRules,
             skipped: .init(
                 vocabularyAtLimit: vocabularyAtLimit,
-                replacementsAtLimit: replacementsAtLimit,
+                replacementsAtLimit: replacementsMerge.replacementsAtLimit,
                 tooLong: tooLongCount(
-                    vocabulary: incomingVocabulary, replacements: incomingReplacements,
-                    storedTerms: seenVocab, storedTriggers: storedTriggers)))
+                    vocabulary: incomingVocabulary,
+                    replacements: replacementsMerge.replacementsUnreadable ? [] : incomingReplacements,
+                    storedTerms: seenVocab,
+                    storedTriggers: replacementsMerge.storedTriggers),
+                replacementsUnreadable: replacementsMerge.replacementsUnreadable))
     }
 }

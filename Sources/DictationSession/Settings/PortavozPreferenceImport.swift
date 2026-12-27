@@ -37,11 +37,10 @@ struct PortavozPreferenceImport {
         var values: [String: Any] = [:]
         // Recipes and profiles replace a list, so they arrive only where Secreteo has none of its own to lose.
         var ownLists: Set<String> = []
-        if !((try? DictationTextPreferences.decodeRecipes(
-            defaults.string(forKey: DictationTextPreferences.recipesKey) ?? "[]")) ?? []).isEmpty {
+        // An unreadable list still belongs to the user until they reset it.
+        if (try? DictationTextPreferences.loadRecipes(in: defaults))?.isEmpty != true {
             ownLists.insert(DictationTextPreferences.recipesKey)
         }
-        // An unreadable list still belongs to the user until they reset it.
         if (try? DictationTextPreferences.loadProfiles(in: defaults))?.isEmpty != true {
             ownLists.insert(DictationTextPreferences.profilesKey)
         }
@@ -82,13 +81,12 @@ struct PortavozPreferenceImport {
         let merged = DictationDictionaryMerge.merge(
             vocabulary: DictationVocabularyNormalizer.parse(
                 source[DictationController.vocabularyKey] as? String ?? ""),
-            replacements: DictationTextRules.decode(
-                replacements: source[DictationController.replacementsKey] as? String ?? ""),
+            replacements: DictationTextRules.decodeStored(
+                replacements: source[DictationController.replacementsKey] as? String).rules,
             intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-            replacements: DictationTextRules.decode(
-                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+            storedReplacements: DictationTextPreferences.storedReplacements(in: defaults))
 
-        if merged.importedReplacementCount > 0 {
+        if merged.importedReplacementCount > 0, !merged.skipped.replacementsUnreadable {
             let label = merged.importedReplacementCount == 1
                 ? L10n.text("Text Replacements (add 1 rule)")
                 : L10n.format("Text Replacements (add %d rules)", merged.importedReplacementCount)

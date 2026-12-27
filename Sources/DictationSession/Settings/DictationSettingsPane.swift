@@ -89,7 +89,7 @@ public struct DictationSettingsHost: ViewModifier {
     }
 }
 
-/// Shown while Portavoz has something to import, or a dictionary entry that a full list left out.
+/// Shown while Portavoz has something to import, or a dictionary entry a full or unreadable list left out.
 public struct DictationPortavozImportRow: View {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
@@ -153,8 +153,10 @@ struct DictationTextTab: View {
         // What replaces a word sits with what learns a replacement and what backs both lists up.
         SettingsCard {
             DictationDictionaryEditor(
-                stored: dictation.preference(DictationController.replacementsKey, default: ""),
-                canAddRules: text.cleanModeInUse)
+                stored: dictation.storedReplacements,
+                canAddRules: text.cleanModeInUse,
+                onUpdate: dictation.updateReplacements,
+                onReset: dictation.resetReplacements)
                 .labeledContentStyle(SettingsLabeledStyle())
             SettingsSwitch(
                 Text("Learn From Your Corrections"), identifier: "settings-dictation-edit-learning",
@@ -194,9 +196,11 @@ struct DictationTextTab: View {
     }
 
     private var dictionaryContent: [String] {
-        [DictationController.vocabularyKey, DictationController.replacementsKey].map {
-            dictation.preference($0, default: "").wrappedValue
-        }
+        [
+            dictation.preference(DictationController.vocabularyKey, default: "").wrappedValue,
+            dictation.preference(DictationController.replacementsKey, default: "").wrappedValue,
+            dictation.storedReplacements.isUnreadable ? "1" : "0"
+        ]
     }
 
     private func runDictionaryTransfer(_ operation: @escaping @MainActor () async -> String?) {

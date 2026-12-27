@@ -1,7 +1,7 @@
 import Foundation
 
 extension DictationFeature {
-    /// A full list alone is offered only while dictation is on, because the Text tab that makes room needs it.
+    /// A full or unreadable list alone is offered only while dictation is on, because the Text tab needs it.
     var offersPortavozImport: Bool {
         guard let portavozImport else { return false }
         return !portavozImport.changes.isEmpty || isEnabled
@@ -9,7 +9,7 @@ extension DictationFeature {
 
     func refreshPortavozImport() {
         let found = PortavozPreferenceImport(portavoz: environment.portavozPreferences(), current: defaults)
-        portavozImport = found.changes.isEmpty && !found.skipped.hitsLimit ? nil : found
+        portavozImport = found.changes.isEmpty && !found.skipped.needsDictionaryEdit ? nil : found
     }
 
     func importPortavozPreferences() {

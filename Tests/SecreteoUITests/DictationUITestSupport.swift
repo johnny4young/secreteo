@@ -29,9 +29,9 @@ enum UITestLocale {
 
 extension XCUIApplication {
     @MainActor
-    static func secreteo(showMenuBarContent: Bool = false) throws -> XCUIApplication {
+    static func secreteo(showMenuBarContent: Bool = false, language: String = "en") throws -> XCUIApplication {
         let application = XCUIApplication()
-        application.launchArguments = ["-use-temp-store", "-AppleLanguages", "(en)"]
+        application.launchArguments = ["-use-temp-store", "-AppleLanguages", "(\(language))"]
         if showMenuBarContent { application.launchArguments.append("-show-menu-content") }
         return application
     }
