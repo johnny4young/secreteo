@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -199,4 +199,76 @@ test('local links resolve to a file and an id', () => {
     }
   }
   assert.notEqual(checked, 0);
+});
+
+test('no page loads a third-party image or media resource', () => {
+  assert.notEqual(pages.length, 0);
+  for (const page of pages) {
+    assert.doesNotMatch(read(page), /<(?:img|source|video|audio)\b[^>]+src="(?:https?:)?\/\//i, page);
+  }
+});
+
+test('README visual previews exist under site/, stay optimized, and include an above-the-fold hero', () => {
+  const readme = read('README.md');
+  const extractImages = text => [
+    ...[...text.matchAll(/!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map(match => match[1]),
+    ...[...text.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map(match => match[1]),
+  ];
+  const installAt = readme.indexOf('\n## Install');
+  assert.ok(installAt > 0, 'README.md is missing ## Install');
+  const aboveFold = extractImages(readme.slice(0, installAt));
+  assert.ok(aboveFold.length >= 1, 'README.md needs at least one visual preview before ## Install');
+
+  const images = extractImages(readme);
+  assert.ok(images.length >= 2, `README.md needs at least 2 visual previews, found ${images.length}`);
+
+  for (const src of images) {
+    assert.ok(src.startsWith('site/'), `README image must be self-hosted under site/: ${src}`);
+    const fullPath = join(ROOT, src);
+    assert.ok(existsSync(fullPath), `README image does not exist: ${src}`);
+    const size = statSync(fullPath).size;
+    assert.ok(size > 0, `README image is empty: ${src}`);
+    assert.ok(size <= 200 * 1024, `README image exceeds 200 KB (${size} bytes): ${src}`);
+  }
+
+  const mediaDir = join(ROOT, 'site/media');
+  assert.ok(existsSync(mediaDir), 'site/media directory must exist');
+  const mediaFiles = readdirSync(mediaDir, { recursive: true })
+    .map(rel => join(mediaDir, rel))
+    .filter(path => statSync(path).isFile());
+  assert.ok(mediaFiles.length >= 2, 'site/media must contain the visual preview assets');
+  const totalBytes = mediaFiles.reduce((sum, path) => sum + statSync(path).size, 0);
+  assert.ok(totalBytes <= 350 * 1024, `site/media exceeds 350 KB total (${totalBytes} bytes)`);
+});
+
+test('both landing pages stay in visual demo parity (bilingual hero, Always Write pill, compact indicator, MCP)', () => {
+  const specs = [
+    { page: 'site/index.html', alwaysWrite: 'Always write' },
+    { page: 'site/es/index.html', alwaysWrite: 'Escribir siempre' },
+  ];
+  const cardCounts = [];
+
+  for (const { page, alwaysWrite } of specs) {
+    const html = read(page);
+    const cards = html.match(/<article class="card">/g) ?? [];
+    assert.ok(cards.length >= 6, `${page}: expected at least 6 feature cards, got ${cards.length}`);
+    cardCounts.push(cards.length);
+
+    const hero = /<div class="stage hero-stage" data-dictation>[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+    const steps = [...hero.matchAll(/<span data-step="[0-5]">([^<]+)<\/span>/g)].map(match => match[1]);
+    assert.ok(steps.includes('Kubernetes'), `${page}: hero steps must include Kubernetes`);
+    assert.ok(steps.includes('Deploy') && steps.includes('hoy'), `${page}: hero steps must show bilingual ES/EN words`);
+
+    const pills = [...html.matchAll(/<div class="cap cap--pill[^"]*"[\s\S]*?<\/div>/g)].map(match => match[0]);
+    assert.ok(
+      pills.some(pill => pill.includes(alwaysWrite)),
+      `${page}: missing cap--pill containing "${alwaysWrite}"`,
+    );
+
+    assert.match(html, /class="[^"]*\bbead\b[^"]*"/, `${page}: missing compact indicator (.bead)`);
+    assert.ok(html.includes('secreteo-mcp'), `${page}: missing secreteo-mcp showcase`);
+    assert.ok(html.includes('search_dictations'), `${page}: missing search_dictations showcase`);
+  }
+
+  assert.equal(cardCounts[0], cardCounts[1], 'EN and ES landing pages must have the same number of feature cards');
 });

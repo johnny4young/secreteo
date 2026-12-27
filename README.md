@@ -4,6 +4,10 @@ Global, local, private dictation from your Mac's menu bar.
 
 Hold a key, speak, and the text lands in whatever app you are using. Speech recognition runs on your Mac.
 
+[![Secreteo's Brasa capsule streaming mixed English and Spanish dictation ("Deploy el fix de Kubernetes hoy") under the caret in Notes](site/media/hero-demo.webp)](https://secreteo.app)
+
+*Live bilingual ES↔EN streaming under your caret, with provisional words in italics settling as you speak — [see the live demo at secreteo.app](https://secreteo.app).*
+
 ## Install
 
 ```sh
@@ -11,6 +15,11 @@ brew install --cask johnny4young/tap/secreteo
 ```
 
 Or download the disk image from [the latest release](https://github.com/johnny4young/secreteo/releases/latest). Updates arrive through the app.
+
+| 1-click **Always write** learning | Compact indicator under the caret |
+|---|---|
+| ![Result pill offering Always write “Kubernetes” above Teach Replacement](site/media/always-write-demo.webp) | ![Compact lacquer indicator with elapsed time under the caret in Notes](site/media/compact-indicator-demo.webp) |
+| Fix a misheard word once after pasting and click **Always write** to save it alongside phonetic matches (`cubernetis` → `Kubernetes`). | Shrink the capsule to moving parentheses (with optional elapsed time) while keeping full cards for actions and recovery. |
 
 ## What it does
 
@@ -47,6 +56,37 @@ Two permissions only — Secreteo never asks for Screen & System Audio Recording
 |---|---|
 | Microphone | To hear you while you dictate |
 | Accessibility | To detect the trigger key, place and verify text in the focused field, learn opt-in corrections, and read opt-in words from the active window and, for website rules, the site a browser tab shows |
+
+## Read-only MCP
+
+Enable **Settings › History › Let Agents and Shortcuts Read History**, then register the bundled read-only stdio helper with Claude Code or any MCP client:
+
+```sh
+claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
+```
+
+`search_dictations` searches your local history by words first and then by on-device meaning (when Apple's language model is available):
+
+```json
+{
+  "allowed": true,
+  "total": 2,
+  "offset": 0,
+  "byMeaning": 1,
+  "items": [
+    {
+      "id": "8e3c7c80-4f82-4a9b-8f1f-2b9a5c71d4e2",
+      "createdAt": "2026-12-27T10:07:00Z",
+      "applicationName": "Slack",
+      "delivery": "inserted",
+      "mode": "clean",
+      "preview": "Deploy el fix de Kubernetes hoy.",
+      "truncated": false,
+      "matchedByMeaning": false
+    }
+  ]
+}
+```
 
 ## Coming from Portavoz
 
