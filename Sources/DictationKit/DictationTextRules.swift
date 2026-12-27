@@ -147,6 +147,41 @@ public enum DictationTextRules {
         return CleanResult(text: trimmed, literalProtectedTerms: survivingLiterals)
     }
 
+    /// Normalizes a spoken correction target using only non-destructive token formatting
+    /// (domains, code mentions, quantities, vocabulary, and replacements), never layout breaks,
+    /// punctuation commands, self-corrections, parallel repairs, or implicit questions.
+    public static func normalizeCorrectionTarget(
+        _ target: String,
+        replacements: [DictationReplacement],
+        vocabulary: [String] = [],
+        preservesCodeTokens: Bool = false,
+        lexicon: DictationLexicon = .system
+    ) -> String {
+        let ordered = canonical(replacements)
+        let claimed = claims(ordered.map(\.trigger))
+        var unusedLiterals: [Range<String.Index>] = []
+        var result = DictationSpokenDomains.applying(
+            to: target,
+            options: .init(
+                claimed: claimed,
+                excludedRanges: { replacementRanges(for: ordered, in: $0) },
+                vocabulary: vocabulary,
+                preservesCodeTokens: preservesCodeTokens,
+                lexicon: lexicon),
+            shifting: &unusedLiterals)
+        let quantityExcluded = replacementRanges(for: ordered, in: result)
+        result = DictationSpokenQuantities.applying(
+            to: result, claimed: claimed, excludedRanges: quantityExcluded)
+        if !vocabulary.isEmpty {
+            let excluded = replacementRanges(for: ordered, in: result)
+            result = DictationVocabularyNormalizer.applying(
+                vocabulary, to: result, claimed: claimed, excludedRanges: excluded,
+                preservesCodeTokens: preservesCodeTokens, lexicon: lexicon)
+        }
+        result = applying(ordered, to: result)
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The phrase becomes a line or paragraph break when not framed as prose.
     /// Recognizer commas and closing punctuation around a command are dropped;
     /// sentence punctuation before it stays ("Hi. New line. World" → "Hi.\nWorld").

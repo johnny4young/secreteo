@@ -205,10 +205,12 @@ final class DictationUITestFixture {
     }
 
     static func polishing(
-        _ fixture: DictationUITestFixture?
+        _ fixture: DictationUITestFixture?,
+        formatSpokenQuantities: Bool = true
     ) -> (DictationPolishRequest) async -> DictationPolishOutcome {
         DictationSessionDependencies.polishing(
-            using: FixturePolisher(behavior: fixture?.polish ?? .polishes))
+            using: FixturePolisher(behavior: fixture?.polish ?? .polishes),
+            formatSpokenQuantities: formatSpokenQuantities)
     }
 
     /// No engine: the fixture edits punctuation, holds, or drops the first word.

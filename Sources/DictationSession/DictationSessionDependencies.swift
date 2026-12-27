@@ -147,7 +147,8 @@ struct DictationSessionDependencies {
     var polishDictation: (DictationPolishRequest) async -> DictationPolishOutcome = { _ in .kept(.failed) }
 
     static func polishing(
-        using polisher: any DictationTextPolishing
+        using polisher: any DictationTextPolishing,
+        formatSpokenQuantities: Bool = true
     ) -> (DictationPolishRequest) async -> DictationPolishOutcome {
         { request in
             await PolishDictation(polisher: polisher)(
@@ -157,7 +158,7 @@ struct DictationSessionDependencies {
                 recipe: request.recipe,
                 accentCorrections: request.replacements,
                 literalTerms: request.literalTerms,
-                formatSpokenQuantities: true)
+                formatSpokenQuantities: formatSpokenQuantities)
         }
     }
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.

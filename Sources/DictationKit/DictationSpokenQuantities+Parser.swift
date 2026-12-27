@@ -43,14 +43,18 @@ extension DictationSpokenQuantities {
     private static let groupedIntegerDigits = #"^\d{1,3}(?:,\d{3}){2,4}$"#
     private static let decimalDigitsPattern = #"^\d{1,12}[.,](\d{1,2})$"#
     private static let groupedDecimalPattern = #"^\d{1,3}(?:,\d{3}){2,4}\.(\d{1,2})$"#
+    private static let kiloScalableDigits = #"^\d{1,3}(?:[.,]\d{1,2})?$"#
 
     static let blockedPrefixWords: Set<String> = [
         "half", "quarter", "third", "several", "medio", "media", "varios", "varias"
     ]
     static let guardedScaleWords: Set<String> = ["billon", "billones"]
+    private static let rangeApproximators: Set<String> = [
+        "about", "approximately", "around", "unos", "unas", "aproximadamente"
+    ]
 
     private static let englishUnits: [String: Int] = [
-        "zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4,
+        "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4,
         "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9
     ]
     private static let englishTeens: [String: Int] = [
@@ -124,28 +128,41 @@ extension DictationSpokenQuantities {
 
     private static func matchPairedRange(at index: Int, in tokens: [QuantityToken], text: String) -> Int? {
         let opener = tokens[index].folded
-        let connectors: Set<String>
-        switch opener {
-        case "de", "desde": connectors = ["a", "hasta"]
-        case "from": connectors = ["to"]
-        case "between": connectors = ["and"]
-        case "entre": connectors = ["y"]
-        default: return nil
-        }
-        let firstStart = index + 1
-        guard firstStart < tokens.count, tokens[firstStart].spaceContinues,
-              let first = parseNumber(at: firstStart, in: tokens, text: text, allowRangeCheck: false) else {
+        guard let connectors = pairedRangeConnectors(for: opener),
+              let firstStart = rangeOperandStart(after: index, in: tokens),
+              let first = parseNumber(
+                  at: firstStart, in: tokens, text: text,
+                  allowRangeCheck: false, allowConjunctionAnd: opener != "between") else {
             return nil
         }
         let connIndex = first.endIndex
         guard connIndex < tokens.count, tokens[connIndex].spaceContinues,
-              connectors.contains(tokens[connIndex].folded) else { return nil }
-        let secondStart = connIndex + 1
-        guard secondStart < tokens.count, tokens[secondStart].spaceContinues,
+              connectors.contains(tokens[connIndex].folded),
+              let secondStart = rangeOperandStart(after: connIndex, in: tokens),
               let second = parseNumber(at: secondStart, in: tokens, text: text, allowRangeCheck: false) else {
             return nil
         }
         return second.endIndex
+    }
+
+    private static func pairedRangeConnectors(for opener: String) -> Set<String>? {
+        switch opener {
+        case "de", "desde": ["a", "hasta"]
+        case "from": ["to"]
+        case "between": ["and"]
+        case "entre": ["y"]
+        default: nil
+        }
+    }
+
+    private static func rangeOperandStart(after index: Int, in tokens: [QuantityToken]) -> Int? {
+        var next = index + 1
+        guard next < tokens.count, tokens[next].spaceContinues else { return nil }
+        if rangeApproximators.contains(tokens[next].folded) {
+            next += 1
+            guard next < tokens.count, tokens[next].spaceContinues else { return nil }
+        }
+        return next
     }
 
     private static func matchAlternativeNumbers(at index: Int, in tokens: [QuantityToken], text: String) -> Int? {
@@ -168,7 +185,11 @@ extension DictationSpokenQuantities {
     }
 
     static func parseNumber(
-        at start: Int, in tokens: [QuantityToken], text: String, allowRangeCheck: Bool = true
+        at start: Int,
+        in tokens: [QuantityToken],
+        text: String,
+        allowRangeCheck: Bool = true,
+        allowConjunctionAnd: Bool = true
     ) -> ParsedNumber? {
         guard start < tokens.count else { return nil }
         if allowRangeCheck, hasBlockedPrefix(before: start, in: tokens, text: text) { return nil }
@@ -181,9 +202,47 @@ extension DictationSpokenQuantities {
             return parseSpanishNumber(at: start, in: tokens)
         }
         if isEnglishNumberStart(first) {
-            return parseEnglishNumber(at: start, in: tokens)
+            return parseEnglishNumber(at: start, in: tokens, allowConjunctionAnd: allowConjunctionAnd)
         }
         return nil
+    }
+
+    /// Advances past a full contiguous rejected numeric run ("half a hundred and fifty", "-treinta y cinco",
+    /// "1.500 mil") so its trailing suffix cannot be formatted on a later loop iteration.
+    static func endOfRejectedNumberRun(from start: Int, in tokens: [QuantityToken]) -> Int {
+        guard isNumberRunStarter(at: start, in: tokens) else { return start + 1 }
+        var cursor = start + 1
+        while cursor < tokens.count, tokens[cursor].wordContinues {
+            let word = tokens[cursor].folded
+            if isNumberRunWord(word) || tokens[cursor].isDigits {
+                cursor += 1
+            } else if ["and", "y", "point", "punto", "coma"].contains(word),
+                      cursor + 1 < tokens.count, tokens[cursor + 1].wordContinues,
+                      isNumberRunWord(tokens[cursor + 1].folded) || tokens[cursor + 1].isDigits {
+                cursor += 2
+            } else {
+                break
+            }
+        }
+        return cursor
+    }
+
+    private static func isNumberRunStarter(at index: Int, in tokens: [QuantityToken]) -> Bool {
+        if tokens[index].isDigits { return true }
+        let word = tokens[index].folded
+        if word == "a" {
+            return index + 1 < tokens.count && tokens[index + 1].spaceContinues
+                && ["hundred", "thousand", "million", "billion"].contains(tokens[index + 1].folded)
+        }
+        return isSpanishNumberStart(word) || isEnglishNumberStart(word)
+    }
+
+    private static func isNumberRunWord(_ word: String) -> Bool {
+        englishUnits[word] != nil || englishTeens[word] != nil || englishTens[word] != nil
+            || spanishUnits[word] != nil || spanishTeens[word] != nil || spanishTwenties[word] != nil
+            || spanishTens[word] != nil || spanishHundreds[word] != nil
+            || ["hundred", "thousand", "million", "billion", "mil", "millon", "millones",
+                "billon", "billones"].contains(word)
     }
 
     /// Parses a standalone small integer 0...99 for cents/pence tails.
@@ -206,6 +265,33 @@ extension DictationSpokenQuantities {
         return (val, cursor)
     }
 
+    static func canStartNumber(at start: String.Index, in text: String) -> Bool {
+        guard start < text.endIndex else { return false }
+        if text[start].isNumber { return true }
+        guard text[start].isLetter else { return false }
+        var end = start
+        while end < text.endIndex, text[end].isLetter { end = text.index(after: end) }
+        let word = text[start..<end].folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        if word == "a" {
+            var next = end
+            while next < text.endIndex, text[next] == " " || text[next] == "\t" { next = text.index(after: next) }
+            var nextEnd = next
+            while nextEnd < text.endIndex, text[nextEnd].isLetter { nextEnd = text.index(after: nextEnd) }
+            let follower = text[next..<nextEnd].lowercased()
+            return ["hundred", "thousand", "million", "billion"].contains(follower)
+        }
+        return isSpanishNumberStart(word) || isEnglishNumberStart(word)
+    }
+
+    static func hasBlockedPrefixAtStart(of start: String.Index, in text: String) -> Bool {
+        if start > text.startIndex {
+            let prevChar = text[text.index(before: start)]
+            if "$\u{20AC}\u{A3}\u{A5}-\u{2212}\u{2013}./:".contains(prevChar) { return true }
+        }
+        guard let prevWord = DictationCleanCommands.previousWord(before: start, in: text) else { return false }
+        return blockedPrefixWords.contains(prevWord)
+    }
+
     private static func hasBlockedPrefix(before start: Int, in tokens: [QuantityToken], text: String) -> Bool {
         let lower = tokens[start].range.lowerBound
         if lower > text.startIndex {
@@ -226,12 +312,19 @@ extension DictationSpokenQuantities {
             && (tokens[start - 2].isDigits || isSpanishNumberStart(tokens[start - 2].folded))
     }
 
+    private struct DecodedDigits {
+        let value: Decimal
+        let hasDecimal: Bool
+        let fractionalDigits: String?
+        let isGrouped: Bool
+    }
+
     private static func parseDigitNumber(
         at start: Int, in tokens: [QuantityToken], text: String
     ) -> ParsedNumber? {
         let raw = tokens[start].raw
         guard raw.range(of: ambiguousThreeDigit, options: .regularExpression) == nil else { return nil }
-        guard let (baseValue, hasDecimal, fracDigits) = decodeDigitLiteral(raw) else { return nil }
+        guard let decoded = decodeDigitLiteral(raw) else { return nil }
         let afterDigit = tokens[start].range.upperBound
         if afterDigit < text.endIndex, "%/:".contains(text[afterDigit]) { return nil }
 
@@ -240,38 +333,49 @@ extension DictationSpokenQuantities {
             let nextWord = tokens[end].folded
             if guardedScaleWords.contains(nextWord) { return nil }
             if let (scale, scaleEnd, isSpanish) = readScaleWord(at: end, in: tokens) {
+                if decoded.isGrouped { return nil }
+                if scale == .kilo, raw.range(of: kiloScalableDigits, options: .regularExpression) == nil {
+                    return ParsedNumber(
+                        value: decoded.value, startIndex: start, endIndex: end,
+                        isSpanish: false, hasDecimalPart: decoded.hasDecimal,
+                        fractionalDigits: decoded.fractionalDigits, scale: nil)
+                }
                 end = scaleEnd
                 if hasTrailingGuardedWord(at: end, in: tokens) { return nil }
                 return ParsedNumber(
-                    value: baseValue * scale.divisor, startIndex: start, endIndex: end,
-                    isSpanish: isSpanish, hasDecimalPart: hasDecimal, fractionalDigits: fracDigits, scale: scale)
+                    value: decoded.value * scale.divisor, startIndex: start, endIndex: end,
+                    isSpanish: isSpanish, hasDecimalPart: decoded.hasDecimal,
+                    fractionalDigits: decoded.fractionalDigits, scale: scale)
             }
         }
         return ParsedNumber(
-            value: baseValue, startIndex: start, endIndex: end,
-            isSpanish: false, hasDecimalPart: hasDecimal, fractionalDigits: fracDigits, scale: nil)
+            value: decoded.value, startIndex: start, endIndex: end,
+            isSpanish: false, hasDecimalPart: decoded.hasDecimal,
+            fractionalDigits: decoded.fractionalDigits, scale: nil)
     }
 
-    private static func decodeDigitLiteral(_ raw: String) -> (Decimal, Bool, String?)? {
+    private static func decodeDigitLiteral(_ raw: String) -> DecodedDigits? {
         if raw.range(of: plainIntegerDigits, options: .regularExpression) != nil,
            let val = Decimal(string: raw) {
-            return (val, false, nil)
+            return DecodedDigits(value: val, hasDecimal: false, fractionalDigits: nil, isGrouped: false)
         }
         if raw.range(of: groupedIntegerDigits, options: .regularExpression) != nil,
            let val = Decimal(string: raw.replacingOccurrences(of: ",", with: "")) {
-            return (val, false, nil)
+            return DecodedDigits(value: val, hasDecimal: false, fractionalDigits: nil, isGrouped: true)
         }
         if let regex = try? NSRegularExpression(pattern: decimalDigitsPattern),
            let match = regex.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
            let fracRange = Range(match.range(at: 1), in: raw),
            let val = Decimal(string: raw.replacingOccurrences(of: ",", with: ".")) {
-            return (val, true, String(raw[fracRange]))
+            return DecodedDigits(
+                value: val, hasDecimal: true, fractionalDigits: String(raw[fracRange]), isGrouped: false)
         }
         if let regex = try? NSRegularExpression(pattern: groupedDecimalPattern),
            let match = regex.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
            let fracRange = Range(match.range(at: 1), in: raw),
            let val = Decimal(string: raw.replacingOccurrences(of: ",", with: "")) {
-            return (val, true, String(raw[fracRange]))
+            return DecodedDigits(
+                value: val, hasDecimal: true, fractionalDigits: String(raw[fracRange]), isGrouped: true)
         }
         return nil
     }
@@ -306,7 +410,9 @@ extension DictationSpokenQuantities {
             || word == "a" || word == "hundred" || word == "thousand" || word == "million" || word == "billion"
     }
 
-    private static func parseEnglishNumber(at start: Int, in tokens: [QuantityToken]) -> ParsedNumber? {
+    private static func parseEnglishNumber(
+        at start: Int, in tokens: [QuantityToken], allowConjunctionAnd: Bool
+    ) -> ParsedNumber? {
         var cursor = start
         var total = Decimal(0)
         var highestScale: ScaleSuffix?
@@ -316,12 +422,14 @@ extension DictationSpokenQuantities {
         while cursor < tokens.count {
             if cursor > start, !tokens[cursor].wordContinues { break }
             if cursor > start, tokens[cursor].folded == "and" {
-                guard parsedAny, lastScaleRank >= 100, cursor + 1 < tokens.count,
+                guard allowConjunctionAnd, parsedAny, lastScaleRank >= 100, cursor + 1 < tokens.count,
                       tokens[cursor + 1].spaceContinues,
                       isEnglishUnder100Start(tokens[cursor + 1].folded) else { break }
                 cursor += 1
             }
-            guard let group = readEnglishGroup(in: tokens, at: &cursor, isStart: !parsedAny) else { break }
+            guard let group = readEnglishGroup(
+                in: tokens, at: &cursor, isStart: !parsedAny, allowConjunctionAnd: allowConjunctionAnd)
+            else { break }
             parsedAny = true
             let (scale, rank) = readEnglishScale(in: tokens, at: &cursor)
             if rank >= lastScaleRank { return nil }
@@ -342,7 +450,7 @@ extension DictationSpokenQuantities {
     }
 
     private static func readEnglishGroup(
-        in tokens: [QuantityToken], at cursor: inout Int, isStart: Bool
+        in tokens: [QuantityToken], at cursor: inout Int, isStart: Bool, allowConjunctionAnd: Bool
     ) -> Int? {
         let saved = cursor
         if tokens[cursor].folded == "a" {
@@ -353,7 +461,8 @@ extension DictationSpokenQuantities {
             cursor += 1
             if tokens[cursor].folded == "hundred" {
                 cursor += 1
-                return 100 + readEnglishAfterHundred(in: tokens, at: &cursor)
+                return 100 + readEnglishAfterHundred(
+                    in: tokens, at: &cursor, allowConjunctionAnd: allowConjunctionAnd)
             }
             return 1
         }
@@ -361,15 +470,19 @@ extension DictationSpokenQuantities {
         if value >= 1, value <= 9, cursor < tokens.count, tokens[cursor].spaceContinues,
            tokens[cursor].folded == "hundred" {
             cursor += 1
-            value = value * 100 + readEnglishAfterHundred(in: tokens, at: &cursor)
+            value = value * 100 + readEnglishAfterHundred(
+                in: tokens, at: &cursor, allowConjunctionAnd: allowConjunctionAnd)
         }
         if value == 0, cursor > saved + 1 { return nil }
         return value
     }
 
-    private static func readEnglishAfterHundred(in tokens: [QuantityToken], at cursor: inout Int) -> Int {
+    private static func readEnglishAfterHundred(
+        in tokens: [QuantityToken], at cursor: inout Int, allowConjunctionAnd: Bool
+    ) -> Int {
         let saved = cursor
         if cursor < tokens.count, tokens[cursor].spaceContinues, tokens[cursor].folded == "and" {
+            guard allowConjunctionAnd else { return 0 }
             cursor += 1
         }
         guard cursor < tokens.count, tokens[cursor].spaceContinues,
@@ -455,6 +568,13 @@ extension DictationSpokenQuantities {
             parsedAny = true
             let (scale, rank) = readSpanishScale(in: tokens, at: &cursor)
             if rank == -1 { return nil }
+            // Spanish "[1..999] mil [1..999] millones" = (a * 1_000 + b) * 1_000_000.
+            if scale == .mega, lastScaleRank == 1_000, highestScale == .kilo, total < Decimal(1_000_000) {
+                total = (total + Decimal(group)) * Decimal(1_000_000)
+                highestScale = .giga
+                lastScaleRank = 1_000_000
+                continue
+            }
             if rank >= lastScaleRank { return nil }
             lastScaleRank = rank
             if let scale {
@@ -626,6 +746,7 @@ extension DictationSpokenQuantities {
     private static func singleDecimalDigit(_ token: QuantityToken, isSpanish: Bool) -> Int? {
         if token.isDigits, token.raw.count == 1, let digit = Int(token.raw) { return digit }
         if isSpanish { return spanishUnits[token.folded] }
+        if token.folded == "oh" { return 0 }
         return englishUnits[token.folded]
     }
 

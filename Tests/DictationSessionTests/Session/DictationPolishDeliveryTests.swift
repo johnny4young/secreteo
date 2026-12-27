@@ -220,6 +220,11 @@ struct DictationPolishDeliveryTests {
         try await eventually { violatedHarness.insertions.count == 1 }
         #expect(violatedHarness.insertions == ["type twenty dollars please"])
         #expect(violatedHarness.controller.polishNotice != nil)
+
+        // #9b: Selection Rewrite fixture disables post-Polish quantity formatting.
+        let rewritePolish = DictationUITestFixture.polishing(nil, formatSpokenQuantities: false)
+        let rewriteOutcome = await rewritePolish(DictationPolishRequest(text: "it costs twenty dollars today"))
+        #expect(rewriteOutcome == .polished("it costs twenty dollars today!"))
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {

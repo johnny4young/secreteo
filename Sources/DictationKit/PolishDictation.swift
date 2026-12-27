@@ -62,10 +62,12 @@ public struct PolishDictation: Sendable {
             .filter { seen.insert($0).inserted }
         let formattedCandidate: String
         if formatSpokenQuantities {
+            let precomposed = candidate.precomposedStringWithCanonicalMapping
             let excluded = Self.excludedSpans(
                 for: literalTerms + protectedTerms + accentCorrections.map(\.replacement),
-                in: candidate)
-            formattedCandidate = DictationSpokenQuantities.applying(to: candidate, excludedRanges: excluded)
+                in: precomposed)
+            let formatted = DictationSpokenQuantities.applying(to: precomposed, excludedRanges: excluded)
+            formattedCandidate = formatted == precomposed ? candidate : formatted
         } else {
             formattedCandidate = candidate
         }
@@ -92,7 +94,9 @@ public struct PolishDictation: Sendable {
     }
 
     private static func excludedSpans(for terms: [String], in text: String) -> [Range<String.Index>] {
-        let unique = Array(Set(terms.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }))
+        let unique = Array(Set(terms.map {
+            $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }))
         guard !unique.isEmpty, !text.isEmpty else { return [] }
         let alternatives = unique.sorted { $0.count > $1.count }
             .map(NSRegularExpression.escapedPattern(for:))

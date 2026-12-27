@@ -35,6 +35,21 @@ enum DictationLiteralEscape {
         "a", "an", "the", "un", "una", "el", "la"
     ]
 
+    private static let allCommandPhrases: [String] = (
+        DictationTextRules.paragraphCommands
+            + DictationTextRules.lineBreakCommands
+            + DictationCleanCommands.spokenPunctuationPhrases
+            + DictationCleanCommands.selfCorrectionCues
+    ).sorted { $0.count > $1.count }
+
+    private static let defaultCommandExpression: NSRegularExpression? = {
+        buildCommandExpression(phrases: allCommandPhrases)
+    }()
+
+    private static let defaultParallelCueExpression: NSRegularExpression? = {
+        buildParallelCueExpression(cues: DictationCleanCommands.parallelRepairCues)
+    }()
+
     static func applying(to rawText: String, options: Options = .init()) -> Result {
         guard !rawText.isEmpty, rawText.utf8.count <= maxUTF8Bytes,
               !options.claimed("literal"),
@@ -142,37 +157,52 @@ enum DictationLiteralEscape {
     private static func anchoredCommandEnd(
         at start: String.Index, in text: String, claimed: (String) -> Bool
     ) -> String.Index? {
-        let allPhrases = (DictationTextRules.paragraphCommands
-            + DictationTextRules.lineBreakCommands
-            + DictationCleanCommands.spokenPunctuationPhrases
-            + DictationCleanCommands.selfCorrectionCues)
-            .filter { !claimed($0) }
-            .sorted { $0.count > $1.count }
-        guard !allPhrases.isEmpty else { return nil }
-        let alternatives = allPhrases.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-        let pattern = "(?:\(alternatives))(?![\\p{L}\\p{N}])"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-              let match = regex.firstMatch(
-                  in: text, options: [.anchored], range: NSRange(start..<text.endIndex, in: text)),
-              let range = Range(match.range, in: text) else { return nil }
-        return range.upperBound
+        let searchRange = NSRange(start..<text.endIndex, in: text)
+        if let regex = defaultCommandExpression,
+           let match = regex.firstMatch(in: text, options: [.anchored], range: searchRange),
+           let range = Range(match.range, in: text) {
+            if !claimed(String(text[range])) { return range.upperBound }
+            let active = allCommandPhrases.filter { !claimed($0) }
+            guard !active.isEmpty, let filtered = buildCommandExpression(phrases: active),
+                  let retry = filtered.firstMatch(in: text, options: [.anchored], range: searchRange),
+                  let retryRange = Range(retry.range, in: text) else { return nil }
+            return retryRange.upperBound
+        }
+        return nil
     }
 
     private static func anchoredParallelCueEnd(
         at start: String.Index, in text: String, claimed: (String) -> Bool
     ) -> String.Index? {
-        let active = DictationCleanCommands.parallelRepairCues.filter { !claimed($0.canonical) }
-        guard !active.isEmpty else { return nil }
-        let alternatives = active.map {
+        let searchRange = NSRange(start..<text.endIndex, in: text)
+        if let regex = defaultParallelCueExpression,
+           let match = regex.firstMatch(in: text, options: [.anchored], range: searchRange),
+           let range = Range(match.range, in: text) {
+            if !claimed(String(text[range])) { return range.upperBound }
+            let active = DictationCleanCommands.parallelRepairCues.filter { !claimed($0.canonical) }
+            guard !active.isEmpty, let filtered = buildParallelCueExpression(cues: active),
+                  let retry = filtered.firstMatch(in: text, options: [.anchored], range: searchRange),
+                  let retryRange = Range(retry.range, in: text) else { return nil }
+            return retryRange.upperBound
+        }
+        return nil
+    }
+
+    private static func buildCommandExpression(phrases: [String]) -> NSRegularExpression? {
+        guard !phrases.isEmpty else { return nil }
+        let alternatives = phrases.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        return try? NSRegularExpression(pattern: "(?:\(alternatives))(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
+    }
+
+    private static func buildParallelCueExpression(
+        cues: [(canonical: String, first: String, second: String)]
+    ) -> NSRegularExpression? {
+        guard !cues.isEmpty else { return nil }
+        let alternatives = cues.map {
             NSRegularExpression.escapedPattern(for: $0.first) + "[ \\t]*,?[ \\t]+"
                 + NSRegularExpression.escapedPattern(for: $0.second)
         }.joined(separator: "|")
-        let pattern = "(?:\(alternatives))(?![\\p{L}\\p{N}])"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-              let match = regex.firstMatch(
-                  in: text, options: [.anchored], range: NSRange(start..<text.endIndex, in: text)),
-              let range = Range(match.range, in: text) else { return nil }
-        return range.upperBound
+        return try? NSRegularExpression(pattern: "(?:\(alternatives))(?![\\p{L}\\p{N}])", options: [.caseInsensitive])
     }
 
     static func codeSpanRanges(in text: String) -> [Range<String.Index>] {

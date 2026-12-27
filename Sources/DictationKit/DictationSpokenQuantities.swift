@@ -21,16 +21,17 @@ enum DictationSpokenQuantities {
     }
 
     private static let protectedExpression: NSRegularExpression? = {
+        // Anchored with negative lookbehinds and possessive quantifiers to guarantee linear O(N) matching.
         let pattern =
-            #"```[\s\S]*?```|`[^`\n]+`"#
-            + #"|(?:https?://|www\.)[^\s]+[^\s.,;:!?)\]]"#
-            + #"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#
-            + #"|(?<![\w@])@\.?[\p{L}\p{N}_+-]+(?:(?:/\.?|\.)[\p{L}\p{N}_+-]+)*"#
-            + #"|(?<![\w@])#[\p{L}\p{N}_]+"#
-            + #"|(?:~|\.\.?|[\p{L}\p{N}_-]+)?(?:/[\p{L}\p{N}_.-]+){2,}"#
-            + #"|(?:~|\.\.?)/[\p{L}\p{N}_.-]+"#
-            + #"|(?<!\S)/[\p{L}\p{N}_.-]+"#
-            + #"|[\p{L}\p{N}_-]+/[\p{L}\p{N}_-]+\.[\p{L}\p{N}_-]+"#
+            #"```[\s\S]*?```|`[^`\n]++`"#
+            + #"|(?:https?://|www\.)[^\s]++"#
+            + #"|(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)+"#
+            + #"|(?<![\w@])@\.?[\p{L}\p{N}_+-]++(?:(?:/\.?|\.)[\p{L}\p{N}_+-]++)*"#
+            + #"|(?<![\w@])#[\p{L}\p{N}_]++"#
+            + #"|(?<![\p{L}\p{N}_./~-])(?:~|\.\.?|[\p{L}\p{N}_-]++)?(?:/[\p{L}\p{N}_.-]++){2,}"#
+            + #"|(?<![\p{L}\p{N}_./~-])(?:~|\.\.?)/[\p{L}\p{N}_.-]++"#
+            + #"|(?<!\S)/[\p{L}\p{N}_.-]++"#
+            + #"|(?<![\p{L}\p{N}_-])[\p{L}\p{N}_-]++/(?:[\p{L}\p{N}_-]++\.)+[\p{L}\p{N}_-]++"#
         return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }()
 
@@ -114,17 +115,26 @@ enum DictationSpokenQuantities {
         return output
     }
 
+    private static let anchoredWindowBytes = 256
+
     /// Returns the end index of a quantity match starting at `start` in `text`, or nil.
     static func anchoredMatchEnd(
         at start: String.Index, in text: String, claimed: (String) -> Bool
     ) -> String.Index? {
-        guard !text.isEmpty, text.utf8.count <= maxUTF8Bytes else { return nil }
-        let tokens = tokenize(text)
-        guard let tokenIndex = tokens.firstIndex(where: { $0.range.lowerBound == start }) else { return nil }
-        let skipped = rangeAndAlternativeSkippedIndices(in: tokens, text: text)
-        guard !skipped.contains(tokenIndex) else { return nil }
-        guard let match = matchQuantity(at: tokenIndex, in: tokens, text: text, claimed: claimed) else { return nil }
-        return match.range.upperBound
+        guard !text.isEmpty, text.utf8.count <= maxUTF8Bytes,
+              canStartNumber(at: start, in: text),
+              !hasBlockedPrefixAtStart(of: start, in: text) else { return nil }
+        let windowEnd = boundedWindowEnd(from: start, in: text, maxUTF8: anchoredWindowBytes)
+        let window = String(text[start..<windowEnd])
+        let tokens = tokenize(window)
+        guard let first = tokens.first, first.range.lowerBound == window.startIndex else { return nil }
+        let skipped = rangeAndAlternativeSkippedIndices(in: tokens, text: window)
+        guard !skipped.contains(0) else { return nil }
+        guard let match = matchQuantity(at: 0, in: tokens, text: window, claimed: claimed) else { return nil }
+        let consumedUTF16 = match.range.upperBound.utf16Offset(in: window)
+        let targetUTF16 = start.utf16Offset(in: text) + consumedUTF16
+        guard targetUTF16 <= text.utf16.count else { return nil }
+        return String.Index(utf16Offset: targetUTF16, in: text)
     }
 
     private static func collectMatches(
@@ -139,12 +149,16 @@ enum DictationSpokenQuantities {
                 index += 1
                 continue
             }
-            if let match = matchQuantity(at: index, in: tokens, text: text, claimed: claimed),
-               !protected.contains(where: { $0.overlaps(match.range) }) {
-                matches.append(match)
-                index = match.nextTokenIndex
+            if let number = parseNumber(at: index, in: tokens, text: text) {
+                if let match = matchQuantity(for: number, in: tokens, text: text, claimed: claimed),
+                   !protected.contains(where: { $0.overlaps(match.range) }) {
+                    matches.append(match)
+                    index = match.nextTokenIndex
+                } else {
+                    index += 1
+                }
             } else {
-                index += 1
+                index = endOfRejectedNumberRun(from: index, in: tokens)
             }
         }
         return matches
@@ -154,6 +168,12 @@ enum DictationSpokenQuantities {
         at start: Int, in tokens: [QuantityToken], text: String, claimed: (String) -> Bool
     ) -> Match? {
         guard let number = parseNumber(at: start, in: tokens, text: text) else { return nil }
+        return matchQuantity(for: number, in: tokens, text: text, claimed: claimed)
+    }
+
+    private static func matchQuantity(
+        for number: ParsedNumber, in tokens: [QuantityToken], text: String, claimed: (String) -> Bool
+    ) -> Match? {
         if hasTrailingFractionSuffix(at: number.endIndex, in: tokens) { return nil }
 
         let candidate = matchPercent(number, in: tokens, text: text)
@@ -319,7 +339,7 @@ enum DictationSpokenQuantities {
         }
 
         guard let (cents, afterCents) = parseSmallInteger(
-            at: cursor, in: tokens, spanish: isSpanish || hasCon) else { return nil }
+            at: cursor, in: tokens, spanish: isSpanish || hasCon || connector == "y") else { return nil }
         let explicitUnits: Set<String> = isPounds
             ? ["pence", "p", "penique", "peniques"]
             : ["cent", "cents", "centavo", "centavos", "centimo", "centimos"]
@@ -404,10 +424,12 @@ enum DictationSpokenQuantities {
         default: nil
         }
     }
+}
 
+private extension DictationSpokenQuantities {
     // MARK: - Formatting Helpers
 
-    private static func formatCurrency(_ number: ParsedNumber, symbol: String, cents: Int?) -> String {
+    static func formatCurrency(_ number: ParsedNumber, symbol: String, cents: Int?) -> String {
         if let cents {
             let integer = groupedIntegerString(from: number.value)
             let paddedCents = cents < 10 ? "0\(cents)" : "\(cents)"
@@ -418,28 +440,48 @@ enum DictationSpokenQuantities {
             let padded = frac.count == 1 ? frac + "0" : frac
             return "\(symbol)\(insertCommas(intPart)).\(padded)"
         }
-        return "\(symbol)\(groupedIntegerString(from: number.value))"
+        return "\(symbol)\(formatDecimalValue(number.value, padCurrencyCents: true))"
     }
 
-    private static func formatPlainNumber(_ number: ParsedNumber) -> String {
+    static func formatPlainNumber(_ number: ParsedNumber) -> String {
         if number.scale == nil, number.hasDecimalPart, let frac = number.fractionalDigits {
             let intPart = integerPartString(from: number.value)
             return "\(insertCommas(intPart)).\(frac)"
         }
-        return groupedIntegerString(from: number.value)
+        return formatDecimalValue(number.value, padCurrencyCents: false)
     }
 
-    private static func formatMagnitudeNumber(_ number: ParsedNumber) -> String {
+    static func formatMagnitudeNumber(_ number: ParsedNumber) -> String {
         guard let scale = number.scale else { return formatPlainNumber(number) }
         let scaled = number.value / scale.divisor
         if let short = formatUpToTwoDecimals(scaled) {
             return "\(short)\(scale.rawValue)"
         }
-        return groupedIntegerString(from: number.value)
+        return formatDecimalValue(number.value, padCurrencyCents: false)
     }
-}
+    static func formatDecimalValue(_ value: Decimal, padCurrencyCents: Bool) -> String {
+        let str = NSDecimalNumber(decimal: value).stringValue
+        guard let dot = str.firstIndex(of: ".") else { return insertCommas(str) }
+        let intPart = insertCommas(String(str[..<dot]))
+        var frac = String(str[str.index(after: dot)...])
+        while frac.last == "0" { frac.removeLast() }
+        guard !frac.isEmpty else { return intPart }
+        if padCurrencyCents, frac.count == 1 { frac.append("0") }
+        return "\(intPart).\(frac)"
+    }
 
-private extension DictationSpokenQuantities {
+    static func boundedWindowEnd(from start: String.Index, in text: String, maxUTF8: Int) -> String.Index {
+        var cursor = start
+        var bytes = 0
+        while cursor < text.endIndex, !text[cursor].isNewline, bytes < maxUTF8 {
+            bytes += text[cursor].utf8.count
+            cursor = text.index(after: cursor)
+        }
+        while cursor < text.endIndex, !text[cursor].isWhitespace {
+            cursor = text.index(after: cursor)
+        }
+        return cursor
+    }
     static func formatUpToTwoDecimals(_ value: Decimal) -> String? {
         let hundredths = value * Decimal(100)
         var rounded = Decimal()

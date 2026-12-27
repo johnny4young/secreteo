@@ -216,4 +216,94 @@ struct DictationCodeMentionsAndLiteralEscapeTests {
             literalTerms: ["@Package.swift"]
         ) == nil)
     }
+
+    @Test
+    func handlesMultiDotFilesLookaheadRecoverySlashAcronymsSpelledWebAndParallelRepairLiterals() {
+        // #6: Multi-dot filenames and code-extension directories.
+        #expect(clean("check at app.test.ts") == "check @app.test.ts")
+        #expect(clean("check at Sources/app.config.ts") == "check @Sources/app.config.ts")
+        #expect(clean("check at .env.local") == "check @.env.local")
+        #expect(clean("check at next.js/page.tsx") == "check @next.js/page.tsx")
+        #expect(clean("revisa arroba app punto test punto ts") == "revisa @app.test.ts")
+
+        // #7: Later separators, URLs, or second mentions never abort an earlier valid mention.
+        #expect(clean("check at Sources/LiveSpeech and at Package.swift")
+            == "check @Sources/LiveSpeech and @Package.swift")
+        #expect(clean("revisa arroba DictationTextRules y arroba Package punto swift")
+            == "revisa @DictationTextRules y @Package.swift")
+        #expect(clean("arroba johnny dime tu punto de vista") == "@johnny dime tu punto de vista")
+        #expect(clean("arroba johnny mira https://github.com") == "@johnny mira https://github.com")
+
+        // #8: English "at" guards slash acronyms, numeric ratios/dates, and time abbreviations.
+        #expect(clean("works at CI/CD pipeline") == "works at CI/CD pipeline")
+        #expect(clean("test at A/B testing") == "test at A/B testing")
+        #expect(clean("good at I/O bound") == "good at I/O bound")
+        #expect(clean("great at UI/UX design") == "great at UI/UX design")
+        #expect(clean("runs at TCP/IP layer") == "runs at TCP/IP layer")
+        #expect(clean("open at 24/7 store") == "open at 24/7 store")
+        #expect(clean("due at 12/05") == "due at 12/05")
+        #expect(clean("meet at p.m. today") == "meet at p.m. today")
+        #expect(clean("meet at a.m. tomorrow") == "meet at a.m. tomorrow")
+
+        // #9a: Literal escape covers spelled-out "w w www.apple.com".
+        let spelledWeb = DictationTextRules.applyWithMetadata(
+            "type literal w w www.apple.com",
+            replacements: [],
+            removeFillers: false,
+            spokenCommands: true,
+            preservesCodeTokens: false,
+            lexicon: Self.lexicon)
+        #expect(spelledWeb.text == "type w w www.apple.com")
+        #expect(spelledWeb.literalProtectedTerms == ["w w www.apple.com"])
+
+        // #13: Parallel repair preserves literalRanges starting right on the repeated anchor word.
+        let atRepair = DictationTextRules.applyWithMetadata(
+            "at Foo.swift, no wait, literal at Bar.swift",
+            replacements: [],
+            removeFillers: false,
+            spokenCommands: true,
+            preservesCodeTokens: true,
+            lexicon: Self.lexicon)
+        #expect(atRepair.text == "at Bar.swift")
+        #expect(atRepair.literalProtectedTerms == ["at Bar.swift"])
+
+        let aRepair = DictationTextRules.applyWithMetadata(
+            "a ten, no wait, literal a hundred dollars",
+            replacements: [],
+            removeFillers: false,
+            spokenCommands: true,
+            preservesCodeTokens: false,
+            lexicon: Self.lexicon)
+        #expect(aRepair.text == "a hundred dollars")
+        #expect(aRepair.literalProtectedTerms == ["a hundred dollars"])
+
+        let unRepair = DictationTextRules.applyWithMetadata(
+            "un euro, no espera, literal un mill\u{F3}n de d\u{F3}lares",
+            replacements: [],
+            removeFillers: false,
+            spokenCommands: true,
+            preservesCodeTokens: false,
+            lexicon: Self.lexicon)
+        #expect(unRepair.text == "un mill\u{F3}n de d\u{F3}lares")
+        #expect(unRepair.literalProtectedTerms == ["un mill\u{F3}n de d\u{F3}lares"])
+    }
+
+    @Test
+    func literalEscapeStaysLinearOnRepeatedLiteralTokens() {
+        // #11: Guard against quadratic per-match re-tokenization and regex recompilation.
+        let payload = String(repeating: "literal a ", count: 6_000)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let result = DictationTextRules.applyWithMetadata(
+            payload,
+            replacements: [],
+            removeFillers: false,
+            spokenCommands: true,
+            preservesCodeTokens: true,
+            lexicon: Self.lexicon)
+        let elapsed = start.duration(to: clock.now)
+        #expect(result.text == payload.trimmingCharacters(in: .whitespaces))
+        #expect(result.literalProtectedTerms.isEmpty)
+        #expect(elapsed < .seconds(1), "Literal escape must stay O(N); took \(elapsed)")
+    }
 }

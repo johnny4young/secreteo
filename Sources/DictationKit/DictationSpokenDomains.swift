@@ -119,10 +119,19 @@ enum DictationSpokenDomains {
         }
     }
 
+    private static let anchoredWindowBytes = 256
+
     private static func anchoredDomainEnd(
         at start: String.Index, in text: String, options: Options
     ) -> String.Index? {
-        let tail = String(text[start...])
+        let windowEnd = boundedWindowEnd(from: start, in: text, maxUTF8: anchoredWindowBytes)
+        let tail = String(text[start..<windowEnd])
+        let fullRange = NSRange(tail.startIndex..., in: tail)
+        let droppedWebMatch = lettersBeforeWeb?.firstMatch(in: tail, options: [.anchored], range: fullRange)
+        let anchoredDotMatch = expression?.firstMatch(in: tail, options: [.anchored], range: fullRange)
+        let startsWithHTTP = tail.prefix(4).lowercased() == "http"
+        guard droppedWebMatch != nil || anchoredDotMatch != nil || startsWithHTTP else { return nil }
+
         let probeOptions = Options(
             claimed: options.claimed,
             excludedRanges: { _ in [] },
@@ -135,6 +144,10 @@ enum DictationSpokenDomains {
 
         let withDomains = applyingSpokenDots(
             to: tail, options: probeOptions, shifting: &unused, recordedEdits: &passEdits)
+        if let dropZero = passEdits.first?.first(where: { $0.start == 0 }),
+           let fullMatch = droppedWebMatch {
+            anchoredEndInCurrent = fullMatch.range.length - (dropZero.end - dropZero.start)
+        }
         if let zeroEdit = passEdits.last?.first(where: { $0.start == 0 }) {
             anchoredEndInCurrent = zeroEdit.replacementLength
         }
@@ -157,6 +170,19 @@ enum DictationSpokenDomains {
         let targetUTF16 = startUTF16 + offset
         guard targetUTF16 <= text.utf16.count else { return nil }
         return String.Index(utf16Offset: targetUTF16, in: text)
+    }
+
+    private static func boundedWindowEnd(from start: String.Index, in text: String, maxUTF8: Int) -> String.Index {
+        var cursor = start
+        var bytes = 0
+        while cursor < text.endIndex, !text[cursor].isNewline, bytes < maxUTF8 {
+            bytes += text[cursor].utf8.count
+            cursor = text.index(after: cursor)
+        }
+        while cursor < text.endIndex, !text[cursor].isWhitespace {
+            cursor = text.index(after: cursor)
+        }
+        return cursor
     }
 
     private static func mapBackUTF16Offset(

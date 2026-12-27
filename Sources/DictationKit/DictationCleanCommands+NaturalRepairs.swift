@@ -164,7 +164,9 @@ extension DictationCleanCommands {
             }
             let exclusionOffsets = utf16Offsets(of: exclusions, in: text)
             let literalOffsets = utf16Offsets(of: shiftedLiterals, in: text)
-            let shift = replace(repair.range, with: repair.replacement, in: &text)
+            let shift = replace(
+                repair.range, with: repair.replacement, in: &text,
+                preserving: ShiftPreservation(start: repair.preservedStart, leadingUTF16: 0))
             exclusions = shift.applied(to: exclusionOffsets, in: text)
             shiftedLiterals = shift.applied(to: literalOffsets, in: text)
             didMutate = true
@@ -233,6 +235,7 @@ extension DictationCleanCommands {
     private struct RepairEdit {
         let range: Range<String.Index>
         let replacement: String
+        let preservedStart: String.Index?
     }
 
     private static func buildParallelRepairExpression(
@@ -345,7 +348,7 @@ extension DictationCleanCommands {
             }
             let replaceRange = match.afterWordSpaces..<afterIt
             guard !exclusions.contains(where: { $0.overlaps(replaceRange) }) else { return nil }
-            return RepairEdit(range: replaceRange, replacement: "")
+            return RepairEdit(range: replaceRange, replacement: "", preservedStart: nil)
         }
 
         guard let maxWrongWords = anchorReach(
@@ -360,7 +363,7 @@ extension DictationCleanCommands {
         if text[match.range.lowerBound].isUppercase, let head = postWord.first, head.isLowercase {
             postWord = head.uppercased() + postWord.dropFirst()
         }
-        return RepairEdit(range: replaceRange, replacement: postWord)
+        return RepairEdit(range: replaceRange, replacement: postWord, preservedStart: firstPost.lowerBound)
     }
 
     private struct AnchorMatch {

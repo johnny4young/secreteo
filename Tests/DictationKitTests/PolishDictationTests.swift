@@ -109,5 +109,12 @@ struct PolishDictationTests {
             "Type ? today."
         })("type question mark today", literalTerms: ["question mark"], formatSpokenQuantities: true)
         #expect(commandViolated == .kept(.changedMeaning(.protectedTerm)))
+
+        // #15: NFD candidate matches NFC literalTerms without formatting the escaped quantity.
+        let nfdCandidate = "Type veinte do\u{0301}lares today."
+        let nfdPreserved = await PolishDictation(polisher: Polisher { _ in
+            nfdCandidate
+        })("type veinte d\u{F3}lares today", literalTerms: ["veinte d\u{F3}lares"], formatSpokenQuantities: true)
+        #expect(nfdPreserved == .polished(nfdCandidate))
     }
 }

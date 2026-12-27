@@ -177,4 +177,58 @@ struct DictationSpokenQuantitiesTests {
         let huge = String(repeating: "a ", count: 33_000) + "twenty dollars"
         #expect(clean(huge) == huge)
     }
+
+    @Test
+    func handlesBetweenCompoundsApproximatorsRejectedRunsAndYearGuards() {
+        // #1: English between X and Y with hundred/thousand/approximator.
+        #expect(clean("between one hundred and two thousand dollars")
+            == "between one hundred and two thousand dollars")
+        #expect(clean("between one hundred and fifty dollars") == "between one hundred and fifty dollars")
+        #expect(clean("between one thousand and two thousand dollars")
+            == "between one thousand and two thousand dollars")
+        #expect(clean("between one hundred and two hundred dollars")
+            == "between one hundred and two hundred dollars")
+        #expect(clean("between about twenty and thirty dollars")
+            == "between about twenty and thirty dollars")
+        #expect(clean("entre unos veinte y treinta d\u{F3}lares")
+            == "entre unos veinte y treinta d\u{F3}lares")
+
+        // #2: Spanish mil <N> millones and rejected compound/prefixed runs never format trailing suffix.
+        #expect(clean("mil quinientos millones de par\u{E1}metros") == "1.5B par\u{E1}metros")
+        #expect(clean("dos mil quinientos millones de d\u{F3}lares") == "$2,500,000,000")
+        #expect(clean("half a hundred and fifty dollars") == "half a hundred and fifty dollars")
+        #expect(clean("-treinta y cinco por ciento") == "-treinta y cinco por ciento")
+        #expect(clean("1.500 mil pesos") == "1.500 mil pesos")
+
+        // #3: Years and already-grouped integers never multiply by mil/thousand/million.
+        #expect(clean("en 2026 mil usuarios usaron la app") != "en 2,026K usuarios usaron la app")
+        #expect(clean("en 2026 mil d\u{F3}lares") != "en $2,026,000")
+        #expect(clean("1,000,000 million dollars") == "1,000,000 million dollars")
+
+        // #4: "oh" only counts as 0 after "point", never standalone.
+        #expect(clean("oh dollars") == "oh dollars")
+        #expect(clean("oh percent") == "oh percent")
+        #expect(clean("oh or ten dollars") == "oh or $10")
+        #expect(clean("three point oh five percent") == "3.05%")
+
+        // #5: Digit euros + Spanish "y <cents>".
+        #expect(clean("50 euros y veinte c\u{E9}ntimos") == "\u{20AC}50.20")
+
+        // #14: Scaled decimals preserve fractional part instead of truncating.
+        #expect(clean("one point zero zero zero five thousand dollars") == "$1,000.50")
+        #expect(clean("one point zero zero zero five thousand percent") == "1,000.5%")
+        #expect(clean("one point two three four five thousand tokens") == "1,234.5 tokens")
+    }
+
+    @Test
+    func protectedSpanMaskingStaysLinearOnLongWordRuns() {
+        // #10: Guard against quadratic backtracking on long word runs without "@" or "/".
+        let payload = String(repeating: "a", count: 8_000) + " twenty dollars"
+        let clock = ContinuousClock()
+        let start = clock.now
+        let formatted = clean(payload)
+        let elapsed = start.duration(to: clock.now)
+        #expect(formatted.hasSuffix(" $20"))
+        #expect(elapsed < .milliseconds(500), "Quantity masking must stay O(N); took \(elapsed)")
+    }
 }

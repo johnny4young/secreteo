@@ -98,7 +98,10 @@ extension DictationSpokenDomains {
     ) -> String.Index? {
         guard options.preservesCodeTokens, !text.isEmpty, text.utf8.count <= mentionMaxUTF8Bytes,
               let triggerExpression else { return nil }
-        let searchRange = NSRange(start..<text.endIndex, in: text)
+        let first = text[start]
+        guard first == "a" || first == "A" else { return nil }
+        let limit = text.index(start, offsetBy: 8, limitedBy: text.endIndex) ?? text.endIndex
+        let searchRange = NSRange(start..<limit, in: text)
         guard let match = triggerExpression.firstMatch(in: text, options: [.anchored], range: searchRange),
               let triggerRange = Range(match.range, in: text),
               let mention = parseCodeMention(at: triggerRange, in: text, options: options),
@@ -160,6 +163,7 @@ extension DictationSpokenDomains {
         var pieces: [Piece] = []
         for chunk in chunks {
             let lowered = chunk.raw.lowercased()
+            if !pieces.isEmpty, lowered == "arroba" || lowered == "at" { break }
             if lowered == "slash" || lowered == "barra" || lowered == "diagonal" {
                 pieces.append(.slash)
                 if chunk.endsChain { break }
@@ -171,7 +175,8 @@ extension DictationSpokenDomains {
                 continue
             }
             if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") || lowered.hasPrefix("www.") {
-                return []
+                if pieces.isEmpty { return [] }
+                break
             }
             pieces.append(contentsOf: splitLiteralSeparators(in: chunk, text: text))
             if chunk.endsChain { break }
@@ -235,17 +240,22 @@ extension DictationSpokenDomains {
                 break
             }
             let words = wordSlice(pieces[idx..<nextSep])
-            guard !words.isEmpty,
-                  let normalized = normalizeInteriorSegment(words, options: options) else { return nil }
+            guard !words.isEmpty else { return nil }
+            guard let normalized = normalizeInteriorSegment(words, options: options) else {
+                if canRecoverBeforeSeparator(at: nextSep, in: pieces, state: state),
+                   let tail = resolveFinalSegment(from: idx, in: pieces, state: state, options: options) {
+                    state.output += tail.text
+                    state.lastEnd = tail.end
+                    state.hasCodeExtension = state.hasCodeExtension || tail.isCodeExtension
+                    break
+                }
+                return nil
+            }
             state.output += normalized
             state.lastEnd = words.last?.range.upperBound
-            guard let nextIdx = consumeSeparator(
-                at: nextSep, in: pieces, state: &state) else { return nil }
-            idx = nextIdx
-            if state.hasCodeExtension, idx < pieces.count {
-                if case .slash = pieces[idx] { continue }
-                break
-            }
+            guard let step = consumeSeparator(at: nextSep, in: pieces, state: &state) else { return nil }
+            idx = step.nextIndex
+            if step.finish { break }
         }
 
         guard let end = state.lastEnd, !state.output.isEmpty,
@@ -254,21 +264,32 @@ extension DictationSpokenDomains {
         return (state.output, end)
     }
 
+    private static func canRecoverBeforeSeparator(
+        at sepIndex: Int, in pieces: [Piece], state: AssemblyState
+    ) -> Bool {
+        if state.hasSlash { return true }
+        guard case .dot = pieces[sepIndex] else { return false }
+        let chain = collectDotChain(at: sepIndex, in: pieces)
+        guard let lastWord = chain.words.last?.word.lowercased() else { return true }
+        return !knownCodeExtensions.contains(lastWord)
+    }
+
     private static func consumeSeparator(
         at sepIndex: Int, in pieces: [Piece], state: inout AssemblyState
-    ) -> Int? {
+    ) -> (nextIndex: Int, finish: Bool)? {
         switch pieces[sepIndex] {
         case .slash:
             guard sepIndex + 1 < pieces.count else { return nil }
             state.output += "/"
             state.hasSlash = true
+            state.hasCodeExtension = false
             state.sawSeparator = true
             var next = sepIndex + 1
             if case .dot = pieces[next] {
                 state.output += "."
                 next += 1
             }
-            return next
+            return (next, false)
         case .dot:
             return consumeDotSeparator(at: sepIndex, in: pieces, state: &state)
         case .word:
@@ -276,31 +297,55 @@ extension DictationSpokenDomains {
         }
     }
 
+    private static func collectDotChain(
+        at sepIndex: Int, in pieces: [Piece]
+    ) -> (words: [(word: String, range: Range<String.Index>)], nextIndex: Int) {
+        var collected: [(word: String, range: Range<String.Index>)] = []
+        var cursor = sepIndex
+        while cursor + 1 < pieces.count, case .dot = pieces[cursor],
+              case .word(let word, let range, _) = pieces[cursor + 1] {
+            collected.append((word, range))
+            cursor += 2
+        }
+        return (collected, cursor)
+    }
+
     private static func consumeDotSeparator(
         at sepIndex: Int, in pieces: [Piece], state: inout AssemblyState
-    ) -> Int? {
-        guard sepIndex + 1 < pieces.count,
-              case .word(let extWord, let extRange, _) = pieces[sepIndex + 1] else { return nil }
-        let lowerExt = extWord.lowercased()
-        if !state.hasSlash, webTLDs.contains(lowerExt) { return nil }
-        if knownCodeExtensions.contains(lowerExt) {
-            state.output += "." + lowerExt
-            state.lastEnd = extRange.upperBound
-            state.hasCodeExtension = true
-            state.sawSeparator = true
-            let next = sepIndex + 2
-            if next < pieces.count, case .slash = pieces[next] {
-                state.output += "/"
-                state.hasSlash = true
-                return next + 1
-            }
-            return next
+    ) -> (nextIndex: Int, finish: Bool)? {
+        let chain = collectDotChain(at: sepIndex, in: pieces)
+        guard let last = chain.words.last else { return nil }
+        let lowerLast = last.word.lowercased()
+        let next = chain.nextIndex
+        let followedBySlash = next < pieces.count && isSlashPiece(pieces[next])
+        if !state.hasSlash, !followedBySlash, webTLDs.contains(lowerLast) { return nil }
+
+        let isKnownExt = knownCodeExtensions.contains(lowerLast)
+        let isDotfileConfig = state.leadingDot && !state.hasSlash
+            && knownCodeExtensions.contains(state.output.dropFirst().lowercased())
+        guard isKnownExt || isDotfileConfig || state.hasSlash || followedBySlash else { return nil }
+
+        for (offset, item) in chain.words.enumerated() {
+            let isFinalKnownExt = offset == chain.words.count - 1 && isKnownExt
+            state.output += "." + (isFinalKnownExt ? item.word.lowercased() : item.word)
         }
-        guard state.hasSlash else { return nil }
-        state.output += "." + extWord
-        state.lastEnd = extRange.upperBound
+        state.lastEnd = last.range.upperBound
         state.sawSeparator = true
-        return sepIndex + 2
+        if isKnownExt || isDotfileConfig { state.hasCodeExtension = true }
+
+        if followedBySlash {
+            guard next + 1 < pieces.count else { return nil }
+            state.output += "/"
+            state.hasSlash = true
+            state.hasCodeExtension = false
+            return (next + 1, false)
+        }
+        return (next, isKnownExt || isDotfileConfig)
+    }
+
+    private static func isSlashPiece(_ piece: Piece) -> Bool {
+        if case .slash = piece { return true }
+        return false
     }
 
     private static func findNextSeparator(from start: Int, in pieces: [Piece]) -> Int? {
@@ -377,6 +422,10 @@ extension DictationSpokenDomains {
             guard state.hasCodeExtension, !DictationScreenVocabulary.jsFrameworks.contains(lowered) else {
                 return false
             }
+            let dotParts = body.split(separator: ".")
+            if !state.leadingDot, dotParts.count == 2, dotParts[0].count == 1, dotParts[1].count == 1 {
+                return false
+            }
             return true
         }
         return state.hasCodeExtension || state.leadingDot
@@ -386,7 +435,19 @@ extension DictationSpokenDomains {
     private static func hasCodePathSignal(_ body: String, vocabulary: [String]) -> Bool {
         let segments = body.split(separator: "/").map(String.init)
         guard segments.count >= 2 else { return false }
+        // Numeric ratios/dates ("24/7", "12/05") are not code paths.
+        if segments.allSatisfy({ $0.allSatisfy(\.isNumber) }) { return false }
         let vocabFolded = Set(vocabulary.map { DictationVocabularyNormalizer.fold($0) })
+        // Short 2-segment all-caps acronym pairs ("CI/CD", "A/B", "I/O", "UI/UX", "TCP/IP") stay prose.
+        if segments.count == 2,
+           segments.allSatisfy({ $0.count <= 4 && $0.allSatisfy { $0.isASCII && $0.isUppercase } }),
+           !vocabFolded.contains(DictationVocabularyNormalizer.fold(body)),
+           !segments.contains(where: {
+               commonCodeDirectories.contains($0.lowercased())
+                   || vocabFolded.contains(DictationVocabularyNormalizer.fold($0))
+           }) {
+            return false
+        }
         return segments.contains { seg in
             seg.contains("_") || seg.contains("+") || seg.contains(where: \.isNumber)
                 || seg.first?.isUppercase == true
