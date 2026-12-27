@@ -64,9 +64,31 @@ enum DictationPanelAnchor: Equatable {
         return NSPoint(x: x, y: min(max(y, visible.minY), visible.maxY - size.height))
     }
 
+    /// Rejects full-pane terminal AXTextArea rects that report the whole viewport as the caret.
+    static let maximumCaretHeight: CGFloat = 200
+
     /// AX geometry has a top-left origin on the primary screen; Cocoa uses a bottom-left one.
     static func cocoaRect(fromAccessibility rect: CGRect, primaryScreenHeight: CGFloat) -> NSRect {
         NSRect(x: rect.minX, y: primaryScreenHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// Rejects non-finite, negative-width, full-pane, and off-screen AX bounds so the panel
+    /// falls back to the pointer instead of clamping to a screen corner.
+    static func validatedCaretRect(
+        fromAccessibility rect: CGRect, primaryScreenHeight: CGFloat, screenFrames: [NSRect]
+    ) -> NSRect? {
+        guard !rect.isNull, !rect.isInfinite,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.size.width >= 0, rect.size.height > 0, rect.size.height <= maximumCaretHeight,
+              rect.origin != .zero else { return nil }
+        let cocoa = cocoaRect(fromAccessibility: rect, primaryScreenHeight: primaryScreenHeight)
+        let center = NSPoint(x: cocoa.midX, y: cocoa.midY)
+        guard center.x.isFinite, center.y.isFinite,
+              screenFrames.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(center) }) else {
+            return nil
+        }
+        return cocoa
     }
 
     var point: NSPoint {
@@ -95,8 +117,10 @@ enum DictationPanelAnchor: Equatable {
               let bounds, let value = TextInserter.checkedCFValue(bounds, as: .accessibilityValue),
               AXValueGetType(value) == .cgRect else { return nil }
         var rect = CGRect.zero
-        // Apps that cannot locate the caret report an empty rect at the origin.
-        guard AXValueGetValue(value, .cgRect, &rect), rect.height > 0, rect.origin != .zero else { return nil }
-        return cocoaRect(fromAccessibility: rect, primaryScreenHeight: primary.frame.height)
+        guard AXValueGetValue(value, .cgRect, &rect) else { return nil }
+        return validatedCaretRect(
+            fromAccessibility: rect,
+            primaryScreenHeight: primary.frame.height,
+            screenFrames: NSScreen.screens.map(\.frame))
     }
 }

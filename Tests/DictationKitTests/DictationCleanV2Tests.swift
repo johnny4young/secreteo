@@ -275,6 +275,64 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func terminalPresetsCoverSupportedEmulatorsAndExcludeIDEs() {
+        let expectedTerminals = [
+            "com.apple.Terminal",
+            "com.googlecode.iterm2",
+            "com.mitchellh.ghostty",
+            "dev.warp.Warp-Stable",
+            "com.github.wez.wezterm",
+            "net.kovidgoyal.kitty",
+            "org.alacritty",
+            "dev.herdr.app"
+        ]
+        #expect(Set(DictationProfilePreset.terminalBundleIdentifiers) == Set(expectedTerminals))
+        for bundleID in expectedTerminals {
+            #expect(DictationProfilePreset.suggested(for: bundleID) == .code, "preset for \(bundleID)")
+            #expect(DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "isTerminal for \(bundleID)")
+        }
+        let nonTerminals: [String?] = [
+            "com.apple.dt.Xcode",
+            "com.microsoft.VSCode",
+            "com.todesktop.230313mzl4w4u92",
+            "dev.zed.Zed",
+            "com.google.antigravity",
+            "com.example.unknown",
+            nil
+        ]
+        for bundleID in nonTerminals {
+            #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "non-terminal \(String(describing: bundleID))")
+        }
+    }
+
+    @Test
+    func codeTokenProtectionPreservesBranchesPathsFlagsAndKebabTokensWithScopedVocabExemptions() {
+        let lexicon = DictationLexicon { _, _ in false }
+        let vocab = [
+            "Secreteo", "Claude", "Codex", "OpenCode", "Herdr",
+            "MCP", "FastAPI", "GitHub", "GPT-5", "Antigravity"
+        ]
+        let cases: [(String, String)] = [
+            ("git checkout feat/secreteo-fix and fix/claude-hook and chore/herdr-relevo",
+             "git checkout feat/secreteo-fix and fix/claude-hook and chore/herdr-relevo"),
+            ("cd Sources/secreteo/ and open Sources/secreteo for claude/codex",
+             "cd Sources/secreteo/ and open Sources/secreteo for claude/codex"),
+            ("Herdr-mcp runs secreteo-mcp and herdr-relevo with claude",
+             "Herdr-mcp runs secreteo-mcp and herdr-relevo with Claude"),
+            ("docker run --secreteo --fast-api --model=gpt-5 --target=secreteo:test --dry-run -Xswiftc for secreteo",
+             "docker run --secreteo --fast-api --model=gpt-5 --target=secreteo:test --dry-run -Xswiftc for Secreteo"),
+            ("Revisa fastApi gitHub my_secreteo_file https://github.com/secreteo con secreteo, claude, codex, open code, herdr, gpt-5 y anti-gravity",
+             "Revisa fastApi gitHub my_secreteo_file https://github.com/secreteo con Secreteo, Claude, Codex, OpenCode, Herdr, GPT-5 y Antigravity")
+        ]
+        for (input, expected) in cases {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true,
+                vocabulary: vocab, preservesCodeTokens: true, lexicon: lexicon)
+            #expect(actual == expected, "input: \(input)")
+        }
+    }
+
+    @Test
     func anchoredParallelSelfCorrectionsRepairSpanAndProtectProse() {
         let cases: [(String, String)] = [
             ("Vamos el martes, no mejor el miércoles a las tres.", "Vamos el miércoles a las tres."),

@@ -53,6 +53,37 @@ final class DictationCaretJoinTests: XCTestCase {
                            "\(String(describing: item.preceding)) + \(item.text)")
         }
     }
+
+    func testShellLeadingJoinSuppressesSpaceAfterShellSymbolsOnlyWhenEnabled() {
+        let suppressed: [(preceding: String, text: String, expected: String)] = [
+            ("KEY=", "value", "value"),
+            ("cmd>", "out", "out"),
+            ("$", "ls", "ls"),
+            ("❯", "git status", "git status"),
+            ("fix this:", "the login bug", " the login bug"),
+            ("fix the bug", "and run tests", " and run tests")
+        ]
+        for item in suppressed {
+            XCTAssertEqual(
+                DictationCaretJoin.join(item.text, after: item.preceding, suppressesShellLeadingJoin: true),
+                item.expected,
+                "shell-suppressed \(item.preceding) + \(item.text)")
+        }
+
+        let defaultCases: [(preceding: String, text: String, expected: String)] = [
+            ("KEY=", "value", " value"),
+            ("cmd>", "out", " out"),
+            ("$", "ls", " ls"),
+            ("❯", "git status", " git status"),
+            ("fix this:", "the login bug", " the login bug")
+        ]
+        for item in defaultCases {
+            XCTAssertEqual(
+                DictationCaretJoin.join(item.text, after: item.preceding),
+                item.expected,
+                "default \(item.preceding) + \(item.text)")
+        }
+    }
 }
 
 @MainActor

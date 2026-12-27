@@ -105,6 +105,22 @@ public enum DictationProfilePreset: String, CaseIterable, Identifiable, Sendable
 
     public var choice: DictationTextChoice { DictationTextChoice(mode: mode, recipeID: polishRecipeID) }
 
+    /// Terminal emulators recognized by the Code / Terminal preset and terminal delivery policy.
+    public static let terminalBundleIdentifiers: [String] = [
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "com.mitchellh.ghostty",
+        "dev.warp.Warp-Stable",
+        "com.github.wez.wezterm",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "dev.herdr.app"
+    ]
+
+    public static func isTerminal(bundleIdentifier: String?) -> Bool {
+        bundleIdentifier.map(terminalBundleIdentifiers.contains) ?? false
+    }
+
     public var bundleIdentifiers: [String] {
         switch self {
         case .chat:
@@ -126,12 +142,7 @@ public enum DictationProfilePreset: String, CaseIterable, Identifiable, Sendable
                 "org.mozilla.thunderbird"
             ]
         case .code:
-            [
-                "com.apple.dt.Xcode",
-                "com.apple.Terminal",
-                "com.googlecode.iterm2",
-                "com.mitchellh.ghostty",
-                "dev.warp.Warp-Stable",
+            ["com.apple.dt.Xcode"] + Self.terminalBundleIdentifiers + [
                 "com.microsoft.VSCode",
                 "com.todesktop.230313mzl4w4u92",
                 "dev.zed.Zed",

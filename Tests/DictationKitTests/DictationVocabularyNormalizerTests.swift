@@ -183,4 +183,31 @@ struct DictationVocabularyNormalizerTests {
             to: "Call fetch users inside dictation_session.")
         #expect(result == "Call fetch_users inside dictation_session.")
     }
+
+    @Test
+    func fiveLetterDeveloperTermsMatchFuzzyAtDistanceOneWithoutCorruptingRealWords() {
+        let developerLexicon = DictationLexicon { word, spanish in
+            if spanish {
+                return ["con", "el", "la", "en", "usa", "corre", "terminal", "y"].contains(word)
+            }
+            return ["cloud", "codes", "herds", "the", "runs", "for", "and", "run", "with"].contains(word)
+        }
+        let vocab = ["Claude", "Codex", "OpenCode", "Herdr"]
+
+        let positive = "run claude, codex, open code and herdr; usa claud, kodex y herdre en el terminal"
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: positive, lexicon: developerLexicon)
+                == "run Claude, Codex, OpenCode and Herdr; usa Claude, Codex y Herdr en el terminal")
+
+        let realWords = "the cloud runs codes for herds"
+        #expect(DictationVocabularyNormalizer.applying(vocab, to: realWords, lexicon: developerLexicon) == realWords)
+
+        let missingLexicon = DictationLexicon { _, _ in nil }
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: "run claud, kodex, herdre", lexicon: missingLexicon)
+                == "run claud, kodex, herdre")
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: "run codex and herdr", lexicon: missingLexicon)
+                == "run Codex and Herdr")
+    }
 }
