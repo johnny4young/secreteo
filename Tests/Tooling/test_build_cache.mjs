@@ -254,8 +254,8 @@ function validateLocalRunnerContract(ciSource) {
   assert.doesNotMatch(ciSource, /^\s*administration\s*:/m, 'ci.yml must not request administration permission');
 
   const unitJob = job(ciSource, 'unit');
-  const runsOnRaw = /^\s*runs-on:\s*(.+)$/m.exec(unitJob)?.[1]?.trim();
-  const timeoutRaw = /^\s*timeout-minutes:\s*(.+)$/m.exec(unitJob)?.[1]?.trim();
+  const runsOnRaw = /^    runs-on:\s*(.+)$/m.exec(unitJob)?.[1]?.trim();
+  const timeoutRaw = /^    timeout-minutes:\s*(.+)$/m.exec(unitJob)?.[1]?.trim();
   assert.ok(runsOnRaw, 'unit must declare runs-on');
   assert.ok(timeoutRaw, 'unit must declare timeout-minutes');
 
@@ -300,29 +300,56 @@ function listJobs(source) {
   if (jobsIdx === -1) return [];
   const entries = [];
   for (let i = jobsIdx + 1; i < lines.length; i += 1) {
+    if (/^\s*#/.test(lines[i])) continue;
     if (/^\S/.test(lines[i])) break;
     const match = /^  ([A-Za-z0-9_-]+):\s*$/.exec(lines[i]);
     if (!match) continue;
-    const end = lines.findIndex((line, j) => j > i && (/^  \S/.test(line) || /^\S/.test(line)));
+    const end = lines.findIndex((line, j) => j > i && !/^\s*#/.test(line) && (/^  \S/.test(line) || /^\S/.test(line)));
     entries.push([match[1], lines.slice(i, end < 0 ? undefined : end).join('\n')]);
   }
   return entries;
+}
+
+function listSteps(jobBlock) {
+  const lines = jobBlock.split('\n');
+  const stepsIdx = lines.findIndex(line => /^    steps:\s*$/.test(line));
+  if (stepsIdx === -1) return [];
+  let stepIndent = null;
+  const steps = [];
+  for (let i = stepsIdx + 1; i < lines.length; i += 1) {
+    if (/^\s*#/.test(lines[i])) continue;
+    if (/^    [A-Za-z0-9_-]+:/.test(lines[i])) break;
+    const item = /^(\s+)-\s/.exec(lines[i]);
+    if (item && (stepIndent === null || item[1].length === stepIndent)) {
+      stepIndent = item[1].length;
+      const nextStep = new RegExp(`^ {${stepIndent}}-\\s`);
+      const end = lines.findIndex(
+        (line, j) => j > i && !/^\s*#/.test(line) && (/^    [A-Za-z0-9_-]+:/.test(line) || nextStep.test(line)),
+      );
+      steps.push(lines.slice(i, end < 0 ? undefined : end).join('\n'));
+    }
+  }
+  return steps;
 }
 
 function validateSelfHostedWorkflows(workflowMap) {
   for (const [file, source] of Object.entries(workflowMap)) {
     for (const [name, block] of listJobs(source)) {
       if (!/USE_LOCAL_MACOS_RUNNER|tart-|self-hosted/.test(block)) continue;
-      assert.ok(file !== 'build-cache.yml' && file !== 'release.yml',
+      assert.ok(!/^(?:build-cache|release)\.ya?ml$/.test(file),
         `${file}:${name} must never route build-cache or release jobs to self-hosted runners`);
-      const runsOn = /^\s*runs-on:\s*(.+)$/m.exec(block)?.[1]?.trim() ?? '';
+      const runsOn = /^    runs-on:\s*(.+)$/m.exec(block)?.[1]?.trim() ?? '';
       assert.match(runsOn, /github\.event\.pull_request\.head\.repo\.full_name\s*==\s*github\.repository/,
         `${file}:${name} must guard self-hosted routing against fork pull requests`);
       if (block.includes('actions/cache/restore@')) {
-        assert.match(block, /if: runner\.environment == 'github-hosted'\n\s+uses: actions\/cache\/restore@/,
-          `${file}:${name} must skip hosted cache restore on self-hosted runners`);
+        const restoreSteps = listSteps(block).filter(step => /^\s*(?:-\s+)?uses:\s*actions\/cache\/restore@/m.test(step));
+        assert.ok(restoreSteps.length > 0, `${file}:${name} must parse every actions/cache/restore step`);
+        for (const step of restoreSteps) {
+          assert.match(step, /^\s*(?:-\s+)?if:\s*runner\.environment == 'github-hosted'\s*$/m,
+            `${file}:${name} must skip hosted cache restore on self-hosted runners`);
+        }
       }
-      const timeout = /^\s*timeout-minutes:\s*(.+)$/m.exec(block)?.[1]?.trim() ?? '';
+      const timeout = /^    timeout-minutes:\s*(.+)$/m.exec(block)?.[1]?.trim() ?? '';
       assert.ok(timeout, `${file}:${name} must declare timeout-minutes`);
       if (/^\d+$/.test(timeout)) {
         assert.ok(Number(timeout) > 10, `${file}:${name} must not share a static <=10m timeout for cold local builds`);
@@ -377,7 +404,7 @@ for (const [name, mutate] of [
 test('every workflow using self-hosted macOS runners keeps fork guard, cache skip and cold timeout headroom', () => {
   const all = Object.fromEntries(
     readdirSync(workflows)
-      .filter(name => name.endsWith('.yml'))
+      .filter(name => /\.ya?ml$/.test(name))
       .map(name => [name, workflow(name)]),
   );
   validateSelfHostedWorkflows(all);
@@ -395,6 +422,18 @@ for (const [name, injected] of [
   }],
   ['self-hosted job restoring hosted cache without runner.environment guard', {
     'extra.yml': "jobs:\n  build:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    timeout-minutes: 20\n    steps:\n      - uses: actions/cache/restore@abc\n",
+  }],
+  ['self-hosted job placed after a column-0 comment in jobs', {
+    'extra.yml': "jobs:\n  lint:\n    runs-on: ubuntu-latest\n# section divider\n  build:\n    runs-on: tart-macos-26\n    timeout-minutes: 10\n",
+  }],
+  ['self-hosted job with a 2-space comment before an unguarded cache restore', {
+    'extra.yml': "jobs:\n  build:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    timeout-minutes: 20\n  # inline job comment\n    steps:\n      - uses: actions/cache/restore@abc\n",
+  }],
+  ['step-level timeout-minutes masking a missing job-level timeout', {
+    'extra.yml': "jobs:\n  build:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    steps:\n      - run: echo ok\n        timeout-minutes: 20\n",
+  }],
+  ['second unguarded actions/cache/restore step after a guarded restore', {
+    'extra.yml': "jobs:\n  build:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    timeout-minutes: 20\n    steps:\n      - if: runner.environment == 'github-hosted'\n        uses: actions/cache/restore@abc\n      - uses: actions/cache/restore@def\n",
   }],
 ]) {
   test(`workflow-wide self-hosted scan rejects ${name}`, () => {
