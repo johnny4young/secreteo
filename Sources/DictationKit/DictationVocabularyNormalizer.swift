@@ -58,9 +58,9 @@ public enum DictationVocabularyNormalizer {
 
     private static let codeTokenExpression = try? NSRegularExpression(
         pattern: #"`[^`]+`"#
-            + #"|(?<![\p{L}\p{N}_-])--?[a-zA-Z0-9][a-zA-Z0-9-]*(?:=[a-zA-Z0-9._/:-]+)?"#
+            + #"|(?<![\p{L}\p{N}_-])--?[a-zA-Z0-9][a-zA-Z0-9_-]*(?:=[a-zA-Z0-9._/,:=-]+|/[a-zA-Z0-9._/-]+)?"#
             + #"|\b[a-z][a-z0-9]*[A-Z][a-zA-Z0-9]*\b"#
-            + #"|(?<![\p{L}\p{N}_/])[\p{L}\p{N}_.-]+(?:/[\p{L}\p{N}_.-]+)+/?(?![\p{L}\p{N}_/])"#)
+            + #"|(?<![\p{L}\p{N}_/])[\p{L}\p{N}_.-]+(?:(?:/[\p{L}\p{N}_.-]+)+/?|/)(?![\p{L}\p{N}_/])"#)
 
     /// Parses the comma- or newline-separated vocabulary string stored in preferences.
     public static func parse(_ raw: String) -> [String] {
@@ -91,8 +91,8 @@ public enum DictationVocabularyNormalizer {
         let dotEntries = Set(entries.filter(\.hasInternalDot).map { fold($0.spelling) })
         var protected = protectedRanges(in: text, exemptDotTerms: dotEntries) + mappedExclusions
         if preservesCodeTokens {
-            let exemptKebabTerms = Set(entries.filter(\.isSpaceFree).flatMap { [fold($0.spelling), $0.foldedJoined] })
-            protected += codeTokenRanges(in: text) + kebabTokenRanges(in: text, exemptTerms: exemptKebabTerms)
+            protected += codeTokenRanges(in: text)
+                + kebabTokenRanges(in: text, exemptTerms: exemptKebabTerms(for: entries))
         }
         let tokens = extractTokens(in: text, excluding: protected)
         guard !tokens.isEmpty else { return rawText }
@@ -297,18 +297,21 @@ public enum DictationVocabularyNormalizer {
     /// candidate only a longer word with the same phonetic key qualifies.
     private static func matchFuzzy(token: Token, pool: [Entry], lexicon: DictationLexicon) -> Entry? {
         guard token.folded.count >= minimumDistanceOneFuzzyLength, !pool.isEmpty else { return nil }
+        let tokenHasDiacritics = token.text.lowercased() != token.folded
         let distanceOne = pool.filter { entry in
             abs(entry.foldedJoined.count - token.folded.count) <= 1
+                && !(tokenHasDiacritics && entry.spelling.lowercased() == entry.foldedJoined)
                 && token.folded != entry.foldedJoined + "s"
                 && entry.foldedJoined != token.folded + "s"
                 && initialsCompatible(token.folded, entry.foldedJoined)
+                && (min(token.folded.count, entry.foldedJoined.count) >= minimumFuzzyLength
+                    || isShortDistanceOneCompatible(token.folded, entry.foldedJoined))
                 && damerauLevenshteinDistance(token.folded, entry.foldedJoined, limit: 1) == 1
         }
         let winner: Entry?
         if distanceOne.count == 1 {
             winner = distanceOne.first
         } else if distanceOne.isEmpty, token.folded.count >= minimumFuzzyLength {
-            let tokenHasDiacritics = token.text.lowercased() != token.folded
             let tokenPhonetic = bilingualPhoneticKey(token.folded)
             let phonetic = pool.filter { entry in
                 !entry.phoneticKey.isEmpty
@@ -431,7 +434,19 @@ public enum DictationVocabularyNormalizer {
 
 extension DictationVocabularyNormalizer {
     private static let kebabTokenExpression = try? NSRegularExpression(
-        pattern: #"(?<![\p{L}\p{N}_-])[a-zA-Z0-9][a-z0-9]*(?:-[a-z0-9]+)+(?![\p{L}\p{N}_-])"#)
+        pattern: #"(?<![\p{L}\p{N}_-])[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+(?![\p{L}\p{N}_-])"#)
+
+    private static func exemptKebabTerms(for entries: [Entry]) -> Set<String> {
+        var exempt = Set<String>()
+        for entry in entries {
+            if entry.isSpaceFree, entry.spelling.contains("-") {
+                exempt.insert(fold(entry.spelling))
+            } else if entry.parts.count == 1 {
+                exempt.insert(entry.foldedJoined)
+            }
+        }
+        return exempt
+    }
 
     private static func kebabTokenRanges(
         in text: String, exemptTerms: Set<String>

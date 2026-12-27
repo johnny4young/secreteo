@@ -206,6 +206,20 @@ extension DictationVocabularyNormalizer {
         return groups.contains { $0.contains(a) && $0.contains(b) }
     }
 
+    private static let phoneticVowels: Set<Character> = ["a", "e", "i", "o", "u", "y"]
+
+    /// Tightens 5-character distance-1 matches so real words with different consonants or
+    /// interior vowel changes stay intact while consonant-preserving mishearings still match.
+    static func isShortDistanceOneCompatible(_ lhs: String, _ rhs: String) -> Bool {
+        let lhsConsonants = bilingualPhoneticKey(lhs).filter { !phoneticVowels.contains($0) }
+        let rhsConsonants = bilingualPhoneticKey(rhs).filter { !phoneticVowels.contains($0) }
+        guard lhsConsonants == rhsConsonants else { return false }
+        if lhs.count == rhs.count { return true }
+        let (shorter, longer) = lhs.count < rhs.count ? (lhs, rhs) : (rhs, lhs)
+        guard longer.hasPrefix(shorter), let trailing = longer.last else { return false }
+        return phoneticVowels.contains(trailing)
+    }
+
     /// Optimal string alignment distance capped at `limit` (handles substitutions,
     /// insertions, deletions, and adjacent transpositions).
     static func damerauLevenshteinDistance(_ lhs: String, _ rhs: String, limit: Int) -> Int {

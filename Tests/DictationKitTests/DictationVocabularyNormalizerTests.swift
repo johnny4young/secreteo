@@ -210,4 +210,23 @@ struct DictationVocabularyNormalizerTests {
             DictationVocabularyNormalizer.applying(vocab, to: "run codex and herdr", lexicon: missingLexicon)
                 == "run Codex and Herdr")
     }
+
+    @Test
+    func fiveLetterFuzzyGuardProtectsRealWordsAndAccentedVerbsUnderSystemLexicon() {
+        let vocab = ["Claude", "Codex", "Herdr", "Linux", "Redis", "Liner"]
+
+        let positive = "usa claud, kodex, codax, herdre, herdr y codex"
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: positive, lexicon: .system)
+                == "usa Claude, Codex, Codex, Herdr, Herdr y Codex")
+
+        let protected = "El developer codea y codeó sobre clade con Linus en el redil sin linea."
+        #expect(DictationVocabularyNormalizer.applying(vocab, to: protected, lexicon: .system) == protected)
+
+        // Diacritic guard holds even when a synthetic lexicon knows no words.
+        let emptyLexicon = DictationLexicon { _, _ in false }
+        #expect(
+            DictationVocabularyNormalizer.applying(["Codex"], to: "él codeó hoy", lexicon: emptyLexicon)
+                == "él codeó hoy")
+    }
 }

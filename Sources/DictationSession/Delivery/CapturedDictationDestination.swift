@@ -43,6 +43,7 @@ extension TextInserter {
 
     struct DeliveryPolicy: Equatable {
         let verifiesInsertion: Bool
+        let suppressesShellLeadingJoin: Bool
         let restoreDelay: Duration
         let stripsTrailingNewlines: Bool
     }
@@ -65,6 +66,7 @@ extension TextInserter {
         guard DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier) else {
             return DeliveryPolicy(
                 verifiesInsertion: true,
+                suppressesShellLeadingJoin: false,
                 restoreDelay: restoreDelay,
                 stripsTrailingNewlines: false)
         }
@@ -72,6 +74,7 @@ extension TextInserter {
             ? terminalRestoreDelay : restoreDelay
         return DeliveryPolicy(
             verifiesInsertion: false,
+            suppressesShellLeadingJoin: true,
             restoreDelay: delay,
             stripsTrailingNewlines: true)
     }
@@ -85,7 +88,7 @@ extension TextInserter {
         let preservesCode = caretCase?.preservesCodeTokens(
             bundleIdentifier: bundleIdentifier, activeDomain: nil) ?? false
         readback?.verifiesInsertion = policy.verifiesInsertion
-        readback?.suppressesShellLeadingJoin = !policy.verifiesInsertion
+        readback?.suppressesShellLeadingJoin = policy.suppressesShellLeadingJoin
         readback?.caretCase = preservesCode ? nil : caretCase
         return readback
     }

@@ -210,12 +210,14 @@ final class TextInsertionTargetTests: XCTestCase {
         for bundleID in DictationProfilePreset.terminalBundleIdentifiers {
             let defaultPolicy = TextInserter.deliveryPolicy(for: bundleID)
             XCTAssertFalse(defaultPolicy.verifiesInsertion, bundleID)
+            XCTAssertTrue(defaultPolicy.suppressesShellLeadingJoin, bundleID)
             XCTAssertEqual(defaultPolicy.restoreDelay, TextInserter.restoreDelay, bundleID)
             XCTAssertTrue(defaultPolicy.stripsTrailingNewlines, bundleID)
 
             let fastPolicy = TextInserter.deliveryPolicy(
                 for: bundleID, fastRestoreBundleIdentifiers: [bundleID])
             XCTAssertFalse(fastPolicy.verifiesInsertion, bundleID)
+            XCTAssertTrue(fastPolicy.suppressesShellLeadingJoin, bundleID)
             XCTAssertEqual(fastPolicy.restoreDelay, TextInserter.terminalRestoreDelay, bundleID)
             XCTAssertTrue(fastPolicy.stripsTrailingNewlines, bundleID)
         }
@@ -231,6 +233,7 @@ final class TextInsertionTargetTests: XCTestCase {
             let policy = TextInserter.deliveryPolicy(
                 for: bundleID, fastRestoreBundleIdentifiers: bundleID.map { [$0] } ?? [])
             XCTAssertTrue(policy.verifiesInsertion)
+            XCTAssertFalse(policy.suppressesShellLeadingJoin)
             XCTAssertEqual(policy.restoreDelay, TextInserter.restoreDelay)
             XCTAssertFalse(policy.stripsTrailingNewlines)
         }

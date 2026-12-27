@@ -310,17 +310,24 @@ struct DictationCleanV2Tests {
         let lexicon = DictationLexicon { _, _ in false }
         let vocab = [
             "Secreteo", "Claude", "Codex", "OpenCode", "Herdr",
-            "MCP", "FastAPI", "GitHub", "GPT-5", "Antigravity"
+            "MCP", "CLI", "FastAPI", "GitHub", "GPT-5", "Antigravity",
+            "fetch_users", "dictation_session", "Node.js", "O'Brien"
         ]
         let cases: [(String, String)] = [
             ("git checkout feat/secreteo-fix and fix/claude-hook and chore/herdr-relevo",
              "git checkout feat/secreteo-fix and fix/claude-hook and chore/herdr-relevo"),
             ("cd Sources/secreteo/ and open Sources/secreteo for claude/codex",
              "cd Sources/secreteo/ and open Sources/secreteo for claude/codex"),
-            ("Herdr-mcp runs secreteo-mcp and herdr-relevo with claude",
-             "Herdr-mcp runs secreteo-mcp and herdr-relevo with Claude"),
+            ("cd secreteo/ and git diff HEAD~1 -- secreteo/ for secreteo",
+             "cd secreteo/ and git diff HEAD~1 -- secreteo/ for Secreteo"),
+            ("Herdr-mcp runs secreteo-mcp, herdr-relevo, secreteo-MCP, herdr-CLI, and MCP-secreteo with claude and mcp",
+             "Herdr-mcp runs secreteo-mcp, herdr-relevo, secreteo-MCP, herdr-CLI, and MCP-secreteo with Claude and MCP"),
             ("docker run --secreteo --fast-api --model=gpt-5 --target=secreteo:test --dry-run -Xswiftc for secreteo",
              "docker run --secreteo --fast-api --model=gpt-5 --target=secreteo:test --dry-run -Xswiftc for Secreteo"),
+            ("run --build-arg=APP=secreteo --selector=app=secreteo --tags=foo,secreteo --my_flag=secreteo -I/secreteo for secreteo",
+             "run --build-arg=APP=secreteo --selector=app=secreteo --tags=foo,secreteo --my_flag=secreteo -I/secreteo for Secreteo"),
+            ("keep fetch-users, dictation-session, node-js, and o-brien verbatim while fixing gpt-5 and anti-gravity",
+             "keep fetch-users, dictation-session, node-js, and o-brien verbatim while fixing GPT-5 and Antigravity"),
             ("Revisa fastApi gitHub my_secreteo_file https://github.com/secreteo con secreteo, claude, codex, open code, herdr, gpt-5 y anti-gravity",
              "Revisa fastApi gitHub my_secreteo_file https://github.com/secreteo con Secreteo, Claude, Codex, OpenCode, Herdr, GPT-5 y Antigravity")
         ]
