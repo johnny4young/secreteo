@@ -281,6 +281,7 @@ struct SelectionRewriteView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "translate")
                         .font(.system(size: 12, weight: .medium))
+                        .accessibilityHidden(true)
                     Text(target == .spanish ? L10n.text("Translate to Spanish") : L10n.text("Translate to English"))
                 }
             }

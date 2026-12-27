@@ -17,7 +17,7 @@ extension SelectionRewriteController {
         case .unknownLanguage:
             L10n.text("The selection's language was not clear, so it was not translated.")
         case .notInstalled:
-            L10n.text("Download English and Spanish in Settings to translate on this Mac.")
+            L10n.text("Download English and Spanish in System Settings › Language & Region to translate on this Mac.")
         case .unsupported:
             L10n.text("This language pair is not available on this Mac.")
         case .unsupportedOS:

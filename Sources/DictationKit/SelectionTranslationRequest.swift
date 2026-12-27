@@ -8,21 +8,14 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
 
     private static let leadingPoliteWrappers: [[String]] = [
         ["can", "you", "please"], ["could", "you", "please"],
-        ["me", "lo", "puedes"], ["me", "la", "puedes"],
-        ["me", "lo", "podrias"], ["me", "la", "podrias"],
+        ["me", "lo", "puedes"], ["me", "la", "puedes"], ["me", "los", "puedes"], ["me", "las", "puedes"],
+        ["me", "lo", "podrias"], ["me", "la", "podrias"], ["me", "los", "podrias"], ["me", "las", "podrias"],
         ["can", "you"], ["could", "you"], ["por", "favor"], ["me", "puedes"], ["me", "podrias"],
+        ["lo", "puedes"], ["la", "puedes"], ["los", "puedes"], ["las", "puedes"],
+        ["lo", "podrias"], ["la", "podrias"], ["los", "podrias"], ["las", "podrias"],
         ["please"], ["puedes"], ["podrias"]
     ]
     private static let trailingPoliteWrappers: [[String]] = [["por", "favor"], ["please"]]
-
-    private static let exclusions: [[String]] = [
-        ["don't", "translate"], ["do", "not", "translate"], ["never", "translate"], ["without", "translating"],
-        ["no", "traduzcas"], ["no", "traducir"], ["no", "traduce"],
-        ["no", "lo", "traduzcas"], ["no", "la", "traduzcas"], ["no", "los", "traduzcas"], ["no", "las", "traduzcas"],
-        ["sin", "traducir"], ["sin", "traducirlo"], ["sin", "traducirla"],
-        ["sin", "traducirlos"], ["sin", "traducirlas"],
-        ["word", "translate"], ["word", "translation"], ["palabra", "traducir"], ["palabra", "traduccion"]
-    ]
 
     private static let directTranslationVerbs: Set<String> = ["translate", "traduce", "traducir"]
     private static let cliticTranslationVerbs: Set<String> = [
@@ -30,13 +23,15 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         "traducirlo", "traducirla", "traducirlos", "traducirlas"
     ]
     private static let genericSwitchVerbs: Set<String> = [
-        "pasa", "pon", "cambia", "convierte", "put", "turn", "change", "convert", "switch"
+        "pasa", "pasar", "pon", "poner", "cambia", "cambiar", "convierte", "convertir",
+        "put", "turn", "change", "convert", "switch"
     ]
     private static let cliticSwitchVerbs: Set<String> = [
-        "pasalo", "pasala", "pasalos", "pasalas",
-        "ponlo", "ponla", "ponlos", "ponlas",
-        "cambialo", "cambiala", "cambialos", "cambialas",
-        "conviertelo", "conviertela"
+        "pasalo", "pasala", "pasalos", "pasalas", "pasarlo", "pasarla", "pasarlos", "pasarlas",
+        "ponlo", "ponla", "ponlos", "ponlas", "ponerlo", "ponerla", "ponerlos", "ponerlas",
+        "cambialo", "cambiala", "cambialos", "cambialas", "cambiarlo", "cambiarla", "cambiarlos", "cambiarlas",
+        "conviertelo", "conviertela", "conviertelos", "conviertelas",
+        "convertirlo", "convertirla", "convertirlos", "convertirlas"
     ]
     private static let optionalObjects: [[String]] = [
         ["the", "selected", "text"], ["this", "selected", "text"], ["el", "texto", "seleccionado"],
@@ -46,7 +41,14 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         ["estas", "palabras"], ["esta", "frase"], ["este", "parrafo"],
         ["this"], ["it"], ["that"], ["esto"], ["eso"]
     ]
+    private static let sourcePrepositions: Set<String> = ["from", "de", "del"]
     private static let prepositions: Set<String> = ["to", "into", "in", "a", "al", "en"]
+    private static let singleNegations: Set<String> = ["don't", "never", "no", "sin", "not", "without"]
+    private static let doubleNegations: [[String]] = [
+        ["do", "not"], ["not", "to"], ["no", "lo"], ["no", "la"], ["no", "los"], ["no", "las"],
+        ["sin", "lo"], ["sin", "la"], ["sin", "los"], ["sin", "las"]
+    ]
+    private static let metalinguisticPrefixes: Set<String> = ["word", "palabra"]
     private static let englishNames: Set<String> = ["english", "ingles"]
     private static let spanishNames: Set<String> = ["spanish", "espanol", "castellano"]
     private static let otherLanguages: Set<String> = [
@@ -65,9 +67,8 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
     public static func parse(_ instruction: String) -> SelectionTranslationRequest? {
         let tokens = stripPoliteWrappers(normalizedTokens(from: instruction))
         guard !tokens.isEmpty else { return nil }
-        if isExcluded(tokens) { return nil }
         if let plain = plainRequest(for: tokens) { return plain }
-        return containsTranslationTrigger(tokens) ? .unsupportedCombination : nil
+        return containsPositiveTranslationTrigger(tokens) ? .unsupportedCombination : nil
     }
 
     private static func normalizedTokens(from text: String) -> [String] {
@@ -112,19 +113,6 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         return Array(tokens)
     }
 
-    private static func isExcluded(_ tokens: [String]) -> Bool {
-        exclusions.contains { containsSubsequence($0, in: tokens) }
-    }
-
-    private static func containsSubsequence(_ pattern: [String], in tokens: [String]) -> Bool {
-        guard pattern.count <= tokens.count else { return false }
-        for start in 0...(tokens.count - pattern.count)
-            where tokens[start..<(start + pattern.count)].elementsEqual(pattern) {
-            return true
-        }
-        return false
-    }
-
     private static func plainRequest(for tokens: [String]) -> SelectionTranslationRequest? {
         guard let head = tokens.first else { return nil }
         let rest = Array(tokens.dropFirst())
@@ -154,8 +142,17 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
 
     private static func matchDestination(_ tokens: [String], allowEmpty: Bool) -> SelectionTranslationRequest? {
         if tokens.isEmpty { return allowEmpty ? .translate(target: nil) : nil }
-        guard tokens.count == 2, prepositions.contains(tokens[0]) else { return nil }
-        return languageRequest(for: tokens[1])
+        if tokens.count == 2, prepositions.contains(tokens[0]) {
+            return languageRequest(for: tokens[1])
+        }
+        if tokens.count == 4, sourcePrepositions.contains(tokens[0]), prepositions.contains(tokens[2]),
+           let source = languageRequest(for: tokens[1]), let target = languageRequest(for: tokens[3]) {
+            if source == .unsupportedLanguage || target == .unsupportedLanguage {
+                return .unsupportedLanguage
+            }
+            return target
+        }
+        return nil
     }
 
     private static func languageRequest(for name: String) -> SelectionTranslationRequest? {
@@ -165,34 +162,47 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         return nil
     }
 
-    private static func containsTranslationTrigger(_ tokens: [String]) -> Bool {
+    private static func containsPositiveTranslationTrigger(_ tokens: [String]) -> Bool {
         for index in tokens.indices {
+            if isNegatedOrMetalinguistic(at: index, in: tokens) { continue }
             let word = tokens[index]
             if directTranslationVerbs.contains(word) || cliticTranslationVerbs.contains(word) {
                 return true
             }
-            if genericSwitchVerbs.contains(word) {
-                if startsWithPrepositionAndLanguage(droppingObjectFrom: Array(tokens[(index + 1)...])) {
-                    return true
-                }
-            } else if cliticSwitchVerbs.contains(word) {
-                if startsWithPrepositionAndLanguage(Array(tokens[(index + 1)...])) {
-                    return true
-                }
+            if genericSwitchVerbs.contains(word),
+               startsWithDestination(droppingObjectFrom: Array(tokens[(index + 1)...])) {
+                return true
+            }
+            if cliticSwitchVerbs.contains(word), startsWithDestination(Array(tokens[(index + 1)...])) {
+                return true
             }
         }
         return false
     }
 
-    private static func startsWithPrepositionAndLanguage(droppingObjectFrom tokens: [String]) -> Bool {
-        for object in optionalObjects where tokens.starts(with: object) {
-            return startsWithPrepositionAndLanguage(Array(tokens.dropFirst(object.count)))
+    private static func isNegatedOrMetalinguistic(at index: Int, in tokens: [String]) -> Bool {
+        if index > 0, metalinguisticPrefixes.contains(tokens[index - 1]) { return true }
+        if index > 0, singleNegations.contains(tokens[index - 1]) { return true }
+        if index >= 2 {
+            let pair = [tokens[index - 2], tokens[index - 1]]
+            if doubleNegations.contains(pair) { return true }
         }
-        return startsWithPrepositionAndLanguage(tokens)
+        return false
     }
 
-    private static func startsWithPrepositionAndLanguage(_ tokens: [String]) -> Bool {
-        guard tokens.count >= 2, prepositions.contains(tokens[0]) else { return false }
-        return languageRequest(for: tokens[1]) != nil
+    private static func startsWithDestination(droppingObjectFrom tokens: [String]) -> Bool {
+        for object in optionalObjects where tokens.starts(with: object) {
+            return startsWithDestination(Array(tokens.dropFirst(object.count)))
+        }
+        return startsWithDestination(tokens)
+    }
+
+    private static func startsWithDestination(_ tokens: [String]) -> Bool {
+        if tokens.count >= 2, prepositions.contains(tokens[0]), languageRequest(for: tokens[1]) != nil {
+            return true
+        }
+        return tokens.count >= 4
+            && sourcePrepositions.contains(tokens[0]) && languageRequest(for: tokens[1]) != nil
+            && prepositions.contains(tokens[2]) && languageRequest(for: tokens[3]) != nil
     }
 }

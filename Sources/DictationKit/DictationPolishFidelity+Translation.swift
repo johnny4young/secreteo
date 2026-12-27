@@ -5,6 +5,7 @@ extension DictationPolishFidelity {
         let targetDigits: String
         let consumedDigit: String?
         let consumedWordRun: [String]?
+        let isDateOrdinal: Bool
     }
 
     private struct HourToken {
@@ -22,8 +23,38 @@ extension DictationPolishFidelity {
         "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12
     ]
     private static let ordinalCompoundPrefixes: Set<String> = [
-        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "decimo", "decima", "vigesimo", "vigesima", "trigesimo", "trigesima"
     ]
+    private static let monthNames: Set<String> = [
+        "january", "february", "march", "april", "may", "june",
+        "july", "august", "september", "october", "november", "december",
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+        "enero", "febrero", "marzo", "abril", "mayo", "junio",
+        "julio", "agosto", "septiembre", "setiembre", "octubre", "noviembre", "diciembre",
+        "ene", "abr", "ago", "dic"
+    ]
+    private static let wordUnits: [String: Int] = [
+        "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+        "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+        "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+        "cero": 0, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7,
+        "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14,
+        "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19,
+        "veinte": 20, "veintiuno": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24,
+        "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28, "veintinueve": 29
+    ]
+    private static let wordTens: [String: Int] = [
+        "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+        "seventy": 70, "eighty": 80, "ninety": 90,
+        "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
+        "setenta": 70, "ochenta": 80, "noventa": 90
+    ]
+    private static let wordHundreds: [String: Int] = [
+        "cien": 100, "ciento": 100, "doscientos": 200, "trescientos": 300, "cuatrocientos": 400,
+        "quinientos": 500, "seiscientos": 600, "setecientos": 700, "ochocientos": 800, "novecientos": 900
+    ]
+    private static let rangeConnectors: Set<String> = ["or", "o", "u", "to", "a"]
 
     /// Cross-language fidelity check for Rewrite Selection translations: preserves digits,
     /// scaled amounts, identifiers and protected terms while allowing language, negation
@@ -59,23 +90,18 @@ extension DictationPolishFidelity {
     static func translationNumbersMatch(original: String, candidate: String) -> Bool {
         var before = amounts(in: original)
         var after = amounts(in: candidate)
-        consumeIdioms(from: original, removingFrom: &before, matchingIn: &after)
-        consumeIdioms(from: candidate, removingFrom: &after, matchingIn: &before)
+        var beforeIdioms = idioms(in: original)
+        var afterIdioms = idioms(in: candidate)
+        pairDateOrdinalIdioms(&beforeIdioms, &afterIdioms)
+        consumeIdioms(beforeIdioms, removingFrom: &before, matchingIn: &after)
+        consumeIdioms(afterIdioms, removingFrom: &after, matchingIn: &before)
 
         var beforeDigits = before.filter { $0.digits != nil }
         var beforeWords = before.filter { $0.digits == nil }
         var afterDigits = after.filter { $0.digits != nil }
         var afterWords = after.filter { $0.digits == nil }
 
-        var remainingBeforeDigits: [Amount] = []
-        for amount in beforeDigits {
-            if let matchIndex = afterDigits.firstIndex(where: { digitAmountsMatch(amount, $0) }) {
-                afterDigits.remove(at: matchIndex)
-            } else {
-                remainingBeforeDigits.append(amount)
-            }
-        }
-        beforeDigits = remainingBeforeDigits
+        pairDigitAmounts(&beforeDigits, &afterDigits)
 
         for amount in beforeDigits {
             guard amount.isExact, !amount.mayBeDecimal,
@@ -93,7 +119,78 @@ extension DictationPolishFidelity {
             beforeWords.remove(at: wordIndex)
         }
 
-        return true
+        return remainingWordAmountsMatch(beforeWords, afterWords)
+    }
+
+    private static func pairDigitAmounts(_ beforeDigits: inout [Amount], _ afterDigits: inout [Amount]) {
+        var remaining: [Amount] = []
+        for amount in beforeDigits {
+            if let matchIndex = afterDigits.firstIndex(where: { digitAmountsMatch(amount, $0) }) {
+                afterDigits.remove(at: matchIndex)
+            } else {
+                remaining.append(amount)
+            }
+        }
+        beforeDigits = remaining
+    }
+
+    private static func remainingWordAmountsMatch(_ beforeWords: [Amount], _ afterWords: [Amount]) -> Bool {
+        guard let beforeValues = spelledValues(in: beforeWords),
+              let afterValues = spelledValues(in: afterWords) else { return false }
+        return beforeValues.sorted() == afterValues.sorted()
+    }
+
+    private static func spelledValues(in amounts: [Amount]) -> [Int]? {
+        var values: [Int] = []
+        for amount in amounts where !amount.isProse {
+            let subruns = amount.run.split(whereSeparator: { rangeConnectors.contains($0) }).map(Array.init)
+            guard !subruns.isEmpty else { return nil }
+            for run in subruns {
+                guard let value = wordRunValue(run) else { return nil }
+                values.append(value)
+            }
+        }
+        return values
+    }
+
+    private static func wordRunValue(_ run: [String]) -> Int? {
+        var total = 0
+        var current = 0
+        var index = 0
+        while index < run.count {
+            let word = run[index]
+            if word == "and" || word == "y" {
+                index += 1
+                continue
+            }
+            if let value = wordUnits[word] ?? wordTens[word] ?? wordHundreds[word] {
+                current += value
+            } else if word == "hundred" {
+                current = (current == 0 ? 1 : current) * 100
+            } else if let scale = scaleMultiplier(in: run, at: &index) {
+                total += (current == 0 ? 1 : current) * scale
+                current = 0
+            } else {
+                return nil
+            }
+            index += 1
+        }
+        return total + current
+    }
+
+    private static func scaleMultiplier(in run: [String], at index: inout Int) -> Int? {
+        switch run[index] {
+        case "mil":
+            if index + 1 < run.count, run[index + 1] == "millon" {
+                index += 1
+                return 1_000_000_000
+            }
+            return 1_000
+        case "thousand": return 1_000
+        case "million", "millon": return 1_000_000
+        case "billion": return 1_000_000_000
+        default: return nil
+        }
     }
 
     private static func digitAmountsMatch(_ lhs: Amount, _ rhs: Amount) -> Bool {
@@ -122,16 +219,34 @@ extension DictationPolishFidelity {
         }
     }
 
-    private static func consumeIdioms(
-        from text: String, removingFrom source: inout [Amount], matchingIn target: inout [Amount]
+    /// Pairs matching date-ordinal idioms across both sides first so they cannot also consume digits.
+    private static func pairDateOrdinalIdioms(
+        _ before: inout [TranslationIdiom], _ after: inout [TranslationIdiom]
     ) {
-        for idiom in idioms(in: text) {
+        var remainingBefore: [TranslationIdiom] = []
+        for idiom in before {
+            if idiom.isDateOrdinal,
+               let matchIndex = after.firstIndex(where: { $0.isDateOrdinal && $0.targetDigits == idiom.targetDigits }) {
+                after.remove(at: matchIndex)
+            } else {
+                remainingBefore.append(idiom)
+            }
+        }
+        before = remainingBefore
+    }
+
+    private static func consumeIdioms(
+        _ idioms: [TranslationIdiom], removingFrom source: inout [Amount], matchingIn target: inout [Amount]
+    ) {
+        for idiom in idioms {
             guard let targetIndex = target.firstIndex(where: {
-                $0.digits == idiom.targetDigits && $0.run.isEmpty
+                $0.digits == idiom.targetDigits && $0.run.isEmpty && $0.isExact
             }) else { continue }
             target.remove(at: targetIndex)
             if let digit = idiom.consumedDigit,
-               let sourceIndex = source.firstIndex(where: { $0.digits == digit && $0.run.isEmpty }) {
+               let sourceIndex = source.firstIndex(where: {
+                   $0.digits == digit && $0.run.isEmpty && $0.isExact
+               }) {
                 source.remove(at: sourceIndex)
             } else if let wordRun = idiom.consumedWordRun,
                       let sourceIndex = source.firstIndex(where: { $0.digits == nil && $0.run == wordRun }) {
@@ -149,12 +264,22 @@ extension DictationPolishFidelity {
         for index in tokens.indices {
             if let clock = clockIdiom(in: tokens, at: index) {
                 results.append(clock)
-            } else if ["first", "primero", "primera"].contains(tokens[index]),
-                      index == 0 || !ordinalCompoundPrefixes.contains(tokens[index - 1]) {
-                results.append(TranslationIdiom(targetDigits: "1", consumedDigit: nil, consumedWordRun: nil))
+            } else if isDateFirstOrdinal(in: tokens, at: index) {
+                results.append(TranslationIdiom(
+                    targetDigits: "1", consumedDigit: nil, consumedWordRun: nil, isDateOrdinal: true))
             }
         }
         return results
+    }
+
+    private static func isDateFirstOrdinal(in tokens: [String], at index: Int) -> Bool {
+        guard ["first", "primero", "primera"].contains(tokens[index]) else { return false }
+        if index > 0, ordinalCompoundPrefixes.contains(tokens[index - 1]) { return false }
+        if index > 0, monthNames.contains(tokens[index - 1]) { return true }
+        if index + 1 < tokens.count, monthNames.contains(tokens[index + 1]) { return true }
+        if index + 2 < tokens.count, ["of", "de"].contains(tokens[index + 1]),
+           monthNames.contains(tokens[index + 2]) { return true }
+        return false
     }
 
     private static func clockIdiom(in tokens: [String], at index: Int) -> TranslationIdiom? {
@@ -190,7 +315,8 @@ extension DictationPolishFidelity {
         return TranslationIdiom(
             targetDigits: "\(resolvedHour).\(minutes)",
             consumedDigit: hour.digit,
-            consumedWordRun: hour.wordRun)
+            consumedWordRun: hour.wordRun,
+            isDateOrdinal: false)
     }
 
     private static func hourToken(_ word: String) -> HourToken? {

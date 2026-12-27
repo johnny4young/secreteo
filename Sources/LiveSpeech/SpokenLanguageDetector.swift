@@ -51,14 +51,13 @@ public enum SpokenLanguageDetector {
 
     /// English or Spanish for a text selection; nil when it is too short, ambiguous, or clearly another language.
     public static func rewriteLanguage(in text: String) -> String? {
-        if text.unicodeScalars.filter({ letters.contains($0) }).count >= 16 {
-            let recognizer = NLLanguageRecognizer()
-            recognizer.processString(text)
-            if let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first,
-               confidence >= 0.8,
-               language != .english && language != .spanish {
-                return nil
-            }
+        guard text.unicodeScalars.filter({ letters.contains($0) }).count >= 8 else { return nil }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        if let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first,
+           confidence >= 0.8,
+           language != .english && language != .spanish {
+            return nil
         }
         return dictationLanguage(in: text)
     }

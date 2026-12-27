@@ -785,6 +785,7 @@ struct SelectionRewriteTranslationTests {
         controller.translate(to: .spanish)
         try await eventually { controller.phase == .choosing && controller.notice != nil }
         #expect(controller.notice == SelectionRewriteController.translationMessage(for: .notInstalled))
+        #expect(controller.notice?.contains("System Settings") == true)
     }
 
     @Test(arguments: [

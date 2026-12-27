@@ -229,7 +229,7 @@ extension SelectionRewriteUITests {
         translate.click()
         let notice = app.staticTexts["rewrite-notice"]
         XCTAssertTrue(notice.waitForExistenceFast(timeout: 5))
-        XCTAssertTrue(renderedText(of: notice).contains("Settings"))
+        XCTAssertTrue(renderedText(of: notice).contains("System Settings"))
         attachScreenshot(named: "pr-rewrite-translate-missing")
     }
 

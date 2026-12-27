@@ -2613,18 +2613,18 @@
         }
       }
     },
-    "Download English and Spanish in Settings to translate on this Mac." : {
+    "Download English and Spanish in System Settings › Language & Region to translate on this Mac." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Download English and Spanish in Settings to translate on this Mac."
+            "value" : "Download English and Spanish in System Settings › Language & Region to translate on this Mac."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descarga inglés y español en Ajustes para traducir en este Mac."
+            "value" : "Descarga inglés y español en Ajustes del Sistema › Idioma y región para traducir en este Mac."
           }
         }
       }

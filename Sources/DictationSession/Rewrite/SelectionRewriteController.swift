@@ -448,7 +448,7 @@ extension SelectionRewriteController {
         translateSelection(targetCode: target.languageCode)
     }
 
-    func handleTranslationRequest(_ request: SelectionTranslationRequest) {
+    private func handleTranslationRequest(_ request: SelectionTranslationRequest) {
         guard let dependencies else { return }
         guard dependencies.translationIsSupportedOS else {
             rejectTranslation(with: Self.translationMessage(for: .unsupportedOS))
@@ -466,7 +466,7 @@ extension SelectionRewriteController {
         }
     }
 
-    func translateSelection(targetCode: String?) {
+    private func translateSelection(targetCode: String?) {
         guard let dependencies else { return }
         guard dependencies.translationIsSupportedOS else {
             rejectTranslation(with: Self.translationMessage(for: .unsupportedOS))
