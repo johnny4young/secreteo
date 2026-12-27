@@ -284,7 +284,7 @@
         <article class="card">
           <h3>Se encoge a un indicador discreto bajo el cursor</h3>
           <p>Activa el indicador compacto para dejar solo los paréntesis en movimiento bajo tu cursor.<span> Los resultados que piden una acción abren la tarjeta completa.</span></p>
-          <div class="stage stage--cut stage--stack" role="img" aria-label="Una ventana de Notas con el indicador compacto y el tiempo 0:04 bajo el cursor, más la opción de solo ícono debajo">
+          <div class="stage stage--stack stage--full" role="img" aria-label="Una ventana de Notas con el indicador compacto y el tiempo 0:04 bajo el cursor, más la opción de solo ícono debajo">
             <div class="win win--compact" aria-hidden="true">
               <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Notas</span></div>
               <div class="doc">
@@ -305,13 +305,13 @@
         <article class="card">
           <h3>Deja que tus herramientas de IA busquen el historial</h3>
           <p>Conecta <code>secreteo-mcp</code> a Claude Code o cualquier cliente MCP para buscar por palabras y sentido en solo lectura.<span> Permanece desactivado hasta que lo habilitas en Ajustes.</span></p>
-          <div class="stage stage--cut">
+          <div class="stage stage--full">
             <div class="term term--mcp" role="img" aria-label="Terminal registrando secreteo-mcp en Claude Code y consultando search_dictations con salida JSON estructurada"><span class="dots"><i></i><i></i><i></i></span><span class="p">$</span> claude mcp add secreteo -- \
-  <span class="a">/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp</span>
+<span class="a">/Applications/<wbr>Secreteo.app/<wbr>Contents/<wbr>Helpers/<wbr>secreteo-mcp</span>
 <span class="p">→</span> <span class="k">search_dictations</span> {"query": "Kubernetes hotfix"}
 {
-  "allowed": <span class="k">true</span>, "total": 2, "byMeaning": 1,
-  "items": [{
+  "allowed": <span class="k">true</span>, "total": 2, "offset": 0, "nextOffset": 1,
+  "byMeaning": 1, "items": [{
     "applicationName": "Slack",
     "delivery": "inserted", "mode": "clean",
     "preview": "Deploy el fix de Kubernetes hoy.",

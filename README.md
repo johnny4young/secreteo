@@ -75,7 +75,7 @@ claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-
   "byMeaning": 1,
   "items": [
     {
-      "id": "8e3c7c80-4f82-4a9b-8f1f-2b9a5c71d4e2",
+      "id": "8E3C7C80-4F82-4A9B-8F1F-2B9A5C71D4E2",
       "createdAt": "2026-12-27T10:07:00Z",
       "applicationName": "Slack",
       "delivery": "inserted",
@@ -83,6 +83,16 @@ claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-
       "preview": "Deploy el fix de Kubernetes hoy.",
       "truncated": false,
       "matchedByMeaning": false
+    },
+    {
+      "id": "3A91F2C4-7B10-4D6E-9C44-1F8E0B2D6A19",
+      "createdAt": "2026-12-26T18:42:00Z",
+      "applicationName": "Notes",
+      "delivery": "inserted",
+      "mode": "clean",
+      "preview": "Roll out the cluster patch before Friday.",
+      "truncated": false,
+      "matchedByMeaning": true
     }
   ]
 }
