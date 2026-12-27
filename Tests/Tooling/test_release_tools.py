@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import importlib.util
 import os
 import plistlib
@@ -244,6 +246,30 @@ class AppcastTests(unittest.TestCase):
         problems = feed_problems(xml)
         self.assertTrue(any("channel" in problem for problem in problems), problems)
 
+    def test_xml_structure_must_match_rss_channel_item(self):
+        unsigned = feed(signed=False)
+        non_rss = sign_feed(unsigned.replace("<rss ", "<feed ", 1).replace("</rss>", "</feed>"))
+        self.assertTrue(any("root element" in problem for problem in feed_problems(non_rss)), feed_problems(non_rss))
+
+        two_channels = sign_feed(unsigned.replace("</rss>", "<channel></channel></rss>"))
+        self.assertTrue(
+            any("expected one channel" in problem for problem in feed_problems(two_channels)),
+            feed_problems(two_channels),
+        )
+
+        item = re.search(r"<item>.*</item>", unsigned, re.DOTALL).group(0)
+        outside_channel = sign_feed(
+            f'<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
+            f'<channel><sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier></channel>'
+            f"{item}</rss>"
+        )
+        self.assertTrue(
+            any("expected one item" in problem for problem in feed_problems(outside_channel)),
+            feed_problems(outside_channel),
+        )
+        with self.assertRaises(ValueError):
+            verify_appcast.signature_for(outside_channel, VERSION)
+
     def test_bundle_identifier_must_match_exactly_once_under_channel(self):
         missing = feed(bundle_id="")
         wrong = feed(bundle_id="com.example.other")
@@ -255,11 +281,21 @@ class AppcastTests(unittest.TestCase):
             "<item>",
             f"<item><sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
         ))
+        child_with_text = sign_feed(feed(signed=False).replace(
+            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
+            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}<x>evil</x></sparkle:bundleIdentifier>",
+        ))
+        empty_child = sign_feed(feed(signed=False).replace(
+            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
+            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}<x/></sparkle:bundleIdentifier>",
+        ))
         for name, candidate in (
             ("missing", missing),
             ("wrong", wrong),
             ("duplicate", duplicate),
             ("inside item", inside_item),
+            ("child with text", child_with_text),
+            ("empty child", empty_child),
         ):
             problems = feed_problems(candidate)
             self.assertTrue(any("bundleIdentifier" in problem for problem in problems), (name, problems))
@@ -288,6 +324,12 @@ class AppcastTests(unittest.TestCase):
              "repeats key"),
             ("unknown key",
              unsigned + f"<!-- sparkle-signatures:\nedSignature: a\nlength: {raw_len}\nfoo: bar\n-->\n".encode(),
+             "unexpected key"),
+            ("leading space before key",
+             unsigned + f"<!-- sparkle-signatures:\n  edSignature: ZmVlZHNpZw==\nlength: {raw_len}\n-->\n".encode(),
+             "unexpected key"),
+            ("trailing space before colon",
+             unsigned + f"<!-- sparkle-signatures:\nedSignature : ZmVlZHNpZw==\nlength: {raw_len}\n-->\n".encode(),
              "unexpected key"),
             ("missing edSignature",
              unsigned + f"<!-- sparkle-signatures:\nlength: {raw_len}\n-->\n".encode(),

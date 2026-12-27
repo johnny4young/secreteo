@@ -3,6 +3,8 @@
 
 Usage: verify_appcast.py <feed.xml> <version> <download-url-prefix> <dmg>
 """
+from __future__ import annotations
+
 import plistlib
 import re
 import subprocess
@@ -55,7 +57,6 @@ def extract_feed_signature(feed_bytes: bytes) -> tuple[bytes | None, str | None,
             problems.append("the sparkle-signatures block has a malformed line")
             continue
         key, raw_value = line.split(":", 1)
-        key = key.strip()
         value = raw_value.strip()
         if key not in ("edSignature", "length"):
             problems.append(f"the sparkle-signatures block has unexpected key {key!r}")
@@ -93,15 +94,22 @@ def feed_problems(feed_xml: str | bytes, version: str, prefix: str, dmg_name: st
     except ET.ParseError as exc:
         return problems + [f"the feed is not valid XML: {exc}"]
 
-    channel = root.find("channel")
-    if channel is None:
-        return problems + ["the feed has no channel element"]
+    if root.tag != "rss":
+        return problems + [f"the feed root element is {root.tag!r}, expected 'rss'"]
 
-    bundle_ids = [(element.text or "").strip() for element in channel.findall(f"{SPARKLE}bundleIdentifier")]
+    channels = root.findall("channel")
+    if len(channels) != 1:
+        return problems + [f"expected one channel element, found {len(channels)}"]
+    channel = channels[0]
+
+    bundle_elements = channel.findall(f"{SPARKLE}bundleIdentifier")
+    if any(len(element) > 0 for element in bundle_elements):
+        problems.append("sparkle:bundleIdentifier must not contain child elements")
+    bundle_ids = ["".join(element.itertext()).strip() for element in bundle_elements]
     if bundle_ids != [BUNDLE_ID]:
         problems.append(f"sparkle:bundleIdentifier is {bundle_ids!r}, expected [{BUNDLE_ID!r}]")
 
-    items = list(root.iter("item"))
+    items = channel.findall("item")
     matching = [item for item in items if item.findtext(f"{SPARKLE}shortVersionString") == version]
     if len(matching) != 1:
         return problems + [f"expected one item for {version}, found {len(matching)}"]
@@ -136,7 +144,10 @@ def feed_problems(feed_xml: str | bytes, version: str, prefix: str, dmg_name: st
 
 
 def signature_for(feed_xml: str | bytes, version: str) -> str:
-    for item in ET.fromstring(feed_xml).iter("item"):
+    root = ET.fromstring(feed_xml)
+    channels = root.findall("channel") if root.tag == "rss" else []
+    items = channels[0].findall("item") if len(channels) == 1 else []
+    for item in items:
         if item.findtext(f"{SPARKLE}shortVersionString") == version:
             return item.find("enclosure").get(f"{SPARKLE}edSignature")
     raise ValueError(f"no item for {version}")

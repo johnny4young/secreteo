@@ -183,7 +183,7 @@ Use this flow only when the old private key is gone. If the old key still exists
 
 1. Generate a new key pair using a fresh `--account` name (or on a clean machine, because `generate_keys --account com.johnny4young.secreteo` returns an existing Keychain key if present) and back it up immediately with `generate_keys -x`.
 2. Update `SPARKLE_PUBLIC_ED_KEY` in `project.yml` and `SPARKLE_EDDSA_PRIVATE_KEY` in the `release` Environment, then ship a notarized, stapled Developer ID DMG signed with the new key without changing the Apple Developer ID team in the same release.
-3. Installed copies recover automatically 20 days after each copy's first failed feed check (`SUSignedFeedFailureExpirationInterval`), falling back to Developer ID and notarization verification before extraction without displaying release notes. Users who do not want to wait can update immediately by downloading the DMG from GitHub Releases or running `brew upgrade --cask secreteo`.
+3. Installed copies recover automatically 20 days after each copy's first failed feed check (`SUSignedFeedFailureExpirationInterval`), falling back to Developer ID code-signing verification (matching Team ID) before extraction without displaying release notes, while macOS Gatekeeper enforces notarization. Users who do not want to wait can update immediately by downloading the DMG from GitHub Releases or running `brew upgrade --cask secreteo`.
 4. On that recovery release, the `verify` job in `update-cask.yml` is expected to time out while updating from the previous release because the previous copy rejects the new key's feed until its 20-day clock expires. `update-cask` runs first, so Homebrew still updates.
 
 ## Homebrew
