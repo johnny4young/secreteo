@@ -482,4 +482,125 @@ struct PortavozImportIntoOpenSettingsTests {
         #expect(feature.portavozImport == nil)
         #expect(!feature.offersPortavozImport)
     }
+
+    @Test
+    func removingAPortavozTermAndPickingAnotherDoesNotBringTheRemovedOneBack() throws {
+        let suite = ScratchDefaults("PortavozImportPickVocabTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let limit = DictationDictionaryBackup.maximumVocabularyTerms
+        let half = limit / 2
+        let own = (1...half).map { "Own\($0)" }.joined(separator: ", ")
+        let portavoz = (1...limit).map { "P\($0)" }.joined(separator: ", ")
+        defaults.set(own, forKey: DictationController.vocabularyKey)
+        let feature = try feature(defaults, portavoz: [DictationController.vocabularyKey: portavoz])
+
+        feature.importPortavozPreferences()
+        let afterFirst = DictationVocabularyNormalizer.parse(
+            defaults.string(forKey: DictationController.vocabularyKey) ?? "")
+        #expect(afterFirst.count == limit)
+        #expect(afterFirst.contains("P10"))
+        #expect(!afterFirst.contains("P51"))
+
+        let afterRemoval = afterFirst.filter { $0 != "P10" }.joined(separator: ", ")
+        feature.store([DictationController.vocabularyKey: afterRemoval])
+        feature.refreshPortavozImport()
+        let plan = try #require(feature.portavozImport?.dictionaryPlan)
+        #expect(plan.vocabularyFreeSlots == 1)
+        #expect(plan.vocabularyOverflows)
+        #expect(plan.hasSelectableEntries)
+        #expect(plan.vocabularyCandidates.first == "P10")
+        #expect(plan.vocabularyCandidates.contains("P51"))
+
+        feature.importPortavozPreferences(selection: .init(vocabulary: ["P51"]))
+        let finalTerms = DictationVocabularyNormalizer.parse(
+            defaults.string(forKey: DictationController.vocabularyKey) ?? "")
+        #expect(finalTerms.count == limit)
+        #expect(finalTerms.contains("P51"))
+        #expect(!finalTerms.contains("P10"))
+    }
+
+    @Test
+    func removingAPortavozReplacementAndPickingAnotherDoesNotBringTheRemovedOneBack() throws {
+        let suite = ScratchDefaults("PortavozImportPickReplacementTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let limit = DictationDictionaryBackup.maximumReplacements
+        let half = limit / 2
+        let own = (1...half).map { DictationReplacement(trigger: "own\($0)", replacement: "Own\($0)") }
+        let portavoz = (1...limit).map { DictationReplacement(trigger: "r\($0)", replacement: "R\($0)") }
+        defaults.set(DictationTextRules.encode(own), forKey: DictationController.replacementsKey)
+        let feature = try feature(
+            defaults, portavoz: [DictationController.replacementsKey: DictationTextRules.encode(portavoz)])
+
+        feature.importPortavozPreferences()
+        let afterFirst = DictationTextRules.decode(
+            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+        #expect(afterFirst.count == limit)
+        #expect(afterFirst.contains { $0.trigger == "r10" })
+        #expect(!afterFirst.contains { $0.trigger == "r251" })
+
+        let afterRemoval = afterFirst.filter { $0.trigger != "r10" }
+        feature.store([DictationController.replacementsKey: DictationTextRules.encode(afterRemoval)])
+        feature.refreshPortavozImport()
+        let plan = try #require(feature.portavozImport?.dictionaryPlan)
+        #expect(plan.replacementFreeSlots == 1)
+        #expect(plan.replacementsOverflow)
+        #expect(plan.hasSelectableEntries)
+        #expect(plan.replacementCandidates.first?.trigger == "r10")
+        #expect(plan.replacementCandidates.contains { $0.trigger == "r251" })
+
+        feature.importPortavozPreferences(selection: .init(replacementTriggers: ["r251"]))
+        let finalRules = DictationTextRules.decode(
+            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+        #expect(finalRules.count == limit)
+        #expect(finalRules.contains { $0.trigger == "r251" })
+        #expect(!finalRules.contains { $0.trigger == "r10" })
+    }
+
+    @Test
+    func emptyDictionarySelectionStillImportsOtherSettings() throws {
+        let suite = ScratchDefaults("PortavozImportEmptySelectionOtherSettingsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let stored = (1...(DictationDictionaryBackup.maximumVocabularyTerms - 1))
+            .map { "Term\($0)" }.joined(separator: ", ")
+        defaults.set(stored, forKey: DictationController.vocabularyKey)
+        let feature = try feature(
+            defaults,
+            portavoz: [
+                DictationController.vocabularyKey: "Secreteo, Portavoz",
+                DictationSoundCue.defaultsKey: true
+            ])
+
+        feature.importPortavozPreferences(selection: .init(vocabulary: []))
+
+        #expect(defaults.bool(forKey: DictationSoundCue.defaultsKey))
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == stored)
+    }
+
+    @Test
+    func concurrentFillWhileSheetIsOpenCapsSelectedImportAtLiveLimit() throws {
+        let suite = ScratchDefaults("PortavozImportConcurrentFillTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let limit = DictationDictionaryBackup.maximumVocabularyTerms
+        let initial = (1...(limit - 2)).map { "Term\($0)" }.joined(separator: ", ")
+        defaults.set(initial, forKey: DictationController.vocabularyKey)
+        let feature = try feature(
+            defaults, portavoz: [DictationController.vocabularyKey: "Alpha, Beta, Gamma"])
+        #expect(feature.portavozImport?.dictionaryPlan.vocabularyFreeSlots == 2)
+
+        // One slot fills while the sheet is open, leaving room for only one of the two selected terms.
+        feature.store([DictationController.vocabularyKey: "\(initial), AddedWhileOpen"])
+        feature.importPortavozPreferences(selection: .init(vocabulary: ["Beta", "Gamma"]))
+
+        let finalTerms = DictationVocabularyNormalizer.parse(
+            defaults.string(forKey: DictationController.vocabularyKey) ?? "")
+        #expect(finalTerms.count == limit)
+        #expect(finalTerms.contains("AddedWhileOpen"))
+        #expect(finalTerms.contains("Beta"))
+        #expect(!finalTerms.contains("Gamma"))
+        #expect(!finalTerms.contains("Alpha"))
+    }
 }

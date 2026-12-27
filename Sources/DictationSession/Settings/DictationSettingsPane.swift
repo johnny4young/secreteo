@@ -77,9 +77,9 @@ public struct DictationSettingsHost: ViewModifier {
                         showsPortavozImport = false
                         openTextTab()
                     },
-                    onImport: {
+                    onImport: { selection in
                         showsPortavozImport = false
-                        dictation.importPortavozPreferences()
+                        dictation.importPortavozPreferences(selection: selection)
                     })
             }
             // The Settings window is reused, and either app may have changed a value since.

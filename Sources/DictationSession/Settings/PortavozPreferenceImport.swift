@@ -21,14 +21,23 @@ struct PortavozPreferenceImport {
         let accepts: (Any) -> Bool
     }
 
+    private struct DictionaryMergeOutput {
+        let changes: [Change]
+        let values: [String: Any]
+        let skipped: DictationDictionaryBackup.Skipped
+        let plan: DictationDictionaryMerge.Plan
+    }
+
     let changes: [Change]
     let values: [String: Any]
     let skipped: DictationDictionaryBackup.Skipped
+    let dictionaryPlan: DictationDictionaryMerge.Plan
 
     /// Applying `values` and comparing again yields no changes.
     init(
         portavoz domain: [String: Any], current defaults: UserDefaults,
-        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
+        selection: DictationDictionaryMerge.Selection? = nil
     ) {
         let source = Self.normalizedSource(domain, current: defaults)
         let legacyKeys = Self.legacyModeKeys
@@ -55,7 +64,7 @@ struct PortavozPreferenceImport {
             values[entry.key] = value
         }
         // Vocabulary and text replacements merge non-destructively so Secreteo's own terms survive import.
-        let dictionaryMerge = Self.mergeDictionaryEntries(from: source, into: defaults)
+        let dictionaryMerge = Self.mergeDictionaryEntries(from: source, into: defaults, selection: selection)
         changes.append(contentsOf: dictionaryMerge.changes)
         for (key, value) in dictionaryMerge.values { values[key] = value }
         // Secreteo derives its mode from the same older keys, so compare with the mode after the import.
@@ -72,21 +81,29 @@ struct PortavozPreferenceImport {
         self.changes = changes
         self.values = values
         skipped = dictionaryMerge.skipped
+        dictionaryPlan = dictionaryMerge.plan
     }
 
     private static func mergeDictionaryEntries(
-        from source: [String: Any], into defaults: UserDefaults
-    ) -> (changes: [Change], values: [String: Any], skipped: DictationDictionaryBackup.Skipped) {
+        from source: [String: Any], into defaults: UserDefaults,
+        selection: DictationDictionaryMerge.Selection?
+    ) -> DictionaryMergeOutput {
         var changes: [Change] = []
         var values: [String: Any] = [:]
+        let incomingVocab = DictationVocabularyNormalizer.parse(
+            source[DictationController.vocabularyKey] as? String ?? "")
+        let incomingRules = DictationTextRules.decode(
+            replacements: source[DictationController.replacementsKey] as? String ?? "")
+        let storedVocab = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
+        let storedRules = DictationTextRules.decode(
+            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+        let plan = DictationDictionaryMerge.plan(
+            vocabulary: incomingVocab, replacements: incomingRules,
+            intoVocabulary: storedVocab, replacements: storedRules)
         let merged = DictationDictionaryMerge.merge(
-            vocabulary: DictationVocabularyNormalizer.parse(
-                source[DictationController.vocabularyKey] as? String ?? ""),
-            replacements: DictationTextRules.decode(
-                replacements: source[DictationController.replacementsKey] as? String ?? ""),
-            intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-            replacements: DictationTextRules.decode(
-                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+            vocabulary: incomingVocab, replacements: incomingRules,
+            intoVocabulary: storedVocab, replacements: storedRules,
+            selecting: selection)
 
         if merged.importedReplacementCount > 0 {
             let label = merged.importedReplacementCount == 1
@@ -102,7 +119,7 @@ struct PortavozPreferenceImport {
             changes.append(Change(key: DictationController.vocabularyKey, name: label))
             values[DictationController.vocabularyKey] = merged.vocabulary
         }
-        return (changes, values, merged.skipped)
+        return DictionaryMergeOutput(changes: changes, values: values, skipped: merged.skipped, plan: plan)
     }
 
     private static let legacyModeKeys = [

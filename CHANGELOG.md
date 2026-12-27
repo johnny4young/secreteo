@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 📖 **Choose which Portavoz dictionary entries to import**: when importing from Portavoz overflows Personal Vocabulary or Text Replacements, the preview lets you pick which entries take the remaining slots — or shows which ones are waiting when a list is full — instead of automatically bringing back an entry you removed to make room.
 - 🧭 **A livelier menu**: menu rows carry icons, and the header, the capsule and the last-dictation card ease between states instead of jumping. Today's word count rolls to its new value and the week's bars rise when the menu opens. When the menu offers **Turn On Dictation**, that is the one control that turns dictation on, and icon-only buttons in Settings, History and the cards now show a tooltip. Nothing moves under Reduce Motion.
 - 📖 **Imports say what did not fit**: importing from Portavoz or a dictionary file now tells you whether vocabulary, text replacements or both are full, or an entry is too long. With a full list the Portavoz import stays in Settings › General, with a button to edit your dictionary, and text replacements can be removed in every Text Mode.
 - 🔒 **Safer updates**: Secreteo now uses Sparkle 2.11.1, which fixes security problems in the updater, and refuses installer packages as updates.
