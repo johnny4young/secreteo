@@ -53,6 +53,7 @@ extension DictationFeature {
 
     var storedReplacements: DictationTextRules.DecodedReplacements {
         _ = preferenceRevision
+        _ = settingsActivations
         return DictationTextPreferences.storedReplacements(in: defaults)
     }
 
@@ -60,8 +61,11 @@ extension DictationFeature {
     func updateReplacements(
         _ transform: ([DictationReplacement]) -> [DictationReplacement]?
     ) -> Bool {
-        guard let existing = storedReplacements.writableRules,
-              let updated = transform(existing) else { return false }
+        guard let existing = storedReplacements.writableRules else {
+            preferenceRevision += 1
+            return false
+        }
+        guard let updated = transform(existing) else { return false }
         store([DictationController.replacementsKey: DictationTextRules.encode(updated)])
         return true
     }

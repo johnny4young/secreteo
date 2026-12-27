@@ -1,6 +1,8 @@
 import DictationKit
 import Foundation
 import LiveSpeech
+import Observation
+import Synchronization
 import Testing
 @testable import DictationSession
 
@@ -361,5 +363,35 @@ struct DictationProfileLanguageAndTransferTests {
         let added = DictationReplacement(trigger: "sig", replacement: "Signature")
         #expect(feature.updateReplacements { $0 + [added] })
         #expect(feature.storedReplacements == .readable([external, added]))
+    }
+
+    @Test
+    func unreadableReplacementsInvalidateSettingsOnRefocusAndRefusedUpdate() throws {
+        let suite = ScratchDefaults("DictationUnreadableInvalidationTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
+
+        let invalidatedOnActivation = Mutex(false)
+        withObservationTracking {
+            _ = feature.storedReplacements
+        } onChange: {
+            invalidatedOnActivation.withLock { $0 = true }
+        }
+        feature.settingsActivations += 1
+        #expect(
+            invalidatedOnActivation.withLock { $0 },
+            "Refocusing Settings must re-read storedReplacements")
+
+        defaults.set("not json", forKey: DictationController.replacementsKey)
+        let revisionBefore = feature.preferenceRevision
+        #expect(!feature.updateReplacements { $0 + [DictationReplacement(trigger: "sig", replacement: "Signature")] })
+        #expect(feature.preferenceRevision == revisionBefore + 1, "Refusing an unreadable write must refresh Settings")
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == "not json")
+
+        feature.resetReplacements()
+        let revisionAfterReset = feature.preferenceRevision
+        #expect(!feature.updateReplacements { _ in nil })
+        #expect(feature.preferenceRevision == revisionAfterReset, "Refusing a readable transform needs no refresh")
     }
 }
