@@ -6792,6 +6792,22 @@
         }
       }
     },
+    "Teach replacement: %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teach replacement: %@ to %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enseñar reemplazo: %@ por %@"
+          }
+        }
+      }
+    },
     "Text" : {
       "localizations" : {
         "en" : {

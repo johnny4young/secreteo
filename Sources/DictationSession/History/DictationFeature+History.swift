@@ -25,7 +25,15 @@ extension DictationFeature {
         }
     }
 
-    /// Disposable launches can start with history on, optionally with two saved rows.
+    private struct HistorySeedSample {
+        let text: String
+        let originalText: String?
+        let mode: DictationTextMode
+        let applicationName: String
+        let delivery: DictationRecordDelivery
+    }
+
+    /// Disposable launches can start with history on, optionally with sample rows.
     func loadDictationHistory() async {
         await history.load()
         // A quit leaves the log as it was, erased text included. Emptied only once loaded and not
@@ -33,9 +41,34 @@ extension DictationFeature {
         if let store = dictationStore as? DictationStore { Task { await store.checkpoint() } }
         guard usesTemporaryMeetingStore, launchArguments.contains("-seed-dictation-history") else { return }
         let seedsRecords = launchArguments.contains("-seed-dictation-history-records")
-        await history.update(isEnabled: true, keepsOriginal: seedsRecords)
-        guard seedsRecords, let write = history.admit() else { return }
+        let seedsDiff = launchArguments.contains("-seed-dictation-history-diff")
+        await history.update(isEnabled: true, keepsOriginal: seedsRecords || seedsDiff)
+        guard seedsRecords || seedsDiff, let write = history.admit() else { return }
         let now = Date()
+        if seedsDiff {
+            let samples = [
+                HistorySeedSample(
+                    text: "Check the Kubernetes cluster at Cognosos and AntigravityWorkspace?",
+                    originalText: "um, check the cubernetis cluster at con osos and anti gravity work space",
+                    mode: .polish, applicationName: "Slack", delivery: .verified),
+                HistorySeedSample(
+                    text: "Ship the patch.",
+                    originalText: "  Ship the patch.  ",
+                    mode: .clean, applicationName: "Notes", delivery: .verified),
+                HistorySeedSample(
+                    text: "Deploy FastAPI today.",
+                    originalText: "eh deploy fase api today",
+                    mode: .clean, applicationName: "Mail", delivery: .notDelivered)
+            ]
+            for (offset, sample) in samples.enumerated() {
+                _ = await write(DictationRecord(
+                    id: DictationRecordID(), createdAt: now.addingTimeInterval(Double(-offset - 1) * 60), duration: 3,
+                    text: sample.text, originalText: sample.originalText, mode: sample.mode, language: nil,
+                    engine: "parakeet", applicationName: sample.applicationName, applicationBundleID: nil,
+                    delivery: sample.delivery))
+            }
+            return
+        }
         for (offset, sample) in [
             ("Send the report on Friday.", nil, "Slack", DictationRecordDelivery.notDelivered),
             ("No borres estas notas.", "eh no borres estas notas", "Notes", .verified)

@@ -79,11 +79,31 @@ struct DictationHistoryRow: View {
     let onDelete: () -> Void
     @State private var copied = false
     @State private var showsOriginal = false
-    @State private var showsTeach = false
+    @State private var cachedDiff: DictationTextDiff?
+    @State private var teachRequest: TeachRequest?
     @State private var learned = false
     @Environment(\.colorSchemeContrast) private var contrast
 
+    private struct TeachRequest: Identifiable, Equatable {
+        let id = UUID()
+        let heard: String
+        let replacement: String
+    }
+
     private var isNotDelivered: Bool { record.delivery == .notDelivered }
+
+    private var distinctOriginal: String? {
+        guard let original = record.originalText,
+              DictationTextDiff.hasMeaningfulDifference(original: original, delivered: record.text) else {
+            return nil
+        }
+        return original
+    }
+
+    private var activeDiff: DictationTextDiff? {
+        guard showsOriginal, let diff = cachedDiff, !diff.isTruncatedFallback else { return nil }
+        return diff
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -101,27 +121,18 @@ struct DictationHistoryRow: View {
                 .accessibilityLabel(face.accessibilityName)
                 .accessibilityIdentifier("dictation-history-state-\(index)")
             VStack(alignment: .leading, spacing: 6) {
-                Text(record.text)
-                    .font(.secreteo(.lead))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .lineLimit(6)
-                    .accessibilityIdentifier("dictation-history-text-\(index)")
-                if showsOriginal, let original = record.originalText {
-                    Text(original)
-                        .font(.secreteoSerif(18.5, italic: true))
-                        .foregroundStyle(SecreteoDesign.tertiaryText)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("dictation-history-heard-\(index)")
+                deliveredBlock
+                if showsOriginal, let original = distinctOriginal {
+                    heardBlock(original: original)
                 }
                 HStack(spacing: 8) {
                     Text(details).accessibilityIdentifier("dictation-history-details-\(index)")
-                    if record.originalText != nil { originalToggle }
+                    if distinctOriginal != nil { originalToggle }
                 }
                 .font(.secreteo(.footnote))
                 .foregroundStyle(SecreteoDesign.tertiaryText)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             actions
         }
         .padding(.horizontal, 12)
@@ -134,10 +145,101 @@ struct DictationHistoryRow: View {
             }
         }
         .padding(.top, isNotDelivered ? 4 : 0)
+        .onChange(of: record) { _, _ in refreshCachedDiff() }
+    }
+
+    @ViewBuilder
+    private var deliveredBlock: some View {
+        if let diff = activeDiff {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(DictationHistoryDiffStyle.delivered(diff.deliveredRuns))
+                    .font(.secreteo(.lead))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("dictation-history-text-\(index)")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dictation-history-diff-delivered-\(index)")
+        } else {
+            Text(record.text)
+                .font(.secreteo(.lead))
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .lineLimit(showsOriginal ? nil : 6)
+                .accessibilityIdentifier("dictation-history-text-\(index)")
+        }
+    }
+
+    @ViewBuilder
+    private func heardBlock(original: String) -> some View {
+        if let diff = activeDiff {
+            let teachable = diff.teachCandidates.filter { canTeach($0.heard, $0.delivered) }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(DictationHistoryDiffStyle.heard(diff.originalRuns))
+                    .font(.secreteoSerif(18.5, italic: true))
+                    .foregroundStyle(SecreteoDesign.tertiaryText)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("dictation-history-heard-\(index)")
+                if !teachable.isEmpty {
+                    teachCandidateChips(teachable)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("dictation-history-diff-heard-\(index)")
+        } else {
+            Text(original)
+                .font(.secreteoSerif(18.5, italic: true))
+                .foregroundStyle(SecreteoDesign.tertiaryText)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("dictation-history-heard-\(index)")
+        }
+    }
+
+    private func teachCandidateChips(_ candidates: [DictationTextDiff.TeachCandidate]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(candidates.enumerated()), id: \.element) { chipIndex, candidate in
+                    Button {
+                        teachRequest = TeachRequest(heard: candidate.heard, replacement: candidate.delivered)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "text.badge.plus")
+                                .font(.system(size: 10, weight: .semibold))
+                                .accessibilityHidden(true)
+                            Text(verbatim: DictationHistoryDiffStyle.chipLabel(for: candidate))
+                        }
+                    }
+                    .buttonStyle(.secreteo(size: .small))
+                    .dictationHistoryFocusRing()
+                    .help(L10n.text("Teach Replacement"))
+                    .accessibilityLabel(L10n.format(
+                        "Teach replacement: %@ to %@", candidate.heard, candidate.delivered))
+                    .accessibilityIdentifier("dictation-history-diff-teach-\(index)-\(chipIndex)")
+                }
+            }
+        }
+    }
+
+    private func refreshCachedDiff() {
+        guard showsOriginal, let original = distinctOriginal else {
+            cachedDiff = nil
+            if distinctOriginal == nil { showsOriginal = false }
+            return
+        }
+        cachedDiff = DictationTextDiff.compute(original: original, delivered: record.text)
     }
 
     private var originalToggle: some View {
-        Button { showsOriginal.toggle() } label: {
+        Button {
+            if showsOriginal {
+                showsOriginal = false
+            } else {
+                cachedDiff = distinctOriginal.map {
+                    DictationTextDiff.compute(original: $0, delivered: record.text)
+                }
+                showsOriginal = true
+            }
+        } label: {
             HStack(spacing: 4) {
                 Text(verbatim: "·").accessibilityHidden(true)
                 Text("Original")
@@ -156,7 +258,9 @@ struct DictationHistoryRow: View {
 
     private var actions: some View {
         HStack(spacing: 4) {
-            Button { showsTeach.toggle() } label: {
+            Button {
+                teachRequest = teachRequest == nil ? TeachRequest(heard: "", replacement: "") : nil
+            } label: {
                 Label("Teach Replacement", systemImage: learned ? "checkmark.circle.fill" : "text.badge.plus")
                     .labelStyle(.iconOnly)
                     .foregroundStyle(learned ? SecreteoDesign.accent : SecreteoDesign.secondaryText)
@@ -168,17 +272,20 @@ struct DictationHistoryRow: View {
             .accessibilityLabel(L10n.text("Teach Replacement"))
             .accessibilityValue(learned ? L10n.text("Saved") : "")
             .accessibilityIdentifier("dictation-history-teach-\(index)")
-            .popover(isPresented: $showsTeach, arrowEdge: .bottom) {
+            .popover(item: $teachRequest, arrowEdge: .bottom) { request in
                 DictationHistoryTeachPopover(
-                    sourceText: record.originalText ?? record.text,
-                    vocabulary: vocabularyTerms(),
-                    replacementCount: replacementCount(),
+                    context: .init(
+                        sourceText: record.originalText ?? record.text,
+                        vocabulary: vocabularyTerms(),
+                        replacementCount: replacementCount(),
+                        initialHeard: request.heard,
+                        initialReplacement: request.replacement),
                     canSaveRule: canTeach,
-                    onCancel: { showsTeach = false },
+                    onCancel: { teachRequest = nil },
                     onSave: { heard, replacement in
                         guard onTeach(heard, replacement) else { return }
                         learned = true
-                        showsTeach = false
+                        teachRequest = nil
                     })
             }
             Button { copied = TextInserter.copy(record.text) } label: {
@@ -286,17 +393,41 @@ enum DictationHistoryQuickPick {
 }
 
 private struct DictationHistoryTeachPopover: View {
+    struct Context {
+        let sourceText: String
+        let vocabulary: [String]
+        let replacementCount: Int
+        let initialHeard: String
+        let initialReplacement: String
+    }
+
     let sourceText: String
     let vocabulary: [String]
     let replacementCount: Int
     let canSaveRule: @MainActor (String, String) -> Bool
     let onCancel: () -> Void
     let onSave: (String, String) -> Void
-    @State private var heard = ""
-    @State private var replacement = ""
+    @State private var heard: String
+    @State private var replacement: String
     @FocusState private var focusedField: Field?
 
     private enum Field { case heard, replacement }
+
+    init(
+        context: Context,
+        canSaveRule: @escaping @MainActor (String, String) -> Bool,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (String, String) -> Void
+    ) {
+        sourceText = context.sourceText
+        vocabulary = context.vocabulary
+        replacementCount = context.replacementCount
+        self.canSaveRule = canSaveRule
+        self.onCancel = onCancel
+        self.onSave = onSave
+        _heard = State(initialValue: context.initialHeard)
+        _replacement = State(initialValue: context.initialReplacement)
+    }
 
     private var words: [String] { DictationHistoryQuickPick.words(in: sourceText) }
 
@@ -365,7 +496,7 @@ private struct DictationHistoryTeachPopover: View {
             onCancel()
             return .handled
         }
-        .onAppear { focusedField = .heard }
+        .onAppear { focusedField = heard.isEmpty ? .heard : .replacement }
     }
 
     private func appendHeard(_ word: String) {

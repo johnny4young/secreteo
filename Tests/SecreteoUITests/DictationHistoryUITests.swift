@@ -267,6 +267,76 @@ final class DictationHistoryUITests: SecreteoUITestCase {
         XCTAssertTrue(isOn(toggle), "deleting the totals keeps counting on")
     }
 
+    func testOriginalExpansionShowsInlineDiffAndPrefillsTeachReplacementDark() throws {
+        let app = try launchHistory(
+            "-seed-dictation-history", "-seed-dictation-history-diff",
+            "-AppleInterfaceStyle", "Dark")
+        defer { finishUITestApplication(app) }
+
+        let row0Text = app.control(withIdentifier: text(0))
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            renderedText(of: row0Text) == "Check the Kubernetes cluster at Cognosos and AntigravityWorkspace?"
+        })
+        XCTAssertTrue(app.control(withIdentifier: original(0)).exists)
+        XCTAssertFalse(app.control(withIdentifier: diffDelivered(0)).exists)
+        XCTAssertFalse(app.control(withIdentifier: diffHeard(0)).exists)
+        XCTAssertFalse(app.control(withIdentifier: original(1)).exists, "trimmed-equal original hides Original toggle")
+
+        app.buttons[original(0)].click()
+        XCTAssertTrue(app.control(withIdentifier: diffDelivered(0)).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: diffHeard(0)).waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            renderedText(of: row0Text),
+            "Check the Kubernetes cluster at Cognosos and AntigravityWorkspace?")
+        let row0Heard = app.control(withIdentifier: heard(0))
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            renderedText(of: row0Heard)
+                == "um, check the cubernetis cluster at con osos and anti gravity work space"
+        })
+        let firstChip = app.buttons[diffTeach(0, 0)]
+        XCTAssertTrue(firstChip.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(firstChip.label, "Teach replacement: cubernetis to Kubernetes")
+
+        app.buttons[original(2)].click()
+        XCTAssertTrue(app.control(withIdentifier: diffDelivered(2)).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: diffHeard(2)).waitForExistence(timeout: 5))
+        attachScreenshot(named: "pr-history-diff-dark")
+
+        firstChip.click()
+        let teachHeard = app.control(withIdentifier: "dictation-history-teach-heard")
+        let teachReplacement = app.control(withIdentifier: "dictation-history-teach-replacement")
+        XCTAssertTrue(teachHeard.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(teachHeard.value as? String, "cubernetis")
+        XCTAssertEqual(teachReplacement.value as? String, "Kubernetes")
+        let teachSave = app.buttons["dictation-history-teach-save"]
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { teachSave.isEnabled })
+        attachScreenshot(named: "pr-history-diff-teach")
+
+        teachSave.click()
+        XCTAssertTrue(teachHeard.waitForDisappearance(timeout: 5))
+        let teachButton = app.buttons[teach(0)]
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { (teachButton.value as? String) == "Saved" })
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            app.buttons[self.diffTeach(0, 0)].label == "Teach replacement: con osos to Cognosos"
+        })
+    }
+
+    func testOriginalExpansionShowsInlineDiffLight() throws {
+        let app = try launchHistory(
+            "-seed-dictation-history", "-seed-dictation-history-diff",
+            "-AppleInterfaceStyle", "Light", "-NSRequiresAquaSystemAppearance", "YES")
+        defer { finishUITestApplication(app) }
+
+        XCTAssertTrue(app.buttons[original(0)].waitForStableFrame(timeout: 5))
+        app.buttons[original(0)].click()
+        XCTAssertTrue(app.control(withIdentifier: diffDelivered(0)).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: diffHeard(0)).waitForExistence(timeout: 5))
+        app.buttons[original(2)].click()
+        XCTAssertTrue(app.control(withIdentifier: diffDelivered(2)).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: diffHeard(2)).waitForExistence(timeout: 5))
+        attachScreenshot(named: "pr-history-diff-light")
+    }
+
     private func isOn(_ element: XCUIElement) -> Bool {
         element.value as? Int == 1 || element.value as? String == "1"
     }
@@ -282,5 +352,10 @@ final class DictationHistoryUITests: SecreteoUITestCase {
     private func day(_ index: Int) -> String { "dictation-history-day-\(index)" }
     private func state(_ index: Int) -> String { "dictation-history-state-\(index)" }
     private func heard(_ index: Int) -> String { "dictation-history-heard-\(index)" }
+    private func diffDelivered(_ index: Int) -> String { "dictation-history-diff-delivered-\(index)" }
+    private func diffHeard(_ index: Int) -> String { "dictation-history-diff-heard-\(index)" }
+    private func diffTeach(_ index: Int, _ chipIndex: Int) -> String {
+        "dictation-history-diff-teach-\(index)-\(chipIndex)"
+    }
     private func statsApp(_ index: Int) -> String { "dictation-stats-app-\(index)" }
 }

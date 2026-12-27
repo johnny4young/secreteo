@@ -6,7 +6,7 @@ public enum DictationEditLearner {
     private static let maximumChangedWords = 3
     private static let maximumReplacementLength = 60
 
-    private static let trivialFunctionWords: Set<String> = [
+    static let trivialFunctionWords: Set<String> = [
         "a", "an", "the", "to", "in", "on", "of", "at", "by", "is", "it", "or", "and", "for",
         "as", "be", "we", "he", "me", "my", "no", "so", "up", "if",
         "el", "la", "de", "en", "un", "una", "es", "si", "y", "o", "lo", "le", "se", "te", "su",
@@ -131,7 +131,7 @@ public enum DictationEditLearner {
     ]
 
     /// Strips outer sentence punctuation while keeping internal punctuation (Node.js, O'Brien, print()).
-    private static func outerTrimmed(_ value: String) -> String {
+    static func outerTrimmed(_ value: String) -> String {
         var sub = Substring(value.trimmingCharacters(in: .whitespacesAndNewlines))
         while let first = sub.first, leadingTrimChars.contains(first) {
             sub = sub.dropFirst()
@@ -145,7 +145,7 @@ public enum DictationEditLearner {
         return String(sub).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func isPurelyNumeric(_ value: String) -> Bool {
+    static func isPurelyNumeric(_ value: String) -> Bool {
         let nonSpace = value.filter { !$0.isWhitespace }
         return !nonSpace.isEmpty && nonSpace.allSatisfy { $0.isNumber || ".,:/+-".contains($0) }
     }
