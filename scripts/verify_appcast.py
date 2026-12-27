@@ -4,24 +4,108 @@
 Usage: verify_appcast.py <feed.xml> <version> <download-url-prefix> <dmg>
 """
 import plistlib
+import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from verify_release import mounted_app
+from verify_release import BUNDLE_ID, mounted_app
 
 ROOT = Path(__file__).resolve().parents[1]
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+FEED_SIGNATURE_MARKER = b"<!-- sparkle-signatures:"
+FEED_SIGNATURE_PREFIX = b"<!-- sparkle-signatures:\n"
+FEED_SIGNATURE_SUFFIX = b"-->"
 
 
-def feed_problems(feed_xml: str, version: str, prefix: str, dmg_name: str, dmg_size: int) -> list[str]:
-    items = list(ET.fromstring(feed_xml).iter("item"))
+def extract_feed_signature(feed_bytes: bytes) -> tuple[bytes | None, str | None, list[str]]:
+    count = feed_bytes.count(FEED_SIGNATURE_MARKER)
+    if count == 0:
+        return None, None, ["the feed has no sparkle-signatures block"]
+    if count > 1:
+        return None, None, ["the feed has multiple sparkle-signatures blocks"]
+
+    prefix_pos = feed_bytes.index(FEED_SIGNATURE_MARKER)
+    if not feed_bytes.startswith(FEED_SIGNATURE_PREFIX, prefix_pos):
+        return None, None, ["the feed has a malformed sparkle-signatures block"]
+
+    body_start = prefix_pos + len(FEED_SIGNATURE_PREFIX)
+    suffix_pos = feed_bytes.find(FEED_SIGNATURE_SUFFIX, body_start)
+    if suffix_pos == -1:
+        return None, None, ["the feed has an unterminated sparkle-signatures block"]
+
+    content_bytes = feed_bytes[:prefix_pos]
+    problems: list[str] = []
+    if feed_bytes[suffix_pos + len(FEED_SIGNATURE_SUFFIX):].strip():
+        problems.append("the feed has unexpected trailing data after sparkle-signatures")
+
+    try:
+        body_text = feed_bytes[body_start:suffix_pos].decode("utf-8")
+    except UnicodeDecodeError:
+        problems.append("the sparkle-signatures block is not valid UTF-8")
+        return content_bytes, None, problems
+
+    fields: dict[str, str] = {}
+    for line in body_text.splitlines():
+        if not line.strip():
+            continue
+        if ":" not in line:
+            problems.append("the sparkle-signatures block has a malformed line")
+            continue
+        key, raw_value = line.split(":", 1)
+        key = key.strip()
+        value = raw_value.strip()
+        if key not in ("edSignature", "length"):
+            problems.append(f"the sparkle-signatures block has unexpected key {key!r}")
+            continue
+        if key in fields:
+            problems.append(f"the sparkle-signatures block repeats key {key!r}")
+            continue
+        fields[key] = value
+
+    signature = fields.get("edSignature", "")
+    if not signature:
+        problems.append("the sparkle-signatures block has no edSignature")
+
+    raw_length = fields.get("length")
+    if raw_length is None:
+        problems.append("the sparkle-signatures block has no length")
+    elif not re.fullmatch(r"[0-9]+", raw_length):
+        problems.append(f"the sparkle-signatures block length is not a valid integer: {raw_length!r}")
+    else:
+        declared_length = int(raw_length)
+        if declared_length != len(content_bytes):
+            problems.append(
+                f"the sparkle-signatures length is {declared_length}, expected {len(content_bytes)} bytes"
+            )
+
+    return content_bytes, signature or None, problems
+
+
+def feed_problems(feed_xml: str | bytes, version: str, prefix: str, dmg_name: str, dmg_size: int) -> list[str]:
+    feed_bytes = feed_xml if isinstance(feed_xml, bytes) else feed_xml.encode("utf-8")
+    content_bytes, _, sig_problems = extract_feed_signature(feed_bytes)
+    problems = list(sig_problems)
+    try:
+        root = ET.fromstring(content_bytes if content_bytes is not None else feed_bytes)
+    except ET.ParseError as exc:
+        return problems + [f"the feed is not valid XML: {exc}"]
+
+    channel = root.find("channel")
+    if channel is None:
+        return problems + ["the feed has no channel element"]
+
+    bundle_ids = [(element.text or "").strip() for element in channel.findall(f"{SPARKLE}bundleIdentifier")]
+    if bundle_ids != [BUNDLE_ID]:
+        problems.append(f"sparkle:bundleIdentifier is {bundle_ids!r}, expected [{BUNDLE_ID!r}]")
+
+    items = list(root.iter("item"))
     matching = [item for item in items if item.findtext(f"{SPARKLE}shortVersionString") == version]
     if len(matching) != 1:
-        return [f"expected one item for {version}, found {len(matching)}"]
+        return problems + [f"expected one item for {version}, found {len(matching)}"]
     item = matching[0]
-    problems = []
 
     versions = [other.findtext(f"{SPARKLE}shortVersionString") or "0" for other in items]
     newest = max(versions, key=lambda value: tuple(int(part) for part in value.split(".")))
@@ -51,25 +135,41 @@ def feed_problems(feed_xml: str, version: str, prefix: str, dmg_name: str, dmg_s
     return problems
 
 
-def signature_for(feed_xml: str, version: str) -> str:
+def signature_for(feed_xml: str | bytes, version: str) -> str:
     for item in ET.fromstring(feed_xml).iter("item"):
         if item.findtext(f"{SPARKLE}shortVersionString") == version:
             return item.find("enclosure").get(f"{SPARKLE}edSignature")
     raise ValueError(f"no item for {version}")
 
 
+def verify_ed_signature(public_key: str, signature: str, payload_path: Path) -> bool:
+    checked = subprocess.run(
+        ["swift", str(ROOT / "scripts/verify-ed-signature.swift"), public_key, signature, str(payload_path)],
+        check=False,
+    )
+    return checked.returncode == 0
+
+
+def verify_feed_signature(public_key: str, signature: str, content_bytes: bytes) -> bool:
+    with tempfile.TemporaryDirectory() as scratch:
+        payload = Path(scratch) / "appcast-content.xml"
+        payload.write_bytes(content_bytes)
+        return verify_ed_signature(public_key, signature, payload)
+
+
 def main() -> None:
     feed, version, prefix, dmg = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
-    feed_xml = feed.read_text()
-    problems = feed_problems(feed_xml, version, prefix, dmg.name, dmg.stat().st_size)
+    feed_bytes = feed.read_bytes()
+    problems = feed_problems(feed_bytes, version, prefix, dmg.name, dmg.stat().st_size)
     if not problems:
+        content_bytes, feed_signature, _ = extract_feed_signature(feed_bytes)
         # The key the installed copies will hold is the one in the shipped bundle.
         with mounted_app(dmg) as app:
             public_key = plistlib.loads((app / "Contents/Info.plist").read_bytes())["SUPublicEDKey"]
-        checked = subprocess.run(["swift", str(ROOT / "scripts/verify-ed-signature.swift"), public_key,
-                                  signature_for(feed_xml, version), str(dmg)], check=False)
-        if checked.returncode != 0:
-            problems.append("the EdDSA signature does not verify against the DMG and its public key")
+        if not verify_ed_signature(public_key, signature_for(content_bytes, version), dmg):
+            problems.append("the DMG enclosure EdDSA signature does not verify against the DMG and its public key")
+        if not verify_feed_signature(public_key, feed_signature, content_bytes):
+            problems.append("the feed EdDSA signature does not verify against the public key")
     for problem in problems:
         print(f"::error::{problem}")
     if problems:

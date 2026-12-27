@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: generate-appcast.sh <version> <dmg> <notes.md> <download-url-prefix> <feed.xml>
-# Signs the exact DMG bytes and adds its item to the feed. An existing feed keeps its items.
+# Signs the DMG and the feed itself (and writes sparkle:bundleIdentifier) because the packaged app sets
+# SURequireSignedFeed; verify_appcast.py enforces both signatures before publishing. An existing feed keeps its items.
 # The key comes on stdin from the environment, so it never touches disk or the log.
 set -euo pipefail
 
