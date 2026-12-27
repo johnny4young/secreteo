@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BUILD_CONTRACT } from '../../scripts/ci_swift_cache_key.mjs';
 
@@ -110,3 +110,294 @@ test('nightly runs only on manual workflow_dispatch', () => {
   assert.doesNotMatch(source, /^\s+push:/m, 'nightly.yml must not run on push');
   assert.match(source, /^\s+workflow_dispatch:/m, 'nightly.yml must support manual dispatch');
 });
+
+const ALLOWED_EXPR_IDS = new Set([
+  'github.event_name',
+  'github.repository',
+  'github.event.pull_request.head.repo.full_name',
+  'vars.USE_LOCAL_MACOS_RUNNER',
+  'inputs.runner',
+]);
+
+function tokenizeActionsExpr(expr) {
+  const tokens = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) { i += 1; continue; }
+    if (expr.startsWith('&&', i) || expr.startsWith('||', i) || expr.startsWith('==', i) || expr.startsWith('!=', i)) {
+      tokens.push({ type: expr.slice(i, i + 2) });
+      i += 2;
+      continue;
+    }
+    if (ch === '!' || ch === '(' || ch === ')') {
+      tokens.push({ type: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      let value = '';
+      let closed = false;
+      i += 1;
+      while (i < expr.length) {
+        if (expr[i] === "'" && expr[i + 1] === "'") { value += "'"; i += 2; continue; }
+        if (expr[i] === "'") { closed = true; i += 1; break; }
+        value += expr[i];
+        i += 1;
+      }
+      assert.ok(closed, 'Unterminated string literal in Actions expression');
+      tokens.push({ type: 'string', value });
+      continue;
+    }
+    if (/\d/.test(ch)) {
+      let j = i;
+      while (j < expr.length && /\d/.test(expr[j])) j += 1;
+      tokens.push({ type: 'number', value: Number(expr.slice(i, j)) });
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i;
+      while (j < expr.length && /[A-Za-z0-9_.]/.test(expr[j])) j += 1;
+      const name = expr.slice(i, j);
+      assert.ok(ALLOWED_EXPR_IDS.has(name), `Unsupported identifier in Actions expression: ${name}`);
+      tokens.push({ type: 'id', value: name });
+      i = j;
+      continue;
+    }
+    assert.fail(`Unexpected token at index ${i} in Actions expression: ${expr.slice(i)}`);
+  }
+  return tokens;
+}
+
+function evalActionsValue(raw, ctx) {
+  const trimmed = raw.trim();
+  const match = /^\$\{\{([\s\S]+)\}\}$/.exec(trimmed);
+  if (!match) return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+
+  const tokens = tokenizeActionsExpr(match[1]);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const consume = type => {
+    const tok = tokens[pos];
+    assert.ok(tok && tok.type === type, `Expected ${type}, got ${tok?.type ?? 'EOF'}`);
+    pos += 1;
+    return tok;
+  };
+  const truthy = v => Boolean(v);
+  const parseOr = () => {
+    let left = parseAnd();
+    while (peek()?.type === '||') {
+      consume('||');
+      const right = parseAnd();
+      left = truthy(left) ? left : right;
+    }
+    return left;
+  };
+  const parseAnd = () => {
+    let left = parseEquality();
+    while (peek()?.type === '&&') {
+      consume('&&');
+      const right = parseEquality();
+      left = truthy(left) ? right : left;
+    }
+    return left;
+  };
+  const parseEquality = () => {
+    let left = parseUnary();
+    while (peek()?.type === '==' || peek()?.type === '!=') {
+      const op = consume(peek().type).type;
+      const right = parseUnary();
+      left = op === '==' ? left === right : left !== right;
+    }
+    return left;
+  };
+  const parseUnary = () => {
+    if (peek()?.type === '!') {
+      consume('!');
+      return !truthy(parseUnary());
+    }
+    return parsePrimary();
+  };
+  const parsePrimary = () => {
+    const tok = peek();
+    assert.ok(tok, 'Unexpected end of Actions expression');
+    if (tok.type === '(') {
+      consume('(');
+      const value = parseOr();
+      consume(')');
+      return value;
+    }
+    if (tok.type === 'string' || tok.type === 'number') {
+      pos += 1;
+      return tok.value;
+    }
+    if (tok.type === 'id') {
+      pos += 1;
+      return ctx[tok.value] ?? '';
+    }
+    assert.fail(`Unexpected token ${tok.type}`);
+  };
+
+  const result = parseOr();
+  assert.equal(pos, tokens.length, `Unconsumed tokens in Actions expression: ${JSON.stringify(tokens.slice(pos))}`);
+  return result;
+}
+
+function validateLocalRunnerContract(ciSource) {
+  assert.match(
+    ciSource,
+    /workflow_dispatch:\n\s+inputs:\n\s+runner:\n(?:\s+#.*\n)*\s+description: .+\n\s+type: choice\n\s+default: auto\n\s+options:\n\s+- auto\n\s+- macos-26\n\s+- tart-macos-26\n/,
+    'ci.yml must expose workflow_dispatch.inputs.runner with auto/macos-26/tart-macos-26',
+  );
+  assert.match(ciSource, /^permissions:\n  contents: read\n/m, 'ci.yml must keep top-level permissions: contents: read');
+  assert.doesNotMatch(ciSource, /^\s*administration\s*:/m, 'ci.yml must not request administration permission');
+
+  const unitJob = job(ciSource, 'unit');
+  const runsOnRaw = /^\s*runs-on:\s*(.+)$/m.exec(unitJob)?.[1]?.trim();
+  const timeoutRaw = /^\s*timeout-minutes:\s*(.+)$/m.exec(unitJob)?.[1]?.trim();
+  assert.ok(runsOnRaw, 'unit must declare runs-on');
+  assert.ok(timeoutRaw, 'unit must declare timeout-minutes');
+
+  for (const eventName of ['pull_request', 'workflow_dispatch', 'push']) {
+    for (const sameRepo of [true, false]) {
+      for (const useLocal of ['true', 'false', '']) {
+        for (const runnerInput of ['', 'auto', 'macos-26', 'tart-macos-26']) {
+          const ctx = {
+            'github.event_name': eventName,
+            'github.repository': 'owner/secreteo',
+            'github.event.pull_request.head.repo.full_name': sameRepo ? 'owner/secreteo' : 'fork/secreteo',
+            'vars.USE_LOCAL_MACOS_RUNNER': useLocal,
+            'inputs.runner': runnerInput,
+          };
+          const runner = evalActionsValue(runsOnRaw, ctx);
+          const timeout = evalActionsValue(timeoutRaw, ctx);
+
+          let expectedLocal;
+          if (eventName === 'pull_request' && !sameRepo) {
+            expectedLocal = false;
+          } else if (eventName === 'workflow_dispatch' && runnerInput === 'tart-macos-26') {
+            expectedLocal = true;
+          } else if (eventName === 'workflow_dispatch' && runnerInput === 'macos-26') {
+            expectedLocal = false;
+          } else {
+            expectedLocal = useLocal === 'true';
+          }
+
+          const label = `${eventName} sameRepo=${sameRepo} local=${useLocal} input=${runnerInput}`;
+          assert.equal(runner, expectedLocal ? 'tart-macos-26' : 'macos-26', `runs-on mismatch for ${label}`);
+          assert.equal(timeout, expectedLocal ? 20 : 10, `timeout-minutes mismatch for ${label}`);
+          assert.ok(runner !== 'tart-macos-26' || timeout > 10, `cold local timeout must exceed hosted limit for ${label}`);
+        }
+      }
+    }
+  }
+}
+
+function listJobs(source) {
+  const lines = source.split('\n');
+  const jobsIdx = lines.indexOf('jobs:');
+  if (jobsIdx === -1) return [];
+  const entries = [];
+  for (let i = jobsIdx + 1; i < lines.length; i += 1) {
+    if (/^\S/.test(lines[i])) break;
+    const match = /^  ([A-Za-z0-9_-]+):\s*$/.exec(lines[i]);
+    if (!match) continue;
+    const end = lines.findIndex((line, j) => j > i && (/^  \S/.test(line) || /^\S/.test(line)));
+    entries.push([match[1], lines.slice(i, end < 0 ? undefined : end).join('\n')]);
+  }
+  return entries;
+}
+
+function validateSelfHostedWorkflows(workflowMap) {
+  for (const [file, source] of Object.entries(workflowMap)) {
+    for (const [name, block] of listJobs(source)) {
+      if (!/USE_LOCAL_MACOS_RUNNER|tart-|self-hosted/.test(block)) continue;
+      assert.ok(file !== 'build-cache.yml' && file !== 'release.yml',
+        `${file}:${name} must never route build-cache or release jobs to self-hosted runners`);
+      const runsOn = /^\s*runs-on:\s*(.+)$/m.exec(block)?.[1]?.trim() ?? '';
+      assert.match(runsOn, /github\.event\.pull_request\.head\.repo\.full_name\s*==\s*github\.repository/,
+        `${file}:${name} must guard self-hosted routing against fork pull requests`);
+      if (block.includes('actions/cache/restore@')) {
+        assert.match(block, /if: runner\.environment == 'github-hosted'\n\s+uses: actions\/cache\/restore@/,
+          `${file}:${name} must skip hosted cache restore on self-hosted runners`);
+      }
+      const timeout = /^\s*timeout-minutes:\s*(.+)$/m.exec(block)?.[1]?.trim() ?? '';
+      assert.ok(timeout, `${file}:${name} must declare timeout-minutes`);
+      if (/^\d+$/.test(timeout)) {
+        assert.ok(Number(timeout) > 10, `${file}:${name} must not share a static <=10m timeout for cold local builds`);
+      } else {
+        assert.match(timeout, /^\$\{\{[\s\S]+\}\}$/, `${file}:${name} timeout-minutes must be static >10 or an expression`);
+        const localTimeout = evalActionsValue(timeout, {
+          'github.event_name': 'workflow_dispatch',
+          'github.repository': 'owner/secreteo',
+          'github.event.pull_request.head.repo.full_name': 'owner/secreteo',
+          'vars.USE_LOCAL_MACOS_RUNNER': 'true',
+          'inputs.runner': 'auto',
+        });
+        assert.ok(typeof localTimeout === 'number' && localTimeout > 10,
+          `${file}:${name} dynamic timeout-minutes must exceed 10 for cold local builds`);
+      }
+    }
+  }
+}
+
+test('ci.yml routes local macOS runner safely with dispatch override and 20m cold timeout', () => {
+  validateLocalRunnerContract(workflow('ci.yml'));
+});
+
+for (const [name, mutate] of [
+  ['static 10-minute timeout on unit', s => s.replace(/timeout-minutes: \$\{\{[^\n]+\}\}/, 'timeout-minutes: 10')],
+  ['local timeout not greater than hosted timeout', s => s.replace(/&& 20 \|\| 10/, '&& 10 || 10')],
+  ['missing fork PR guard', s => s.replaceAll(
+    " && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
+    '',
+  )],
+  ['missing workflow_dispatch macos-26 fallback', s => s.replaceAll(
+    " && (github.event_name != 'workflow_dispatch' || inputs.runner != 'macos-26')",
+    '',
+  )],
+  ['drifting timeout-minutes condition from runs-on', s => s.replace(
+    /timeout-minutes: \$\{\{[^\n]+\}\}/,
+    "timeout-minutes: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && 20 || 10 }}",
+  )],
+  ['administration permission added to ci.yml', s => s.replace(
+    'permissions:\n  contents: read\n',
+    'permissions:\n  contents: read\n  administration: read\n',
+  )],
+]) {
+  test(`local runner contract rejects ${name}`, () => {
+    const ci = workflow('ci.yml');
+    const mutated = mutate(ci);
+    assert.ok(mutated !== ci, `mutation "${name}" must modify ci.yml`);
+    assert.throws(() => validateLocalRunnerContract(mutated), assert.AssertionError);
+  });
+}
+
+test('every workflow using self-hosted macOS runners keeps fork guard, cache skip and cold timeout headroom', () => {
+  const all = Object.fromEntries(
+    readdirSync(workflows)
+      .filter(name => name.endsWith('.yml'))
+      .map(name => [name, workflow(name)]),
+  );
+  validateSelfHostedWorkflows(all);
+});
+
+for (const [name, injected] of [
+  ['unguarded tart-macos-26 job with static 10-minute timeout', {
+    'extra.yml': 'jobs:\n  build:\n    runs-on: tart-macos-26\n    timeout-minutes: 10\n',
+  }],
+  ['guarded self-hosted job sharing static 10-minute timeout', {
+    'extra.yml': "jobs:\n  build:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    timeout-minutes: 10\n",
+  }],
+  ['self-hosted job in release.yml', {
+    'release.yml': "jobs:\n  pkg:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    timeout-minutes: 20\n",
+  }],
+  ['self-hosted job restoring hosted cache without runner.environment guard', {
+    'extra.yml': "jobs:\n  build:\n    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}\n    timeout-minutes: 20\n    steps:\n      - uses: actions/cache/restore@abc\n",
+  }],
+]) {
+  test(`workflow-wide self-hosted scan rejects ${name}`, () => {
+    assert.throws(() => validateSelfHostedWorkflows(injected), assert.AssertionError);
+  });
+}
