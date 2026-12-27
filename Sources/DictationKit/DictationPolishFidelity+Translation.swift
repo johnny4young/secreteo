@@ -31,6 +31,12 @@ extension DictationPolishFidelity {
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
         "decimo", "decima", "vigesimo", "vigesima", "trigesimo", "trigesima"
     ]
+    private static let englishTens: Set<String> = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+    ]
+    private static let englishSimpleOrdinals: Set<String> = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"
+    ]
     private static let monthNames: Set<String> = [
         "january", "february", "march", "april", "may", "june",
         "july", "august", "september", "october", "november", "december",
@@ -167,19 +173,20 @@ extension DictationPolishFidelity {
         return true
     }
 
-    /// Ambiguous prose words ("one", "uno", "ten", "once"), word idioms ("mil gracias", "twenty-first")
-    /// and a leading "one"/"uno" in a range ("one or two" vs Spanish "una o dos") stay optional so they
-    /// can pair with an explicit translation while remaining harmless when unpaired.
+    /// Ambiguous prose words ("one", "uno", "ten", "once") and contiguous translation idioms
+    /// ("mil gracias", "twenty-first") stay optional so they can pair with an explicit translation
+    /// while remaining harmless when unpaired.
     private static func extractWordValues(from amounts: [Amount]) -> WordValues? {
         var values = WordValues()
         for amount in amounts {
+            if amount.hasLeadingSpanishRangeOne { values.required.append(1) }
             let subruns = amount.run.split(whereSeparator: { rangeConnectors.contains($0) }).map(Array.init)
             guard !subruns.isEmpty else { return nil }
-            let amountIsOptional = amount.isProse || isIdiom(amount)
-            for (index, run) in subruns.enumerated() {
+            let amountIsOptional = !amount.hasLeadingSpanishRangeOne
+                && (amount.isProse || isTranslationOptionalIdiom(amount))
+            for run in subruns {
                 guard let value = wordRunValue(run) else { return nil }
-                let isLeadingOneInRange = subruns.count > 1 && index == 0 && (run == ["one"] || run == ["uno"])
-                if amountIsOptional || isLeadingOneInRange {
+                if amountIsOptional {
                     values.optional.append(value)
                 } else {
                     values.required.append(value)
@@ -187,6 +194,14 @@ extension DictationPolishFidelity {
             }
         }
         return values
+    }
+
+    private static func isTranslationOptionalIdiom(_ amount: Amount) -> Bool {
+        guard amount.nextContinues, amount.neighbors.count >= 2, let next = amount.neighbors[1] else { return false }
+        if amount.run == ["mil"], next == "gracias" { return true }
+        return amount.run.count == 1
+            && englishTens.contains(amount.run[0])
+            && englishSimpleOrdinals.contains(next)
     }
 
     private static func wordRunValue(_ run: [String]) -> Int? {

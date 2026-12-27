@@ -12,6 +12,10 @@ extension DictationPolishFidelity {
         /// False when the words may not be the whole amount: after "between", or next to a sign or symbol.
         var isExact = true
         var neighbors: [String?] = []
+        /// True when the token after this amount follows with only spaces or a hyphen.
+        var nextContinues = false
+        /// True when Spanish "un"/"una" + range connector ("o"/"u"/"a"/"al") immediately precedes this number.
+        var hasLeadingSpanishRangeOne = false
         /// "1.500" is a grouped number or a decimal, so once said it is not written out in words.
         var mayBeDecimal = false
         /// The value in words, one per language.
@@ -64,6 +68,12 @@ extension DictationPolishFidelity {
             }
             let previous = start > 0 ? tokens[start - 1].word : nil
             amount.neighbors = [previous, index < tokens.count ? tokens[index].word : nil]
+            amount.nextContinues = index < tokens.count && tokens[index].continues
+            amount.hasLeadingSpanishRangeOne = amount.digits == nil && start >= 2
+                && tokens[start].continues && tokens[start - 1].continues
+                && ["un", "una"].contains(tokens[start - 2].word)
+                && ["o", "u", "a", "al"].contains(tokens[start - 1].word)
+                && amount.run.first.flatMap(NumberWords.language(of:)) == NumberWords.language(of: "uno")
             // Up to two words may come between, as in "between about one hundred and two thousand".
             let opensRange = tokens[..<start].suffix(3).contains {
                 ["between", "from", "entre", "desde"].contains($0.word)
@@ -80,7 +90,7 @@ extension DictationPolishFidelity {
     }
 
     /// "at once" is not eleven, "a las 3, mil gracias" is not three thousand, and "twenty first" is an ordinal.
-    static func isIdiom(_ amount: Amount) -> Bool {
+    private static func isIdiom(_ amount: Amount) -> Bool {
         let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
         return (amount.run == ["once"] && !["las", "los"].contains(amount.neighbors[0]))
             || (amount.run.last == "mil" && amount.neighbors[1] == "gracias")
