@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🌐 **Translate in Rewrite Selection**: Rewrite Selection can now translate English and Spanish text on-device on macOS 26+, from the card or by saying so in **Say how**, with a preview before replacing; language-change refusals in Polish and Rewrite now say that the language changed instead of blaming facts or numbers.
 - 🧭 **A livelier menu**: menu rows carry icons, and the header, the capsule and the last-dictation card ease between states instead of jumping. Today's word count rolls to its new value and the week's bars rise when the menu opens. When the menu offers **Turn On Dictation**, that is the one control that turns dictation on, and icon-only buttons in Settings, History and the cards now show a tooltip. Nothing moves under Reduce Motion.
 - 📖 **Imports say what did not fit**: importing from Portavoz or a dictionary file now tells you whether vocabulary, text replacements or both are full, or an entry is too long. With a full list the Portavoz import stays in Settings › General, with a button to edit your dictionary, and text replacements can be removed in every Text Mode.
 - 🔒 **Safer updates**: Secreteo now uses Sparkle 2.11.1, which fixes security problems in the updater, and refuses installer packages as updates.

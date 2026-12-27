@@ -1,16 +1,20 @@
 import Foundation
 import Translation
 import DictationKit
+import LiveSpeech
 
 /// The system translator, only for a language pair already on this Mac. A missing pair is
 /// reported, never downloaded here; Settings owns the deliberate download.
 struct AppleDictationTranslator: DictationTextTranslating {
     static var isSupportedOS: Bool {
-        if #available(macOS 26, *) { true } else { false }
+        guard !ProcessInfo.processInfo.arguments.contains(SpeechAnalyzerLiveEngine.simulatedUnsupportedOSArgument)
+        else { return false }
+        if #available(macOS 26, *) { return true }
+        return false
     }
 
     func translate(_ text: String, from source: String, to target: String) async throws -> String {
-        guard #available(macOS 26, *) else {
+        guard Self.isSupportedOS, #available(macOS 26, *) else {
             throw DictationTranslationUnavailable(.unsupportedOS)
         }
         let source = Locale.Language(identifier: source)

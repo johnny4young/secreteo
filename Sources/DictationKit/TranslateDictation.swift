@@ -24,6 +24,7 @@ public enum DictationTranslationSkip: Equatable, Sendable {
     case unsupportedOS
     case timedOut
     case failed
+    case changedMeaning(DictationPolishFidelity.Violation)
 }
 
 public enum DictationTranslationOutcome: Equatable, Sendable {
@@ -44,7 +45,10 @@ public struct TranslateDictation: Sendable {
     }
 
     /// `source` is the dictation language, or nil when it was not set and could not be detected.
-    public func callAsFunction(_ text: String, source: String?, target: String) async -> DictationTranslationOutcome {
+    public func callAsFunction(
+        _ text: String, source: String?, target: String,
+        checksFidelity: Bool = false, protectedTerms: [String] = []
+    ) async -> DictationTranslationOutcome {
         guard let source else { return .kept(.unknownLanguage) }
         guard source != target else { return .kept(.sameLanguage) }
         do {
@@ -62,7 +66,13 @@ public struct TranslateDictation: Sendable {
             guard let translated = result?.trimmingCharacters(in: .whitespacesAndNewlines) else {
                 return .kept(.timedOut)
             }
-            return translated.isEmpty ? .kept(.failed) : .translated(translated)
+            guard !translated.isEmpty else { return .kept(.failed) }
+            if checksFidelity,
+               let violation = DictationPolishFidelity.translationViolation(
+                   original: text, candidate: translated, protectedTerms: protectedTerms) {
+                return .kept(.changedMeaning(violation))
+            }
+            return .translated(translated)
         } catch let unavailable as DictationTranslationUnavailable {
             let skip: DictationTranslationSkip = switch unavailable.reason {
             case .notInstalled: .notInstalled

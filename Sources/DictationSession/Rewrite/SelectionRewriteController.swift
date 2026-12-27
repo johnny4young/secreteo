@@ -2,6 +2,7 @@ import Carbon.HIToolbox
 import Foundation
 import Observation
 import DictationKit
+import LiveSpeech
 
 /// Rewrites the text selected in another app with Polish or a recipe. Nothing is
 /// replaced without a preview and Return, and only while the same selection remains.
@@ -44,6 +45,10 @@ final class SelectionRewriteController {
         var capsuleIsShown: () -> Bool = { false }
         /// The instruction as it is being said: settled words and the engine's tail.
         var liveInstruction: () -> (confirmed: String, partial: String) = { ("", "") }
+        var translate: (_ text: String, _ source: String?, _ target: String) async -> DictationTranslationOutcome
+            = { _, _, _ in .kept(.unsupported) }
+        var detectLanguage: (String) -> String? = { SpokenLanguageDetector.rewriteLanguage(in: $0) }
+        var translationIsSupportedOS: Bool = AppleDictationTranslator.isSupportedOS
     }
 
     /// A selection can be long and the user is waiting on a preview, so it gets more time than a dictation.
@@ -60,6 +65,8 @@ final class SelectionRewriteController {
     private(set) var copied = false
     /// What the user said for this rewrite; it acts as a one-time recipe.
     private(set) var spokenInstruction: String?
+    private(set) var detectedLanguage: String?
+    private(set) var choseTranslation = false
     /// The card holds its place above the dictation's panel until that panel closes.
     @ObservationIgnored private(set) var staysAboveCapsule = false
     @ObservationIgnored private var capsuleWatch: Task<Void, Never>?
@@ -84,6 +91,15 @@ final class SelectionRewriteController {
 
     var liveInstruction: (confirmed: String, partial: String) { dependencies?.liveInstruction() ?? ("", "") }
 
+    var translationTarget: DictationTranslationTarget? {
+        guard dependencies?.translationIsSupportedOS == true else { return nil }
+        switch detectedLanguage {
+        case "en": return .spanish
+        case "es": return .english
+        default: return nil
+        }
+    }
+
     func start(using dependencies: Dependencies) {
         guard case .success(let lease) = dependencies.admission.acquire(.global) else { return }
         cancel()
@@ -103,6 +119,8 @@ final class SelectionRewriteController {
                 self.selection = selection
                 self.original = selection.text
                 self.applicationName = selection.applicationName
+                self.detectedLanguage = dependencies.detectLanguage(selection.text)
+                self.choseTranslation = false
                 self.recipes = dependencies.recipes()
                 self.phase = selection.requiresWholeLineConfirmation ? .confirmWholeLine : .choosing
                 self.armKeys(onReturn: selection.requiresWholeLineConfirmation ? { $0.confirmWholeLine() } : nil)
@@ -124,6 +142,7 @@ final class SelectionRewriteController {
     func choose(_ recipe: DictationRecipe?) {
         guard phase == .choosing else { return }
         spokenInstruction = nil
+        choseTranslation = false
         rewrite(recipeID: recipe?.id, instruction: recipe?.instruction)
     }
 
@@ -188,6 +207,11 @@ final class SelectionRewriteController {
         let instruction = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard phase == .listening, !instruction.isEmpty else { return }
         spokenInstruction = instruction
+        if let request = SelectionTranslationRequest.parse(instruction) {
+            handleTranslationRequest(request)
+            return
+        }
+        choseTranslation = false
         rewrite(recipeID: nil, instruction: String(instruction.prefix(DictationRecipe.maximumInstructionLength)))
     }
 
@@ -304,6 +328,8 @@ final class SelectionRewriteController {
         result = nil
         copied = false
         spokenInstruction = nil
+        detectedLanguage = nil
+        choseTranslation = false
         capsuleWatch?.cancel()
         capsuleWatch = nil
         staysAboveCapsule = false
@@ -405,8 +431,83 @@ final class SelectionRewriteController {
             L10n.text("The rewrite took too long. Try again.")
         case .failed:
             L10n.text("The model could not rewrite it. Try again.")
+        case .changedMeaning(.language):
+            L10n.text("The rewrite changed the language, so it is not offered.")
         case .changedMeaning:
             L10n.text("The rewrite changed a fact, name or number, so it is not offered. Try another recipe.")
         }
+    }
+}
+
+extension SelectionRewriteController {
+    func translate(to target: DictationTranslationTarget) {
+        guard phase == .choosing else { return }
+        spokenInstruction = nil
+        choseTranslation = true
+        chosenRecipeID = nil
+        translateSelection(targetCode: target.languageCode)
+    }
+
+    func handleTranslationRequest(_ request: SelectionTranslationRequest) {
+        guard let dependencies else { return }
+        guard dependencies.translationIsSupportedOS else {
+            rejectTranslation(with: Self.translationMessage(for: .unsupportedOS))
+            return
+        }
+        switch request {
+        case .translate(let target):
+            choseTranslation = true
+            chosenRecipeID = nil
+            translateSelection(targetCode: target?.languageCode ?? translationTarget?.languageCode)
+        case .unsupportedLanguage:
+            rejectTranslation(with: Self.unsupportedLanguageMessage)
+        case .unsupportedCombination:
+            rejectTranslation(with: Self.unsupportedCombinationMessage)
+        }
+    }
+
+    func translateSelection(targetCode: String?) {
+        guard let dependencies else { return }
+        guard dependencies.translationIsSupportedOS else {
+            rejectTranslation(with: Self.translationMessage(for: .unsupportedOS))
+            return
+        }
+        guard let source = detectedLanguage, let targetCode else {
+            rejectTranslation(with: Self.translationMessage(for: .unknownLanguage))
+            return
+        }
+        guard source != targetCode else {
+            rejectTranslation(with: Self.translationMessage(for: .sameLanguage))
+            return
+        }
+        notice = nil
+        phase = .rewriting
+        armKeys()
+        show()
+        let id = generation
+        let text = original
+        task = Task { [weak self] in
+            let outcome = await dependencies.translate(text, source, targetCode)
+            guard let self, self.generation == id else { return }
+            switch outcome {
+            case .translated(let translated):
+                self.result = translated
+                self.copied = false
+                self.phase = .preview(translated)
+                self.armKeys { $0.canReplace ? $0.replace() : $0.copyResult() }
+            case .kept(let skip):
+                self.notice = Self.translationMessage(for: skip)
+                self.phase = .choosing
+            }
+            self.show()
+        }
+    }
+
+    private func rejectTranslation(with message: String) {
+        choseTranslation = false
+        notice = message
+        phase = .choosing
+        armKeys()
+        show()
     }
 }

@@ -126,7 +126,7 @@ struct SelectionRewriteView: View {
                     .accessibilityIdentifier("rewrite-instruction")
             }
             chips.padding(.top, Layout.spacing)
-            actions { sayHow } trailing: { EmptyView() }
+            actions { sayHow } trailing: { translateButton }
         case .listening:
             quote
             liveInstruction.padding(.top, Layout.spacing)
@@ -251,9 +251,9 @@ struct SelectionRewriteView: View {
             .accessibilityIdentifier(identifier)
     }
 
-    /// The last choice wears the outline; a spoken instruction is none of the chips.
+    /// The last choice wears the outline; a spoken instruction or translation is none of the chips.
     private func isChosen(_ stop: Layout.ChipStop, shown: Int) -> Bool {
-        guard controller.spokenInstruction == nil else { return false }
+        guard controller.spokenInstruction == nil, !controller.choseTranslation else { return false }
         switch stop {
         case .polish: return controller.chosenRecipeID == nil
         case .recipe(let id): return controller.chosenRecipeID == id
@@ -273,6 +273,22 @@ struct SelectionRewriteView: View {
         .disabled(controller.phase == .rewriting)
         .help(Text("Or hold your dictation shortcut and say how to rewrite it."))
         .accessibilityIdentifier("rewrite-say-how")
+    }
+
+    @ViewBuilder private var translateButton: some View {
+        if let target = controller.translationTarget {
+            Button { controller.translate(to: target) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "translate")
+                        .font(.system(size: 12, weight: .medium))
+                    Text(target == .spanish ? L10n.text("Translate to Spanish") : L10n.text("Translate to English"))
+                }
+            }
+            .buttonStyle(.secreteo(size: .small, on: .lacquer))
+            .modifier(DictationCardFocusRing())
+            .disabled(controller.phase == .rewriting)
+            .accessibilityIdentifier("rewrite-translate")
+        }
     }
 
     private var confirmLineButton: some View {
@@ -335,7 +351,12 @@ struct SelectionRewriteView: View {
         case .confirmWholeLine: L10n.text("Rewrite the whole line?")
         case .choosing: L10n.text("Rewrite Selection")
         case .listening: L10n.text("Listening…")
-        case .rewriting: L10n.text("Rewriting…")
+        case .rewriting:
+            if controller.choseTranslation {
+                L10n.text("Translating…")
+            } else {
+                L10n.text("Rewriting…")
+            }
         case .preview: L10n.text("Preview")
         case .replacing: L10n.text("Replacing…")
         case .replaced:

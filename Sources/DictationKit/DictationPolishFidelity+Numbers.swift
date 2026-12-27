@@ -115,9 +115,14 @@ extension DictationPolishFidelity {
                 let mayBeDecimal = first.range(of: #"^\d{1,3}[.,]\d{3}$"#, options: .regularExpression) != nil
                 return Amount(digits: digits, value: digits, mayBeDecimal: mayBeDecimal)
             }
+            let scaleWord = NumberWords.canonical(tokens[index].word)
             index += 1
-            return Amount(
-                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(first, by: scale))
+            if scaleWord == "mil", index < tokens.count, tokens[index].continues,
+               NumberWords.canonical(tokens[index].word) == "millon" {
+                index += 1
+                return Amount(digits: digits, run: ["mil", "millon"], value: scaling(first, by: 1_000_000_000))
+            }
+            return Amount(digits: digits, run: [scaleWord], value: scaling(first, by: scale))
         }
         guard let language = NumberWords.language(of: first), !["un", "una"].contains(first) else { return nil }
         func isNumber(_ index: Int) -> Bool {

@@ -58,6 +58,10 @@ public enum DictationPolishFidelity {
     ) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
+        if let before = dominantLanguage(of: original), let after = dominantLanguage(of: candidate),
+           before != after {
+            return .language
+        }
         if allowsRestructuring { candidate = strippingListMarkers(candidate) }
         if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
             return .numbers
@@ -74,10 +78,6 @@ public enum DictationPolishFidelity {
         }
         if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
-        if let before = dominantLanguage(of: original), let after = dominantLanguage(of: candidate),
-           before != after {
-            return .language
-        }
         return nil
     }
 
@@ -332,7 +332,7 @@ public enum DictationPolishFidelity {
 
     /// Masks identifiers and file paths before checking protected spellings so
     /// a lowercase token inside a URL or path never conflicts with exact-case terms.
-    private static func strippingIdentifiers(from text: String) -> String {
+    static func strippingIdentifiers(from text: String) -> String {
         let pattern = identifierPattern + "|" + pathPattern
         return text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
     }
@@ -363,7 +363,7 @@ public enum DictationPolishFidelity {
             .map(String.init)
     }
 
-    private static func containsWord(_ term: String, in text: String, caseSensitive: Bool) -> Bool {
+    static func containsWord(_ term: String, in text: String, caseSensitive: Bool) -> Bool {
         wordMatchCount(term, in: text, caseSensitive: caseSensitive) > 0
     }
 
