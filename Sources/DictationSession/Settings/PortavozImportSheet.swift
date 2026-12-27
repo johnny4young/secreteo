@@ -70,8 +70,8 @@ struct PortavozImportSheet: View {
         skipped: DictationDictionaryBackup.Skipped
     ) -> some View {
         let canImport = !otherChanges.isEmpty
-            || (plan.vocabularyOverflows && !selectedVocabulary.isEmpty)
-            || (plan.replacementsOverflow && !selectedReplacements.isEmpty)
+            || (plan.vocabularyOverflows && plan.vocabularyFreeSlots > 0 && !selectedVocabulary.isEmpty)
+            || (plan.replacementsOverflow && plan.replacementFreeSlots > 0 && !selectedReplacements.isEmpty)
         HStack {
             Spacer()
             Button("Cancel") { dismiss() }
@@ -105,7 +105,8 @@ struct PortavozImportSheet: View {
                     .font(.secreteo(.footnote, .semibold))
                 Spacer()
                 if plan.vocabularyFreeSlots > 0 {
-                    Text(L10n.format("%d of %d", selectedVocabulary.count, plan.vocabularyFreeSlots))
+                    let count = min(selectedVocabulary.count, plan.vocabularyFreeSlots)
+                    Text(L10n.format("%d of %d", count, plan.vocabularyFreeSlots))
                         .font(.secreteo(.micro))
                         .monospacedDigit()
                         .foregroundStyle(SecreteoDesign.secondaryText)
@@ -149,7 +150,8 @@ struct PortavozImportSheet: View {
                     .font(.secreteo(.footnote, .semibold))
                 Spacer()
                 if plan.replacementFreeSlots > 0 {
-                    Text(L10n.format("%d of %d", selectedReplacements.count, plan.replacementFreeSlots))
+                    let count = min(selectedReplacements.count, plan.replacementFreeSlots)
+                    Text(L10n.format("%d of %d", count, plan.replacementFreeSlots))
                         .font(.secreteo(.micro))
                         .monospacedDigit()
                         .foregroundStyle(SecreteoDesign.secondaryText)
@@ -262,8 +264,10 @@ struct PortavozImportSheet: View {
     ) -> DictationDictionaryBackup.Skipped {
         let base = shown?.skipped ?? DictationDictionaryBackup.Skipped()
         guard plan.vocabularyOverflows || plan.replacementsOverflow else { return base }
-        let vocabSelected = plan.vocabularyFreeSlots > 0 ? selectedVocabulary.count : 0
-        let rulesSelected = plan.replacementFreeSlots > 0 ? selectedReplacements.count : 0
+        let vocabSelected = plan.vocabularyFreeSlots > 0
+            ? min(selectedVocabulary.count, plan.vocabularyFreeSlots) : 0
+        let rulesSelected = plan.replacementFreeSlots > 0
+            ? min(selectedReplacements.count, plan.replacementFreeSlots) : 0
         let vocabSkipped = plan.vocabularyOverflows
             ? max(0, plan.vocabularyCandidates.count - vocabSelected)
             : base.vocabularyAtLimit

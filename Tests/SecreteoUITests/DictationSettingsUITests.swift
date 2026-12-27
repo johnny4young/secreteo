@@ -381,9 +381,11 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         secreteoBox.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { ganchoBox.isEnabled })
         ganchoBox.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: vocabCount) == "1 de 1" })
         kognosusBox.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { portavosBox.isEnabled })
         portavosBox.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: rulesCount) == "1 de 1" })
 
         confirm.click()
 
