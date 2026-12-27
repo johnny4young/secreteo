@@ -80,7 +80,7 @@ extension DictationPolishFidelity {
     }
 
     /// "at once" is not eleven, "a las 3, mil gracias" is not three thousand, and "twenty first" is an ordinal.
-    private static func isIdiom(_ amount: Amount) -> Bool {
+    static func isIdiom(_ amount: Amount) -> Bool {
         let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
         return (amount.run == ["once"] && !["las", "los"].contains(amount.neighbors[0]))
             || (amount.run.last == "mil" && amount.neighbors[1] == "gracias")

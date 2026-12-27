@@ -124,7 +124,21 @@ struct SelectionTranslationTests {
         FidelityCase(original: "It costs five thousand dollars.", candidate: "Cuesta cinco mil dólares.", expected: nil),
         FidelityCase(original: "This one is better once you finish.", candidate: "Este es mejor cuando termines.",
                      expected: nil),
-        FidelityCase(original: "First, send 1 box.", candidate: "Primero, envía 1 caja.", expected: nil)
+        FidelityCase(original: "First, send 1 box.", candidate: "Primero, envía 1 caja.", expected: nil),
+        FidelityCase(original: "Bring ten laptops.", candidate: "Trae diez portátiles.", expected: nil),
+        FidelityCase(original: "Trae diez portátiles.", candidate: "Bring ten laptops.", expected: nil),
+        FidelityCase(original: "I have eleven boxes.", candidate: "Tengo once cajas.", expected: nil),
+        FidelityCase(original: "Tengo once cajas.", candidate: "I have eleven boxes.", expected: nil),
+        FidelityCase(original: "See you at half past ten.", candidate: "Nos vemos a las diez y media.", expected: nil),
+        FidelityCase(original: "Nos vemos a las diez y media.", candidate: "See you at half past ten.", expected: nil),
+        FidelityCase(original: "Mil gracias por tu ayuda.", candidate: "Thank you so much for your help.", expected: nil),
+        FidelityCase(original: "Mil gracias por tu ayuda.", candidate: "A thousand thanks for your help.", expected: nil),
+        FidelityCase(original: "It is on the twenty-first floor.", candidate: "Está en el vigésimo primer piso.",
+                     expected: nil),
+        FidelityCase(original: "Wait one or two hours.", candidate: "Espera una o dos horas.", expected: nil),
+        FidelityCase(original: "Espera una o dos horas.", candidate: "Wait one or two hours.", expected: nil),
+        FidelityCase(original: "It takes one to three weeks.", candidate: "Toma una a tres semanas.", expected: nil),
+        FidelityCase(original: "Toma una a tres semanas.", candidate: "It takes one to three weeks.", expected: nil)
     ]
 
     static let rejectedTranslations: [FidelityCase] = [
@@ -151,6 +165,11 @@ struct SelectionTranslationTests {
         FidelityCase(original: "Send the boxes today.", candidate: "Envía cien cajas hoy.", expected: .numbers),
         FidelityCase(original: "Send 2 boxes and three cables.", candidate: "Envía 2 cajas y cincuenta cables.",
                      expected: .numbers),
+        FidelityCase(original: "Send twenty boxes today.", candidate: "Envía las cajas hoy.", expected: .numbers),
+        FidelityCase(original: "Wait one or two hours.", candidate: "Espera una o cuatro horas.", expected: .numbers),
+        FidelityCase(original: "Bring ten laptops.", candidate: "Trae doce portátiles.", expected: .numbers),
+        FidelityCase(original: "one hundred hundred hundred hundred hundred billion",
+                     candidate: "cien cien cien cien cien mil millones", expected: .numbers),
         FidelityCase(original: "Open https://secreteo.app/docs now.", candidate: "Abre https://secreteo.app ahora.",
                      expected: .identifiers),
         FidelityCase(original: "Write to ana@example.com today.", candidate: "Escribe a Ana@example.com hoy.",

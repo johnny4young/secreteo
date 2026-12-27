@@ -14,6 +14,11 @@ extension DictationPolishFidelity {
         let wordRun: [String]?
     }
 
+    private struct WordValues {
+        var required: [Int] = []
+        var optional: [Int] = []
+    }
+
     private static let englishHours: [String: Int] = [
         "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
         "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12
@@ -135,19 +140,50 @@ extension DictationPolishFidelity {
     }
 
     private static func remainingWordAmountsMatch(_ beforeWords: [Amount], _ afterWords: [Amount]) -> Bool {
-        guard let beforeValues = spelledValues(in: beforeWords),
-              let afterValues = spelledValues(in: afterWords) else { return false }
-        return beforeValues.sorted() == afterValues.sorted()
+        guard let before = extractWordValues(from: beforeWords),
+              let after = extractWordValues(from: afterWords) else { return false }
+        var beforeReq = before.required
+        var afterReq = after.required
+        var unmatchedBeforeReq: [Int] = []
+        for value in beforeReq {
+            if let index = afterReq.firstIndex(of: value) {
+                afterReq.remove(at: index)
+            } else {
+                unmatchedBeforeReq.append(value)
+            }
+        }
+        beforeReq = unmatchedBeforeReq
+
+        var afterOpt = after.optional
+        for value in beforeReq {
+            guard let index = afterOpt.firstIndex(of: value) else { return false }
+            afterOpt.remove(at: index)
+        }
+        var beforeOpt = before.optional
+        for value in afterReq {
+            guard let index = beforeOpt.firstIndex(of: value) else { return false }
+            beforeOpt.remove(at: index)
+        }
+        return true
     }
 
-    private static func spelledValues(in amounts: [Amount]) -> [Int]? {
-        var values: [Int] = []
-        for amount in amounts where !amount.isProse {
+    /// Ambiguous prose words ("one", "uno", "ten", "once"), word idioms ("mil gracias", "twenty-first")
+    /// and a leading "one"/"uno" in a range ("one or two" vs Spanish "una o dos") stay optional so they
+    /// can pair with an explicit translation while remaining harmless when unpaired.
+    private static func extractWordValues(from amounts: [Amount]) -> WordValues? {
+        var values = WordValues()
+        for amount in amounts {
             let subruns = amount.run.split(whereSeparator: { rangeConnectors.contains($0) }).map(Array.init)
             guard !subruns.isEmpty else { return nil }
-            for run in subruns {
+            let amountIsOptional = amount.isProse || isIdiom(amount)
+            for (index, run) in subruns.enumerated() {
                 guard let value = wordRunValue(run) else { return nil }
-                values.append(value)
+                let isLeadingOneInRange = subruns.count > 1 && index == 0 && (run == ["one"] || run == ["uno"])
+                if amountIsOptional || isLeadingOneInRange {
+                    values.optional.append(value)
+                } else {
+                    values.required.append(value)
+                }
             }
         }
         return values
@@ -164,18 +200,27 @@ extension DictationPolishFidelity {
                 continue
             }
             if let value = wordUnits[word] ?? wordTens[word] ?? wordHundreds[word] {
-                current += value
+                let (next, overflow) = current.addingReportingOverflow(value)
+                if overflow { return nil }
+                current = next
             } else if word == "hundred" {
-                current = (current == 0 ? 1 : current) * 100
+                let (next, overflow) = (current == 0 ? 1 : current).multipliedReportingOverflow(by: 100)
+                if overflow { return nil }
+                current = next
             } else if let scale = scaleMultiplier(in: run, at: &index) {
-                total += (current == 0 ? 1 : current) * scale
+                let (scaled, mulOverflow) = (current == 0 ? 1 : current).multipliedReportingOverflow(by: scale)
+                if mulOverflow { return nil }
+                let (nextTotal, addOverflow) = total.addingReportingOverflow(scaled)
+                if addOverflow { return nil }
+                total = nextTotal
                 current = 0
             } else {
                 return nil
             }
             index += 1
         }
-        return total + current
+        let (result, overflow) = total.addingReportingOverflow(current)
+        return overflow ? nil : result
     }
 
     private static func scaleMultiplier(in run: [String], at index: inout Int) -> Int? {
