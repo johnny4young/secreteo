@@ -23,6 +23,16 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 - **Local Polish & Selection Rewrite:** optional refinement (opt-in `⌃⌥⌘R` on any selection) via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
 - **Private History & integrations:** optional local database with lexical + on-device semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).
 
+## Why Secreteo
+
+Compared with cloud dictation suites and newer local-first utilities, Secreteo combines:
+
+- **Zero-cloud local speech & Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device with no accounts, no cloud fallback, and optional refinement only through Apple Intelligence or a loopback Ollama model on this Mac.
+- **Native bilingual ES ↔ EN code-switching:** Automatic mode filters to Latin-script English and Spanish so short replies never drift into Cyrillic, with per-app and per-website rules read via Accessibility (no Automation permission).
+- **Verified delivery instead of blind paste:** Accessibility readback checks that text landed in the intended field, restores your clipboard ~50 ms after verified paste, and opens a recovery card whenever focus shifts or a field is secure.
+- **Read-only agent access (`secreteo-mcp`):** local stdio MCP server with lexical + on-device semantic search gated by an explicit opt-in toggle.
+- **Measured key-release-to-paste latency:** 498.6 ms median / 551.9 ms p95 (`stopRequested → deliveryReturned`, including a ~284 ms trailing-speech tail; 112.9 ms median final Parakeet Ultra pass) across 15 warm real-voice bilingual utterances on an Apple M4 Max (36 GB, macOS 27.2.1, Clean mode without Polish; see [docs/DICTATION-QUALITY.md](docs/DICTATION-QUALITY.md#13-key-release-to-cursor-latency-baseline-2026-12-26)). Smaller Macs are unmeasured.
+
 ## Requirements
 
 - macOS 15 (Sequoia) or later (Apple Speech, Apple Intelligence Polish/Rewrite, and on-device Translation require macOS 26 or later)

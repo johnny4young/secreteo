@@ -491,14 +491,18 @@ def summarize(document, input_digest):
         for metric, start, end in (('request-to-ready', None, 'ready'),
                                    ('onset-to-rendered-partial', 'speechOnset', 'firstRenderedPartial'),
                                    ('stop-to-prepared', 'stop', 'prepared'),
+                                   ('stop-to-dispatch', 'stop', 'dispatch'),
                                    ('stop-to-observed-edit', 'stop', 'receiver')):
             items = [item for item in planned.values() if item['temperature'] == temperature
                      and (metric != 'onset-to-rendered-partial' or cases[item['caseID']]['speechExpected'])
-                     and (metric != 'stop-to-observed-edit' or item['deliveryEligible'])]
+                     and (metric not in ('stop-to-dispatch', 'stop-to-observed-edit') or item['deliveryEligible'])]
             values = []
             for item in items:
                 attempt = observed.get(item['attemptID'])
                 if attempt is None or attempt['status'] != 'completed':
+                    continue
+                if metric == 'stop-to-dispatch' and attempt['deliveryOutcome'] not in (
+                        'verified', 'dispatched-unverified'):
                     continue
                 if metric == 'stop-to-observed-edit' and attempt['deliveryOutcome'] != 'verified':
                     continue
