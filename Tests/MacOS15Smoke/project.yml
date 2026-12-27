@@ -1,0 +1,45 @@
+name: MacOS15Smoke
+options:
+  bundleIdPrefix: com.johnny4young.secreteo
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_APP_SANDBOX: NO
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  SecreteoMacOS15SmokeHost:
+    type: application
+    platform: macOS
+    sources:
+      - HostMain.swift
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.johnny4young.secreteo.macos15smokehost
+  MacOS15SmokeUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - MacOS15SmokeUITests.swift
+    dependencies:
+      - target: SecreteoMacOS15SmokeHost
+    settings:
+      base:
+        ENABLE_APP_SANDBOX: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.johnny4young.secreteo.macos15smokeuitests
+schemes:
+  MacOS15Smoke:
+    build:
+      targets:
+        SecreteoMacOS15SmokeHost: [run, test]
+        MacOS15SmokeUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - MacOS15SmokeUITests

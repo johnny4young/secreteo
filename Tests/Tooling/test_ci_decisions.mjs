@@ -27,6 +27,7 @@ test('docs, tooling, UI tests, and packaging metadata skip unit', () => {
   for (const path of [
     'docs/A.md', 'README.md', 'CHANGELOG.md', 'site/index.html', 'project.yml', 'Makefile',
     'Tests/Tooling/test_ci_decisions.mjs', 'Tests/SecreteoUITests/SettingsUITests.swift',
+    'Tests/MacOS15Smoke/MacOS15SmokeUITests.swift', 'scripts/verify-macos-15.sh',
     'Tests/Plans/Smoke.txt', 'scripts/ci_time_report.mjs', '.github/centinela.json',
     '.github/workflows/pages.yml', '.github/workflows/nightly.yml',
   ]) {
@@ -73,7 +74,7 @@ test('every non-Swift repository path read by Swift unit tests classifies as cod
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name === 'Tooling' || entry.name === 'SecreteoUITests' || entry.name === 'Plans') continue;
+        if (entry.name === 'Tooling' || entry.name === 'SecreteoUITests' || entry.name === 'MacOS15Smoke' || entry.name === 'Plans') continue;
         walk(full);
       } else if (entry.isFile() && entry.name.endsWith('.swift')) {
         const text = readFileSync(full, 'utf8');
@@ -117,7 +118,8 @@ test('ci machinery runs every lane', () => {
     'scripts/ci_reuse_gate.mjs']) assert.deepEqual(classify([path]), all, path);
 });
 test('packaging selects the release dry run', () => {
-  for (const path of ['scripts/package-release.sh', 'project.yml', 'scripts/install-ci-xcodegen.sh', 'Apps/Secreteo/SparkleUpdater.swift',
+  for (const path of ['scripts/package-release.sh', 'scripts/verify-macos-15.sh', 'Tests/MacOS15Smoke/MacOS15SmokeUITests.swift',
+    'project.yml', 'scripts/install-ci-xcodegen.sh', 'Apps/Secreteo/SparkleUpdater.swift',
     'Sources/DictationSession/DictationFeature+UpdateDryRun.swift']) {
     assert.equal(classify([path]).release, true, path);
   }
