@@ -30,7 +30,7 @@ private struct SettingsMenuChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        DictationCappedWidth(limit: Self.widest) {
+        DictationCappedWidth(limit: Self.widest, yieldsToRow: true) {
             content
                 .menuStyle(.button)
                 .buttonStyle(.plain)
@@ -75,13 +75,7 @@ private struct SettingsSharedMenuChrome: ViewModifier {
     }
 }
 
-/// Holds the check's place beside the rows that are not chosen, so every title starts on one line.
-@MainActor
-private enum SettingsMenuMark {
-    static let none = NSImage(size: NSSize(width: 14, height: 14))
-}
-
-/// One choice from a list. The list is the system's menu, with a check beside the chosen row.
+/// One choice from a list. The list is the system's menu, with its own check beside the chosen row.
 struct SettingsMenu<Value: Hashable>: View {
     struct Option {
         let value: Value
@@ -95,17 +89,14 @@ struct SettingsMenu<Value: Hashable>: View {
 
     var body: some View {
         Menu {
-            // Plain actions with a drawn check: toggle rows come up disabled in the Settings window.
+            // Toggles, since a check drawn as an icon is silent in VoiceOver.
             ForEach(options, id: \.value) { option in
-                Button { selection = option.value } label: {
-                    Label {
-                        Text(verbatim: option.title)
-                    } icon: {
-                        option.value == selection
-                            ? Image(systemName: "checkmark") : Image(nsImage: SettingsMenuMark.none)
-                    }
-                }
+                Toggle(isOn: Binding(
+                    get: { option.value == selection },
+                    set: { _ in selection = option.value })) { Text(verbatim: option.title) }
             }
+            // A card's switch style reaches in here and disables the rows.
+            .toggleStyle(.automatic)
         } label: {
             SettingsMenuLabel(title: Text(verbatim: chosen))
         }

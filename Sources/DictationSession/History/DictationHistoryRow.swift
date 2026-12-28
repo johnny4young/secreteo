@@ -81,6 +81,7 @@ struct DictationHistoryRow: View {
     @State private var showsOriginal = false
     @State private var showsTeach = false
     @State private var learned = false
+    @State private var justLearned = false
     @State private var isHovered = false
     @FocusState private var focusedAction: Action?
     @Environment(\.colorSchemeContrast) private var contrast
@@ -93,7 +94,7 @@ struct DictationHistoryRow: View {
     /// A quiet row keeps its actions out of the way until the pointer or the keyboard reaches it.
     private var showsActions: Bool {
         Self.showsActions(
-            isReached: isHovered || focusedAction != nil, isBusy: showsTeach || copied || learned,
+            isReached: isHovered || focusedAction != nil, isBusy: showsTeach || copied || justLearned,
             isNotDelivered: isNotDelivered, increasedContrast: contrast == .increased)
     }
 
@@ -208,21 +209,18 @@ struct DictationHistoryRow: View {
                     onSave: { heard, replacement in
                         guard onTeach(heard, replacement) else { return }
                         learned = true
+                        justLearned = true
                         showsTeach = false
                     })
             }
+            .modifier(DictationHistoryBriefAnswer(isShown: $justLearned))
             Button { copied = TextInserter.copy(record.text) } label: {
                 Label(
                     copied ? L10n.text("Copied") : L10n.text("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
                     .labelStyle(DictationHistoryCopyStyle(showsTitle: isNotDelivered))
                     .contentTransition(.symbolEffect(.replace))
             }
-            // The check is an answer, not a state: the button offers to copy again.
-            .task(id: copied) {
-                guard copied else { return }
-                try? await Task.sleep(for: .seconds(1.6))
-                if !Task.isCancelled { copied = false }
-            }
+            .modifier(DictationHistoryBriefAnswer(isShown: $copied))
             .dictationHistoryFocusRing()
             .focused($focusedAction, equals: .copy)
             .help(L10n.text("Copy"))
@@ -274,6 +272,19 @@ struct DictationHistoryRow: View {
         let seconds = Int(record.duration.rounded())
         if seconds > 0 { parts.append(AttributedString("\(seconds) s")) }
         return parts.dropFirst().reduce(parts[0]) { $0 + AttributedString(" · ") + $1 }
+    }
+}
+
+/// An answer to a click, not a state: it goes away by itself.
+private struct DictationHistoryBriefAnswer: ViewModifier {
+    @Binding var isShown: Bool
+
+    func body(content: Content) -> some View {
+        content.task(id: isShown) {
+            guard isShown else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { isShown = false }
+        }
     }
 }
 
