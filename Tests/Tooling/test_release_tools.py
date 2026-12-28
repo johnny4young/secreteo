@@ -366,15 +366,16 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_the_default_token_is_read_only(self):
         for name in self.workflow_names():
-            self.assertRegex(
-                self.workflow(name),
-                r"(?m)^permissions:(?: \{\}|\n  contents: read)$",
-                name,
-            )
+            # The block runs to the next top-level key, so a scope added below the first one counts.
+            blocks = re.findall(r"(?m)^permissions:(.*(?:\n(?:[ #].*)?)*)", self.workflow(name))
+            self.assertEqual(len(blocks), 1, name)
+            entries = [line.rstrip() for line in blocks[0].splitlines()
+                       if line.strip() and not line.lstrip().startswith("#")]
+            self.assertIn(entries, ([" {}"], ["  contents: read"]), name)
 
     def test_no_workflow_inherits_all_secrets(self):
         for name in self.workflow_names():
-            self.assertNotRegex(self.workflow(name), r"(?m)^\s*secrets:\s*inherit\b", name)
+            self.assertNotRegex(self.workflow(name), r"""(?m)^\s*secrets:\s*["']?inherit\b""", name)
 
     def test_release_verify_uses_pooled_tests_and_matches_nightly_ui_timeout(self):
         text = self.workflow("release.yml")
