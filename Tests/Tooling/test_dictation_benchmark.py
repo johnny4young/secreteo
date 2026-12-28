@@ -132,6 +132,15 @@ class DictationBenchmarkTests(unittest.TestCase):
         self.assertEqual(dispatched['measuredCompleted'], 0)
         self.assertEqual(dispatched['missingOrUnsuccessful'], 3)
 
+    def test_failed_delivery_is_not_a_dispatch_latency_success(self):
+        attempt = self.document['attempts'][0]
+        attempt['receiverProof'] = None
+        attempt['phases']['receiver'] = None
+        attempt['deliveryOutcome'] = 'failed'
+        dispatched = self.metric(self.report(), 'stop-to-dispatch')
+        self.assertIsNone(dispatched['p50'])
+        self.assertEqual(dispatched['measuredCompleted'], 0)
+
     def test_empty_receipt_set_is_not_run_not_green(self):
         self.document['attempts'] = []
         result = self.report()
