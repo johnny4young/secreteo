@@ -385,7 +385,10 @@ class WorkflowContractTests(unittest.TestCase):
         )
         self.assertNotIn("swift test --parallel", verify)
         verify_ui = re.search(r"^  verify-ui:\n(.*?)^  package:", text, re.MULTILINE | re.DOTALL).group(1)
-        self.assertRegex(verify_ui, r"(?m)^    timeout-minutes:\s*30$")
+        ui_full = re.search(r"^  ui-full:\n(.*?)^  release-dryrun:", self.workflow("nightly.yml"),
+                            re.MULTILINE | re.DOTALL).group(1)
+        limit = r"(?m)^    timeout-minutes: (\d+)$"
+        self.assertEqual(re.findall(limit, verify_ui), re.findall(limit, ui_full))
 
     def test_nothing_privileged_runs_on_untrusted_input(self):
         for name in ("release.yml", "update-cask.yml", "pages.yml"):
