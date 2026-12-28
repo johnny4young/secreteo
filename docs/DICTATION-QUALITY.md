@@ -583,3 +583,28 @@ so `DictationVocabularyNormalizer` (`postRule`) provides the entire Parakeet gai
 (`+22.2 pp` on v3, `+16.7 pp` on Ultra); re-measure Parakeet `raw` with it. `SpeechTranscriber` ignores
 `contextualStrings` (`+0.0 pp` raw) and `DictationTranscriber` recovers `+22.2 pp` at the raw
 engine boundary ([D38](DECISIONS.md#d38-apple-speech-hears-personal-vocabulary-only-when-asked-to)).
+
+## 13. Key-release-to-cursor latency baseline (2026-12-26)
+
+Observed on 2026-12-26 via `-dictation-timing-log` ([timing log spec](specs/dictation-timing-log.md))
+on one **Apple M4 Max (36 GB)** running **macOS 27.2.1 (`26B131`)**, Release build of `Secreteo Dev`
+at `c4ea568` (`FluidAudio 0.18.7`), **Parakeet Ultra** (`Always Ready`), `Clean` mode with Polish off,
+built-in microphone, dictating 15 warm real-voice phrases after 1 warm-up turn (5 English, 5 Spanish,
+5 ES↔EN code-switching; 16/16 `dispatchReported`, 0 lost/padded/rejected audio frames):
+
+| Phase interval | Warm p50 | Warm p95 | Warm range (n = 15) | Notes |
+|---|---:|---:|---:|---|
+| `stopRequested → inputEnded` | 283.8 ms | 291.2 ms | 256.4–291.2 ms | Post-release trailing-speech tail (0 early stops) |
+| `inputEnded → transcriptionEnded` | 112.9 ms | 146.8 ms | 49.4–146.8 ms | Live transcription finishing after the last audio |
+| `transcriptionEnded → textPrepared` | 12.0 ms | 14.6 ms | 7.5–14.6 ms | Clean text rules, replacements and vocabulary on the live transcript |
+| `stopRequested → textPrepared` | 400.7 ms | 444.6 ms | 320.4–444.6 ms | Live transcript only; the batch settle pass ([D34](DECISIONS.md#d34-dictation-previews-live-and-settles-bounded-turns-with-an-in-memory-batch-pass)) runs after this point |
+| `stopRequested → deliveryStarted` | 468.9 ms | 521.4 ms | 392.9–521.4 ms | Final text ready, insert not started. Candidate warm goal for final prepared text: p50 ≤ 500 ms, p95 ≤ 1,000 ms |
+| `stopRequested → deliveryReturned` | 498.6 ms | 551.9 ms | 422.9–551.9 ms | Insert returned: target checks, clipboard snapshot, paste event and Accessibility readback where available |
+
+Caveats: single-speaker, single-host real-voice observation — not population qualification, not smaller
+Macs ([G2](GAPS.md#g2-smaller-macs-are-unmeasured)), and `deliveryReturned` measures the end of
+Secreteo's paste call rather than an independent receiver acknowledgement (`stop-to-observed-edit`
+in `scripts/dictation_benchmark.py`). Including the initial warm-up turn (n = 16), `stopRequested → deliveryReturned`
+was p50 498.6 ms / p95 590.6 ms.
+The log marks neither the batch pass nor the paste event: the scorer's `stop-to-dispatch` falls between
+`deliveryStarted` and `deliveryReturned`.
