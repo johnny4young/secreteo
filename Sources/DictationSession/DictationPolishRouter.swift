@@ -44,7 +44,6 @@ struct DictationPolishRouter: DictationTextPolishing {
     let selection: @MainActor @Sendable () -> DictationPolishSelection?
     let makeApple: @MainActor @Sendable () -> any DictationTextPolishing
     let makeOllama: @Sendable (_ endpoint: URL, _ model: String) -> any DictationTextPolishing
-    let ollamaModels: (@Sendable () async throws -> [OllamaService.Model])?
 
     func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
         try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: [])
@@ -70,7 +69,7 @@ struct DictationPolishRouter: DictationTextPolishing {
     private func resolve(_ current: DictationPolishSelection) async throws -> any DictationTextPolishing {
         switch current.engine {
         case .ollama:
-            return try await resolveOllama(current)
+            return try resolveOllama(current)
         case .appleOnDevice:
             switch current.foundationModelsCapability {
             case .unavailable(let reason):
@@ -82,7 +81,7 @@ struct DictationPolishRouter: DictationTextPolishing {
         }
     }
 
-    private func resolveOllama(_ current: DictationPolishSelection) async throws -> any DictationTextPolishing {
+    private func resolveOllama(_ current: DictationPolishSelection) throws -> any DictationTextPolishing {
         guard let model = current.ollamaModel else {
             throw DictationPolishUnavailable(reason: L10n.text(
                 "Choose an Ollama model in Settings to polish dictations."))
@@ -91,25 +90,7 @@ struct DictationPolishRouter: DictationTextPolishing {
             throw DictationPolishUnavailable(reason: L10n.text("Polish only uses Ollama on this Mac."))
         }
         guard !OllamaService.isRemoteModelName(model) else { throw Self.remoteModelRefusal }
-        if let ollamaModels {
-            // Tests inject a fake model list; live calls enforce locality atomically in URLSessionDataEgressGateway.
-            let models = try await listedModels(using: ollamaModels)
-            guard let listed = OllamaService.model(named: model, in: models) else {
-                throw DictationPolishUnavailable(reason: L10n.format("Ollama model “%@” is not installed.", model))
-            }
-            guard !listed.isRemote else { throw Self.remoteModelRefusal }
-        }
         return makeOllama(current.ollamaEndpoint, model)
-    }
-
-    private func listedModels(
-        using fetch: @Sendable () async throws -> [OllamaService.Model]
-    ) async throws -> [OllamaService.Model] {
-        do {
-            return try await fetch()
-        } catch where !(error is URLError || error is CancellationError) {
-            throw DictationPolishUnavailable(reason: L10n.text("Ollama's model list could not be read."))
-        }
     }
 
     private static var remoteModelRefusal: DictationPolishUnavailable {
@@ -154,8 +135,7 @@ extension DictationPolishRouter {
             makeOllama: { endpoint, model in
                 OpenAICompatibleDictationPolisher(
                     endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway())
-            },
-            ollamaModels: nil)
+            })
     }
 }
 
