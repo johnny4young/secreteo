@@ -27,11 +27,10 @@ make install SIGN_IDENTITY=-   # builds the app and installs it as /Applications
 
 1. Open an issue before a large PR.
 2. Branch from `main` and use [Conventional Commits](https://www.conventionalcommits.org).
-3. Run the gates before pushing:
+3. While iterating, `make check-pr-fast` runs strict lint and the unit tests. Run the gates before pushing:
 
    ```sh
-   make check-pr-fast   # fast daily loop: strict lint + pooled unit tests
-   make check-pr        # full pre-PR gate: hygiene, strict lint, pooled unit tests, UpdateDryRun seam
+   make check-pr        # hygiene, strict lint, unit tests, UpdateDryRun seam
    python3 -I -m unittest discover -s Tests/Tooling -p 'test_*.py'
    ```
 

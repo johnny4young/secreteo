@@ -56,7 +56,7 @@ Two permissions only — Secreteo never asks for Screen & System Audio Recording
 
 ## Connect to AI agents (MCP)
 
-Secreteo ships a read-only stdio MCP helper (`secreteo-mcp`) inside the app bundle. It opens no network port and returns dictations only while **Let Agents and Shortcuts Read History** is turned on in **Settings → History**.
+Secreteo ships a read-only stdio MCP helper (`secreteo-mcp`) inside the app bundle. It opens no network port and returns dictations only while **Let Agents and Shortcuts Read History** is on in **Settings → History**. That switch appears once **Save Dictation History** is on.
 
 ```sh
 claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
@@ -68,7 +68,7 @@ It exposes three read-only tools — `list_dictations`, `search_dictations` (lex
 
 - **Pressing `Fn` opens the Emoji Picker or macOS Dictation:** set *System Settings → Keyboard → Press 🌐 key to* to **Do Nothing**.
 - **Menu bar icon hidden by notch or menu bar overflow:** launch Secreteo again from Applications or Spotlight to open Settings directly.
-- **Text was not inserted into a secure or non-standard field:** Secreteo refuses blind pastes when focus shifts or a field cannot be verified, opening a recovery card so you can copy, reinsert, or paste without restoring the clipboard.
+- **Text was not inserted:** Secreteo does not paste into password fields or after focus moves. Its recovery card always offers **Copy**, and adds **Reinsert** or **Paste Without Restoring** only when they can work.
 
 ## Coming from Portavoz
 

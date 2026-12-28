@@ -52,7 +52,7 @@ body:
     id: macos
     attributes:
       label: macOS version
-      placeholder: e.g. 15.5 or 26.2 (25B78)
+      placeholder: e.g. 15.5 or 26.1 (25B78)
     validations:
       required: true
   - type: input
