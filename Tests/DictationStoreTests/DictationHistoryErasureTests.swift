@@ -63,7 +63,7 @@ struct DictationHistoryErasureTests {
         let store = try DictationStore(
             databaseURL: url,
             busyTimeout: 0.05,
-            checkpointRetryDelays: [.milliseconds(30), .milliseconds(60), .milliseconds(120)])
+            checkpointRetryDelays: Array(repeating: .milliseconds(50), count: 40))
         _ = try await store.setDictationHistoryPolicy(
             isEnabled: true, keepsOriginal: true, retentionDays: 7, at: now)
         let token = "walretry\(UUID().uuidString.prefix(8).lowercased())"

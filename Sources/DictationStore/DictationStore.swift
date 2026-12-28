@@ -25,16 +25,11 @@ public final class DictationStore: Sendable {
     static let defaultCheckpointRetryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(60)]
     private static let logger = Logger(subsystem: "com.johnny4young.secreteo", category: "dictation-store")
 
-    private struct CheckpointState {
-        var needsCheckpoint = false
-        var retryTask: Task<Void, Never>?
-        var retryGeneration: UInt64 = 0
-    }
-
     let database: any DatabaseWriter
     private let checkpointsOnDisk: Bool
     private let checkpointRetryDelays: [Duration]
-    private let checkpointState = Mutex(CheckpointState())
+    /// Set while a truncation is owed. It stays set after the retries run out.
+    private let checkpointRetry = Mutex<Task<Void, Never>?>(nil)
     /// Dictations deleted one by one in this run, so a retry still on screen cannot save them again.
     /// Changed only when a write commits; never on disk.
     let deletedRecordIDs = Mutex<Set<DictationRecordID>>([])
@@ -122,90 +117,51 @@ public final class DictationStore: Sendable {
     }
 
     deinit {
-        let pending = checkpointState.withLock { state -> Task<Void, Never>? in
-            let task = state.retryTask
-            state.retryTask = nil
-            return task
-        }
-        pending?.cancel()
+        checkpointRetry.withLock { $0?.cancel() }
     }
 
     var hasPendingCheckpoint: Bool {
-        checkpointState.withLock(\.needsCheckpoint)
+        checkpointRetry.withLock { $0 != nil }
     }
 
     /// Moves the write-ahead log into the database and truncates it, so erased text no longer
-    /// sits in the log. Waits for readers up to the busy timeout and says whether it finished.
-    /// When a disk-backed checkpoint cannot finish (for example behind an active reader), a
-    /// bounded background retry runs until truncation succeeds.
+    /// sits on disk. Waits for readers up to the busy timeout and says whether it finished.
+    /// On disk, a blocked attempt starts a fresh round of background retries.
     @discardableResult
     public func checkpoint() async -> Bool {
         guard !database.configuration.readonly else { return false }
-        return await runCheckpoint(scheduleRetryOnFailure: checkpointsOnDisk)
+        let truncated = await truncateLog()
+        if !truncated, checkpointsOnDisk { restartCheckpointRetry() }
+        return truncated
     }
 
     /// Opportunistically retries a previously blocked checkpoint after subsequent store writes.
     func retryPendingCheckpointIfNeeded() async {
-        guard checkpointsOnDisk, hasPendingCheckpoint else { return }
-        _ = await runCheckpoint(scheduleRetryOnFailure: true)
+        if hasPendingCheckpoint { await checkpoint() }
     }
 
-    private func runCheckpoint(scheduleRetryOnFailure: Bool) async -> Bool {
-        let truncated: Bool
-        do {
-            let result = try await database.writeWithoutTransaction { try $0.checkpoint(.truncate) }
-            truncated = result.walFrameCount == 0
-        } catch {
-            truncated = false
+    private func truncateLog() async -> Bool {
+        let result = try? await database.writeWithoutTransaction { try $0.checkpoint(.truncate) }
+        guard result?.walFrameCount == 0 else {
+            Self.logger.warning("Truncating WAL checkpoint did not complete.")
+            return false
         }
-        if truncated {
-            let pending = checkpointState.withLock { state -> Task<Void, Never>? in
-                state.needsCheckpoint = false
-                state.retryGeneration &+= 1
-                let task = state.retryTask
-                state.retryTask = nil
-                return task
-            }
-            pending?.cancel()
-            return true
+        checkpointRetry.withLock { retry in
+            retry?.cancel()
+            retry = nil
         }
-        Self.logger.warning("Truncating WAL checkpoint did not complete; scheduling retry.")
-        if scheduleRetryOnFailure {
-            scheduleCheckpointRetry()
-        } else {
-            checkpointState.withLock { $0.needsCheckpoint = true }
-        }
-        return false
+        return true
     }
 
-    private func scheduleCheckpointRetry() {
-        checkpointState.withLock { state in
-            state.needsCheckpoint = true
-            guard state.retryTask == nil, !checkpointRetryDelays.isEmpty else { return }
-            state.retryGeneration &+= 1
-            let generation = state.retryGeneration
-            let delays = checkpointRetryDelays
-            state.retryTask = Task.detached(priority: .utility) { [weak self] in
+    private func restartCheckpointRetry() {
+        checkpointRetry.withLock { retry in
+            retry?.cancel()
+            retry = Task.detached(priority: .utility) { [weak self, delays = checkpointRetryDelays] in
                 for delay in delays {
-                    do {
-                        try await Task.sleep(for: delay)
-                    } catch {
-                        break
-                    }
-                    guard let self else { return }
-                    if await self.runCheckpoint(scheduleRetryOnFailure: false) {
-                        return
-                    }
+                    guard (try? await Task.sleep(for: delay)) != nil, let self else { return }
+                    if await self.truncateLog() { return }
                 }
-                self?.clearRetryTask(generation: generation)
             }
-        }
-    }
-
-    private func clearRetryTask(generation: UInt64) {
-        checkpointState.withLock { state in
-            guard state.retryGeneration == generation else { return }
-            state.retryTask = nil
         }
     }
 
