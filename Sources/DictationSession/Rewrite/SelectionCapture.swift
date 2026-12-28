@@ -31,6 +31,14 @@ extension TextInserter {
         var fieldIsSecure: () -> Bool
         var waitForModifiers: () async -> Bool
         var copySelection: () async -> CopiedSelection?
+        var isProcessLive: () -> Bool = { true }
+
+        /// Asked after every modifier wait: the copy must not reach a field that appeared meanwhile.
+        func failureBeforeCopy() -> SelectionRewriteFailure? {
+            guard isProcessLive() else { return .unavailable }
+            guard focusIsUnchanged() else { return .selectionChanged }
+            return fieldIsSecure() ? .secureField : nil
+        }
     }
 
     @MainActor
@@ -75,7 +83,8 @@ extension TextInserter {
                 await DictationClipboard.shared.copySelection(on: pasteboard) {
                     postCommandC(to: application.processIdentifier)
                 }
-            })
+            },
+            isProcessLive: { !application.isTerminated })
         return await captureClipboardSelection(
             applicationName: application.localizedName, destination: destination, probe: probe)
     }
@@ -88,6 +97,7 @@ extension TextInserter {
     ) async -> Result<CapturedSelection, SelectionRewriteFailure> {
         // The shortcut's own modifiers would turn the copy into another command.
         guard await probe.waitForModifiers() else { return .failure(.unavailable) }
+        if let failure = probe.failureBeforeCopy() { return .failure(failure) }
         guard let copied = await probe.copySelection(),
               copied.isFromEmptySelection != true,
               !copied.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -98,9 +108,10 @@ extension TextInserter {
         return .success(CapturedSelection(
             text: text, applicationName: applicationName,
             revalidate: {
-                guard probe.focusIsUnchanged() else { return .selectionChanged }
-                guard !probe.fieldIsSecure() else { return .secureField }
-                guard await probe.waitForModifiers(), let current = await probe.copySelection(),
+                if let failure = probe.failureBeforeCopy() { return failure }
+                guard await probe.waitForModifiers() else { return .selectionChanged }
+                if let failure = probe.failureBeforeCopy() { return failure }
+                guard let current = await probe.copySelection(),
                       current.isFromEmptySelection != true, current.text == text else { return .selectionChanged }
                 return nil
             },

@@ -285,6 +285,8 @@ struct SelectionCaptureClipboardTests {
         var copies: [CopiedSelection?]
         var isFocused = true
         var isSecure = false
+        var isLive = true
+        var duringWait: () -> Void = {}
 
         init(_ copies: CopiedSelection?...) { self.copies = copies }
 
@@ -295,9 +297,53 @@ struct SelectionCaptureClipboardTests {
                 probe: TextInserter.ClipboardSelectionProbe(
                     focusIsUnchanged: { self.isFocused },
                     fieldIsSecure: { self.isSecure },
-                    waitForModifiers: { true },
-                    copySelection: { self.copies.removeFirst() }))
+                    waitForModifiers: { self.duringWait(); return true },
+                    copySelection: { self.copies.removeFirst() },
+                    isProcessLive: { self.isLive }))
         }
+    }
+
+    enum Interruption: CaseIterable {
+        case focusMoved, turnedSecure, processExited
+
+        var failure: SelectionRewriteFailure {
+            switch self {
+            case .focusMoved: .selectionChanged
+            case .turnedSecure: .secureField
+            case .processExited: .unavailable
+            }
+        }
+    }
+
+    private func interrupt(_ editor: Editor, with interruption: Interruption) {
+        switch interruption {
+        case .focusMoved: editor.isFocused = false
+        case .turnedSecure: editor.isSecure = true
+        case .processExited: editor.isLive = false
+        }
+    }
+
+    @Test(arguments: Interruption.allCases)
+    func nothingIsCopiedWhenTheTargetChangesWhileModifiersAreHeld(_ interruption: Interruption) async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.duringWait = { self.interrupt(editor, with: interruption) }
+        guard case .failure(let failure) = await editor.capture() else {
+            Issue.record("A changed target was copied")
+            return
+        }
+        #expect(failure == interruption.failure)
+        #expect(editor.copies.count == 1)
+    }
+
+    @Test(arguments: Interruption.allCases)
+    func revalidationDoesNotCopyWhenTheTargetChangesWhileModifiersAreHeld(
+        _ interruption: Interruption
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.duringWait = { self.interrupt(editor, with: interruption) }
+        #expect(await captured.revalidate() == interruption.failure)
+        #expect(editor.copies.count == 1)
     }
 
     @Test
