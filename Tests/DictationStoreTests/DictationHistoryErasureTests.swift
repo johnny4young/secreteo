@@ -118,6 +118,65 @@ struct DictationHistoryErasureTests {
     }
 
     @Test
+    func writesDoNotWaitForABlockedCheckpoint() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dictation-erase-nowait-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent(DictationStore.fileName)
+        let store = try DictationStore(
+            databaseURL: url,
+            busyTimeout: 2,
+            checkpointRetryDelays: Array(repeating: .milliseconds(10), count: 200))
+        _ = try await store.setDictationHistoryPolicy(
+            isEnabled: true, keepsOriginal: false, retentionDays: 7, at: now)
+        let erased = record("Uno.", at: now)
+        _ = try await store.recordDictation(erased, admittedGeneration: 0, at: now)
+
+        let hold = holdReadTransaction(on: try DictationStore.openForReading(at: url))
+        defer { hold.release() }
+        #expect(try await store.deleteDictationRecord(erased.id))
+        // Long enough for a background retry to be under way.
+        try await Task.sleep(for: .milliseconds(100))
+
+        let elapsed = try await ContinuousClock().measure {
+            _ = try await store.recordDictation(record("Dos.", at: now), admittedGeneration: 0, at: now)
+            try await store.setDictationStatsEnabled(true)
+        }
+        #expect(elapsed < .seconds(1))
+        #expect(store.hasPendingCheckpoint)
+    }
+
+    @Test
+    func earlierSuccessKeepsTheRetryOfALaterBlockedErase() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dictation-erase-order-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent(DictationStore.fileName)
+        let store = try DictationStore(databaseURL: url, busyTimeout: 0.05, checkpointRetryDelays: [])
+        _ = try await store.setDictationHistoryPolicy(
+            isEnabled: true, keepsOriginal: false, retentionDays: 7, at: now)
+        let erased = record("Uno.", at: now)
+        _ = try await store.recordDictation(erased, admittedGeneration: 0, at: now)
+
+        // Holds the writer, so the first checkpoint queues and its caller can be parked.
+        let writer = WriterGate(store)
+        let caller = GatedExecutor()
+        let first = Task(executorPreference: caller) { await store.checkpoint() }
+        caller.queue.sync {}
+        caller.queue.suspend()
+        writer.open()
+        try await store.database.writeWithoutTransaction { _ in }
+
+        let hold = holdReadTransaction(on: try DictationStore.openForReading(at: url))
+        defer { hold.release() }
+        #expect(try await store.deleteDictationRecord(erased.id))
+        caller.queue.resume()
+
+        #expect(await first.value)
+        #expect(store.hasPendingCheckpoint)
+    }
+
+    @Test
     func readOnlyStoreNeverCheckpointsOrSchedulesRetry() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("dictation-erase-readonly-\(UUID().uuidString)", isDirectory: true)
@@ -214,6 +273,31 @@ private final class ReadHold: Sendable {
         guard shouldSignal else { return }
         releaseSemaphore.signal()
         finishedSemaphore.wait()
+    }
+}
+
+private final class WriterGate: Sendable {
+    private let release = DispatchSemaphore(value: 0)
+
+    init(_ store: DictationStore) {
+        let entered = DispatchSemaphore(value: 0)
+        let release = release
+        store.database.asyncWriteWithoutTransaction { _ in
+            entered.signal()
+            release.wait()
+        }
+        entered.wait()
+    }
+
+    func open() { release.signal() }
+}
+
+private final class GatedExecutor: TaskExecutor {
+    let queue = DispatchQueue(label: "gated-executor")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
     }
 }
 

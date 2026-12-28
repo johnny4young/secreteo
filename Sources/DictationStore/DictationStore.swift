@@ -130,25 +130,36 @@ public final class DictationStore: Sendable {
     @discardableResult
     public func checkpoint() async -> Bool {
         guard !database.configuration.readonly else { return false }
-        let truncated = await truncateLog()
-        if !truncated, checkpointsOnDisk { restartCheckpointRetry() }
-        return truncated
+        return await checkpoint(waitingForReaders: true)
     }
 
     /// Opportunistically retries a previously blocked checkpoint after subsequent store writes.
     func retryPendingCheckpointIfNeeded() async {
-        if hasPendingCheckpoint { await checkpoint() }
+        if hasPendingCheckpoint { _ = await checkpoint(waitingForReaders: false) }
     }
 
-    private func truncateLog() async -> Bool {
-        let result = try? await database.writeWithoutTransaction { try $0.checkpoint(.truncate) }
-        guard result?.walFrameCount == 0 else {
+    private func checkpoint(waitingForReaders: Bool) async -> Bool {
+        let truncated = await truncateLog(waitingForReaders: waitingForReaders)
+        if !truncated, checkpointsOnDisk { restartCheckpointRetry() }
+        return truncated
+    }
+
+    /// A retry passes `false`, so it never holds the only writer while a reader is there.
+    private func truncateLog(waitingForReaders: Bool) async -> Bool {
+        let result = try? await database.writeWithoutTransaction { database -> (Bool, Task<Void, Never>?) in
+            let timeout: CInt =
+                if case .timeout(let seconds) = database.configuration.busyMode { CInt(seconds * 1_000) } else { 0 }
+            if !waitingForReaders { sqlite3_busy_timeout(database.sqliteConnection, 0) }
+            // Not a PRAGMA: GRDB refuses statements once the task is cancelled.
+            defer { sqlite3_busy_timeout(database.sqliteConnection, timeout) }
+            guard try database.checkpoint(.truncate).walFrameCount == 0 else { return (false, nil) }
+            // Taken while the writer is held, so it cannot be the retry of a later delete.
+            return (true, self.checkpointRetry.withLock { $0.take() })
+        }
+        result?.1?.cancel()
+        guard result?.0 == true else {
             Self.logger.warning("Truncating WAL checkpoint did not complete.")
             return false
-        }
-        checkpointRetry.withLock { retry in
-            retry?.cancel()
-            retry = nil
         }
         return true
     }
@@ -159,7 +170,7 @@ public final class DictationStore: Sendable {
             retry = Task.detached(priority: .utility) { [weak self, delays = checkpointRetryDelays] in
                 for delay in delays {
                     guard (try? await Task.sleep(for: delay)) != nil, let self else { return }
-                    if await self.truncateLog() { return }
+                    if await self.truncateLog(waitingForReaders: false) { return }
                 }
             }
         }
