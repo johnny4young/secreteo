@@ -160,6 +160,7 @@ struct DictationHistoryRow: View {
         .padding(.top, isNotDelivered ? 4 : 0)
         .onHover { isHovered = $0 }
         .animation(SecreteoMotion.quick.animation(reduceMotion: reduceMotion), value: showsActions)
+        .animation(SecreteoMotion.quick.animation(reduceMotion: reduceMotion), value: copied)
         .animation(SecreteoMotion.standard.animation(reduceMotion: reduceMotion), value: showsOriginal)
     }
 
@@ -360,13 +361,13 @@ private struct DictationHistoryTeachPopover: View {
                 }
             }
             TextField("", text: $heard, prompt: Text("Heard"))
-                .modifier(DictationHistoryTeachField(isFocused: focusedField == .heard))
+                .modifier(DictationHistoryFieldFace(isFocused: focusedField == .heard))
                 .focused($focusedField, equals: .heard)
                 .onSubmit { focusedField = .replacement }
                 .accessibilityLabel(L10n.text("Heard"))
                 .accessibilityIdentifier("dictation-history-teach-heard")
             TextField("", text: $replacement, prompt: Text("Type Instead"))
-                .modifier(DictationHistoryTeachField(isFocused: focusedField == .replacement))
+                .modifier(DictationHistoryFieldFace(isFocused: focusedField == .replacement))
                 .focused($focusedField, equals: .replacement)
                 .onSubmit { saveIfValid() }
                 .accessibilityLabel(L10n.text("Type Instead"))
@@ -418,25 +419,28 @@ private struct DictationHistoryTeachPopover: View {
     }
 }
 
-/// The search field's face, so the popover's fields belong to the same page.
-private struct DictationHistoryTeachField: ViewModifier {
+/// The one face of a text field in History: the search and the Teach popover's fields.
+struct DictationHistoryFieldFace: ViewModifier {
     let isFocused: Bool
+    var radius: CGFloat = 7
+    var padding: CGFloat = 8
+    var height: CGFloat = 28
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7)
+        let shape = RoundedRectangle(cornerRadius: radius)
         content
             .textFieldStyle(.plain)
             .font(.secreteo(.callout))
             .foregroundStyle(SecreteoDesign.text)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
+            .padding(.horizontal, padding)
+            .frame(height: height)
             .background(SecreteoDesign.field, in: shape)
             .overlay(
                 shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
                     .allowsHitTesting(false))
             .overlay {
-                if isFocused { SettingsFocusOutline(radius: 7) }
+                if isFocused { SettingsFocusOutline(radius: radius) }
             }
     }
 }

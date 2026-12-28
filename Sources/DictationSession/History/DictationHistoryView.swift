@@ -14,7 +14,6 @@ public struct DictationHistoryView: View {
     @State private var query = ""
     @State private var days = DictationHistoryDays()
     @FocusState private var searchIsFocused: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(dictation: DictationFeature) {
@@ -132,14 +131,11 @@ public struct DictationHistoryView: View {
     }
 
     private var search: some View {
-        let shape = RoundedRectangle(cornerRadius: 9)
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityHidden(true)
             TextField("Search Dictations", text: $query)
-                .textFieldStyle(.plain)
-                .foregroundStyle(SecreteoDesign.text)
                 .focused($searchIsFocused)
                 .onKeyPress(keys: [.escape], phases: [.down]) { press in
                     guard press.modifiers.chord.isEmpty, !query.isEmpty else { return .ignored }
@@ -162,18 +158,8 @@ public struct DictationHistoryView: View {
                 .help(L10n.text("Clear Search"))
             }
         }
-        .font(.secreteo(.callout))
-        .padding(.horizontal, 10)
-        .frame(width: 230, height: 30)
-        .background(SecreteoDesign.field, in: shape)
-        .overlay(
-            shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
-                .allowsHitTesting(false))
-        .overlay {
-            if searchIsFocused {
-                SettingsFocusOutline(radius: 9)
-            }
-        }
+        .modifier(DictationHistoryFieldFace(isFocused: searchIsFocused, radius: 9, padding: 10, height: 30))
+        .frame(width: 230)
     }
 
     @ViewBuilder private var content: some View {
