@@ -71,6 +71,10 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         return components.url
     }
 
+    private struct PostedModel: Decodable {
+        let model: String
+    }
+
     private static func validateDestination(
         _ networkRequest: URLRequest,
         metadata: DataEgressRequest
@@ -122,6 +126,12 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         guard metadata.destination.scope == .localDevice else {
             throw DataEgressGatewayError.invalidMetadata(
                 "Dictation polish requires a loopback destination")
+        }
+        // Ollama runs the model named in the body, so it must be the one being checked.
+        let body = networkRequest.httpBody.flatMap { try? JSONDecoder().decode(PostedModel.self, from: $0) }
+        guard body?.model == modelID else {
+            throw DataEgressGatewayError.invalidMetadata(
+                "model disclosure does not match the request body")
         }
         guard !OllamaService.isRemoteModelName(modelID) else {
             throw DataEgressGatewayError.remoteModelRefused(modelID)

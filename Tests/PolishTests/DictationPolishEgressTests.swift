@@ -42,6 +42,10 @@ final class DictationPolishEgressTests: XCTestCase {
                 destination: valid.destination,
                 providerDisclosure: DataEgressProviderDisclosure(providerID: "localhost")),
              "Dictation polish egress requires a non-empty model POST"),
+            (DataEgressRequest(
+                destination: valid.destination,
+                providerDisclosure: DataEgressProviderDisclosure(providerID: "localhost", modelID: "other-local")),
+             "model disclosure does not match the request body"),
         ]
         for (metadata, message) in forged {
             XCTAssertThrowsError(try URLSessionDataEgressGateway.validate(request, metadata: metadata)) { error in
