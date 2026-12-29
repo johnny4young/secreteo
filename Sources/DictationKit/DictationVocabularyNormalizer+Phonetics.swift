@@ -206,6 +206,15 @@ extension DictationVocabularyNormalizer {
         return groups.contains { $0.contains(a) && $0.contains(b) }
     }
 
+    /// At five letters one edit usually separates two real words or names, so only a c/k/q spelling
+    /// of the same sound or a final "e" counts.
+    static func isShortDistanceOneCompatible(_ lhs: String, _ rhs: String) -> Bool {
+        guard lhs.count == rhs.count else { return lhs + "e" == rhs || rhs + "e" == lhs }
+        let hardC: Set<Character> = ["c", "k", "q"]
+        return bilingualPhoneticKey(lhs) == bilingualPhoneticKey(rhs)
+            && zip(lhs, rhs).allSatisfy { $0 == $1 || (hardC.contains($0) && hardC.contains($1)) }
+    }
+
     /// Optimal string alignment distance capped at `limit` (handles substitutions,
     /// insertions, deletions, and adjacent transpositions).
     static func damerauLevenshteinDistance(_ lhs: String, _ rhs: String, limit: Int) -> Int {

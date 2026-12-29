@@ -127,6 +127,28 @@ struct DictationCorrectionDeliveryTests {
     }
 
     @Test
+    func aCorrectionPhraseIsPastedAsTextIntoATerminal() async throws {
+        let receiver = DictationFixtureReceiver()
+        func terminal(_ harness: DictationControllerHarness) -> DictationSessionDependencies {
+            var dependencies = dependencies(harness, receiver: receiver)
+            dependencies.captureDestination = {
+                var destination = CapturedDictationDestination(name: "Terminal", canRetry: true) {
+                    receiver.insert($0) == .verified ? .dispatched : .refused(.eventUnavailable)
+                }
+                destination.bundleIdentifier = "com.apple.Terminal"
+                return destination
+            }
+            return dependencies
+        }
+        let first = DictationControllerHarness(text: "rename the button title")
+        defer { first.controller.cancel() }
+        try await dictate(first, terminal(first))
+        let prompt = DictationControllerHarness(text: "change title to save", controller: first.controller)
+        try await dictate(prompt, terminal(prompt))
+        #expect(receiver.text.hasSuffix("change title to save"))
+    }
+
+    @Test
     func aPhraseThatOnlyLooksLikeACommandIsPasted() async throws {
         let receiver = DictationFixtureReceiver()
         let first = DictationControllerHarness(text: "ship it on friday")
