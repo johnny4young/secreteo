@@ -6,16 +6,15 @@ struct DictationStatsRangePicker: View {
     let model: DictationStatsModel
 
     var body: some View {
-        Picker("Period", selection: Binding(
-            get: { model.range },
-            set: { value in Task { await model.show(range: value) } })) {
-            Text("7 days").tag(7)
-            Text("30 days").tag(30)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityIdentifier("dictation-stats-range")
+        SettingsSegments(
+            identifier: "dictation-stats-range", label: Text("Period"),
+            selection: Binding(
+                get: { model.range },
+                set: { value in Task { await model.show(range: value) } }),
+            options: [
+                .init(value: 7, title: Text("7 days"), suffix: "7"),
+                .init(value: 30, title: Text("30 days"), suffix: "30")
+            ])
     }
 }
 
