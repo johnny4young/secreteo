@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎙️ **Closing punctuation on longer Parakeet dictations**: updated the Parakeet speech runtime (`FluidAudio 0.18.8`) so longer dictations ending in silence keep their final sentence punctuation.
 - 🧽 **Deleted text is cleared without a relaunch**: if another app is reading your history while you delete, Secreteo now tries again within the same session to clear the leftover text, instead of waiting for your next delete or launch.
 - 🧭 **A livelier menu**: menu rows carry icons, and the header, the capsule and the last-dictation card ease between states instead of jumping. Today's word count rolls to its new value and the week's bars rise when the menu opens. When the menu offers **Turn On Dictation**, that is the one control that turns dictation on, and icon-only buttons in Settings, History and the cards now show a tooltip. Nothing moves under Reduce Motion.
 - 📖 **Imports say what did not fit**: importing from Portavoz or a dictionary file now tells you whether vocabulary, text replacements or both are full, or an entry is too long. With a full list the Portavoz import stays in Settings › General, with a button to edit your dictionary, and text replacements can be removed in every Text Mode.
