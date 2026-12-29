@@ -36,6 +36,16 @@
         <li data-field="turnstileToken"><b>Control antibots</b>El código que devuelve Cloudflare Turnstile.</li>
       </ul>
       <p>El primer carácter que ingresas en el campo de correo carga Turnstile desde challenges.cloudflare.com, antes de que presiones Suscribirme. Cloudflare describe qué procesa en el <a href="https://www.cloudflare.com/es-la/turnstile-privacy-policy/">Anexo de privacidad de Turnstile</a>.</p>
+      <h2>Cómo se maneja tu correo</h2>
+      <p>Esta lista es administrada por Johnny Young (<a href="mailto:hello@johnny4young.dev">hello@johnny4young.dev</a>). Tu dirección se usa únicamente para enviar novedades de versiones de Secreteo — y, solo si marcas la casilla opcional, avisos ocasionales cuando se lancen nuevas apps. Nunca se vende ni se comparte fuera de los proveedores de infraestructura listados abajo.</p>
+      <ul class="rows" role="list">
+        <li><b>Confirmación</b>Al suscribirte se guarda un registro pendiente en Cloudflare D1 y se envía un enlace de confirmación de un solo uso (válido por 48 horas) desde <code>updates@johnny4young.dev</code> mediante Resend. No recibirás correos de versiones hasta confirmar.</li>
+        <li><b>Control de abuso</b>El servicio verifica el código de Cloudflare Turnstile en el servidor y guarda hashes SHA-256 truncados de tu IP (15 solicitudes/hora) y tu correo (5 solicitudes/hora) en Cloudflare KV hasta por una hora para limitar solicitudes.</li>
+        <li><b>Almacenamiento y envío</b>Las suscripciones confirmadas se guardan en Cloudflare D1 y se sincronizan con Resend (<code>api.resend.com</code>) para enviar los correos.</li>
+      </ul>
+      <h2>Baja, retención y borrado</h2>
+      <p>Cada correo incluye un enlace para darte de baja y admite baja en un clic (<code>List-Unsubscribe=One-Click</code>). Puedes darte de baja solo de Secreteo o de todos los productos a la vez; Cloudflare D1 se actualiza de inmediato y el cambio se envía después a Resend.</p>
+      <p>Tu dirección se conserva mientras la suscripción siga activa, o marcada como dada de baja para respetar tu decisión. Una solicitud que nunca confirmes no se borra automáticamente. Escribe a <a href="mailto:hello@johnny4young.dev">hello@johnny4young.dev</a> en cualquier momento para solicitar acceso o el borrado completo de tu dirección en Cloudflare D1 y Resend.</p>
     </div>
   </section>
 </main>

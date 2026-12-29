@@ -121,9 +121,9 @@ struct DictationSessionDependencies {
         .kept(.unsupported)
     }
     /// Polish mode only: the clean text, replacement rules (for protection and accent hints),
-    /// personal vocabulary, and an optional recipe.
-    var polishDictation: (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome =
-        { _, _, _, _ in .kept(.failed) }
+    /// personal vocabulary, an optional recipe, and the phrases kept by "literal".
+    var polishDictation: (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome =
+        { _, _, _, _, _ in .kept(.failed) }
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
         await DictationScreenVocabularyReader.detached {
@@ -226,11 +226,11 @@ struct DictationSessionDependencies {
             translateDictation: { text, source, target in
                 await TranslateDictation(translator: AppleDictationTranslator())(text, source: source, target: target)
             },
-            polishDictation: { [polisher = services.dictationPolisher] text, replacements, vocabulary, recipe in
+            polishDictation: { [polisher = services.dictationPolisher] text, replacements, vocabulary, recipe, kept in
                 await PolishDictation(polisher: polisher)(
                     text,
                     protectedTerms: replacements.map(\.replacement),
-                    vocabulary: vocabulary,
+                    vocabulary: vocabulary, literalPhrases: kept,
                     recipe: recipe,
                     accentCorrections: replacements)
             })

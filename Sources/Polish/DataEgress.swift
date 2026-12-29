@@ -77,6 +77,9 @@ public enum DataEgressGatewayError: Error, Equatable, Sendable {
     case invalidMetadata(String)
     case nonHTTPResponse
     case responseTooLarge(actualBytes: Int, maximumBytes: Int)
+    case remoteModelRefused(String)
+    case modelNotInstalled(String)
+    case unreadableModelList
 }
 
 /// The only transport for dictated text leaving the process.

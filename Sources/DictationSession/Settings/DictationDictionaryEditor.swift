@@ -11,15 +11,34 @@ struct DictationDictionaryEditor: View {
 
     /// Read live: a correction learned from the dictation strip must not be lost
     /// when this editor saves its next change.
-    @Binding var stored: String
+    let stored: [DictationReplacement]?
     let canAddRules: Bool
+    let onUpdate: (([DictationReplacement]) -> [DictationReplacement]?) -> Bool
+    let onReset: () -> Void
     @State private var newTrigger = ""
     @State private var newReplacement = ""
     @FocusState private var focusedField: Field?
 
-    private var rules: [DictationReplacement] { DictationTextRules.decode(replacements: stored) }
+    private var rules: [DictationReplacement] { stored ?? [] }
 
     var body: some View {
+        if stored == nil {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Text Replacements")
+                Text("Your text replacements could not be read. Dictation runs without them until you reset them.")
+                    .font(.secreteo(.micro))
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-dict-invalid")
+                Button("Reset Text Replacements", action: onReset)
+                    .accessibilityIdentifier("settings-dictation-dict-reset")
+            }
+        } else {
+            editor
+        }
+    }
+
+    private var editor: some View {
         LabeledContent("Text Replacements") {
             VStack(alignment: .trailing, spacing: 6) {
                 HStack(alignment: .top, spacing: 6) {
@@ -80,7 +99,7 @@ struct DictationDictionaryEditor: View {
 
     @ViewBuilder
     private func termRow(_ term: DictationTerm) -> some View {
-        let label = replacementSummary(term.replacement)
+        let label = Self.replacementSummary(term.replacement)
         if term.heard.count <= 1 {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let heard = term.heard.first { heardChip(heard) }
@@ -152,7 +171,7 @@ struct DictationDictionaryEditor: View {
         .accessibilityIdentifier("settings-dictation-dict-add-heard")
     }
 
-    private func replacementSummary(_ replacement: String) -> String {
+    static func replacementSummary(_ replacement: String) -> String {
         let lines = replacement
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -181,17 +200,19 @@ struct DictationDictionaryEditor: View {
 
     private func add() {
         guard canAdd else { return }
-        persist(updatedRules)
+        let triggerInput = newTrigger
+        let replacement = trimmedReplacement
+        let saved = onUpdate { existing in
+            let next = DictationTextRules.adding(heardInput: triggerInput, as: replacement, into: existing)
+            return DictationTextRules.fits(next.count, replacing: existing.count) ? next : nil
+        }
+        guard saved else { return }
         newTrigger = ""
         newReplacement = ""
     }
 
     private func remove(_ heard: String) {
-        persist(rules.filter { $0.trigger != heard })
-    }
-
-    private func persist(_ rules: [DictationReplacement]) {
-        stored = DictationTextRules.encode(rules)
+        _ = onUpdate { existing in existing.filter { $0.trigger != heard } }
     }
 }
 

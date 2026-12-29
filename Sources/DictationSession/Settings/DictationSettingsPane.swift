@@ -1,4 +1,5 @@
 import AppKit
+import DictationKit
 import SwiftUI
 
 /// What dictation shows in one Settings tab. The window owns the tabs.
@@ -53,18 +54,39 @@ public struct DictationSettingsPane: View {
     }
 }
 
+/// Everything that adds or removes a Settings row. One animation keyed on it eases the rows,
+/// and the window follows the height they settle at.
+public struct DictationSettingsArrangement: Equatable {
+    let isEnabled: Bool
+    let preferences: Int
+    let history: DictationHistoryPolicy
+    let countsStatistics: Bool
+    let profiles: Int
+    let recipes: Int
+}
+
+extension DictationFeature {
+    public var settingsArrangement: DictationSettingsArrangement {
+        DictationSettingsArrangement(
+            isEnabled: isEnabled, preferences: preferenceRevision, history: history.policy,
+            countsStatistics: stats.isEnabled, profiles: textSettingsIfCreated?.profiles.count ?? 0,
+            recipes: textSettingsIfCreated?.recipes.count ?? 0)
+    }
+}
+
 /// Lives on the window's root, so the sheet and the model list outlive the tab that opened them.
 public struct DictationSettingsHost: ViewModifier {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
-    let openTextTab: () -> Void
+    let openTab: (SettingsTab) -> Void
 
     public init(
-        dictation: DictationFeature, showsPortavozImport: Binding<Bool>, openTextTab: @escaping () -> Void
+        dictation: DictationFeature, showsPortavozImport: Binding<Bool>,
+        openTab: @escaping (SettingsTab) -> Void
     ) {
         self.dictation = dictation
         _showsPortavozImport = showsPortavozImport
-        self.openTextTab = openTextTab
+        self.openTab = openTab
     }
 
     public func body(content: Content) -> some View {
@@ -73,13 +95,13 @@ public struct DictationSettingsHost: ViewModifier {
             .sheet(isPresented: $showsPortavozImport) {
                 PortavozImportSheet(
                     offer: dictation.portavozImport,
-                    editDictionary: {
+                    openTab: { tab in
                         showsPortavozImport = false
-                        openTextTab()
+                        openTab(tab)
                     },
-                    onImport: {
+                    onImport: { entries in
                         showsPortavozImport = false
-                        dictation.importPortavozPreferences()
+                        dictation.importPortavozPreferences(entries: entries)
                     })
             }
             // The Settings window is reused, and either app may have changed a value since.
@@ -89,7 +111,7 @@ public struct DictationSettingsHost: ViewModifier {
     }
 }
 
-/// Shown while Portavoz has something to import, or a dictionary entry that a full list left out.
+/// Shown while Portavoz has something to import, or something a full or unreadable list left out.
 public struct DictationPortavozImportRow: View {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
@@ -153,8 +175,10 @@ struct DictationTextTab: View {
         // What replaces a word sits with what learns a replacement and what backs both lists up.
         SettingsCard {
             DictationDictionaryEditor(
-                stored: dictation.preference(DictationController.replacementsKey, default: ""),
-                canAddRules: text.cleanModeInUse)
+                stored: dictation.storedReplacements,
+                canAddRules: text.cleanModeInUse,
+                onUpdate: dictation.updateReplacements,
+                onReset: dictation.resetReplacements)
                 .labeledContentStyle(SettingsLabeledStyle())
             SettingsSwitch(
                 Text("Learn From Your Corrections"), identifier: "settings-dictation-edit-learning",
@@ -222,6 +246,7 @@ struct DictationPolishTab: View {
         SettingsCard { DictationPolishPreview() }
         SettingsEyebrow(Text("Polish Recipes"))
         SettingsCard { DictationRecipeSettings(model: text) }
+            .onChange(of: text.hasInvalidRecipes) { dictation.refreshPortavozImport() }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-dictation-recipes")
         SettingsEyebrow(Text("Translate and Rewrite"))

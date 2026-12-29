@@ -10,6 +10,7 @@ public struct SettingsView: View {
     private let practiceShown: (Bool) -> Void
     @State private var contentHeight: CGFloat = 480
     @State private var showsPortavozImport = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         model: AppModel, tab: SettingsTab? = nil,
@@ -41,6 +42,7 @@ public struct SettingsView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
+                .animation(SecreteoMotion.standard.animation(reduceMotion: reduceMotion), value: arrangement)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
         }
@@ -58,7 +60,7 @@ public struct SettingsView: View {
             practiceShown(active == .dictation)
         }
         .modifier(DictationHost(dictation: model.dictation, showsPortavozImport: $showsPortavozImport) {
-            model.selectedSettingsTab = .text
+            model.selectedSettingsTab = $0
         })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-root")
@@ -76,6 +78,19 @@ public struct SettingsView: View {
 
     private var tabBinding: Binding<SettingsTab> {
         Binding(get: { tab }, set: { model.selectedSettingsTab = $0 })
+    }
+
+    /// The tab and what dictation shows in it: a change eases the rows in and out.
+    private var arrangement: Arrangement {
+        Arrangement(
+            tab: tab, dictation: model.dictation?.settingsArrangement,
+            failed: model.dictationFailedToStart || model.launchAtLoginFailed)
+    }
+
+    private struct Arrangement: Equatable {
+        let tab: SettingsTab
+        let dictation: DictationSettingsArrangement?
+        let failed: Bool
     }
 
     private var height: CGFloat {
@@ -144,12 +159,12 @@ public struct SettingsView: View {
 private struct DictationHost: ViewModifier {
     let dictation: DictationFeature?
     @Binding var showsPortavozImport: Bool
-    let openTextTab: () -> Void
+    let openTab: (SettingsTab) -> Void
 
     func body(content: Content) -> some View {
         if let dictation {
             content.modifier(DictationSettingsHost(
-                dictation: dictation, showsPortavozImport: $showsPortavozImport, openTextTab: openTextTab))
+                dictation: dictation, showsPortavozImport: $showsPortavozImport, openTab: openTab))
         } else {
             content
         }

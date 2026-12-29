@@ -210,4 +210,42 @@ struct DictationDictionaryBackupTests {
         let elapsed = try clock.measure { _ = try DictationDictionaryBackup.decode(data) }
         #expect(elapsed < .seconds(2))
     }
+
+    @Test
+    func mergeAddsNoReplacementsToAnUnreadableList() {
+        func merge(_ rules: [DictationReplacement]) -> DictationDictionaryBackup.MergeResult {
+            DictationDictionaryMerge.merge(
+                vocabulary: ["FastAPI"], replacements: rules, intoVocabulary: "Secreteo", replacements: nil)
+        }
+        let long = String(repeating: "x", count: DictationDictionaryBackup.maximumTriggerCharacters + 1)
+        let overlong = DictationReplacement(trigger: long, replacement: "ok")
+
+        let mixed = merge([DictationReplacement(trigger: "sig", replacement: "Signature"), overlong])
+        #expect(mixed.vocabulary == "Secreteo, FastAPI")
+        #expect(mixed.importedReplacementCount == 0)
+        #expect(mixed.skipped == .init(tooLong: 1, replacementsUnreadable: true))
+        #expect(mixed.skipped.needsDictionaryEdit)
+
+        // With no rule to add, the unreadable list is not worth a notice.
+        #expect(merge([]).skipped == .init())
+        #expect(merge([overlong]).skipped == .init(tooLong: 1))
+    }
+
+    @Test
+    func aMergeListsEveryNewEntryEvenWhenOnlySomeFit() {
+        let stored = (1..<DictationDictionaryBackup.maximumVocabularyTerms).map { "Own\($0)" }
+
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: ["own1", "Alpha", "alpha", "Beta"],
+            replacements: [
+                DictationReplacement(trigger: "Mine", replacement: "Other"),
+                DictationReplacement(trigger: "new", replacement: "New")
+            ],
+            intoVocabulary: stored.joined(separator: ", "),
+            replacements: [DictationReplacement(trigger: "mine", replacement: "Mine")])
+
+        #expect(merged.newVocabulary == ["Alpha", "Beta"])
+        #expect(merged.importedVocabularyCount == 1)
+        #expect(merged.newReplacements == [DictationReplacement(trigger: "new", replacement: "New")])
+    }
 }

@@ -15,7 +15,7 @@ const CODE_REQUIRED = ['THIRD-PARTY-NOTICES.md', 'Sources/*', 'Fixtures/*', 'App
 const NO_CODE = [
   'docs/*', '*.md', 'LICENSE', 'site/*', '.github/ISSUE_TEMPLATE/*',
   'project.yml', 'Makefile', '.gitignore', '.swiftlint.yml',
-  'Tests/Tooling/*', 'Tests/SecreteoUITests/*', 'Tests/Plans/*', 'spikes/*', 'packaging/*',
+  'Tests/Tooling/*', 'Tests/SecreteoUITests/*', 'Tests/MacOS15Smoke/*', 'Tests/Plans/*', 'spikes/*', 'packaging/*',
   '.github/CODEOWNERS', '.github/FUNDING.yml', '.github/centinela.json', '.github/dependabot.yml',
   '.github/pull_request_template.md',
   '.github/workflows/centinela.yml', '.github/workflows/centinela-execute.yml',
@@ -34,8 +34,9 @@ const DELIVERY = ['Sources/DictationSession/Delivery/*', 'Sources/DictationSessi
   'spikes/tcc-adhoc/*', 'scripts/run-signed-handoff.sh', ...CI];
 const RELEASE = ['scripts/package-release.sh', 'scripts/sign-app.sh', 'scripts/release-dryrun.sh',
   'scripts/generate-appcast.sh', 'scripts/verify_release.py', 'scripts/verify_appcast.py',
-  'scripts/verify-ed-signature.swift', 'scripts/smoke-launch.sh', 'scripts/enable-gatekeeper.sh',
-  'scripts/fetch-sparkle.sh', 'scripts/throwaway-sparkle-key.swift', 'scripts/install-ci-xcodegen.sh', 'project.yml',
+  'scripts/verify-ed-signature.swift', 'scripts/smoke-launch.sh', 'scripts/verify-macos-15.sh',
+  'scripts/enable-gatekeeper.sh', 'scripts/fetch-sparkle.sh', 'scripts/throwaway-sparkle-key.swift',
+  'scripts/install-ci-xcodegen.sh', 'Tests/MacOS15Smoke/*', 'project.yml',
   'Apps/Secreteo/Info.plist', 'Apps/Secreteo/Secreteo.entitlements',
   'Apps/Secreteo/SecreteoMain.swift', 'Apps/Secreteo/SparkleUpdater.swift',
   'Sources/DictationSession/DictationFeature+UpdateDryRun.swift', ...CI];

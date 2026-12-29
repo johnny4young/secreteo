@@ -51,24 +51,47 @@ extension DictationFeature {
             .filter { seen.insert($0.lowercased()).inserted }
     }
 
-    var replacementRuleCount: Int {
+    var storedReplacements: [DictationReplacement]? {
         _ = preferenceRevision
-        return DictationTextRules.decode(
-            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "").count
+        _ = settingsActivations
+        return DictationTextPreferences.storedReplacements(in: defaults)
+    }
+
+    @discardableResult
+    func updateReplacements(
+        _ transform: ([DictationReplacement]) -> [DictationReplacement]?
+    ) -> Bool {
+        guard let existing = storedReplacements else {
+            preferenceRevision += 1
+            return false
+        }
+        guard let updated = transform(existing) else { return false }
+        store([DictationController.replacementsKey: DictationTextRules.encode(updated)])
+        return true
+    }
+
+    func resetReplacements() {
+        // A list repaired while the notice was showing is readable again, so show it instead of erasing it.
+        guard storedReplacements == nil else {
+            preferenceRevision += 1
+            return
+        }
+        store([DictationController.replacementsKey: "[]"])
+    }
+
+    var replacementRuleCount: Int {
+        storedReplacements?.count ?? 0
     }
 
     func canLearnReplacement(heard: String, as replacement: String) -> Bool {
-        _ = preferenceRevision
-        let existing = DictationTextRules.decode(
-            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+        guard let existing = storedReplacements else { return false }
         return DictationTextRules.learning(heard, as: replacement, into: existing) != nil
     }
 
     @discardableResult
     func learnReplacement(heard: String, as replacement: String) -> Bool {
-        let existing = DictationTextRules.decode(
-            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
-        guard let updated = DictationTextRules.learning(heard, as: replacement, into: existing) else { return false }
+        guard let existing = storedReplacements,
+              let updated = DictationTextRules.learning(heard, as: replacement, into: existing) else { return false }
         var values: [String: Any] = [DictationController.replacementsKey: DictationTextRules.encode(updated)]
         let currentVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
         if let updatedVocabulary = DictationVocabularyNormalizer.mergingLearnedTerm(

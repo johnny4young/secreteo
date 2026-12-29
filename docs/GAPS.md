@@ -24,7 +24,7 @@ A Mac with neither Apple Foundation Models (macOS 26 or later) nor Ollama has no
 
 ## G6. Things that do not transfer from Portavoz
 
-Microphone and Accessibility grants, Shortcuts, MCP client configuration, and history. Personal Vocabulary and Text Replacements merge during the manual import from Portavoz rather than overwriting Secreteo's entries, though each app keeps its own store afterwards.
+Microphone and Accessibility grants, Shortcuts, MCP client configuration, and history. Personal Vocabulary and Text Replacements merge during the manual import from Portavoz rather than overwriting Secreteo's entries, though each app keeps its own store afterwards. An unreadable saved Text Replacements or Polish Recipes list is left untouched and reported rather than overwritten, and the dictionary is not exported while its replacements are unreadable.
 
 ## G7. Updates during a dictation
 
@@ -44,7 +44,10 @@ Delivery logic has only run against scratch pasteboards and injected events. The
 
 - A session-route paste verifies that the system-wide focused element belongs to the frontmost app's PID. Legitimate out-of-process XPC/ViewBridge fields (such as Open/Save panels) therefore fail closed to recovery instead of pasting blindly.
 - The pasteboard offers no atomic compare and replace, so another app's write in the instant between the check and the replacement is lost.
-- Unverified pastes return the clipboard on a fixed 1.5 second timer, so an editor that stalls longer pastes the restored contents; verified pastes accelerate restoration to 50 ms after AX readback confirms delivery.
+- Unverified pastes return the clipboard on a fixed 1.5 second timer, so an editor that stalls longer pastes the restored contents; verified pastes accelerate restoration to 50 ms after AX readback confirms delivery. Terminals are never verified, so they always wait the 1.5 seconds; a shorter delay needs a measurement in each terminal under load.
+- Terminal emulators use context-only AX readback (skipping baseline equality checks and post-paste verification polling so live TUI redraws neither refuse delivery nor stall for 750 ms). As a result, terminal deliveries report as dispatched rather than verified, so spoken correction and edit learning do not run in terminals, and a correction phrase is pasted as text.
+- Terminal emulators that expose no focused AX element at all route to the session path and fail closed to recovery (`.focusUnavailable`) when system-wide focus cannot verify a regular field belonging to the terminal's PID; each terminal's AX tree remains to be recorded on a real Mac.
+- Terminal delivery strips trailing newlines (and any trailing whitespace after them) so pasted dictations cannot submit a shell command. Internal newlines stay intact for bracketed paste, which means multiline pastes can still execute individual lines in non-bracketed-paste receivers (`ssh`, `docker exec`, or raw REPLs).
 - One unreadable clipboard type refuses the paste and sends the text to recovery. How often real clipboards do this is unmeasured.
 - A correction whose replacement fails leaves the caret where the selection moved it.
 - The Fn and modifier tap never consumes an event and runs on a dedicated background run loop so main-thread stalls cannot delay typing. A listen-only tap may still need the Input Monitoring permission, so it remains an active session tap.
@@ -93,7 +96,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - Active-window vocabulary capture in real apps.
 - Apple Speech regional and "Prioritize Vocabulary Over Punctuation" asset downloads.
 - Read-only `secreteo-mcp` integration from a real MCP client.
-- End-to-end runtime verification on a macOS 15 (Sequoia) Mac or VM (compilation and availability guards target macOS 15, while Apple Speech, Apple Intelligence and on-device translation require macOS 26 or later).
+- Dictating on macOS 15: `verify-macos-15` covers launch, onboarding, Settings and `secreteo-mcp` on a hosted runner, which has no microphone or Accessibility permission, so capture, delivery and the Fn key are unverified there.
 
 Delivery into another app, which covers retry, recovery, the clipboard restore, capitals and spacing from the caret, readback and spoken corrections, is in [G9](#g9-delivery-limits-a-real-device-has-to-settle).
 
@@ -117,6 +120,16 @@ Settings discovers browsers for **Add Website…** from installed applications t
 
 When a field does not expose its selection through Accessibility, Rewrite Selection reads it with ⌘C, and many editors answer with the current line when nothing is selected. VS Code says so in the copy, and a single line that ends in a line break is confirmed first and offered as Copy only. An editor that copies the line without its line break and without saying so, such as CodeMirror 6, cannot be told apart from a real selection. Neither can several empty VS Code cursors on one line, which VS Code reports exactly like a selected line of plain text. In both cases the card offers Replace, and it pastes the rewrite next to the original line.
 
-## G25. The release-updates service is not checked here
+## G25. The release-updates service lives in a separate repository
 
-The service behind `updates.johnny4young.dev` is not in this repository. Its Turnstile verification, rate limits, email confirmation, unsubscribe link, storage, retention and deletion are not verified here, and the website's privacy pages do not describe them.
+The service behind `updates.johnny4young.dev` lives in a separate private repository (`johnny4young/newsletter-worker`), outside this repository's CI. It implements server-side Turnstile verification, per-IP and per-email KV rate limiting, 48-hour double opt-in confirmation via Resend, and per-product or global unsubscribe across Cloudflare D1 and Resend, which the website's privacy pages describe. Nothing here checks those pages against the service. Its Resend sync is not retried, unconfirmed records are never deleted, and no webhook copies an unsubscribe made in Resend back to D1. Dashboard-only Cloudflare settings (such as Turnstile pre-clearance cookies or Web Analytics) remain outside version control in both repositories.
+
+## G26. The translation check has limits
+
+Before Rewrite Selection offers a translation, `DictationPolishFidelity.translationViolation` compares what each side says about amounts, times, month days, minus signs, percent, the most common currencies, links with a scheme, mentions, paths that start at the root or home folder, protected terms, and whether anything is negated. It is a partial guard, so the preview still has to be read.
+
+- **It compares what is present, not where.** Two amounts, signs, symbols or paths that trade places pass, and so does one negation lost among several.
+- **It does not know every word.** Changed months, weekdays, AM or PM, and names the user has not taught the app pass. So do ordinals outside a date, signs said as words, less common currencies, fractions and multiples such as a third, a dozen or twice, negations written as a prefix or without their apostrophe, and links or paths in a shorter form.
+- **It refuses some correct translations.** That happens when one language counts or negates and the other does not, and when a Spanish number in the user's own text can be read two ways, as in "2,500 millones".
+
+"Say how" translates only a request it recognizes in full, for the whole selection. Any other wording goes to Polish, which never translates.

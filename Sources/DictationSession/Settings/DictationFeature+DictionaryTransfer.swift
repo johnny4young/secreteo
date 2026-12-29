@@ -12,20 +12,19 @@ extension DictationFeature {
 
     func currentDictionaryBackup() -> DictationDictionaryBackup {
         let (vocabulary, replacements) = storedDictionary()
-        return DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
+        return DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements ?? [])
     }
 
-    private func storedDictionary() -> (vocabulary: [String], replacements: [DictationReplacement]) {
+    private func storedDictionary() -> (vocabulary: [String], replacements: [DictationReplacement]?) {
         (DictationVocabularyNormalizer.parse(defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
-         DictationTextRules.decode(
-            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+         DictationTextPreferences.storedReplacements(in: defaults))
     }
 
     /// Exports Personal Vocabulary and Text Replacements to a user-selected JSON file.
     /// Returns a brief status message when an export completed or failed; nil if cancelled.
     func exportDictionary() async -> String? {
-        let backup = currentDictionaryBackup()
-        guard !backup.isEmpty else { return nil }
+        guard storedDictionary().replacements != nil else { return Self.exportRefusal }
+        guard !currentDictionaryBackup().isEmpty else { return nil }
         guard let window = transferSheetWindow else {
             return L10n.text("Open Settings to export your dictionary.")
         }
@@ -37,9 +36,15 @@ extension DictationFeature {
         return await exportDictionary(to: url)
     }
 
-    /// Writes the backup and names how many entries exceeded the backup limits.
+    private static var exportRefusal: String {
+        L10n.text("Your saved Text Replacements could not be read, so the dictionary was not exported.")
+    }
+
+    /// Writes the backup and names how many entries exceeded the backup limits. Writes nothing while the
+    /// saved replacements are unreadable, so a partial file never looks complete.
     func exportDictionary(to url: URL) async -> String {
-        let (vocabulary, replacements) = storedDictionary()
+        let (vocabulary, storedReplacements) = storedDictionary()
+        guard let replacements = storedReplacements else { return Self.exportRefusal }
         let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
         do {
             let data = try backup.encode()
@@ -84,8 +89,7 @@ extension DictationFeature {
             guard let backup else { return L10n.text("That dictionary file is empty.") }
             let merged = backup.merging(
                 intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-                replacements: DictationTextRules.decode(
-                    replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+                replacements: DictationTextPreferences.storedReplacements(in: defaults))
             var updates: [String: Any] = [:]
             if merged.importedVocabularyCount > 0 {
                 updates[DictationController.vocabularyKey] = merged.vocabulary
@@ -157,6 +161,9 @@ extension DictationDictionaryBackup.Skipped {
         }
         if replacementsAtLimit > 0 {
             messages.append(L10n.format("Text Replacements full: %d not added.", replacementsAtLimit))
+        }
+        if replacementsUnreadable {
+            messages.append(L10n.text("Your saved Text Replacements could not be read, so none were added."))
         }
         if tooLong > 0 {
             messages.append(L10n.format("Too long: %d not added.", tooLong))
