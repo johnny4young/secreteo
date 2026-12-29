@@ -83,6 +83,14 @@ class DictationBenchmarkTests(unittest.TestCase):
         self.assertEqual((prepared['p50'], prepared['p95']), (200, 300))
         self.assertEqual(prepared['eligiblePlanned'], 4)
         self.assertEqual(prepared['missingOrUnsuccessful'], 2)
+        dispatched = self.metric(result, 'stop-to-dispatch')
+        self.assertEqual((dispatched['p50'], dispatched['p95']), (300, 300))
+        self.assertEqual(dispatched['eligiblePlanned'], 3)
+        self.assertEqual(dispatched['measuredCompleted'], 1)
+        self.assertEqual(dispatched['missingOrUnsuccessful'], 2)
+        cold_dispatched = self.metric(result, 'stop-to-dispatch', 'process-cold')
+        self.assertEqual((cold_dispatched['p50'], cold_dispatched['p95']), (600, 600))
+        self.assertEqual(cold_dispatched['measuredCompleted'], 1)
         observed = self.metric(result, 'stop-to-observed-edit')
         self.assertEqual(observed['p95'], 400)
         self.assertEqual(observed['measuredCompleted'], 1)
@@ -104,9 +112,34 @@ class DictationBenchmarkTests(unittest.TestCase):
         attempt['receiverProof'] = None
         attempt['phases']['receiver'] = None
         attempt['deliveryOutcome'] = 'dispatched-unverified'
-        metric = self.metric(self.report(), 'stop-to-observed-edit')
-        self.assertIsNone(metric['p50'])
-        self.assertEqual(metric['measuredCompleted'], 0)
+        report = self.report()
+        observed = self.metric(report, 'stop-to-observed-edit')
+        self.assertIsNone(observed['p50'])
+        self.assertEqual(observed['measuredCompleted'], 0)
+        dispatched = self.metric(report, 'stop-to-dispatch')
+        self.assertEqual(dispatched['p50'], 300)
+        self.assertEqual(dispatched['measuredCompleted'], 1)
+
+    def test_missing_dispatch_phase_never_becomes_zero_latency(self):
+        attempt = self.document['attempts'][0]
+        attempt['receiverProof'] = None
+        attempt['phases']['receiver'] = None
+        attempt['phases']['dispatch'] = None
+        attempt['deliveryOutcome'] = 'not-attempted'
+        dispatched = self.metric(self.report(), 'stop-to-dispatch')
+        self.assertIsNone(dispatched['p50'])
+        self.assertIsNone(dispatched['p95'])
+        self.assertEqual(dispatched['measuredCompleted'], 0)
+        self.assertEqual(dispatched['missingOrUnsuccessful'], 3)
+
+    def test_failed_delivery_is_not_a_dispatch_latency_success(self):
+        attempt = self.document['attempts'][0]
+        attempt['receiverProof'] = None
+        attempt['phases']['receiver'] = None
+        attempt['deliveryOutcome'] = 'failed'
+        dispatched = self.metric(self.report(), 'stop-to-dispatch')
+        self.assertIsNone(dispatched['p50'])
+        self.assertEqual(dispatched['measuredCompleted'], 0)
 
     def test_empty_receipt_set_is_not_run_not_green(self):
         self.document['attempts'] = []
