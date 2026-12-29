@@ -60,6 +60,9 @@ def info_problems(info: dict, version: str) -> list[str]:
         "SUFeedURL": FEED,
         "SUEnableAutomaticChecks": True,
         "SUAllowsPackageUpdates": False,
+        "SUVerifyUpdateBeforeExtraction": True,
+        "SURequireSignedFeed": True,
+        "SURequireFeedBundleIdentifier": True,
         "CFBundleIconName": "AppIcon",
         # The bundled serif registers from Resources/Fonts; without it titles fall back to New York.
         "ATSApplicationFontsPath": "Fonts",

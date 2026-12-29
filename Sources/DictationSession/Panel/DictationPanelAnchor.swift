@@ -64,9 +64,26 @@ enum DictationPanelAnchor: Equatable {
         return NSPoint(x: x, y: min(max(y, visible.minY), visible.maxY - size.height))
     }
 
+    /// Some terminals report the whole viewport as the caret. A selection can be taller.
+    static let maximumCaretHeight: CGFloat = 200
+
     /// AX geometry has a top-left origin on the primary screen; Cocoa uses a bottom-left one.
     static func cocoaRect(fromAccessibility rect: CGRect, primaryScreenHeight: CGFloat) -> NSRect {
         NSRect(x: rect.minX, y: primaryScreenHeight - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// Nil for bounds that cannot be a caret on a screen, so the panel uses the pointer instead of a
+    /// screen corner. Reads `size` because `CGRect.width` hides a negative one.
+    static func validatedCaretRect(
+        fromAccessibility rect: CGRect, isCollapsed: Bool,
+        primaryScreenHeight: CGFloat, screenFrames: [NSRect]
+    ) -> NSRect? {
+        guard rect.size.width >= 0, rect.size.height > 0,
+              !isCollapsed || rect.size.height <= maximumCaretHeight,
+              rect.origin.x.isFinite, rect.origin.y.isFinite, rect.origin != .zero else { return nil }
+        let cocoa = cocoaRect(fromAccessibility: rect, primaryScreenHeight: primaryScreenHeight)
+        // Outset by a point because an empty rect intersects nothing.
+        return screenFrames.contains { $0.intersects(cocoa.insetBy(dx: -1, dy: -1)) } ? cocoa : nil
     }
 
     var point: NSPoint {
@@ -89,14 +106,19 @@ enum DictationPanelAnchor: Equatable {
             element, kAXSelectedTextRangeAttribute as CFString, &selection) == .success,
               let selection, let range = TextInserter.checkedCFValue(selection, as: .accessibilityValue),
               AXValueGetType(range) == .cfRange else { return nil }
+        var selectedRange = CFRange()
+        guard AXValueGetValue(range, .cfRange, &selectedRange) else { return nil }
         var bounds: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(
             element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &bounds) == .success,
               let bounds, let value = TextInserter.checkedCFValue(bounds, as: .accessibilityValue),
               AXValueGetType(value) == .cgRect else { return nil }
         var rect = CGRect.zero
-        // Apps that cannot locate the caret report an empty rect at the origin.
-        guard AXValueGetValue(value, .cgRect, &rect), rect.height > 0, rect.origin != .zero else { return nil }
-        return cocoaRect(fromAccessibility: rect, primaryScreenHeight: primary.frame.height)
+        guard AXValueGetValue(value, .cgRect, &rect) else { return nil }
+        return validatedCaretRect(
+            fromAccessibility: rect,
+            isCollapsed: selectedRange.length == 0,
+            primaryScreenHeight: primary.frame.height,
+            screenFrames: NSScreen.screens.map(\.frame))
     }
 }

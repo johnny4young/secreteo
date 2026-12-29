@@ -116,7 +116,8 @@ enum TextInserter {
         restoresClipboard: Bool = true,
         onVerified: ((_ span: NSRange, _ output: String) -> Void)? = nil
     ) async -> DictationDeliveryOutcome {
-        guard !text.isEmpty else { return .refused(.emptyText) }
+        let sanitized = target.isTerminal ? removingTrailingLineBreaks(text) : text
+        guard !sanitized.isEmpty else { return .refused(.emptyText) }
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
@@ -125,7 +126,8 @@ enum TextInserter {
         guard await clipboard.waitForRestoration(on: pasteboard) else { return .refused(.cancelled) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
 
-        let prepared = target.readback?.prepare(text) { target.validate() == nil } ?? (text: text, baseline: nil)
+        let prepared = target.readback?.prepare(sanitized, inTerminal: target.isTerminal) { target.validate() == nil }
+            ?? (text: sanitized, baseline: nil)
         let output = prepared.text
         let baseline = prepared.baseline
         guard !Task.isCancelled else { return .refused(.cancelled) }
@@ -427,6 +429,14 @@ enum TextInserter {
     ) -> Property? {
         guard CFGetTypeID(value) == propertyType.typeID else { return nil }
         return value as? Property
+    }
+}
+
+extension TextInserter {
+    /// Cuts at the first line break after the last word, keeping inner line breaks. Blank text becomes empty.
+    static func removingTrailingLineBreaks(_ text: String) -> String {
+        guard let lastWord = text.lastIndex(where: { !$0.isWhitespace }) else { return "" }
+        return String(text[..<(text[lastWord...].firstIndex(where: \.isNewline) ?? text.endIndex)])
     }
 }
 

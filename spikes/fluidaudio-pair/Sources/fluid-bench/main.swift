@@ -42,6 +42,24 @@ struct RunResult: Codable {
     let clips: [ClipResult]
 }
 
+struct BatchSilenceTrial: Codable {
+    let name: String
+    let baseSeconds: Double
+    let tailSeconds: Double
+    let totalSeconds: Double
+    let elapsedSeconds: Double
+    let text: String
+    let endsWithSentencePunctuation: Bool
+    let error: String?
+}
+
+struct BatchSilenceRunResult: Codable {
+    let checkpoint: String
+    let loadSeconds: Double
+    let peakMB: Double
+    let trials: [BatchSilenceTrial]
+}
+
 let arguments = CommandLine.arguments
 switch arguments[1] {
 case "install":
@@ -128,6 +146,58 @@ case "silero":
     let silent = try await detector.process(AudioChunk(channel: .microphone, samples: [Float](repeating: 0, count: 16_384), sampleRate: 16_000, timestamp: 0))
     lines.append("silence active=\(silent.observations.filter(\.isSpeechActive).count) total=\(silent.observations.count)")
     print(lines.joined(separator: "\n"))
+case "batch-silence":
+    let target = try store(arguments[2])
+    let checkpoint = ParakeetCheckpoint(rawValue: arguments[3])!
+    let clips = URL(fileURLWithPath: arguments[4])
+    let out = URL(fileURLWithPath: arguments[5])
+    let tails: [Double] = [0.0, 1.0, 2.0, 3.0, 5.0]
+    let manifest = checkpoint == .ultra ? ModelCatalog.parakeetUltra : ModelCatalog.parakeetTdtV3
+    guard await target.verifiedInstallation(manifest) != nil else { fatalError("not installed") }
+    let directory = try await target.directory(for: manifest)
+    let clock = ContinuousClock()
+    var engine: ParakeetEngine!
+    let load = await clock.measure { engine = try! await ParakeetEngine.load(fromVerifiedDirectory: directory, checkpoint: checkpoint) }
+    var trials: [BatchSilenceTrial] = []
+    let names = try FileManager.default.contentsOfDirectory(atPath: clips.path)
+        .filter { $0.hasSuffix(".wav") }.sorted()
+    for name in names {
+        let pcm = try samples(clips.appendingPathComponent(name))
+        let baseSeconds = Double(pcm.count) / 16_000.0
+        let language = name.hasPrefix("es") ? "es" : "en"
+        for tail in tails {
+            let tailCount = Int((tail * 16_000.0).rounded())
+            var padded = pcm
+            if tailCount > 0 {
+                padded.append(contentsOf: repeatElement(Float(0), count: tailCount))
+            }
+            let began = clock.now
+            var text = ""
+            var failure: String?
+            do {
+                text = try await engine.transcribeFinalSamples(
+                    padded, hints: TranscriptionHints(language: language, allowedLanguages: [language])) ?? ""
+            } catch {
+                failure = String(describing: type(of: error))
+            }
+            let elapsed = (clock.now - began) / .seconds(1)
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let endsWithPunctuation = trimmed.last.map { ".!?…".contains($0) } ?? false
+            trials.append(BatchSilenceTrial(
+                name: name,
+                baseSeconds: baseSeconds,
+                tailSeconds: tail,
+                totalSeconds: Double(padded.count) / 16_000.0,
+                elapsedSeconds: elapsed,
+                text: trimmed,
+                endsWithSentencePunctuation: endsWithPunctuation,
+                error: failure))
+        }
+    }
+    let run = BatchSilenceRunResult(checkpoint: checkpoint.rawValue, loadSeconds: load / .seconds(1), peakMB: peakMB(), trials: trials)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try encoder.encode(run).write(to: out)
 default:
     fatalError("usage")
 }

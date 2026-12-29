@@ -28,11 +28,12 @@ struct DictationTextModePicker: View {
                     }
                 }
             } label: {
-                modeTitle
+                SettingsSharedMenuLabel { modeTitle }
             }
             .accessibilityIdentifier(identifier)
             .accessibilityLabel(label)
             .accessibilityValue(modeTitle)
+            .settingsMenuChromeInSettings()
         } label: { label }
     }
 
@@ -90,15 +91,18 @@ struct DictationTranslationPicker: View {
                 Button("Spanish") { selection = .spanish }
                     .accessibilityIdentifier(identifier + "-es")
             } label: {
-                if let offSymbol, selection == .off, !followsDefault {
-                    Image(systemName: offSymbol)
-                } else {
-                    title
+                SettingsSharedMenuLabel {
+                    if let offSymbol, selection == .off, !followsDefault {
+                        Image(systemName: offSymbol)
+                    } else {
+                        title
+                    }
                 }
             }
             .accessibilityIdentifier(identifier)
             .accessibilityLabel(label)
             .accessibilityValue(accessibilityValueText)
+            .settingsMenuChromeInSettings()
         } label: { label }
     }
 
@@ -142,11 +146,12 @@ struct DictationLanguagePicker: View {
                 Button("Spanish") { onSelect(.spanish) }
                     .accessibilityIdentifier(identifier + "-es")
             } label: {
-                title
+                SettingsSharedMenuLabel { title }
             }
             .accessibilityIdentifier(identifier)
             .accessibilityLabel(label)
             .accessibilityValue(accessibilityValueText)
+            .settingsMenuChromeInSettings()
         } label: { label }
     }
 

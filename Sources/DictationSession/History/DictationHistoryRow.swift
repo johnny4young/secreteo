@@ -81,9 +81,28 @@ struct DictationHistoryRow: View {
     @State private var showsOriginal = false
     @State private var showsTeach = false
     @State private var learned = false
+    @State private var justLearned = false
+    @State private var isHovered = false
+    @FocusState private var focusedAction: Action?
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum Action { case teach, copy, delete }
 
     private var isNotDelivered: Bool { record.delivery == .notDelivered }
+
+    /// A quiet row keeps its actions out of the way until the pointer or the keyboard reaches it.
+    private var showsActions: Bool {
+        Self.showsActions(
+            isReached: isHovered || focusedAction != nil, isBusy: showsTeach || copied || justLearned,
+            isNotDelivered: isNotDelivered, increasedContrast: contrast == .increased)
+    }
+
+    nonisolated static func showsActions(
+        isReached: Bool, isBusy: Bool, isNotDelivered: Bool, increasedContrast: Bool
+    ) -> Bool {
+        isReached || isBusy || isNotDelivered || increasedContrast
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -112,6 +131,7 @@ struct DictationHistoryRow: View {
                         .font(.secreteoSerif(18.5, italic: true))
                         .foregroundStyle(SecreteoDesign.tertiaryText)
                         .textSelection(.enabled)
+                        .transition(.opacity)
                         .accessibilityIdentifier("dictation-history-heard-\(index)")
                 }
                 HStack(spacing: 8) {
@@ -123,6 +143,8 @@ struct DictationHistoryRow: View {
             }
             Spacer(minLength: 0)
             actions
+                // Never zero: SwiftUI drops a fully transparent view from the accessibility tree.
+                .opacity(showsActions ? 1 : 0.001)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 11)
@@ -131,9 +153,16 @@ struct DictationHistoryRow: View {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(SecreteoDesign.card)
                     .strokeBorder(SecreteoDesign.notSentBorder, lineWidth: contrast == .increased ? 2 : 1.5)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(SecreteoDesign.text.opacity(SecreteoButtonFeedback.hoverWash / 2))
             }
         }
         .padding(.top, isNotDelivered ? 4 : 0)
+        .onHover { isHovered = $0 }
+        .animation(SecreteoMotion.quick.animation(reduceMotion: reduceMotion), value: showsActions)
+        .animation(SecreteoMotion.quick.animation(reduceMotion: reduceMotion), value: copied)
+        .animation(SecreteoMotion.standard.animation(reduceMotion: reduceMotion), value: showsOriginal)
     }
 
     private var originalToggle: some View {
@@ -141,8 +170,9 @@ struct DictationHistoryRow: View {
             HStack(spacing: 4) {
                 Text(verbatim: "·").accessibilityHidden(true)
                 Text("Original")
-                Image(systemName: showsOriginal ? "chevron.down" : "chevron.right")
+                Image(systemName: "chevron.right")
                     .font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(showsOriginal ? 90 : 0))
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
@@ -164,6 +194,7 @@ struct DictationHistoryRow: View {
                     .contentShape(Rectangle())
             }
             .dictationHistoryFocusRing()
+            .focused($focusedAction, equals: .teach)
             .help(L10n.text("Teach Replacement"))
             .accessibilityLabel(L10n.text("Teach Replacement"))
             .accessibilityValue(learned ? L10n.text("Saved") : "")
@@ -178,14 +209,20 @@ struct DictationHistoryRow: View {
                     onSave: { heard, replacement in
                         guard onTeach(heard, replacement) else { return }
                         learned = true
+                        justLearned = true
                         showsTeach = false
                     })
             }
+            .modifier(DictationHistoryBriefAnswer(isShown: $justLearned))
             Button { copied = TextInserter.copy(record.text) } label: {
-                Label(copied ? L10n.text("Copied") : L10n.text("Copy"), systemImage: "doc.on.doc")
+                Label(
+                    copied ? L10n.text("Copied") : L10n.text("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
                     .labelStyle(DictationHistoryCopyStyle(showsTitle: isNotDelivered))
+                    .contentTransition(.symbolEffect(.replace))
             }
+            .modifier(DictationHistoryBriefAnswer(isShown: $copied))
             .dictationHistoryFocusRing()
+            .focused($focusedAction, equals: .copy)
             .help(L10n.text("Copy"))
             .accessibilityLabel(copied ? L10n.text("Copied") : L10n.text("Copy"))
             .accessibilityIdentifier("dictation-history-copy-\(index)")
@@ -195,6 +232,7 @@ struct DictationHistoryRow: View {
                     .contentShape(Rectangle())
             }
             .dictationHistoryFocusRing()
+            .focused($focusedAction, equals: .delete)
             .help(L10n.text("Delete"))
             .accessibilityIdentifier("dictation-history-delete-\(index)")
         }
@@ -234,6 +272,19 @@ struct DictationHistoryRow: View {
         let seconds = Int(record.duration.rounded())
         if seconds > 0 { parts.append(AttributedString("\(seconds) s")) }
         return parts.dropFirst().reduce(parts[0]) { $0 + AttributedString(" · ") + $1 }
+    }
+}
+
+/// An answer to a click, not a state: it goes away by itself.
+private struct DictationHistoryBriefAnswer: ViewModifier {
+    @Binding var isShown: Bool
+
+    func body(content: Content) -> some View {
+        content.task(id: isShown) {
+            guard isShown else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { isShown = false }
+        }
     }
 }
 
@@ -321,13 +372,13 @@ private struct DictationHistoryTeachPopover: View {
                 }
             }
             TextField("", text: $heard, prompt: Text("Heard"))
-                .textFieldStyle(.roundedBorder)
+                .modifier(DictationHistoryFieldFace(isFocused: focusedField == .heard))
                 .focused($focusedField, equals: .heard)
                 .onSubmit { focusedField = .replacement }
                 .accessibilityLabel(L10n.text("Heard"))
                 .accessibilityIdentifier("dictation-history-teach-heard")
             TextField("", text: $replacement, prompt: Text("Type Instead"))
-                .textFieldStyle(.roundedBorder)
+                .modifier(DictationHistoryFieldFace(isFocused: focusedField == .replacement))
                 .focused($focusedField, equals: .replacement)
                 .onSubmit { saveIfValid() }
                 .accessibilityLabel(L10n.text("Type Instead"))
@@ -376,5 +427,31 @@ private struct DictationHistoryTeachPopover: View {
     private func saveIfValid() {
         guard canSave else { return }
         onSave(heard, replacement)
+    }
+}
+
+/// The one face of a text field in History: the search and the Teach popover's fields.
+struct DictationHistoryFieldFace: ViewModifier {
+    let isFocused: Bool
+    var radius: CGFloat = 7
+    var padding: CGFloat = 8
+    var height: CGFloat = 28
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        content
+            .textFieldStyle(.plain)
+            .font(.secreteo(.callout))
+            .foregroundStyle(SecreteoDesign.text)
+            .padding(.horizontal, padding)
+            .frame(height: height)
+            .background(SecreteoDesign.field, in: shape)
+            .overlay(
+                shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
+                    .allowsHitTesting(false))
+            .overlay {
+                if isFocused { SettingsFocusOutline(radius: radius) }
+            }
     }
 }
