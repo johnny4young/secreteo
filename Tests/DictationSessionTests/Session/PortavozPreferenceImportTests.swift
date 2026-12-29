@@ -513,6 +513,62 @@ struct PortavozImportIntoOpenSettingsTests {
     }
 
     @Test
+    func anUnreadableReplacementListIsReportedAndKept() throws {
+        let suite = ScratchDefaults("PortavozImportUnreadableReplacementsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let unreadable = #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#
+        defaults.set(unreadable, forKey: DictationController.replacementsKey)
+        let feature = try feature(
+            defaults, portavoz: [
+                DictationController.vocabularyKey: "PortavozTerm",
+                DictationController.replacementsKey: DictationTextRules.encode(
+                    [DictationReplacement(trigger: "sig", replacement: "Signature")])
+            ])
+        let offer = try #require(feature.portavozImport)
+        #expect(offer.changes.map(\.key) == [DictationController.vocabularyKey])
+        #expect(offer.skipped == .init(replacementsUnreadable: true))
+
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == "PortavozTerm")
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == unreadable)
+        #expect(feature.offersPortavozImport, "The notice stays while the Text tab can reset the list")
+
+        feature.setEnabled(false)
+        #expect(!feature.offersPortavozImport, "The Text tab that resets the list is hidden while off")
+    }
+
+    @Test
+    func replacementsCorruptedAfterPreviewAreNotOverwrittenOnImport() throws {
+        let suite = ScratchDefaults("PortavozImportReplacementsTOCTOUTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let incoming = DictationTextRules.encode([DictationReplacement(trigger: "sig", replacement: "Signature")])
+        let feature = try feature(defaults, portavoz: [DictationController.replacementsKey: incoming])
+        #expect(feature.portavozImport?.values[DictationController.replacementsKey] != nil)
+
+        defaults.set("corrupted-after-preview", forKey: DictationController.replacementsKey)
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == "corrupted-after-preview")
+    }
+
+    @Test
+    func unreadableStoredRecipesAreNotOverwrittenByPortavozImport() throws {
+        let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
+        let incoming = try DictationTextPreferences.encodeRecipes([recipe])
+        for raw in ["not json", ["not-a-json-string"]] as [Any] {
+            let suite = ScratchDefaults("PortavozImportUnreadableRecipesTests")
+            defer { suite.remove() }
+            let defaults = suite.defaults
+            defaults.set(raw, forKey: DictationTextPreferences.recipesKey)
+            let found = PortavozPreferenceImport(
+                portavoz: [DictationTextPreferences.recipesKey: incoming], current: defaults)
+            #expect(found.values[DictationTextPreferences.recipesKey] == nil)
+            #expect(found.changes.isEmpty)
+        }
+    }
+
+    @Test
     func aPickedEntryTakesTheSlotOfARemovedOne() throws {
         let suite = ScratchDefaults("PortavozImportPickTests")
         defer { suite.remove() }
@@ -589,6 +645,111 @@ struct PortavozImportIntoOpenSettingsTests {
         #expect(finalTerms.contains("Beta"))
         #expect(!finalTerms.contains("Gamma"))
         #expect(!finalTerms.contains("Alpha"))
+    }
+
+    /// What the sheet says when nothing has been chosen in it yet.
+    private func notices(_ offer: PortavozPreferenceImport) -> [String] {
+        offer.notices(
+            vocabulary: .init(
+                entries: offer.dictionary.newVocabulary.map { .init(id: $0) },
+                slots: offer.dictionary.importedVocabularyCount, picked: nil),
+            replacements: .init(
+                entries: offer.dictionary.newReplacements.map { .init(id: $0.trigger) },
+                slots: offer.dictionary.importedReplacementCount, picked: nil))
+    }
+
+    @Test
+    func anUnreadableRecipeListIsReportedAndKeptUntilItsReset() throws {
+        let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
+        let incoming = try DictationTextPreferences.encodeRecipes([recipe])
+        for raw in ["not json", ["not-a-json-string"]] as [Any] {
+            let suite = ScratchDefaults("PortavozImportRecipeNoticeTests")
+            defer { suite.remove() }
+            let defaults = suite.defaults
+            defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
+            defaults.set(raw, forKey: DictationTextPreferences.recipesKey)
+            let feature = try feature(defaults, portavoz: [
+                DictationTextPreferences.recipesKey: incoming, DictationSoundCue.defaultsKey: true
+            ])
+            let offer = try #require(feature.portavozImport)
+            #expect(offer.changes.map(\.key) == [DictationSoundCue.defaultsKey])
+            #expect(offer.tabToFix == nil, "There is still a setting to import")
+            #expect(notices(offer) == ["Your saved Polish Recipes could not be read, so none were added."])
+
+            feature.importPortavozPreferences()
+            #expect(defaults.bool(forKey: DictationSoundCue.defaultsKey))
+            #expect((defaults.object(forKey: DictationTextPreferences.recipesKey) as AnyObject).isEqual(raw))
+            #expect(feature.offersPortavozImport, "The notice stays while the Polish tab can reset the list")
+            #expect(feature.portavozImport?.tabToFix == .polish)
+            feature.setEnabled(false)
+            #expect(!feature.offersPortavozImport, "The Polish tab that resets the list is hidden while off")
+            feature.setEnabled(true)
+
+            feature.textSettings.resetRecipes()
+            feature.refreshPortavozImport()
+            let afterReset = try #require(feature.portavozImport)
+            #expect(afterReset.changes.map(\.key) == [DictationTextPreferences.recipesKey])
+            #expect(notices(afterReset).isEmpty)
+            feature.importPortavozPreferences()
+            #expect(try DictationTextPreferences.loadRecipes(in: defaults) == [recipe])
+            #expect(feature.portavozImport == nil)
+        }
+    }
+
+    @Test
+    func recipesCorruptedAfterPreviewAreNotOverwrittenOnImport() throws {
+        let suite = ScratchDefaults("PortavozImportRecipesTOCTOUTests")
+        defer { suite.remove() }
+        let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
+        let feature = try feature(suite.defaults, portavoz: [
+            DictationTextPreferences.recipesKey: try DictationTextPreferences.encodeRecipes([recipe])
+        ])
+        #expect(feature.portavozImport?.values[DictationTextPreferences.recipesKey] != nil)
+
+        suite.defaults.set("corrupted-after-preview", forKey: DictationTextPreferences.recipesKey)
+        feature.importPortavozPreferences()
+        #expect(suite.defaults.string(forKey: DictationTextPreferences.recipesKey) == "corrupted-after-preview")
+        #expect(feature.portavozImport?.tabToFix == .polish)
+    }
+
+    @Test
+    func recipesAreNotReportedWhenThereIsNothingToLose() throws {
+        let own = DictationRecipe(id: "custom-1", name: "Mine", instruction: "Keep it short.")
+        let theirs = DictationRecipe(id: "custom-2", name: "Standup", instruction: "Write it as a standup note.")
+        let saved = try DictationTextPreferences.encodeRecipes([own])
+        let incoming = try DictationTextPreferences.encodeRecipes([theirs])
+        for (stored, portavoz) in [(saved, incoming), ("not json", "[]"), ("not json", "not json")] {
+            let suite = ScratchDefaults("PortavozImportNoRecipeNoticeTests")
+            defer { suite.remove() }
+            suite.defaults.set(stored, forKey: DictationTextPreferences.recipesKey)
+            let feature = try feature(suite.defaults, portavoz: [DictationTextPreferences.recipesKey: portavoz])
+            #expect(feature.portavozImport == nil, "\(stored) and \(portavoz)")
+            #expect(suite.defaults.string(forKey: DictationTextPreferences.recipesKey) == stored)
+        }
+    }
+
+    @Test
+    func pickingVocabularyKeepsAnUnreadableReplacementList() throws {
+        let suite = ScratchDefaults("PortavozImportPickUnreadableTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let own = (1..<DictationDictionaryBackup.maximumVocabularyTerms).map { "Own\($0)" }.joined(separator: ", ")
+        defaults.set(own, forKey: DictationController.vocabularyKey)
+        defaults.set("not json", forKey: DictationController.replacementsKey)
+        let rule = DictationReplacement(trigger: "sig", replacement: "Signature")
+        let feature = try feature(defaults, portavoz: [
+            DictationController.vocabularyKey: "Alpha, Beta",
+            DictationController.replacementsKey: DictationTextRules.encode([rule])
+        ])
+        let offer = try #require(feature.portavozImport)
+        #expect(offer.dictionary.newVocabulary == ["Alpha", "Beta"])
+        #expect(offer.dictionary.newReplacements.isEmpty, "The picker must not offer rules it cannot save")
+        #expect(notices(offer) == ["Your saved Text Replacements could not be read, so none were added."])
+
+        feature.importPortavozPreferences(entries: .init(vocabulary: ["Beta"], replacements: [rule]))
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == own + ", Beta")
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == "not json")
+        #expect(feature.portavozImport?.tabToFix == .text)
     }
 }
 

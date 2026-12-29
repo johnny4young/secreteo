@@ -111,6 +111,22 @@ final class DictationTextRulesTests: XCTestCase {
         XCTAssertEqual(DictationTextRules.decode(replacements: ""), [])
     }
 
+    func testDecodeStoredTellsAnEmptyListFromAnUnreadableOne() {
+        for empty in ["", "   \n\t ", "[]"] {
+            XCTAssertEqual(DictationTextRules.decodeStored(replacements: empty), [], empty)
+        }
+        XCTAssertEqual(
+            DictationTextRules.decodeStored(
+                replacements: #"[{"trigger":"  sig ","replacement":"Signature","futureField":true}]"#),
+            [DictationReplacement(trigger: "sig", replacement: "Signature")])
+
+        let oneMalformedRule = #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#
+        for unreadable in ["not json", #"[{"trigger":"sig""#, oneMalformedRule, "{}", "null"] {
+            XCTAssertNil(DictationTextRules.decodeStored(replacements: unreadable), unreadable)
+            XCTAssertEqual(DictationTextRules.decode(replacements: unreadable), [], unreadable)
+        }
+    }
+
     func testCodecCanonicalizesCorruptOrDuplicateStoredRules() {
         let rules = [
             DictationReplacement(trigger: "  gancho  ", replacement: "old"),

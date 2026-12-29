@@ -100,8 +100,7 @@ enum DictationTextPreferences {
         return DictationTextPreferenceSnapshot(
             mode: profile?.mode ?? globalMode(in: defaults),
             removeFillers: DictationController.fillerFilterEnabled(in: defaults),
-            replacements: DictationTextRules.decode(
-                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""),
+            replacements: storedReplacements(in: defaults) ?? [],
             vocabulary: DictationVocabularyNormalizer.parse(
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             preservesCodeTokens: profile?.keepsCodeTokens ?? false,
@@ -112,6 +111,18 @@ enum DictationTextPreferences {
             translationTarget: profile?.translationTarget ?? globalTranslationTarget(in: defaults))
     }
 
+    /// `nil` when the saved list cannot be read; writing it back would erase it.
+    static func storedReplacements(in defaults: UserDefaults) -> [DictationReplacement]? {
+        (try? storedJSON(forKey: DictationController.replacementsKey, in: defaults))
+            .flatMap(DictationTextRules.decodeStored(replacements:))
+    }
+
+    private static func storedJSON(forKey key: String, in defaults: UserDefaults) throws -> String {
+        guard let raw = defaults.object(forKey: key) else { return "[]" }
+        guard let json = raw as? String else { throw ProfileFailure.invalid }
+        return json
+    }
+
     static func globalTranslationTarget(in defaults: UserDefaults) -> DictationTranslationTarget {
         defaults.string(forKey: translationKey).flatMap(DictationTranslationTarget.init(rawValue:)) ?? .off
     }
@@ -120,9 +131,13 @@ enum DictationTextPreferences {
         defaults.string(forKey: polishRecipeKey).flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    static func loadRecipes(in defaults: UserDefaults) throws -> [DictationRecipe] {
+        try decodeRecipes(try storedJSON(forKey: recipesKey, in: defaults))
+    }
+
     /// Built-ins first; unreadable custom recipes contribute none until they are reset.
     static func recipes(in defaults: UserDefaults) -> [DictationRecipe] {
-        DictationRecipe.builtIns + ((try? decodeRecipes(defaults.string(forKey: recipesKey) ?? "[]")) ?? [])
+        DictationRecipe.builtIns + ((try? loadRecipes(in: defaults)) ?? [])
     }
 
     static func decodeRecipes(_ json: String) throws -> [DictationRecipe] {
@@ -170,8 +185,8 @@ enum DictationTextPreferences {
     /// The one read every picker and validator shares. Website rules have their own key, so
     /// the application list keeps the shape a build without them reads.
     static func loadProfiles(in defaults: UserDefaults) throws -> [DictationApplicationTextProfile] {
-        let stored = try decodeProfiles(defaults.string(forKey: profilesKey) ?? "[]")
-        let websites = try decodeProfiles(defaults.string(forKey: websiteProfilesKey) ?? "[]")
+        let stored = try decodeProfiles(try storedJSON(forKey: profilesKey, in: defaults))
+        let websites = try decodeProfiles(try storedJSON(forKey: websiteProfilesKey, in: defaults))
         guard websites.allSatisfy({ $0.domain != nil }) else { throw ProfileFailure.invalid }
         // Website rules found in the application list still apply, and the next save moves them.
         let moved = Set(websites.map(\.id))

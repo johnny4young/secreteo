@@ -293,11 +293,14 @@ public enum DictationTextRules {
     // MARK: - Storage codec (UserDefaults carries the rules as one JSON string)
 
     public static func decode(replacements json: String) -> [DictationReplacement] {
-        guard let data = json.data(using: .utf8),
-            let rules = try? JSONDecoder().decode(
-                [DictationReplacement].self, from: data)
-        else { return [] }
-        return canonical(rules)
+        decodeStored(replacements: json) ?? []
+    }
+
+    /// `nil` when a stored value cannot be read, so a caller that writes the list back can refuse
+    /// instead of erasing it. A blank value is an empty list.
+    public static func decodeStored(replacements json: String) -> [DictationReplacement]? {
+        guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return (try? JSONDecoder().decode([DictationReplacement].self, from: Data(json.utf8))).map(canonical)
     }
 
     public static func encode(_ replacements: [DictationReplacement]) -> String {

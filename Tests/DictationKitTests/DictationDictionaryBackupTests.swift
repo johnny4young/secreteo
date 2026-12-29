@@ -212,6 +212,26 @@ struct DictationDictionaryBackupTests {
     }
 
     @Test
+    func mergeAddsNoReplacementsToAnUnreadableList() {
+        func merge(_ rules: [DictationReplacement]) -> DictationDictionaryBackup.MergeResult {
+            DictationDictionaryMerge.merge(
+                vocabulary: ["FastAPI"], replacements: rules, intoVocabulary: "Secreteo", replacements: nil)
+        }
+        let long = String(repeating: "x", count: DictationDictionaryBackup.maximumTriggerCharacters + 1)
+        let overlong = DictationReplacement(trigger: long, replacement: "ok")
+
+        let mixed = merge([DictationReplacement(trigger: "sig", replacement: "Signature"), overlong])
+        #expect(mixed.vocabulary == "Secreteo, FastAPI")
+        #expect(mixed.importedReplacementCount == 0)
+        #expect(mixed.skipped == .init(tooLong: 1, replacementsUnreadable: true))
+        #expect(mixed.skipped.needsDictionaryEdit)
+
+        // With no rule to add, the unreadable list is not worth a notice.
+        #expect(merge([]).skipped == .init())
+        #expect(merge([overlong]).skipped == .init(tooLong: 1))
+    }
+
+    @Test
     func aMergeListsEveryNewEntryEvenWhenOnlySomeFit() {
         let stored = (1..<DictationDictionaryBackup.maximumVocabularyTerms).map { "Own\($0)" }
 

@@ -67,8 +67,7 @@ final class DictationTextSettingsModel {
         globalRecipeID = DictationTextPreferences.globalRecipeID(in: defaults)
         globalTranslationTarget = DictationTextPreferences.globalTranslationTarget(in: defaults)
         do {
-            customRecipes = try DictationTextPreferences.decodeRecipes(
-                defaults.string(forKey: DictationTextPreferences.recipesKey) ?? "[]")
+            customRecipes = try DictationTextPreferences.loadRecipes(in: defaults)
             hasInvalidRecipes = false
         } catch {
             customRecipes = []

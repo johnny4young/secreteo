@@ -606,6 +606,68 @@ struct DictationCorrectionDeliveryTests {
         #expect(third.controller.learnableCorrection == nil)
     }
 
+    @Test
+    func anUnreadableListIsNeverLearnedInto() async throws {
+        let unreadable = #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "ship it on friday")
+        defer { first.controller.cancel() }
+        first.defaults.set(unreadable, forKey: DictationController.replacementsKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        let command = DictationControllerHarness(text: "change friday to monday", controller: first.controller)
+        var commandDependencies = dependencies(command, receiver: receiver)
+        commandDependencies.defaults = first.defaults
+        try await dictate(command, commandDependencies)
+        #expect(first.controller.learnableCorrection == nil)
+
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: first.defaults)
+        #expect(!feature.canLearnReplacement(heard: "fase api", as: "FastAPI"))
+        #expect(!feature.learnReplacement(heard: "fase api", as: "FastAPI"))
+        #expect(first.defaults.string(forKey: DictationController.replacementsKey) == unreadable)
+        #expect(first.defaults.object(forKey: DictationController.vocabularyKey) == nil)
+    }
+
+    @Test
+    func aPastedEditIsNotOfferedForAnUnreadableList() async throws {
+        let receiver = DictationFixtureReceiver()
+        let harness = DictationControllerHarness(text: "deploy fase api today")
+        defer { harness.controller.cancel() }
+        harness.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
+        harness.defaults.set("not json", forKey: DictationController.replacementsKey)
+        var dependencies = dependencies(harness, receiver: receiver)
+        dependencies.waitForEditLearning = { _ in }
+        dependencies.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
+            destination.lastInsertion = {
+                DictationInsertion(
+                    text: "deploy fase api today", insertedAt: harness.now, isIntact: { false },
+                    edit: { _, _ in nil }, readEditedSpan: { "deploy FastAPI today" })
+            }
+            return destination
+        }
+        try await dictate(harness, dependencies)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(harness.controller.learnableCorrection == nil)
+    }
+
+    @Test
+    func aListThatBecomesUnreadableAfterTheOfferIsKept() async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "ship it on friday")
+        defer { first.controller.cancel() }
+        try await dictate(first, dependencies(first, receiver: receiver))
+        let command = DictationControllerHarness(text: "change friday to monday", controller: first.controller)
+        try await dictate(command, dependencies(command, receiver: receiver))
+        #expect(first.controller.learnableCorrection != nil)
+
+        command.defaults.set("not json", forKey: DictationController.replacementsKey)
+        first.controller.learnCorrection()
+        #expect(command.defaults.string(forKey: DictationController.replacementsKey) == "not json")
+        #expect(command.defaults.object(forKey: DictationController.vocabularyKey) == nil)
+    }
+
     /// One dictation and the correction after it; `model` is what Polish gets back before its own checks.
     private func correct(
         _ heard: String, _ command: String? = nil, corrections: Bool = true, mode: DictationTextMode = .clean,
