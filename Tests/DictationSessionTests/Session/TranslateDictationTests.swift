@@ -81,4 +81,34 @@ struct TranslateDictationTests {
         #expect(SpokenLanguageDetector.dictationLanguage(in: "Please don't delete these notes.") == "en")
         #expect(SpokenLanguageDetector.dictationLanguage(in: "ok sí") == nil)
     }
+
+    @Test
+    func fidelityChecksAreOptInAndGuardNumbersIdentifiersAndProtectedTerms() async {
+        let changedNumber = await TranslateDictation(
+            translator: Translator { _, _, _ in "Envía 4 cajas." }
+        )("Send 3 boxes.", source: "en", target: "es", checksFidelity: true)
+        #expect(changedNumber == .kept(.changedMeaning(.numbers)))
+
+        let defaultNoFidelity = await TranslateDictation(
+            translator: Translator { _, _, _ in "Envía 4 cajas." }
+        )("Send 3 boxes.", source: "en", target: "es")
+        #expect(defaultNoFidelity == .translated("Envía 4 cajas."))
+
+        let droppedURL = await TranslateDictation(
+            translator: Translator { _, _, _ in "Abre el enlace ahora." }
+        )("Open https://secreteo.app now.", source: "en", target: "es", checksFidelity: true)
+        #expect(droppedURL == .kept(.changedMeaning(.identifiers)))
+
+        let brokenTerm = await TranslateDictation(
+            translator: Translator { _, _, _ in "Envíalo al soporte de Portavoz." }
+        )("Send it to PortaVoz support.", source: "en", target: "es", checksFidelity: true,
+          protectedTerms: ["PortaVoz"])
+        #expect(brokenTerm == .kept(.changedMeaning(.protectedTerm)))
+
+        let faithful = await TranslateDictation(
+            translator: Translator { _, _, _ in "No borres las 3 notas en https://secreteo.app para PortaVoz." }
+        )("Don't delete the 3 notes at https://secreteo.app for PortaVoz.",
+          source: "en", target: "es", checksFidelity: true, protectedTerms: ["PortaVoz"])
+        #expect(faithful == .translated("No borres las 3 notas en https://secreteo.app para PortaVoz."))
+    }
 }

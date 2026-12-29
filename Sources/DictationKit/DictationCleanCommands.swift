@@ -5,7 +5,7 @@ import Foundation
 /// Runs only in Clean/Polish mode and yields to any explicit user replacement trigger.
 public enum DictationCleanCommands {
     // Escaped non-ASCII so the English-source guard never misreads Spanish phrases as prose.
-    private static let selfCorrectionCues = [
+    static let selfCorrectionCues = [
         "scratch that",
         "borra eso",
         "olvida eso"
@@ -28,18 +28,18 @@ public enum DictationCleanCommands {
         "sr.", "sra.", "srta.", "st.", "no.", "p.ej.", "ej.", "approx.", "aprox."
     ]
 
-    private static let terminalPunctuation: [(phrases: [String], symbol: String)] = [
+    static let terminalPunctuation: [(phrases: [String], symbol: String)] = [
         (["question mark", "signo de interrogaci\u{F3}n", "signo de interrogacion", "signo de pregunta"], "?"),
         (["exclamation mark", "exclamation point", "signo de exclamaci\u{F3}n", "signo de exclamacion"], "!"),
         (["semicolon", "punto y coma"], ";")
     ]
 
-    private static let closeParenPhrases = [
+    static let closeParenPhrases = [
         "close parenthesis", "cerrar par\u{E9}ntesis", "cerrar parentesis",
         "cierra par\u{E9}ntesis", "cierra parentesis"
     ]
 
-    private static let openParenPhrases = [
+    static let openParenPhrases = [
         "open parenthesis", "abrir par\u{E9}ntesis", "abrir parentesis",
         "abre par\u{E9}ntesis", "abre parentesis"
     ]

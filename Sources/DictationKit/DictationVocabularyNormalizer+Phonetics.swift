@@ -31,6 +31,33 @@ extension DictationVocabularyNormalizer {
             && damerauLevenshteinDistance(triggerKey, replacementKey, limit: keyLimit) <= keyLimit
     }
 
+    /// Whether `term` is a name or a coined spelling that `trigger` sounds like as a whole: more than its case or
+    /// accents changed, it is no other form of the same word, and no word of `trigger` is left over.
+    /// One everyday word ("june", "cloud") also means itself in other dictations, so it never counts.
+    static func isMisheardTerm(trigger: String, term: String, lexicon: DictationLexicon) -> Bool {
+        let isWritten = (trigger + " " + term).split(whereSeparator: \.isWhitespace).allSatisfy { word in
+            [word.first, word.last].allSatisfy { $0?.isLetter == true || $0?.isNumber == true }
+        }
+        guard isWritten, fold(trigger) != fold(term),
+              isEligibleLearnedVocabularyTerm(term, trigger: trigger) else { return false }
+        let words = splitAlphanumeric(trigger).map(fold)
+        let heard = words.joined(), spelled = splitAlphanumeric(term).map(fold).joined()
+        let isInflected = (heard.hasPrefix(spelled) || spelled.hasPrefix(heard))
+            && (1...2).contains(abs(heard.count - spelled.count))
+        let isEveryday = words.count == 1 && [heard, heard.capitalized].contains { word in
+            lexicon.contains(word, false) == true || lexicon.contains(word, true) == true
+        }
+        guard !isInflected, !isEveryday else { return false }
+        // A spoken command or a stray word beside the term: without it, the rest sounds closer.
+        let distance = { damerauLevenshteinDistance($0, spelled, limit: max(heard.count, spelled.count)) }
+        let whole = distance(heard)
+        return words.indices.allSatisfy { index in
+            var rest = words
+            rest.remove(at: index)
+            return distance(rest.joined()) >= whole
+        }
+    }
+
     /// Merges a learned replacement's canonical spelling into the stored comma-separated
     /// Personal Vocabulary when it is a safe, distinctive accent-correction term (never a
     /// snippet, abbreviation, plain prose word, numeric PII, or secret).
@@ -204,6 +231,15 @@ extension DictationVocabularyNormalizer {
         if a == b { return true }
         let groups: [Set<Character>] = [["c", "k", "q"], ["f", "p"], ["g", "j"], ["s", "z", "c"], ["b", "v"]]
         return groups.contains { $0.contains(a) && $0.contains(b) }
+    }
+
+    /// At five letters one edit usually separates two real words or names, so only a c/k/q spelling
+    /// of the same sound or a final "e" counts.
+    static func isShortDistanceOneCompatible(_ lhs: String, _ rhs: String) -> Bool {
+        guard lhs.count == rhs.count else { return lhs + "e" == rhs || rhs + "e" == lhs }
+        let hardC: Set<Character> = ["c", "k", "q"]
+        return bilingualPhoneticKey(lhs) == bilingualPhoneticKey(rhs)
+            && zip(lhs, rhs).allSatisfy { $0 == $1 || (hardC.contains($0) && hardC.contains($1)) }
     }
 
     /// Optimal string alignment distance capped at `limit` (handles substitutions,

@@ -93,6 +93,14 @@ for (const [name, changeUnit, changeCache] of [
   });
 }
 
+test('a dispatch can fall back to the hosted runner, and routing and timeout stay paired', () => {
+  const local = "vars.USE_LOCAL_MACOS_RUNNER == 'true' && inputs.runner != 'macos-26' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
+  assert.ok(unit.includes(`runs-on: \${{ ${local} && 'tart-macos-26' || 'macos-26' }}\n`), 'fork PRs and hosted dispatches stay on macos-26');
+  assert.ok(unit.includes(`timeout-minutes: \${{ ${local} && 20 || 10 }}\n`), 'only the cold local build gets 20 minutes');
+  assert.match(workflow('ci.yml'),
+    /^  workflow_dispatch:\n    inputs:\n      runner:\n(?:        .*\n)*?        options:\n          - auto\n          - macos-26\n/m);
+});
+
 test('real releases never restore a cache', () => {
   assert.doesNotMatch(workflow('release.yml'), /actions\/cache/);
 });

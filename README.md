@@ -10,6 +10,10 @@ Global, local, private dictation from your Mac's menu bar.
 
 Hold a key, speak, and the text lands in whatever app you are using. Speech recognition runs on your Mac.
 
+<a href="https://secreteo.app"><img src="site/media/hero-demo.webp" alt="Secreteo's capsule streaming the mixed English and Spanish sentence Deploy el fix de Kubernetes hoy over a note" width="651" height="440"></a>
+
+*Live bilingual ES↔EN streaming under your caret, with provisional words in italics settling as you speak — [see the live demo at secreteo.app](https://secreteo.app).*
+
 ## Install
 
 ```sh
@@ -18,13 +22,18 @@ brew install --cask johnny4young/tap/secreteo
 
 Or download the disk image from [the latest release](https://github.com/johnny4young/secreteo/releases/latest). Updates arrive through the app.
 
+| 1-click **Always write** learning | Compact indicator under the caret |
+|---|---|
+| <img src="site/media/always-write-demo.webp" alt="Result pill saying cubernetis was changed to Kubernetes, with an Always write button, above the Teach Replacement sheet" width="624" height="340"> | <img src="site/media/compact-indicator-demo.webp" alt="Small indicator under the caret in Notes, above the Show Elapsed Time and Show a Backdrop options" width="624" height="358"> |
+| With opt-in post-paste learning, fix a misheard word and click **Always write** to save it as a text replacement (`cubernetis` → `Kubernetes`). | Shrink the capsule to moving parentheses (with optional elapsed time and backdrop) while keeping full cards for actions and recovery. |
+
 ## What it does
 
 - **Triggers:** hold-to-talk with `Fn`, a right modifier key, a mouse button, or a held shortcut (from 0.25 s for quick replies), or dictate hands-free with `⌃⌥⌘D` or an optional double tap of the modifier key.
 - **Live bilingual streaming under your caret:** streams words in real time on your Mac — via Parakeet, Parakeet Ultra, or Apple Speech — in Spanish, English, and code-switched Spanglish (`Automatic` filters to Latin-script English and Spanish so short replies do not drift into Cyrillic), anchored under your cursor across Spaces and full-screen apps, and releases idle weights automatically when memory is tight.
-- **Per-app language & instant translation:** Application Profiles set language (`English`, `Spanish`, or `Automatic`), on-paste translation (`ES → EN` or `EN → ES` without an external LLM step), and Chat, Email, or Code / Terminal presets that keep `camelCase`, `snake_case`, and CLI flags intact.
+- **Per-app language & instant translation:** Application Profiles set language (`English`, `Spanish`, or `Automatic`), on-paste translation (`ES → EN` or `EN → ES` without an external LLM step), and Chat, Email, or Code / Terminal presets that keep `camelCase`, `snake_case`, and CLI flags intact; Code / Terminal also writes spoken file mentions (`@Sources/ParakeetEngine.swift`).
 - **Learns from your fixes in 1 click:** with opt-in post-paste learning, fix a misheard word after pasting and an **Always write** pill offers to remember it (or use **Teach Replacement** from History), enriching Personal Vocabulary alongside bilingual phonetic matching (`cubernetis` → `Kubernetes`) and JSON dictionary backup.
-- **Clean mode without an LLM:** removes filler words, formats spoken punctuation, self-corrections (`scratch that`, `borra eso`), and bilingual spoken URLs/paths (`https://github.com/secreteo`), and expands multiline voice snippets.
+- **Clean mode without an LLM:** removes filler words, formats spoken punctuation, self-corrections (`scratch that`, `borra eso`), bilingual spoken URLs/paths (`https://github.com/secreteo`), and amounts (`$20.50`, `35%`; left in words while **Correct the Last Dictation by Voice** is on), keeps a command as words after `literal`, and expands multiline voice snippets.
 - **Verified delivery & recovery:** verifies via Accessibility readback that text entered readable fields (and blocks stray pastes when focus shifts or a field is secure, restoring your clipboard ~50 ms after paste), opening a keyboard-driven recovery card with **Reinsert** and **Paste Without Restoring** whenever delivery is refused.
 - **Local Polish & Selection Rewrite:** optional refinement (opt-in `⌃⌥⌘R` on any selection) via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
 - **Private History & integrations:** optional local database with lexical + on-device semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).

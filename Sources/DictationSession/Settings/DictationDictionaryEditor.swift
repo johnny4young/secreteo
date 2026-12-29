@@ -99,7 +99,7 @@ struct DictationDictionaryEditor: View {
 
     @ViewBuilder
     private func termRow(_ term: DictationTerm) -> some View {
-        let label = replacementSummary(term.replacement)
+        let label = Self.replacementSummary(term.replacement)
         if term.heard.count <= 1 {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let heard = term.heard.first { heardChip(heard) }
@@ -171,7 +171,7 @@ struct DictationDictionaryEditor: View {
         .accessibilityIdentifier("settings-dictation-dict-add-heard")
     }
 
-    private func replacementSummary(_ replacement: String) -> String {
+    static func replacementSummary(_ replacement: String) -> String {
         let lines = replacement
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }

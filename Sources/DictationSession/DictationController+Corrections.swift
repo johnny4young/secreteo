@@ -43,7 +43,9 @@ extension DictationController {
     func correctsLastInsertion(
         original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> Bool {
+        // A terminal insertion is never verified, so the phrase could only be refused there.
         guard !dependencies.deliversInternally, dependencies.admissionKind == .global,
+              !DictationProfilePreset.isTerminal(bundleIdentifier: destination?.bundleIdentifier),
               DictationCorrections.isEnabled(in: dependencies.defaults),
               let parsed = DictationCorrectionCommand.parse(
                   DictationTextRules.apply(original, replacements: [], removeFillers: true)),
@@ -99,7 +101,8 @@ extension DictationController {
             removeFillers: false,
             spokenCommands: true,
             vocabulary: textPolicy.effectiveVocabulary,
-            preservesCodeTokens: textPolicy.preservesCodeTokens)
+            preservesCodeTokens: textPolicy.preservesCodeTokens,
+            writesAmounts: textPolicy.writesAmounts)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame

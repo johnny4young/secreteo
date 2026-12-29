@@ -1,4 +1,5 @@
 import AppKit
+import DictationKit
 import SwiftUI
 
 /// What dictation shows in one Settings tab. The window owns the tabs.
@@ -53,6 +54,26 @@ public struct DictationSettingsPane: View {
     }
 }
 
+/// Everything that adds or removes a Settings row. One animation keyed on it eases the rows,
+/// and the window follows the height they settle at.
+public struct DictationSettingsArrangement: Equatable {
+    let isEnabled: Bool
+    let preferences: Int
+    let history: DictationHistoryPolicy
+    let countsStatistics: Bool
+    let profiles: Int
+    let recipes: Int
+}
+
+extension DictationFeature {
+    public var settingsArrangement: DictationSettingsArrangement {
+        DictationSettingsArrangement(
+            isEnabled: isEnabled, preferences: preferenceRevision, history: history.policy,
+            countsStatistics: stats.isEnabled, profiles: textSettingsIfCreated?.profiles.count ?? 0,
+            recipes: textSettingsIfCreated?.recipes.count ?? 0)
+    }
+}
+
 /// Lives on the window's root, so the sheet and the model list outlive the tab that opened them.
 public struct DictationSettingsHost: ViewModifier {
     let dictation: DictationFeature
@@ -77,9 +98,9 @@ public struct DictationSettingsHost: ViewModifier {
                         showsPortavozImport = false
                         openTextTab()
                     },
-                    onImport: {
+                    onImport: { entries in
                         showsPortavozImport = false
-                        dictation.importPortavozPreferences()
+                        dictation.importPortavozPreferences(entries: entries)
                     })
             }
             // The Settings window is reused, and either app may have changed a value since.

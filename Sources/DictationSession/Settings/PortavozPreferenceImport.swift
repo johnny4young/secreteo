@@ -13,6 +13,12 @@ struct PortavozPreferenceImport {
         var id: String { key }
     }
 
+    /// The dictionary entries an import writes, as the sheet listed them.
+    struct DictionaryEntries {
+        var vocabulary: [String] = []
+        var replacements: [DictationReplacement] = []
+    }
+
     private struct Entry {
         let key: String
         let name: String
@@ -23,7 +29,8 @@ struct PortavozPreferenceImport {
 
     let changes: [Change]
     let values: [String: Any]
-    let skipped: DictationDictionaryBackup.Skipped
+    let dictionary: DictationDictionaryBackup.MergeResult
+    var skipped: DictationDictionaryBackup.Skipped { dictionary.skipped }
 
     /// Applying `values` and comparing again yields no changes.
     init(
@@ -70,12 +77,12 @@ struct PortavozPreferenceImport {
         }
         self.changes = changes
         self.values = values
-        skipped = dictionaryMerge.skipped
+        dictionary = dictionaryMerge.merged
     }
 
     private static func mergeDictionaryEntries(
         from source: [String: Any], into defaults: UserDefaults
-    ) -> (changes: [Change], values: [String: Any], skipped: DictationDictionaryBackup.Skipped) {
+    ) -> (changes: [Change], values: [String: Any], merged: DictationDictionaryBackup.MergeResult) {
         var changes: [Change] = []
         var values: [String: Any] = [:]
         let merged = DictationDictionaryMerge.merge(
@@ -100,7 +107,7 @@ struct PortavozPreferenceImport {
             changes.append(Change(key: DictationController.vocabularyKey, name: label))
             values[DictationController.vocabularyKey] = merged.vocabulary
         }
-        return (changes, values, merged.skipped)
+        return (changes, values, merged)
     }
 
     private static let legacyModeKeys = [
