@@ -276,12 +276,14 @@ struct SelectionCopyClipboardTests {
     private final class PromisedText: NSObject, NSPasteboardItemDataProvider {
         /// Written and read on the main thread only, where the board asks for its data.
         nonisolated(unsafe) var wasRead = false
+        nonisolated(unsafe) var whenRead: () -> Void = {}
 
         func pasteboard(
             _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
         ) {
             wasRead = true
             item.setString("promised", forType: type)
+            whenRead()
         }
     }
 
@@ -303,20 +305,70 @@ struct SelectionCopyClipboardTests {
     }
 
     @Test
-    func aCopyPublishedWhileAskingIsNotTakenForTheSelection() async {
+    func aCopyPublishedWhileAskingIsKeptAndTheCopyStartsOver() async {
         let board = board()
         defer { board.releaseGlobally() }
+        var asked = 0
+        let copied = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            asked += 1
+            if asked == 1 {
+                board.clearContents()
+                board.setString("a newer copy", forType: .string)
+            }
+            return true
+        }, post: {
+            board.clearContents()
+            return board.setString("the selected words", forType: .string)
+        })
+        #expect(copied == CopiedSelection(text: "the selected words"))
+        #expect(asked == 2)
+        #expect(board.string(forType: .string) == "a newer copy")
+    }
+
+    @Test
+    func aCopyPublishedWhileTheClipboardIsSavedStartsOver() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = PromisedText()
+        provider.whenRead = {
+            board.clearContents()
+            board.setString("a newer copy", forType: .string)
+        }
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        let copied = await DictationClipboard.shared.copySelection(on: board) {
+            board.clearContents()
+            return board.setString("the selected words", forType: .string)
+        }
+        #expect(provider.wasRead)
+        #expect(copied == CopiedSelection(text: "the selected words"))
+        #expect(board.string(forType: .string) == "a newer copy")
+    }
+
+    @Test
+    func aClipboardThatChangesEveryTimeIsReportedAndLeftAlone() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var asked = 0
+        var keptChanging = false
         var posted = false
         let copied = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            asked += 1
             board.clearContents()
-            return board.setString("a newer copy", forType: .string)
+            return board.setString("copy \(asked)", forType: .string)
+        }, keptChanging: {
+            keptChanging = true
         }, post: {
             posted = true
             return true
         })
         #expect(copied == nil)
+        #expect(keptChanging)
         #expect(!posted)
-        #expect(board.string(forType: .string) == "a newer copy")
+        #expect(asked == 3)
+        #expect(board.string(forType: .string) == "copy 3")
     }
 
     @Test
@@ -364,6 +416,7 @@ struct SelectionCaptureClipboardTests {
         var isLive = true
         var duringWait: () -> Void = {}
         var duringCopyWait: () -> Void = {}
+        var clipboardKeepsChanging = false
 
         init(_ copies: CopiedSelection?...) { self.copies = copies }
 
@@ -375,9 +428,11 @@ struct SelectionCaptureClipboardTests {
                     focusIsUnchanged: { self.isFocused },
                     fieldIsSecure: { self.isSecure },
                     waitForModifiers: { self.duringWait(); return true },
-                    copySelection: { mayCopy in
+                    copySelection: { mayCopy, keptChanging in
                         self.duringCopyWait()
-                        return mayCopy() ? self.copies.removeFirst() : nil
+                        guard mayCopy() else { return nil }
+                        guard !self.clipboardKeepsChanging else { keptChanging(); return nil }
+                        return self.copies.removeFirst()
                     },
                     isProcessLive: { self.isLive }))
         }
@@ -431,6 +486,43 @@ struct SelectionCaptureClipboardTests {
         interrupt(editor, during: wait, with: interruption)
         #expect(await captured.revalidate() == interruption.atReplace)
         #expect(editor.copies.count == 1)
+    }
+
+    @Test
+    func aClipboardThatKeepsChangingIsNotAnEmptySelection() async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.clipboardKeepsChanging = true
+        guard case .failure(let failure) = await editor.capture() else {
+            Issue.record("Nothing was copied, yet a selection was captured")
+            return
+        }
+        #expect(failure == .clipboardChanged)
+    }
+
+    @Test
+    func aClipboardThatKeepsChangingAtReplaceSaysNothingWasReplaced() async throws {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.clipboardKeepsChanging = true
+        #expect(await captured.revalidate() == .notReplaced)
+    }
+
+    @Test(arguments: [
+        (reads: [.secure], expected: .secure, asked: 1),
+        (reads: [.unavailable, .secure], expected: .secure, asked: 2),
+        (reads: [.unavailable, .unavailable, .regular], expected: .regular, asked: 3),
+        (reads: [.unavailable, .unavailable, .unavailable, .secure], expected: .unavailable, asked: 3)
+    ] as [(reads: [TextInserter.FocusedFieldSecurity], expected: TextInserter.FocusedFieldSecurity, asked: Int)])
+    func onlyAMissedSecurityReadIsRetried(
+        reads: [TextInserter.FocusedFieldSecurity], expected: TextInserter.FocusedFieldSecurity, asked: Int
+    ) {
+        var count = 0
+        let security = TextInserter.settledSecurity {
+            defer { count += 1 }
+            return reads[count]
+        }
+        #expect(security == expected)
+        #expect(count == asked)
     }
 
     /// Which of the two elements each read returns, nil for a read the app missed.

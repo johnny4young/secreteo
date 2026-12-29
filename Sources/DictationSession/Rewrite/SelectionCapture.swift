@@ -12,6 +12,9 @@ enum SelectionRewriteFailure: Error, Equatable {
     /// The target moved or quit before anything was copied from it.
     case focusMoved
     case selectionChanged
+    /// Something else kept publishing to the clipboard, so the copy was never sent.
+    case clipboardChanged
+    case notReplaced
 }
 
 /// The text selected when a rewrite started, and the one way to replace exactly it.
@@ -33,7 +36,9 @@ extension TextInserter {
         var fieldIsSecure: () -> Bool
         var waitForModifiers: () async -> Bool
         /// Sends ⌘C only if `mayCopy`, asked after its own waits, still allows it.
-        var copySelection: @MainActor (_ mayCopy: () -> Bool) async -> CopiedSelection?
+        var copySelection: @MainActor (
+            _ mayCopy: () -> Bool, _ keptChanging: () -> Void
+        ) async -> CopiedSelection?
         var isProcessLive: () -> Bool = { true }
 
         /// The copy must not reach a field that appeared while Secreteo waited.
@@ -42,17 +47,23 @@ extension TextInserter {
             return fieldIsSecure() ? .secureField : nil
         }
 
-        /// At Replace a rewrite exists, so a target that moved or quit reads as a changed selection.
+        /// At Replace a rewrite exists, so the reason says what became of it.
         static func atReplace(_ failure: SelectionRewriteFailure) -> SelectionRewriteFailure {
-            failure == .focusMoved ? .selectionChanged : failure
+            switch failure {
+            case .focusMoved: .selectionChanged
+            case .clipboardChanged: .notReplaced
+            default: failure
+            }
         }
 
         func copy() async -> (selection: CopiedSelection?, refusal: SelectionRewriteFailure?) {
             var refusal: SelectionRewriteFailure?
-            let selection = await copySelection {
+            let selection = await copySelection({
                 refusal = failureBeforeCopy()
                 return refusal == nil
-            }
+            }, {
+                refusal = .clipboardChanged
+            })
             return (selection, refusal)
         }
     }
@@ -66,7 +77,7 @@ extension TextInserter {
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
         let element = focusedApplicationElement(application.processIdentifier)
         let fieldIsSecure = {
-            let security = element.map(fieldSecurity(of:))
+            let security = element.map { pinned in settledSecurity { fieldSecurity(of: pinned) } }
                 ?? sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
             return security == .secure
         }
@@ -95,8 +106,10 @@ extension TextInserter {
             focusIsUnchanged: focusIsUnchanged,
             fieldIsSecure: fieldIsSecure,
             waitForModifiers: waitForModifierRelease,
-            copySelection: { mayCopy in
-                await DictationClipboard.shared.copySelection(on: pasteboard, mayCopy: mayCopy) {
+            copySelection: { mayCopy, keptChanging in
+                await DictationClipboard.shared.copySelection(
+                    on: pasteboard, mayCopy: mayCopy, keptChanging: keptChanging
+                ) {
                     postCommandC(to: application.processIdentifier)
                 }
             },
@@ -140,10 +153,24 @@ extension TextInserter {
     /// A busy app can miss a read. A different element is final; a focus still unreadable refuses.
     @MainActor
     static func focusStays(on element: AXUIElement, read: () -> AXUIElement?) -> Bool {
+        answered(read).map { CFEqual($0, element) } ?? false
+    }
+
+    /// The same patience for a field's security. One still unreadable does not count as secure.
+    @MainActor
+    static func settledSecurity(read: () -> FocusedFieldSecurity) -> FocusedFieldSecurity {
+        answered {
+            let security = read()
+            return security == .unavailable ? nil : security
+        } ?? .unavailable
+    }
+
+    @MainActor
+    private static func answered<Value>(_ read: () -> Value?) -> Value? {
         for _ in 0..<3 {
-            if let current = read() { return CFEqual(current, element) }
+            if let value = read() { return value }
         }
-        return false
+        return nil
     }
 
     /// The selected span and its text through Accessibility; nil when the field exposes neither.

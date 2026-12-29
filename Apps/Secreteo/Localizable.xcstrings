@@ -7179,6 +7179,22 @@
         }
       }
     },
+    "The clipboard changed, so nothing was copied. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The clipboard changed, so nothing was copied. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El portapapeles cambió, así que no se copió nada. Vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "The destination changed. Copy your text to keep it." : {
       "localizations" : {
         "en" : {

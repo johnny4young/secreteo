@@ -98,13 +98,12 @@ final class DictationClipboard {
     /// as the copy, so it is returned and replaced; the pasteboard names no writer.
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
-        mayCopy: () -> Bool = { true }, post: () -> Bool
+        mayCopy: () -> Bool = { true }, keptChanging: () -> Void = {}, post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
-              copying[pasteboard.name] == nil, let original = PasteboardSnapshot(of: pasteboard),
-              // The snapshot can block, so ask after it; asking can let someone else publish.
-              mayCopy(), pasteboard.changeCount == original.changeCount,
+              copying[pasteboard.name] == nil,
+              let original = snapshot(of: pasteboard, mayCopy: mayCopy, keptChanging: keptChanging),
               post() else { return nil }
         copying[pasteboard.name] = original
         // Copy is on its way: the board goes back even if the caller has given up.
@@ -120,6 +119,21 @@ final class DictationClipboard {
             }
             return nil
         }.value
+    }
+
+    /// What to restore, once `mayCopy` has allowed the copy with the board still as saved. The
+    /// snapshot can block and `mayCopy` is IPC, so someone else may publish: then it starts over.
+    private func snapshot(
+        of pasteboard: NSPasteboard, mayCopy: () -> Bool, keptChanging: () -> Void
+    ) -> PasteboardSnapshot? {
+        for _ in 0..<3 {
+            let generation = pasteboard.changeCount
+            let original = PasteboardSnapshot(of: pasteboard)
+            if original != nil, !mayCopy() { return nil }
+            if pasteboard.changeCount == generation { return original }
+        }
+        keptChanging()
+        return nil
     }
 
     /// The count the copy produced, kept so a later owner can still be told apart from it.
