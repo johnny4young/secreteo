@@ -63,6 +63,18 @@ reject_bad_artifacts() {
     exit 1
   fi
 
+  local strong="$work/strong/Secreteo.app"
+  mkdir -p "$work/strong"
+  ditto "build/release-stage/$new_version/Secreteo.app" "$strong"
+  echo 'int main(void) { return 0; }' | xcrun clang -arch arm64 -mmacosx-version-min=15.0 \
+    -Wl,-needed_framework,FoundationModels -x c - -o "$strong/Contents/MacOS/Secreteo"
+  if ! PYTHONPATH=scripts python3 -c 'import pathlib, sys, verify_release
+print(*verify_release.bundle_linkage_problems(pathlib.Path(sys.argv[1])), sep="\n")' "$strong" |
+    grep -q 'MacOS/Secreteo links .*FoundationModels strongly'; then
+    echo "error: an app that macOS 15 cannot open passed" >&2
+    exit 1
+  fi
+
   # The note keeps its length, so only the signature can tell the altered feed apart.
   local feed="$work/feed/appcast" bad
   perl -0pe 's/<!-- sparkle-signatures:\n.*//s' "$feed.xml" > "$feed-unsigned.xml"

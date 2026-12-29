@@ -130,9 +130,32 @@ jobs:
             security delete-keychain "$RUNNER_TEMP/signing.keychain-db"
           fi
 
+  verify-macos-15:
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/verify-ci-toolchain.sh 15 16.4
+      - run: scripts/install-ci-xcodegen.sh "$RUNNER_TEMP/xcodegen"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: artifact
+      - run: scripts/verify-macos-15.sh "artifact/Secreteo-${GITHUB_REF_NAME#v}.dmg"
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-15-smoke-results
+          path: build/macos15-smoke/results.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Everything that could fail has been verified by now, so the release goes out without a draft.
   publish:
-    needs: package
+    needs: [package, verify-macos-15]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

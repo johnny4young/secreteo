@@ -530,6 +530,22 @@
         }
       }
     },
+    "Added: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido: %@"
+          }
+        }
+      }
+    },
     "Adds “%@” → “%@” to your text replacements." : {
       "localizations" : {
         "en" : {
@@ -5688,6 +5704,22 @@
         }
       }
     },
+    "Removed: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitado: %@"
+          }
+        }
+      }
+    },
     "Replace" : {
       "localizations" : {
         "en" : {
@@ -5732,6 +5764,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reemplazado."
+          }
+        }
+      }
+    },
+    "Replaced: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazado: %@"
           }
         }
       }
@@ -6852,6 +6900,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enseñar reemplazo"
+          }
+        }
+      }
+    },
+    "Teach replacement: %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teach replacement: %@ to %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enseñar reemplazo: %@ por %@"
           }
         }
       }

@@ -14,6 +14,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    README and both landing pages describe the latest release, because that is what their links download. `Tests/Tooling/test_site_dmg_size.mjs` holds their minimum macOS to the one in `project.yml` at that release's tag. So a PR that changes the minimum mid-cycle leaves them alone, and copy for an unreleased feature waits for this PR.
    - If the minimum changed since the last release, update `README.md`, `site/index.html` and `site/es/index.html` here.
    - `scripts/verify_release.py`, `scripts/verify_appcast.py` and `packaging/Casks/secreteo.rb` must already hold the new minimum. A stale `verify_release.py` fails only after the owner's approval, and a stale `verify_appcast.py` only after the release is published.
+   - The macOS 15 run must move to the new minimum too, or it blocks `publish` after the approval: the version check in `scripts/verify-macos-15.sh`, `runs-on` and `verify-ci-toolchain.sh` in the `verify-macos-15` job of `release.yml` and `nightly.yml`, and `Tests/MacOS15Smoke/project.yml`.
    - Merging this PR deploys the site, so that copy is early until the release is out.
 
    No README or site string names the app version. Check it before pushing:
@@ -29,6 +30,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
 3. **Prove the release commit.**
    - The `CI` push run on it is green (Linux hygiene, tooling, and lint; macOS `unit` already passed on the merged PR): `gh run list --workflow ci.yml --commit <release-sha>`.
    - The full UI plan passed on it. Pull requests run only `unit` on macOS, `nightly.yml` has no cron schedule, and the tag's `verify` job runs the full plan; 1.4.0's first tag failed there. Run `make test-ui-full` locally or dispatch `nightly.yml` manually: `gh workflow run nightly.yml --ref main -f ui_only=true` (its only input), then `gh run list --workflow nightly.yml --commit <release-sha>`. The dispatch runs the head of `main`: if `main` moved past `<release-sha>`, that run proves a different commit, so merge nothing until the tag is pushed.
+   - macOS 15 opens the package, if packaging, linkage, dependencies or the deployment target changed since the last release. `release.yml` checks it anyway, but only after the owner's approval. The same dispatch with `-f ui_only=false` adds `release-dryrun`, `verify-macos-15` and `signed-handoff`.
 4. **Check the prerequisites.** They live in GitHub, not on a Mac, and only the owner can change them:
    - `gh api repos/johnny4young/secreteo/environments/release/secrets --jq '.secrets[].name'` lists the seven `release` secrets in [Secrets](#secrets); `homebrew` holds `TAP_DEPLOY_KEY`. Names only: values are never readable.
    - The `release` Environment requires the owner as reviewer and accepts only `v*` tags.
@@ -48,7 +50,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    Tag the SHA explicitly: `main` may have moved. No environment block is needed; `release.yml` pins `macos-26`, Xcode 26.6 and the secrets.
 6. **Watch `verify` and `verify-ui`.** `gh run list --workflow release.yml --limit 1`, then `gh run watch <run-id>`. `verify` repeats the release checks, hygiene, the tooling tests, build and unit tests, while `verify-ui` runs the full UI plan in two parallel halves, finishing in about 15 minutes. If either fails, see [When a run fails](#when-a-run-fails).
 7. **Stop and ask.** Once `verify` and `verify-ui` pass, `package` waits on the `release` Environment. Tell the author the run URL, the version, the title `Secreteo <version>` and the notes from `python3 scripts/check_release.py notes <version>`. The owner approves it in the Actions UI. Never approve it yourself, even though the owner's `gh` token could call the `pending_deployments` API: that approval is the owner's one decision ([D30](DECISIONS.md#d30-one-owner-decision-per-release)).
-8. **Publishing runs itself** after approval. `package` signs, notarizes and staples the app and the DMG, runs `scripts/verify_release.py` and a launch, and signs the feed. `publish` then creates the release with `--latest`:
+8. **Publishing runs itself** after approval. `package` signs, notarizes and staples the app and the DMG, runs `scripts/verify_release.py` and a launch, and signs the feed. `verify-macos-15` runs that DMG on macOS 15, and only then `publish` creates the release with `--latest`:
    - Title `Secreteo <version>`, as in `Secreteo 1.4.0`, `Secreteo 1.3.0` and `Secreteo 1.2.1`.
    - Notes are the CHANGELOG section verbatim: the emoji bullets, with no heading or closing line.
    - Assets `Secreteo-<version>.dmg`, `Secreteo-<version>.dmg.sha256` and `appcast.xml`.
@@ -86,11 +88,11 @@ Rerunning a failed job finishes the same release, and `publish` never touches a 
 4. Sign nested helpers and the app with no ignored failures.
 5. Notarize and staple the app.
 6. Build the DMG, then notarize and staple it.
-7. Verify distribution and the app payload.
+7. Verify distribution, the app payload, and each binary's linkage: a deployment target of at most macOS 15.0, embedded libraries inside the app, and only weak links to the FoundationModels and CoreAI families.
 8. Launch the packaged app, since only a launch proves hardened runtime can load Sparkle.
 9. Download the previous release's `appcast.xml`, so older items stay, then `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes` adds this one, writes `<sparkle:bundleIdentifier>com.johnny4young.secreteo</sparkle:bundleIdentifier>`, and appends the EdDSA feed signature block because the packaged app sets `SURequireSignedFeed`. A missing previous feed is fine only on a 404.
 10. Verify the appcast, including `<sparkle:bundleIdentifier>`, the DMG enclosure signature, and the feed's own EdDSA signature against the shipped key.
-11. After the owner approves the `release` Environment for steps 3 to 10, publish the release as `Secreteo <version>` with the CHANGELOG section as notes, and start `update-cask.yml` and `pages.yml`. A release published with the job's token raises no event of its own.
+11. After the owner approves the `release` Environment for steps 3 to 10, run the DMG on macOS 15 with `scripts/verify-macos-15.sh`, then publish the release as `Secreteo <version>` with the CHANGELOG section as notes, and start `update-cask.yml` and `pages.yml`. A release published with the job's token raises no event of its own.
 12. `update-cask.yml` updates the tap. Then `scripts/verify-published-release.sh` runs on a hosted Mac and checks four things: the live feed against the shipped key, the tap's version and sha256, a Homebrew install that Gatekeeper accepts, and a Sparkle update from the previous release through the live feed.
 
 The feed stays at `releases/latest/download/appcast.xml`. Enclosures are versioned.
