@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🎛️ **Settings and History in motion**: the selected tab and segment slide to the choice, rows ease in and out, and the Settings window follows their height. Every pop-up in Settings and History shares one look, and the lists of one choice show a check beside it. In History, a row's actions appear when the pointer or the keyboard reaches it, deleted rows fade out, Copy answers with a check, and an empty page shows why. Nothing moves under Reduce Motion.
 - 🎙️ **Closing punctuation on longer Parakeet dictations**: updated the Parakeet speech runtime (`FluidAudio 0.18.8`) so longer dictations ending in silence keep their final sentence punctuation.
 - 🧽 **Deleted text is cleared without a relaunch**: if another app is reading your history while you delete, Secreteo now tries again within the same session to clear the leftover text, instead of waiting for your next delete or launch.
 - 🧭 **A livelier menu**: menu rows carry icons, and the header, the capsule and the last-dictation card ease between states instead of jumping. Today's word count rolls to its new value and the week's bars rise when the menu opens. When the menu offers **Turn On Dictation**, that is the one control that turns dictation on, and icon-only buttons in Settings, History and the cards now show a tooltip. Nothing moves under Reduce Motion.
