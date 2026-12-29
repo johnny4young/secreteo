@@ -185,4 +185,60 @@ extension SelectionRewriteUITests {
         app.buttons["rewrite-choose-again"].click()
         XCTAssertTrue(app.staticTexts["rewrite-instruction"].waitForExistenceFast(timeout: 5), "What was said stays shown")
     }
+
+    @MainActor
+    func testTranslatingTheSelectionPreviewsAndReplaces() throws {
+        let app = try launchRewrite()
+        defer { finishUITestApplication(app) }
+        openRewrite(app)
+        let translate = app.buttons["rewrite-translate"]
+        XCTAssertTrue(translate.waitForHittable(timeout: 5))
+        XCTAssertEqual(translate.label, "Translate to Spanish")
+        translate.click()
+        let preview = app.staticTexts["rewrite-preview"]
+        XCTAssertTrue(preview.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: preview).contains("No borres estas notas."))
+        attachScreenshot(named: "pr-rewrite-translate-preview")
+        app.buttons["rewrite-replace"].click()
+        let state = app.staticTexts["rewrite-state"]
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: state).contains("Rewrite test receiver") })
+        XCTAssertFalse(app.buttons["rewrite-replace"].exists)
+    }
+
+    @MainActor
+    func testTranslatingASpanishSelectionOffersEnglish() throws {
+        let app = try launchRewrite("-seed-rewrite-spanish")
+        defer { finishUITestApplication(app) }
+        openRewrite(app)
+        let translate = app.buttons["rewrite-translate"]
+        XCTAssertTrue(translate.waitForHittable(timeout: 5))
+        XCTAssertEqual(translate.label, "Translate to English")
+        translate.click()
+        let preview = app.staticTexts["rewrite-preview"]
+        XCTAssertTrue(preview.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: preview).contains("Don't delete these notes."))
+    }
+
+    @MainActor
+    func testMissingTranslationLanguagesShowANoticeInRewrite() throws {
+        let app = try launchRewrite("-seed-dictation-translate-missing")
+        defer { finishUITestApplication(app) }
+        openRewrite(app)
+        let translate = app.buttons["rewrite-translate"]
+        XCTAssertTrue(translate.waitForHittable(timeout: 5))
+        translate.click()
+        let notice = app.staticTexts["rewrite-notice"]
+        XCTAssertTrue(notice.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: notice).contains("System Settings"))
+        attachScreenshot(named: "pr-rewrite-translate-missing")
+    }
+
+    @MainActor
+    func testTranslationActionIsHiddenBeforeMacOS26() throws {
+        let app = try launchRewrite("-simulate-macos-before-26")
+        defer { finishUITestApplication(app) }
+        openRewrite(app)
+        XCTAssertTrue(app.buttons["rewrite-say-how"].waitForHittable(timeout: 5))
+        XCTAssertFalse(app.buttons["rewrite-translate"].exists)
+    }
 }
