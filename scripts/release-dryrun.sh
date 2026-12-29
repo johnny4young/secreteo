@@ -62,6 +62,17 @@ reject_bad_artifacts() {
     echo "error: an ad-hoc DMG passed as production" >&2
     exit 1
   fi
+
+  # The note keeps its length, so only the signature can tell the altered feed apart.
+  local feed="$work/feed/appcast" bad
+  perl -0pe 's/<!-- sparkle-signatures:\n.*//s' "$feed.xml" > "$feed-unsigned.xml"
+  perl -pe 's/Dry run of/Altered of/' "$feed.xml" > "$feed-tampered.xml"
+  for bad in unsigned tampered; do
+    if python3 scripts/verify_appcast.py "$feed-$bad.xml" "$new_version" "$prefix" "$new_dmg" >/dev/null; then
+      echo "error: the $bad feed passed" >&2
+      exit 1
+    fi
+  done
 }
 
 # The exact pair keeps proving what a tag runs. This old build adds only the seam that holds a lease.
@@ -88,12 +99,24 @@ wait_for() {
 }
 
 served() {
-  tail -c "+$((served_from + 1))" "$work/server.log" | grep -q "\"GET /$1 HTTP"
+  grep -q "\"GET /$1 HTTP" < <(tail -c "+$((served_from + 1))" "$work/server.log")
 }
 
 logged() {
-  log show --start "$log_from" --style compact \
-    --predicate "subsystem == \"$bundle_id\" AND category == \"updates\"" 2>/dev/null | grep -qF "$1"
+  grep -qF "$1" < <(log show --start "$log_from" --style compact --predicate \
+    "(subsystem == \"$bundle_id\" AND category == \"updates\") OR subsystem == \"org.sparkle-project.Sparkle\"" 2>/dev/null)
+}
+
+# Each scenario starts as a first launch, and reads only its own requests and log lines.
+reset_updater() {
+  defaults delete "$bundle_id" 2>/dev/null || true
+  rm -rf "$HOME/Library/Caches/$bundle_id"
+  defaults write "$bundle_id" SUFeedURL "http://127.0.0.1:$port/$1"
+  defaults write "$bundle_id" SUEnableAutomaticChecks -bool true
+  defaults write "$bundle_id" SUAutomaticallyUpdate -bool true
+  defaults write "$bundle_id" SUHasLaunchedBefore -bool true
+  served_from="$(stat -f %z "$work/server.log")"
+  log_from="$(date '+%Y-%m-%d %H:%M:%S')"
 }
 
 relaunched_from() {
@@ -142,12 +165,28 @@ update() {
   wait_for "the feed server" 30 curl -fsS -o /dev/null "http://127.0.0.1:$port/"
 
   install_app "dist/Secreteo-$old_version.dmg"
+  update_on_quit
+  reject_feed appcast-unsigned.xml "there is no EdDSA signature in the appcast"
+  reject_feed appcast-tampered.xml "EdDSA signature does not match. Data of the appcast"
+  update_without_feed_keys
+  update_during_dictation
+  pkill -x Secreteo
+  wait_for "the relaunched app gone" 30 not_running
+  scripts/smoke-launch.sh "dist/Secreteo-$new_version.dmg"
 
-  defaults write "$bundle_id" SUFeedURL "http://127.0.0.1:$port/appcast.xml"
-  defaults write "$bundle_id" SUEnableAutomaticChecks -bool true
-  defaults write "$bundle_id" SUAutomaticallyUpdate -bool true
-  defaults write "$bundle_id" SUHasLaunchedBefore -bool true
+  scripts/enable-gatekeeper.sh
+  if spctl -a -t exec "$installed" 2>/dev/null; then
+    echo "error: Gatekeeper accepted an ad-hoc app" >&2
+    exit 1
+  fi
+}
 
+not_running() {
+  ! pgrep -x Secreteo >/dev/null
+}
+
+update_on_quit() {
+  reset_updater appcast.xml
   open "$installed"
   wait_for "the app running" 30 pgrep -x Secreteo
   wait_for "the feed request" 120 served appcast.xml
@@ -169,29 +208,39 @@ update() {
 
   pkill -x Secreteo
   wait_for "the updated app gone" 30 not_running
-  update_during_dictation
-  pkill -x Secreteo
-  wait_for "the relaunched app gone" 30 not_running
-  scripts/smoke-launch.sh "dist/Secreteo-$new_version.dmg"
-
-  scripts/enable-gatekeeper.sh
-  if spctl -a -t exec "$installed" 2>/dev/null; then
-    echo "error: Gatekeeper accepted an ad-hoc app" >&2
-    exit 1
-  fi
 }
 
-not_running() {
-  ! pgrep -x Secreteo >/dev/null
+reject_feed() {
+  install_app "dist/Secreteo-$old_version.dmg"
+  reset_updater "$1"
+  open "$installed"
+  wait_for "the app running" 30 pgrep -x Secreteo
+  wait_for "Sparkle refusing $1" 120 logged "$2"
+  sleep 5
+  if served "Secreteo-$new_version.dmg"; then
+    echo "error: Sparkle downloaded the update from $1" >&2
+    exit 1
+  fi
+  pkill -x Secreteo
+  wait_for "the app gone" 30 not_running
+}
+
+# Copies released before the feed was signed do not ask for a signature.
+update_without_feed_keys() {
+  local key
+  install_app "dist/Secreteo-$old_version.dmg"
+  for key in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
+    /usr/libexec/PlistBuddy -c "Delete :$key" "$installed/Contents/Info.plist"
+  done
+  scripts/sign-app.sh "$installed" "-"
+  update_on_quit
 }
 
 # Sparkle asks the relaunch hook only on its relaunch path, which the instrumented build forces.
 update_during_dictation() {
   local hold="$ROOT/$work/hold" old_pid
   install_app "$instrumented_dmg"
-  defaults delete "$bundle_id" SULastCheckTime 2>/dev/null || true
-  served_from="$(stat -f %z "$work/server.log")"
-  log_from="$(date '+%Y-%m-%d %H:%M:%S')"
+  reset_updater appcast.xml
   touch "$hold"
 
   open "$installed" --args -secreteo-update-dryrun-hold "$hold"

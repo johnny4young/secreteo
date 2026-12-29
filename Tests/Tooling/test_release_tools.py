@@ -34,6 +34,9 @@ GOOD_INFO = {
     "SUFeedURL": verify_release.FEED,
     "SUEnableAutomaticChecks": True,
     "SUAllowsPackageUpdates": False,
+    "SUVerifyUpdateBeforeExtraction": True,
+    "SURequireSignedFeed": True,
+    "SURequireFeedBundleIdentifier": True,
     "SUPublicEDKey": KEY,
     "ATSApplicationFontsPath": "Fonts",
     "CFBundleIconName": "AppIcon",
@@ -51,9 +54,10 @@ DMG = "Secreteo-1.2.3.dmg"
 
 
 def feed(short=VERSION, build=VERSION, minimum="15.0", hardware="arm64", notes="<p>Notes</p>",
-         url=PREFIX + DMG, length="42", signature="c2ln"):
+         url=PREFIX + DMG, length="42", signature="c2ln", bundle_id=verify_release.BUNDLE_ID):
     enclosure = f'<enclosure url="{url}" length="{length}" sparkle:edSignature="{signature}"/>' if url else ""
-    return f"""<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+    return f"""<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+    <sparkle:bundleIdentifier>{bundle_id}</sparkle:bundleIdentifier><item>
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{short}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>{minimum}</sparkle:minimumSystemVersion>
@@ -62,8 +66,13 @@ def feed(short=VERSION, build=VERSION, minimum="15.0", hardware="arm64", notes="
     </item></channel></rss>"""
 
 
+def signed(xml: str) -> bytes:
+    content = xml.encode()
+    return content + b"<!-- sparkle-signatures:\nedSignature: c2ln\nlength: %d\n-->\n" % len(content)
+
+
 def feed_problems(xml: str) -> list[str]:
-    return verify_appcast.feed_problems(xml, VERSION, PREFIX, DMG, 42)
+    return verify_appcast.feed_problems(signed(xml), VERSION, PREFIX, DMG, 42)
 
 
 class InfoTests(unittest.TestCase):
@@ -74,20 +83,30 @@ class InfoTests(unittest.TestCase):
         wrong = {"CFBundleIdentifier": "com.johnny4young.secreteo.dev", "CFBundleShortVersionString": "1.2.2",
                  "CFBundleVersion": "1", "LSMinimumSystemVersion": "14.0", "LSUIElement": False,
                  "SUFeedURL": "http://example.test/appcast.xml", "SUEnableAutomaticChecks": False,
-                 "SUAllowsPackageUpdates": True,
+                 "SUAllowsPackageUpdates": True, "SUVerifyUpdateBeforeExtraction": False,
+                 "SURequireSignedFeed": False, "SURequireFeedBundleIdentifier": False,
                  "CFBundleIconName": None, "SecreteoGlobalDictation": "NO", "DictationOwnershipProtocol": None,
                  "ATSApplicationFontsPath": None}
         for key, value in wrong.items():
             self.assertTrue(verify_release.info_problems(GOOD_INFO | {key: value}, VERSION), key)
 
-    def test_a_missing_package_update_refusal_fails(self):
-        info = {key: value for key, value in GOOD_INFO.items() if key != "SUAllowsPackageUpdates"}
-        self.assertTrue(verify_release.info_problems(info, VERSION))
+    def test_a_missing_update_protection_fails(self):
+        for missing in ("SUAllowsPackageUpdates", "SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed",
+                        "SURequireFeedBundleIdentifier"):
+            info = {key: value for key, value in GOOD_INFO.items() if key != missing}
+            self.assertTrue(verify_release.info_problems(info, VERSION), missing)
 
     def test_the_app_refuses_package_updates(self):
         self.assertRegex((ROOT / "project.yml").read_text(), r"(?m)^        SUAllowsPackageUpdates: false$")
         info = plistlib.loads((ROOT / "Apps/Secreteo/Info.plist").read_bytes())
         self.assertIs(info.get("SUAllowsPackageUpdates"), False)
+
+    def test_the_app_requires_a_signed_feed_for_its_own_bundle(self):
+        project = (ROOT / "project.yml").read_text()
+        info = plistlib.loads((ROOT / "Apps/Secreteo/Info.plist").read_bytes())
+        for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed", "SURequireFeedBundleIdentifier"):
+            self.assertRegex(project, rf"(?m)^        {key}: true$")
+            self.assertIs(info.get(key), True, key)
 
     def test_an_empty_or_malformed_key_fails(self):
         for key in ("", "not base64!", "c2hvcnQ="):
@@ -197,6 +216,20 @@ class AppcastTests(unittest.TestCase):
                  "no enclosure": {"url": ""}, "length": {"length": "41"}, "unsigned": {"signature": ""}}
         for name, values in cases.items():
             self.assertTrue(feed_problems(feed(**values)), name)
+
+    def test_the_feed_must_name_only_this_app(self):
+        tag = f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>"
+        for xml in (feed(bundle_id="com.example.other"), feed().replace(tag, ""), feed().replace(tag, tag * 2)):
+            self.assertTrue(any("bundleIdentifier" in problem for problem in feed_problems(xml)), xml)
+
+    def test_the_signature_block_covers_every_byte_before_it(self):
+        xml = feed(notes="<p>Más rápido</p>")
+        good = signed(xml)
+        self.assertEqual(verify_appcast.signed_content(good), (xml.encode(), "c2ln"))
+        for bad in (xml.encode(), good.replace("á".encode(), b"a"), good + b"<!-- later -->\n",
+                    good.replace(b"edSignature: c2ln\n", b"")):
+            self.assertIsNone(verify_appcast.signed_content(bad), bad)
+            self.assertTrue(verify_appcast.feed_problems(bad, VERSION, PREFIX, DMG, 42), bad)
 
 
 PROJECT = 'settings:\n  base:\n    MARKETING_VERSION: "1.2.3"\n    SPARKLE_PUBLIC_ED_KEY: "abc="\n'
@@ -575,14 +608,18 @@ class ContractTests(unittest.TestCase):
         def body(name):
             return re.search(rf"^{name}\(\) \{{(.*?)^\}}", text, re.MULTILINE | re.DOTALL).group(1)
 
-        update, scenario, install = body("update"), body("update_during_dictation"), body("install_app")
+        update, install, reset = body("update"), body("install_app"), body("reset_updater")
         self.assertIn('rm -rf "$installed"', install)
-        guard = update.index("github-hosted")
-        self.assertLess(guard, update.index("install_app"))
-        self.assertLess(guard, update.index("update_during_dictation"))
-        rest = text.replace(update, "").replace(scenario, "")
-        self.assertEqual(re.findall(r"^[ \t]+(?:install_app|update_during_dictation)\b", rest, re.MULTILINE), [])
+        self.assertIn('defaults delete "$bundle_id"', reset)
+        scenarios = ["update_on_quit", "reject_feed", "update_without_feed_keys", "update_during_dictation"]
+        hosted = rf"^[ \t]+(?:{'|'.join(['install_app', 'reset_updater', *scenarios])})\b"
+        self.assertLess(update.index("github-hosted"), re.search(hosted, update, re.MULTILINE).start())
+        rest = text
+        for name in ["update", *scenarios]:
+            rest = rest.replace(body(name), "")
+        self.assertEqual(re.findall(hosted, rest, re.MULTILINE), [])
         self.assertNotIn('rm -rf "$installed"', text.replace(install, ""))
+        self.assertNotRegex(text.replace(reset, ""), r"defaults (?:write|delete)")
 
 
 if __name__ == "__main__":

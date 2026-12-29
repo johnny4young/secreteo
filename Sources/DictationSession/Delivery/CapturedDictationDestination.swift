@@ -45,6 +45,8 @@ extension TextInserter {
     struct Target {
         let processID: pid_t
         var readback: DictationTextReadback?
+        /// Pastes without a trailing line break, which could submit a command, and without readback verification.
+        var isTerminal = false
         /// Nil permits this exact attempt. Revalidation never activates an app.
         let validate: () -> DictationDeliveryOutcome.Refusal?
         var route: EventRoute = .process
@@ -126,7 +128,8 @@ extension TextInserter {
     private static func pinnedTarget(
         for application: NSRunningApplication, element: AXUIElement, readback: DictationTextReadback?
     ) -> Target {
-        Target(processID: application.processIdentifier, readback: readback) {
+        let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
+        return Target(processID: application.processIdentifier, readback: readback, isTerminal: isTerminal) {
             guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
             // Apple specifies NSRunningApplication equality for process identity,
             // not PID equality. launchDate is absent for non-LaunchServices apps.
@@ -159,7 +162,8 @@ extension TextInserter {
     static func sessionDestination(
         for application: NSRunningApplication, activeDomain: String? = nil, pasteboard: NSPasteboard
     ) -> CapturedDictationDestination {
-        let target = Target(processID: application.processIdentifier, validate: {
+        let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
+        let target = Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
             guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
             guard !application.isTerminated,
                   let current = NSWorkspace.shared.frontmostApplication,
