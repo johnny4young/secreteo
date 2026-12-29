@@ -13,6 +13,12 @@ struct PortavozPreferenceImport {
         var id: String { key }
     }
 
+    /// The dictionary entries an import writes, as the sheet listed them.
+    struct DictionaryEntries {
+        var vocabulary: [String] = []
+        var replacements: [DictationReplacement] = []
+    }
+
     private struct Entry {
         let key: String
         let name: String
@@ -23,7 +29,27 @@ struct PortavozPreferenceImport {
 
     let changes: [Change]
     let values: [String: Any]
-    let skipped: DictationDictionaryBackup.Skipped
+    let dictionary: DictationDictionaryBackup.MergeResult
+    /// Portavoz has recipes, and the saved ones cannot be read, so none arrive.
+    let recipesUnreadable: Bool
+    var skipped: DictationDictionaryBackup.Skipped { dictionary.skipped }
+
+    /// Where the user makes room or resets a list, when the import has nothing else to offer.
+    var tabToFix: SettingsTab? {
+        guard changes.isEmpty else { return nil }
+        if skipped.needsDictionaryEdit { return .text }
+        return recipesUnreadable ? .polish : nil
+    }
+
+    /// One sentence per reason something is left out, given the entries chosen in each list.
+    func notices(vocabulary: PortavozImportList, replacements: PortavozImportList) -> [String] {
+        let dictionary = DictationDictionaryBackup.Skipped(
+            vocabularyAtLimit: vocabulary.leftOut, replacementsAtLimit: replacements.leftOut,
+            tooLong: skipped.tooLong, replacementsUnreadable: skipped.replacementsUnreadable
+        ).messages
+        guard recipesUnreadable else { return dictionary }
+        return dictionary + [L10n.text("Your saved Polish Recipes could not be read, so none were added.")]
+    }
 
     /// Applying `values` and comparing again yields no changes.
     init(
@@ -37,11 +63,14 @@ struct PortavozPreferenceImport {
         var values: [String: Any] = [:]
         // Recipes and profiles replace a list, so they arrive only where Secreteo has none of its own to lose.
         var ownLists: Set<String> = []
-        if !((try? DictationTextPreferences.decodeRecipes(
-            defaults.string(forKey: DictationTextPreferences.recipesKey) ?? "[]")) ?? []).isEmpty {
+        // An unreadable list still belongs to the user until they reset it.
+        let ownRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
+        let incomingRecipes = (source[DictationTextPreferences.recipesKey] as? String)
+            .flatMap { try? DictationTextPreferences.decodeRecipes($0) } ?? []
+        recipesUnreadable = ownRecipes == nil && !incomingRecipes.isEmpty
+        if ownRecipes?.isEmpty != true {
             ownLists.insert(DictationTextPreferences.recipesKey)
         }
-        // An unreadable list still belongs to the user until they reset it.
         if (try? DictationTextPreferences.loadProfiles(in: defaults))?.isEmpty != true {
             ownLists.insert(DictationTextPreferences.profilesKey)
         }
@@ -71,12 +100,12 @@ struct PortavozPreferenceImport {
         }
         self.changes = changes
         self.values = values
-        skipped = dictionaryMerge.skipped
+        dictionary = dictionaryMerge.merged
     }
 
     private static func mergeDictionaryEntries(
         from source: [String: Any], into defaults: UserDefaults
-    ) -> (changes: [Change], values: [String: Any], skipped: DictationDictionaryBackup.Skipped) {
+    ) -> (changes: [Change], values: [String: Any], merged: DictationDictionaryBackup.MergeResult) {
         var changes: [Change] = []
         var values: [String: Any] = [:]
         let merged = DictationDictionaryMerge.merge(
@@ -85,8 +114,7 @@ struct PortavozPreferenceImport {
             replacements: DictationTextRules.decode(
                 replacements: source[DictationController.replacementsKey] as? String ?? ""),
             intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-            replacements: DictationTextRules.decode(
-                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
+            replacements: DictationTextPreferences.storedReplacements(in: defaults))
 
         if merged.importedReplacementCount > 0 {
             let label = merged.importedReplacementCount == 1
@@ -102,7 +130,7 @@ struct PortavozPreferenceImport {
             changes.append(Change(key: DictationController.vocabularyKey, name: label))
             values[DictationController.vocabularyKey] = merged.vocabulary
         }
-        return (changes, values, merged.skipped)
+        return (changes, values, merged)
     }
 
     private static let legacyModeKeys = [

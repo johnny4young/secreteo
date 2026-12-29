@@ -85,7 +85,7 @@ struct DictationScreenVocabularySessionTests {
             }
         }
         deps.readScreenVocabulary = { _ in ["FastAPI", "PostgreSQL", "session_token"] }
-        deps.polishDictation = { text, _, vocabulary, _ in
+        deps.polishDictation = { text, _, vocabulary, _, _ in
             recorder.vocabularies.append(vocabulary)
             return .polished(text + ".")
         }

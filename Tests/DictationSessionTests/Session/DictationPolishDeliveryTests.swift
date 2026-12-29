@@ -26,7 +26,7 @@ struct DictationPolishDeliveryTests {
         var dependencies = harness.dependencies
         dependencies.beginCapture = { { recorder.capturesEnded += 1 } }
         dependencies.beginHistory = { { record in recorder.records.append(record); return true } }
-        dependencies.polishDictation = { text, _, _, recipe in
+        dependencies.polishDictation = { text, _, _, recipe, _ in
             recorder.polishCalls.append(text)
             recorder.recipes.append(recipe)
             recorder.capturesEndedBeforePolish = recorder.capturesEnded
@@ -175,6 +175,36 @@ struct DictationPolishDeliveryTests {
         #expect(harness.insertions.last == "So we ship it tomorrow.")
         #expect(harness.controller.lastText.currentAlternate == "so we ship it tomorrow")
         #expect(harness.controller.hasAlternateText, "pasting the same words again keeps Paste Without Polish")
+    }
+
+    @Test
+    func aLiteralPhraseIsProtectedFromTheRewrite() async throws {
+        let harness = DictationControllerHarness(text: "please type literal new line here")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var protected: [String] = []
+        var dependencies = harness.dependencies
+        dependencies.polishDictation = { text, _, _, _, literalPhrases in
+            protected = literalPhrases
+            return .polished(text)
+        }
+        try await dictate(harness, dependencies)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["please type new line here"])
+        #expect(protected == ["new line"])
+    }
+
+    @Test
+    func aLanguageViolationNamesTheLanguageInsteadOfFacts() async throws {
+        let harness = DictationControllerHarness(text: "please send the quarterly plan to the team")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let recorder = Recorder()
+        try await dictate(harness, dependencies(harness, recorder: recorder) { _ in
+            .kept(.changedMeaning(.language))
+        })
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.controller.polishNotice == "Pasted without polish: the rewrite changed the language.")
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {

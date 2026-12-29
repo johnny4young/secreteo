@@ -14,6 +14,7 @@ extension DictationStore {
             try database.execute(
                 sql: "UPDATE dictationStatsPolicy SET isEnabled = ? WHERE id = 1", arguments: [isEnabled])
         }
+        await retryPendingCheckpointIfNeeded()
     }
 
     /// Counts one finished dictation while statistics are on, reading the consent
@@ -28,7 +29,7 @@ extension DictationStore {
             of: calendar.date(byAdding: .day, value: -DictationStatsCalendar.retentionDays, to: now) ?? now,
             calendar: calendar)
         let forgetCountedBefore = now.addingTimeInterval(-2 * 86_400)
-        return try await database.write { database in
+        let counted = try await database.write { database in
             guard try Self.dictationStatsEnabled(in: database) else { return false }
             try database.execute(sql: "DELETE FROM dictationStatsDay WHERE day < ?", arguments: [oldestDay])
             try database.execute(
@@ -76,6 +77,8 @@ extension DictationStore {
                 ])
             return true
         }
+        await retryPendingCheckpointIfNeeded()
+        return counted
     }
 
     /// Totals for each of `days` (oldest first, empty days included) and the

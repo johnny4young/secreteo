@@ -37,7 +37,7 @@ public enum DictationScreenVocabulary {
     private static let tokenExpression = try? NSRegularExpression(
         pattern: #"[\p{L}\p{N}][\p{L}\p{N}_.'’/\-]*"#)
 
-    private static let jsFrameworks: Set<String> = [
+    static let jsFrameworks: Set<String> = [
         "node.js", "next.js", "vue.js", "nuxt.js", "three.js", "chart.js",
         "auth.js", "d3.js", "bun.js", "solid.js", "astro.js", "express.js", "nest.js", "p5.js"
     ]

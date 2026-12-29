@@ -42,6 +42,12 @@
 	<string>https://github.com/johnny4young/secreteo/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>$(SPARKLE_PUBLIC_ED_KEY)</string>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 	<key>SecreteoGlobalDictation</key>
 	<string>$(SECRETEO_GLOBAL_DICTATION)</string>
 </dict>

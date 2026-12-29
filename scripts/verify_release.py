@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ID = "com.johnny4young.secreteo"
 FEED = "https://github.com/johnny4young/secreteo/releases/latest/download/appcast.xml"
 TEAM_ID = "JGWX5ZT2N2"
+MINIMUM_MACOS = "15.0"
+FRAMEWORKS_RPATH = "@executable_path/../Frameworks"
+# macOS 15 has none of these families, overlays included, so only a weak link lets the app open there.
+WEAK_ONLY = re.compile(r"/[^/]*(?:FoundationModels|CoreAI)[^/]*\.(?:framework/|dylib$)")
 FORBIDDEN_PAYLOAD = (".dSYM", ".debug.dylib", "__preview.dylib", ".xctest", ".swiftmodule", "generate_appcast",
                      "sign_update", "generate_keys")
 BUNDLED_FONTS = ("Contents/Resources/Fonts/InstrumentSerif-Regular.ttf",
@@ -31,11 +35,14 @@ def info_problems(info: dict, version: str) -> list[str]:
         "CFBundleIdentifier": BUNDLE_ID,
         "CFBundleShortVersionString": version,
         "CFBundleVersion": version,
-        "LSMinimumSystemVersion": "15.0",
+        "LSMinimumSystemVersion": MINIMUM_MACOS,
         "LSUIElement": True,
         "SUFeedURL": FEED,
         "SUEnableAutomaticChecks": True,
         "SUAllowsPackageUpdates": False,
+        "SUVerifyUpdateBeforeExtraction": True,
+        "SURequireSignedFeed": True,
+        "SURequireFeedBundleIdentifier": True,
         "CFBundleIconName": "AppIcon",
         # The bundled serif registers from Resources/Fonts; without it titles fall back to New York.
         "ATSApplicationFontsPath": "Fonts",
@@ -82,6 +89,47 @@ def seam_problems(app: Path, mode: str) -> list[str]:
     return [f"{path.relative_to(app)} carries the update dry run's seam" for path in carriers]
 
 
+def load_commands(output: str) -> Iterator[tuple[str, str]]:
+    """Each load command in `otool -l` that names a library, an rpath or a deployment target, with that value."""
+    for block in output.split("\nLoad command ")[1:]:
+        pairs = (line.split(None, 1) for line in block.splitlines()[1:])
+        fields = {pair[0]: pair[1] for pair in pairs if len(pair) == 2}
+        value = fields.get("name") or fields.get("path") or fields.get("minos")
+        if value:
+            yield fields["cmd"], value.split(" (offset")[0]
+
+
+def linkage_problems(app: Path, name: str, output: str) -> list[str]:
+    """What stops a binary from loading on the oldest macOS, which the build Mac's own libraries hide."""
+    commands = list(load_commands(output))
+    problems = []
+    targets = [value for command, value in commands if command == "LC_BUILD_VERSION"]
+    oldest = [int(part) for part in MINIMUM_MACOS.split(".")]
+    if not targets or any([int(part) for part in target.split(".")] > oldest for target in targets):
+        problems.append(f"{name} targets macOS {targets}, expected at most {MINIMUM_MACOS}")
+    for command, value in commands:
+        if command == "LC_RPATH" and value.startswith("/") and value != "/usr/lib/swift":
+            problems.append(f"{name} searches {value}")
+        if not re.fullmatch(r"LC_(?:LOAD|REEXPORT|LAZY_LOAD)(?:_\w+)?_DYLIB", command):
+            continue
+        if value.startswith("@"):
+            library = app / "Contents/Frameworks" / value.removeprefix("@rpath/")
+            if not library.is_file() or ("LC_RPATH", FRAMEWORKS_RPATH) not in commands:
+                problems.append(f"{name} cannot load {value} from the app")
+        elif not value.startswith(("/System/Library/", "/usr/lib/")):
+            problems.append(f"{name} loads {value} from outside the app")
+        elif command != "LC_LOAD_WEAK_DYLIB" and WEAK_ONLY.search(value):
+            problems.append(f"{name} links {value} strongly, which macOS {MINIMUM_MACOS} lacks")
+    return problems
+
+
+def is_macho(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    with path.open("rb") as file:
+        return file.read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
 def signature_problems(name: str, details: str, entitlements: str, mode: str) -> list[str]:
     problems = []
     if "get-task-allow" in entitlements:
@@ -111,6 +159,15 @@ def assessment_problem(command: str, returncode: int, output: str) -> str:
 
 def run(*command: str) -> subprocess.CompletedProcess:
     return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def bundle_linkage_problems(app: Path) -> list[str]:
+    names = [str(path.relative_to(app)) for path in sorted(app.rglob("*")) if is_macho(path)]
+    problems = [f"{name} is not a Mach-O binary"
+                for name in ("Contents/MacOS/Secreteo", "Contents/Helpers/secreteo-mcp") if name not in names]
+    for name in names:
+        problems += linkage_problems(app, name, run("otool", "-arch", "arm64", "-l", str(app / name)).stdout)
+    return problems
 
 
 @contextlib.contextmanager
@@ -143,6 +200,7 @@ def artifact_problems(app: Path, dmg: Path, version: str, mode: str) -> list[str
     archs = run("lipo", "-archs", str(contents / "MacOS/Secreteo")).stdout.split()
     if archs != ["arm64"]:
         problems.append(f"architectures are {archs}, expected arm64")
+    problems += bundle_linkage_problems(app)
 
     verified = run("codesign", "--verify", "--deep", "--strict", str(app))
     if verified.returncode != 0:

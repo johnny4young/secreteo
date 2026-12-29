@@ -101,6 +101,9 @@ targets:
         SUPublicEDKey: $(SPARKLE_PUBLIC_ED_KEY)
         SUEnableAutomaticChecks: true
         SUAllowsPackageUpdates: false
+        SUVerifyUpdateBeforeExtraction: true
+        SURequireSignedFeed: true
+        SURequireFeedBundleIdentifier: true
         NSHumanReadableCopyright: "© 2026 Johnny Young"
 
   secreteo-mcp:

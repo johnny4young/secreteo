@@ -2,7 +2,7 @@ import Foundation
 
 extension DictationCleanCommands {
     // Escaped non-ASCII so the English-source guard never misreads Spanish tokens as prose.
-    private static let parallelRepairCues: [(canonical: String, first: String, second: String)] = [
+    static let parallelRepairCues: [(canonical: String, first: String, second: String)] = [
         ("actually wait", "actually", "wait"),
         ("no perd\u{F3}n", "no", "perd\u{F3}n"),
         ("no perdon", "no", "perdon"),

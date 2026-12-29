@@ -20,8 +20,16 @@ extension PortavozPreferenceImport {
         [
             DictationController.vocabularyKey: "Secreteo, Portavoz, Herdr, Gancho",
             DictationController.replacementsKey: DictationTextRules.encode([
-                DictationReplacement(trigger: "kognosus", replacement: "Cognosos")
+                DictationReplacement(trigger: "kognosus", replacement: "Cognosos"),
+                DictationReplacement(trigger: "portavos", replacement: "Portavoz"),
+                DictationReplacement(trigger: "sekreteo", replacement: "Secreteo")
             ])
         ]
+    }
+
+    /// One synthetic Polish recipe.
+    static var recipesFixture: [String: Any] {
+        let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
+        return [DictationTextPreferences.recipesKey: (try? DictationTextPreferences.encodeRecipes([recipe])) ?? "[]"]
     }
 }

@@ -190,6 +190,27 @@ struct SecreteoDesignTests {
     }
 
     @Test
+    func diffWashesKeepTextReadable() {
+        typealias Shade = KeyPath<SecreteoColor, UInt32>
+        let shades: [(Shade, added: Double, removed: Double, minimum: Double)] = [
+            (\.light, 0.14, 0.12, 4.5), (\.dark, 0.14, 0.12, 4.5),
+            (\.highContrastLight, 0.20, 0.18, 7), (\.highContrastDark, 0.20, 0.18, 7)
+        ]
+        for surface in [SecreteoPalette.window, SecreteoPalette.card] {
+            for (shade, added, removed, minimum) in shades {
+                let ink = SecreteoPalette.text[keyPath: shade]
+                let addedWash = Self.blend(
+                    SecreteoPalette.verified[keyPath: shade], over: surface[keyPath: shade], alpha: added)
+                let removedWash = Self.blend(
+                    SecreteoPalette.notSent[keyPath: shade], over: surface[keyPath: shade], alpha: removed)
+                #expect(Self.contrast(ink, addedWash) >= minimum)
+                #expect(Self.contrast(ink, removedWash) >= minimum)
+                #expect(Self.contrast(SecreteoPalette.secondaryText[keyPath: shade], removedWash) >= minimum)
+            }
+        }
+    }
+
+    @Test
     func bordersThickenUnderIncreasedContrast() {
         #expect(SecreteoDesign.borderWidth(.standard) == 1)
         #expect(SecreteoDesign.borderWidth(.increased) == 1.5)

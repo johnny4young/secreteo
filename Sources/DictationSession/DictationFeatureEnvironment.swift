@@ -54,12 +54,16 @@ struct DictationFeatureEnvironment {
     static func disposable(arguments: [String], shelf: () -> DictationModels) -> Self {
         let seedsPreferences = arguments.contains("-seed-portavoz-preferences")
         let seedsVocabulary = arguments.contains("-seed-portavoz-vocabulary")
+        let seedsRecipes = arguments.contains("-seed-portavoz-recipes")
         var environment = disposable(
             permissionsAreMissing: arguments.contains("-seed-dictation-permissions-missing"),
             portavozPreferences: {
                 var fixture: [String: Any] = seedsPreferences ? PortavozPreferenceImport.fixture : [:]
                 if seedsVocabulary {
                     fixture.merge(PortavozPreferenceImport.vocabularyMergeFixture) { _, newer in newer }
+                }
+                if seedsRecipes {
+                    fixture.merge(PortavozPreferenceImport.recipesFixture) { _, newer in newer }
                 }
                 return fixture
             },

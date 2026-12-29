@@ -140,15 +140,10 @@ struct DictationProfileSettings: View {
     private var domainComposerRow: some View {
         let browsers = model.availableBrowsers()
         return HStack(spacing: 6) {
-            Picker("Browser", selection: $selectedBrowser) {
-                ForEach(browsers, id: \.self) { identifier in
-                    Text(verbatim: model.applicationDisplay(for: identifier).name)
-                        .tag(identifier)
-                }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("settings-dictation-profile-domain-browser")
+            SettingsMenu(
+                identifier: "settings-dictation-profile-domain-browser", label: Text("Browser"),
+                selection: $selectedBrowser,
+                options: browsers.map { .init(value: $0, title: model.applicationDisplay(for: $0).name) })
             TextField(text: $newDomain, prompt: Text(verbatim: "github.com")) {
                 Text("Website")
             }

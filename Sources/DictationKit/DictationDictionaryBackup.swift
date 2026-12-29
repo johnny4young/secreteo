@@ -23,14 +23,22 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         public let vocabularyAtLimit: Int
         public let replacementsAtLimit: Int
         public let tooLong: Int
+        public let replacementsUnreadable: Bool
 
-        public init(vocabularyAtLimit: Int = 0, replacementsAtLimit: Int = 0, tooLong: Int = 0) {
+        public init(
+            vocabularyAtLimit: Int = 0,
+            replacementsAtLimit: Int = 0,
+            tooLong: Int = 0,
+            replacementsUnreadable: Bool = false
+        ) {
             self.vocabularyAtLimit = vocabularyAtLimit
             self.replacementsAtLimit = replacementsAtLimit
             self.tooLong = tooLong
+            self.replacementsUnreadable = replacementsUnreadable
         }
 
         public var hitsLimit: Bool { vocabularyAtLimit > 0 || replacementsAtLimit > 0 }
+        public var needsDictionaryEdit: Bool { hitsLimit || replacementsUnreadable }
     }
 
     public struct MergeResult: Equatable, Sendable {
@@ -38,6 +46,9 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         public let replacements: [DictationReplacement]
         public let importedVocabularyCount: Int
         public let importedReplacementCount: Int
+        /// Every incoming entry the stored lists lack, in the order they take free slots.
+        public let newVocabulary: [String]
+        public let newReplacements: [DictationReplacement]
         public let skipped: Skipped
     }
 
@@ -130,7 +141,7 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
     /// Appends unseen terms and replacement triggers without overwriting existing user entries.
     public func merging(
         intoVocabulary storedVocabulary: String,
-        replacements storedReplacements: [DictationReplacement]
+        replacements storedReplacements: [DictationReplacement]?
     ) -> MergeResult {
         DictationDictionaryMerge.merge(
             vocabulary: rawVocabulary ?? vocabulary,
@@ -220,11 +231,12 @@ public enum DictationDictionaryMerge {
         return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count
     }
 
+    /// Leaves the stored replacements alone when they are `nil`, which means unreadable.
     public static func merge(
         vocabulary incomingVocabulary: [String],
         replacements incomingReplacements: [DictationReplacement],
         intoVocabulary storedVocabulary: String,
-        replacements storedReplacements: [DictationReplacement]
+        replacements storedReplacements: [DictationReplacement]?
     ) -> DictationDictionaryBackup.MergeResult {
         var vocabList: [String] = []
         var seenVocab = Set<String>()
@@ -232,10 +244,11 @@ public enum DictationDictionaryMerge {
         where seenVocab.insert(vocabularyKey(term)).inserted {
             vocabList.append(term)
         }
+        let newVocabulary = DictationDictionaryBackup.canonicalVocabulary(incomingVocabulary, enforceLimit: false)
+            .filter { seenVocab.insert(vocabularyKey($0)).inserted }
         var importedVocab = 0
         var vocabularyAtLimit = 0
-        for term in DictationDictionaryBackup.canonicalVocabulary(incomingVocabulary, enforceLimit: false) {
-            guard seenVocab.insert(vocabularyKey(term)).inserted else { continue }
+        for term in newVocabulary {
             if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
                 vocabList.append(term)
                 importedVocab += 1
@@ -244,13 +257,15 @@ public enum DictationDictionaryMerge {
             }
         }
 
-        var mergedRules = DictationTextRules.canonical(storedReplacements)
+        var mergedRules = DictationTextRules.canonical(storedReplacements ?? [])
         let storedTriggers = Set(mergedRules.map { triggerKey($0.trigger) })
+        let usableRules = DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false)
         var seenTriggers = storedTriggers
+        let newReplacements = storedReplacements == nil ? [] : usableRules
+            .filter { seenTriggers.insert(triggerKey($0.trigger)).inserted }
         var importedRules = 0
         var replacementsAtLimit = 0
-        for rule in DictationDictionaryBackup.canonicalReplacements(incomingReplacements, enforceLimit: false) {
-            guard seenTriggers.insert(triggerKey(rule.trigger)).inserted else { continue }
+        for rule in newReplacements {
             if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
                 mergedRules.append(rule)
                 importedRules += 1
@@ -263,11 +278,14 @@ public enum DictationDictionaryMerge {
             replacements: DictationTextRules.canonical(mergedRules),
             importedVocabularyCount: importedVocab,
             importedReplacementCount: importedRules,
+            newVocabulary: newVocabulary,
+            newReplacements: newReplacements,
             skipped: .init(
                 vocabularyAtLimit: vocabularyAtLimit,
                 replacementsAtLimit: replacementsAtLimit,
                 tooLong: tooLongCount(
                     vocabulary: incomingVocabulary, replacements: incomingReplacements,
-                    storedTerms: seenVocab, storedTriggers: storedTriggers)))
+                    storedTerms: seenVocab, storedTriggers: storedTriggers),
+                replacementsUnreadable: storedReplacements == nil && !usableRules.isEmpty))
     }
 }

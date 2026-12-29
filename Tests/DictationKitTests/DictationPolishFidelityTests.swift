@@ -40,6 +40,12 @@ struct DictationPolishFidelityTests {
         Case(original: "please send the quarterly plan to the whole team before the meeting",
              candidate: "Por favor envía el plan trimestral a todo el equipo antes de la reunión.",
              expected: .language),
+        Case(original: "please don't delete these notes before the quarterly team meeting today",
+             candidate: "Por favor no borres estas notas antes de la reunión trimestral del equipo hoy.",
+             expected: .language),
+        Case(original: "please send three quarterly reports to the whole team before the meeting",
+             candidate: "Por favor envía tres informes trimestrales a todo el equipo antes de la reunión.",
+             expected: .language),
         Case(original: "let's review el presupuesto con el equipo and then ship it",
              candidate: "Let's review el presupuesto con el equipo, and then ship it.", expected: nil),
         Case(original: "anything", candidate: "  ", expected: .empty)

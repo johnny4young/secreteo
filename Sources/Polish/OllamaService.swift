@@ -38,27 +38,20 @@ public enum OllamaService {
         try await models(session: LoopbackURLSession.session)
     }
 
-    static func models(session: URLSession) async throws -> [Model] {
+    static func models(baseURL: URL = Self.baseURL, session: URLSession) async throws -> [Model] {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
         request.timeoutInterval = 3
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (bytes, response) = try await session.bytes(
-            for: request,
-            delegate: DataEgressRedirectBlocker())
-        let maximumBytes = URLSessionDataEgressGateway.maximumResponseBytes
-        guard let http = response as? HTTPURLResponse,
-              http.statusCode == 200,
-              http.expectedContentLength <= Int64(maximumBytes)
-        else { throw unreadableList }
-        var data = Data()
-        if http.expectedContentLength > 0 {
-            data.reserveCapacity(min(Int(clamping: http.expectedContentLength), maximumBytes))
+        let data: Data
+        let http: HTTPURLResponse
+        do {
+            (data, http) = try await LoopbackURLSession.perform(
+                request, session: session, maximumBytes: URLSessionDataEgressGateway.maximumResponseBytes)
+        } catch is DataEgressGatewayError {
+            throw unreadableList
         }
-        for try await byte in bytes {
-            guard data.count < maximumBytes else { throw unreadableList }
-            data.append(byte)
-        }
+        guard http.statusCode == 200 else { throw unreadableList }
         return try parseModels(data)
     }
 

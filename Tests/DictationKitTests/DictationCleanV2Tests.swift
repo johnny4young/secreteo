@@ -275,6 +275,67 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func terminalsSuggestCodeWhileIDEsAreNotTerminals() {
+        for bundleID in ["com.github.wez.wezterm", "net.kovidgoyal.kitty", "org.alacritty", "dev.herdr.app"] {
+            #expect(DictationProfilePreset.suggested(for: bundleID) == .code, "\(bundleID)")
+            #expect(DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "\(bundleID)")
+        }
+        #expect(DictationProfilePreset.suggested(for: "com.apple.dt.Xcode") == .code)
+        #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: "com.apple.dt.Xcode"))
+        #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: nil))
+    }
+
+    @Test
+    func codeTokenProtectionPreservesBranchesPathsFlagsAndKebabTokensWithScopedVocabExemptions() {
+        let lexicon = DictationLexicon { _, _ in false }
+        let vocab = [
+            "Secreteo", "Claude", "Codex", "OpenCode", "Herdr",
+            "MCP", "CLI", "FastAPI", "GitHub", "GPT-5", "Antigravity",
+            "fetch_users", "dictation_session", "Node.js", "O'Brien"
+        ]
+        let cases: [(String, String)] = [
+            ("git checkout feat/secreteo-fix and fix/claude-hook and chore/herdr-relevo",
+             "git checkout feat/secreteo-fix and fix/claude-hook and chore/herdr-relevo"),
+            ("cd Sources/secreteo/ and open Sources/secreteo for claude/codex",
+             "cd Sources/secreteo/ and open Sources/secreteo for claude/codex"),
+            ("cd secreteo/ and git diff HEAD~1 -- secreteo/ for secreteo",
+             "cd secreteo/ and git diff HEAD~1 -- secreteo/ for Secreteo"),
+            ("Herdr-mcp runs secreteo-mcp, herdr-relevo, secreteo-MCP, herdr-CLI, and MCP-secreteo with claude and mcp",
+             "Herdr-mcp runs secreteo-mcp, herdr-relevo, secreteo-MCP, herdr-CLI, and MCP-secreteo with Claude and MCP"),
+            ("docker run --secreteo --fast-api --model=gpt-5 --target=secreteo:test --dry-run -Xswiftc for secreteo",
+             "docker run --secreteo --fast-api --model=gpt-5 --target=secreteo:test --dry-run -Xswiftc for Secreteo"),
+            ("run --build-arg=APP=secreteo --selector=app=secreteo --tags=foo,secreteo --my_flag=secreteo -I/secreteo for secreteo",
+             "run --build-arg=APP=secreteo --selector=app=secreteo --tags=foo,secreteo --my_flag=secreteo -I/secreteo for Secreteo"),
+            ("keep fetch-users, dictation-session, node-js, and o-brien verbatim while fixing gpt-5 and anti-gravity",
+             "keep fetch-users, dictation-session, node-js, and o-brien verbatim while fixing GPT-5 and Antigravity"),
+            ("Revisa fastApi gitHub my_secreteo_file https://github.com/secreteo con secreteo, claude, codex, open code, herdr, gpt-5 y anti-gravity",
+             "Revisa fastApi gitHub my_secreteo_file https://github.com/secreteo con Secreteo, Claude, Codex, OpenCode, Herdr, GPT-5 y Antigravity")
+        ]
+        for (input, expected) in cases {
+            let actual = DictationTextRules.apply(
+                input, replacements: [], removeFillers: false, spokenCommands: true,
+                vocabulary: vocab, preservesCodeTokens: true, lexicon: lexicon)
+            #expect(actual == expected, "input: \(input)")
+        }
+    }
+
+    @Test
+    func hyphenatedTermsWithADotOrASpaceApplyInCodeMode() {
+        let cases = [
+            ("GPT-5.1", "use gpt-5.1 here", "use GPT-5.1 here"),
+            ("GPT-5 Turbo", "use gpt-5 turbo here", "use GPT-5 Turbo here"),
+            ("Wi-Fi 6E", "on wi-fi 6e", "on Wi-Fi 6E"),
+            ("GPT-5 Turbo", "run gpt-5-codex", "run gpt-5-codex")
+        ]
+        for (term, text, expected) in cases {
+            #expect(
+                DictationVocabularyNormalizer.applying(
+                    [term], to: text, preservesCodeTokens: true, lexicon: DictationLexicon { _, _ in false })
+                    == expected, "\(term)")
+        }
+    }
+
+    @Test
     func anchoredParallelSelfCorrectionsRepairSpanAndProtectProse() {
         let cases: [(String, String)] = [
             ("Vamos el martes, no mejor el miércoles a las tres.", "Vamos el miércoles a las tres."),

@@ -206,6 +206,72 @@ final class TextInsertionTargetTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), text)
     }
 
+    func testTerminalRedrawNeitherRefusesDeliveryNorPollsAfterPosting() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        var positionCalls = 0
+        var readback = DictationTextReadback(
+            position: {
+                defer { positionCalls += 1 }
+                return .init(selection: NSRange(location: 11, length: 0), characterCount: 11 + positionCalls)
+            },
+            string: { _ in nil })
+        readback.context = { ("fix the bug" as NSString).substring(with: $0) }
+        var pasted: String?
+        let target = TextInserter.Target(processID: 101, readback: readback, isTerminal: true, validate: { nil })
+        let outcome = await TextInserter.insert(
+            "and run tests", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in
+                pasted = board.string(forType: .string)
+                return true
+            }),
+            clipboard: DictationClipboard())
+        XCTAssertEqual(outcome, .dispatched)
+        XCTAssertEqual(pasted, " and run tests")
+        XCTAssertEqual(positionCalls, 1, "Only spacing reads the caret")
+    }
+
+    func testOnlyTerminalDeliveryDropsTrailingLineBreaks() async {
+        let cases: [(input: String, isTerminal: Bool, expected: String)] = [
+            ("git status\n", true, "git status"),
+            ("cmd \r\n\t", true, "cmd "),
+            ("cmd ", true, "cmd "),
+            ("line 1\nline 2\n ", true, "line 1\nline 2"),
+            ("git status\n", false, "git status\n")
+        ]
+        for item in cases {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            var pasted: String?
+            let target = TextInserter.Target(processID: 101, isTerminal: item.isTerminal, validate: { nil })
+            let outcome = await TextInserter.insert(
+                item.input, into: target, pasteboard: board,
+                effects: .init(waitForModifiers: { true }, post: { _ in
+                    pasted = board.string(forType: .string)
+                    return true
+                }),
+                clipboard: DictationClipboard())
+            XCTAssertEqual(outcome, .dispatched, item.input)
+            XCTAssertEqual(pasted, item.expected, item.input)
+        }
+    }
+
+    func testBlankTerminalTextIsRefusedWithoutTouchingTheClipboard() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let initialCount = board.changeCount
+        let target = TextInserter.Target(processID: 101, isTerminal: true, validate: { nil })
+        let outcome = await TextInserter.insert(
+            " \n", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in
+                XCTFail("Blank text must never post")
+                return true
+            }),
+            clipboard: DictationClipboard())
+        XCTAssertEqual(outcome, .refused(.emptyText))
+        XCTAssertEqual(board.changeCount, initialCount)
+    }
+
     private func makeBoard() -> NSPasteboard {
         let board = NSPasteboard(name: .init("com.johnny4young.secreteo.dictation-test." + UUID().uuidString))
         board.declareTypes([.string, .rtf], owner: nil)
