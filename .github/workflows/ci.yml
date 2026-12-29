@@ -5,6 +5,14 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner for unit tests (auto follows USE_LOCAL_MACOS_RUNNER)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - macos-26
 
 permissions:
   contents: read
@@ -90,13 +98,13 @@ jobs:
   unit:
     needs: changes
     # Same-repository pull requests verify Swift/macOS locally or via manual workflow_dispatch;
-    # external forks and manual dispatches keep the hosted macOS lane.
+    # external forks and manual dispatches still run the macOS lane.
     if: >-
       needs.changes.outputs.code != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
-    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
+    runs-on: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && inputs.runner != 'macos-26' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'tart-macos-26' || 'macos-26' }}
     # Self-hosted runners skip the hosted cache restore and build cold, so they get a 20-minute ceiling.
-    timeout-minutes: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 20 || 10 }}
+    timeout-minutes: ${{ vars.USE_LOCAL_MACOS_RUNNER == 'true' && inputs.runner != 'macos-26' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 20 || 10 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
