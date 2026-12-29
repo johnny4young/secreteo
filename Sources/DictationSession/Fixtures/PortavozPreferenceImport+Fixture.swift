@@ -20,7 +20,9 @@ extension PortavozPreferenceImport {
         [
             DictationController.vocabularyKey: "Secreteo, Portavoz, Herdr, Gancho",
             DictationController.replacementsKey: DictationTextRules.encode([
-                DictationReplacement(trigger: "kognosus", replacement: "Cognosos")
+                DictationReplacement(trigger: "kognosus", replacement: "Cognosos"),
+                DictationReplacement(trigger: "portavos", replacement: "Portavoz"),
+                DictationReplacement(trigger: "sekreteo", replacement: "Secreteo")
             ])
         ]
     }
