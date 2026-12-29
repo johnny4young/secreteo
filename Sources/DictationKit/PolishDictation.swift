@@ -35,6 +35,7 @@ public struct PolishDictation: Sendable {
         _ clean: String,
         protectedTerms: [String] = [],
         vocabulary: [String] = [],
+        literalPhrases: [String] = [],
         recipe: String? = nil,
         accentCorrections: [DictationReplacement] = []
     ) async -> DictationPolishOutcome {
@@ -44,7 +45,8 @@ public struct PolishDictation: Sendable {
         do {
             guard let result = try await withDeadline(timeout, {
                 try await polisher.polish(
-                    clean, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+                    clean, recipe: recipe, vocabulary: literalPhrases + vocabulary,
+                    accentCorrections: accentCorrections)
             })
             else {
                 return .kept(.timedOut)
@@ -60,7 +62,7 @@ public struct PolishDictation: Sendable {
             .filter { seen.insert($0).inserted }
         func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
             DictationPolishFidelity.violation(
-                original: clean, candidate: candidate, protectedTerms: allProtected,
+                original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
                 allowsRestructuring: recipe != nil)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }

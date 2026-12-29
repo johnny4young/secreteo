@@ -64,6 +64,38 @@ struct PolishDictationTests {
             == .kept(.changedMeaning(.numbers)))
     }
 
+    @Test(arguments: [
+        ("it costs $20 today", "It costs twenty euros today."), ("it costs $20 today", "It costs €20 today."),
+        ("it costs $20 today", "It costs 20 today."), ("it costs 20 today", "It costs $20 today."),
+        ("it grew by 5% today", "It grew by $5 today."), ("un modelo de 600M parámetros", "Un modelo de 600B parámetros."),
+        ("a model with 600 million parameters", "A model with 600B parameters."),
+        ("a model with 600M parameters", "A model with six hundred billion parameters."),
+        ("it costs $20 and €30 today", "It costs €20 and $30 today.")
+    ])
+    func aRewriteKeepsTheUnitOfEveryAmount(_ original: String, _ reply: String) async {
+        #expect(await polish(original) { _ in reply } == .kept(.changedMeaning(.numbers)))
+    }
+
+    @Test(arguments: [
+        ("it costs $20 today", "It costs 20 dollars today."), ("la venta subió 35% ayer", "La venta subió 35 por ciento ayer."),
+        ("it costs 20 to 30 dollars today", "It costs $20 to $30 today."),
+        ("the model has 7b parameters", "The model has 7B parameters."),
+        ("we raised 5 million dollars today", "We raised $5M today.")
+    ])
+    func aRewriteMayWriteAUnitAnotherWay(_ original: String, _ reply: String) async {
+        #expect(await polish(original) { _ in reply } == .polished(reply))
+    }
+
+    @Test
+    func aLiteralPhraseMayStartASentence() async {
+        func polished(_ reply: String) async -> DictationPolishOutcome {
+            await PolishDictation(polisher: Polisher { _ in reply })(
+                "new line means a break", literalPhrases: ["new line"])
+        }
+        #expect(await polished("New line means a break.") == .polished("New line means a break."))
+        #expect(await polished("Newline means a break.") == .kept(.changedMeaning(.protectedTerm)))
+    }
+
     @Test
     func aSlowEngineTimesOut() async {
         let outcome = await polish("so we ship it tomorrow", timeout: .milliseconds(50)) { text in

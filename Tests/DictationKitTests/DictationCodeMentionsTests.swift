@@ -31,6 +31,7 @@ struct DictationCodeMentionsTests {
              "check @Sources/LiveSpeech/ParakeetEngine.swift"),
         Case("check at Sources/LiveSpeech and at Package.swift", "check @Sources/LiveSpeech and @Package.swift"),
         Case("check at app.test.ts, please", "check @app.test.ts, please"),
+        Case("check at tsconfig.app.json", "check @tsconfig.app.json"),
         Case("check at next.js/page.tsx", "check @next.js/page.tsx"),
         Case("revisa arroba Package punto swift, cuesta veinte dólares", "revisa @Package.swift, cuesta $20")
     ])
@@ -43,7 +44,8 @@ struct DictationCodeMentionsTests {
         "meet me at five", "look at the logs", "at home", "see you at home slash work", "works at CI/CD speed",
         "open at 24/7", "due at 12/05", "meet at p.m. today", "look at Next.js docs", "at github.com/foo/main.swift",
         "escribe una arroba aquí", "el símbolo arroba funciona", "pon arroba para empezar", "arroba aparece",
-        "maria arroba empresa punto es", "escribe a maria arroba empresa.com", "arroba 5", "arroba"
+        "maria arroba empresa punto es", "juan arroba empresa punto com punto py",
+        "escribe a maria arroba empresa.com", "arroba 5", "arroba"
     ])
     func leavesProseAndAddressesAsHeard(_ phrase: String) {
         #expect(clean(phrase) == phrase)

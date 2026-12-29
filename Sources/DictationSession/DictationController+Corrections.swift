@@ -58,10 +58,12 @@ extension DictationController {
         // Sleep, lock or 15 minutes end Paste last, and with it the right to edit that text.
         let reference = lastInsertion?.text ?? pasted
         var command = normalizedCorrectionCommand(parsed)
-        if command.edit(in: reference) == nil, let written = writtenCorrectionCommand(parsed, in: reference) {
+        var found = command.edit(in: reference)
+        if found == nil, let written = writtenCorrectionCommand(parsed) {
             command = written
+            found = written.edit(in: reference, wholeAmounts: true)
         }
-        guard let edit = command.edit(in: reference) else { return false }
+        guard let edit = found else { return false }
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
@@ -117,30 +119,20 @@ extension DictationController {
         return .replace(target, with: normalized)
     }
 
-    /// The command with its target as Clean wrote it, so "change twenty dollars" finds "$20" but not part of "$20.50".
-    private func writtenCorrectionCommand(
-        _ command: DictationCorrectionCommand, in text: String
-    ) -> DictationCorrectionCommand? {
+    /// The command with its target as Clean wrote it, so "change twenty dollars" finds "$20".
+    private func writtenCorrectionCommand(_ command: DictationCorrectionCommand) -> DictationCorrectionCommand? {
         guard textPolicy.mode.appliesCleanRules else { return nil }
         let written = { [textPolicy] in
             DictationTextRules.writtenForm(of: $0, preservesCodeTokens: textPolicy.preservesCodeTokens)
         }
-        let target: String
-        let result: DictationCorrectionCommand
         switch command {
         case .replace(let spoken, with: let replacement):
-            target = written(spoken)
-            result = normalizedCorrectionCommand(.replace(target, with: replacement))
+            return normalizedCorrectionCommand(.replace(written(spoken), with: replacement))
         case .delete(let spoken):
-            target = written(spoken)
-            result = .delete(target)
+            return .delete(written(spoken))
         case .deleteLast:
             return nil
         }
-        guard let found = DictationCorrectionCommand.replace(target, with: "").edit(in: text) else { return nil }
-        let rest = (text as NSString).substring(from: NSMaxRange(found.range))
-        let isPart = rest.range(of: #"^(?:[.,/+-]?[\p{L}\p{N}_]|%)"#, options: .regularExpression) != nil
-        return isPart ? nil : result
     }
 
     private static func correctionSummary(

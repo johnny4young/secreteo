@@ -610,7 +610,9 @@ struct DictationCorrectionDeliveryTests {
     func aCorrectionFindsAnAmountCleanWrote() async throws {
         let cases = [
             (heard: "costs twenty dollars", command: "change twenty dollars to thirty dollars", result: "costs $30"),
-            (heard: "costs twenty dollars today", command: "delete twenty dollars", result: "costs today")
+            (heard: "costs twenty dollars today", command: "delete twenty dollars", result: "costs today"),
+            (heard: "costs twenty dollars today and twenty dollars and fifty cents later",
+             command: "change twenty dollars to thirty dollars", result: "costs $30 today and $20.50 later")
         ]
         for item in cases {
             let receiver = DictationFixtureReceiver()
@@ -628,15 +630,26 @@ struct DictationCorrectionDeliveryTests {
 
     @Test
     func aCorrectionNeverEditsPartOfAnAmount() async throws {
-        let receiver = DictationFixtureReceiver()
-        let first = DictationControllerHarness(text: "costs twenty dollars and fifty cents")
-        defer { first.controller.cancel() }
-        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(first, dependencies(first, receiver: receiver))
-        let second = DictationControllerHarness(
-            text: "change twenty dollars to thirty dollars", controller: first.controller)
-        second.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(second, dependencies(second, receiver: receiver))
-        #expect(receiver.text.hasPrefix("costs $20.50"))
+        let cases = [
+            (heard: "costs twenty dollars and fifty cents", command: "change twenty dollars to thirty dollars",
+             kept: "costs $20.50"),
+            (heard: "growth was 3.5% this year", command: "change five percent to six percent",
+             kept: "growth was 3.5% this year"),
+            (heard: "growth was 1,500% this year", command: "change five hundred percent to six percent",
+             kept: "growth was 1,500% this year"),
+            (heard: "margin 12.5% and", command: "delete five percent", kept: "margin 12.5% and"),
+            (heard: "it cost $5 million", command: "change five dollars to six dollars", kept: "it cost $5 million")
+        ]
+        for item in cases {
+            let receiver = DictationFixtureReceiver()
+            let first = DictationControllerHarness(text: item.heard)
+            defer { first.controller.cancel() }
+            first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+            try await dictate(first, dependencies(first, receiver: receiver))
+            let second = DictationControllerHarness(text: item.command, controller: first.controller)
+            second.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+            try await dictate(second, dependencies(second, receiver: receiver))
+            #expect(receiver.text.hasPrefix(item.kept))
+        }
     }
 }

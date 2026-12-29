@@ -28,19 +28,33 @@ enum DictationSpokenQuantities {
             + #"(?![ \t]+(?:canadian|australian|canadienses|australianos|mexicanos|colombianos|argentinos|chilenos"#
             + #"|uruguayos|dominicanos|cubanos)\b)"#
             + #"|(?:[ \t]+de)?[ \t]+(?<rate>tokens|requests|queries|operations|frames|peticiones|solicitudes|consultas"#
-            + #"|operaciones|cuadros)[ \t]+(?:per|por)[ \t]+(?<period>second|segundo|minute|minuto|hour|hora)"#
+            + #"|operaciones|cuadros)[ \t]+(?:per|por)[ \t]+(?<period>second|minute|minuto|hour|hora"#
+            // "Por segundo año" is an ordinal.
+            + #"|segundo(?![ \t]+(?!(?:y|e|o|u|en|con|de|para|por|que|cuando|si|como|pero|mientras|sin|a|al|es|son|and"#
+            + #"|or|in|on|with|for|when)(?!\p{L}))[\p{L}\p{N}]))"#
             + #"|(?:[ \t]+(?<letter>(?-i:[KMB])))?(?:[ \t]+de)?[ \t]+(?<noun>param(?:eter)?s|par[aá]metros|tokens"#
-            + #"|embeddings))(?![\p{L}\p{N}_]|[ \t]+(?:and a half|y medi[oa])\b)"#,
+            + #"|embeddings))(?![\p{L}\p{N}_]|-\p{L}|[ \t]+(?:and a half|y medi[oa])\b)"#,
         options: [.caseInsensitive])
     private static let centsExpression = try? NSRegularExpression(
-        pattern: #"[ \t]+(?:(?<cents>cents|centavos|c[eé]ntimos)|(?<pence>pence|peniques))(?![\p{L}\p{N}_])"#,
+        pattern: #"[ \t]+(?:(?<cents>cents?|centavos?|c[eé]ntimos?)|(?<pence>pence|peniques))(?![\p{L}\p{N}_])"#,
         options: [.caseInsensitive])
     private static let codeExpression = try? NSRegularExpression(pattern: #"```[\s\S]*?```|`[^`\n]+`"#)
     private static let decimalMarks: Set<String> = ["point", "punto", "coma"]
     /// Between two numbers, any of these makes a range, a list or a longer number.
-    private static let joiners = decimalMarks.union(["and", "or", "to", "y", "o", "u", "a", "hasta", ""])
+    private static let joiners = alternatives.union(["and", "y"])
+    private static let alternatives = decimalMarks.union([
+        "or", "nor", "to", "through", "o", "u", "ni", "a", "al", "hasta"
+    ])
+    /// With these the second number is still part of the range: "two, maybe three hundred".
+    private static let hedges = joiners.union([
+        "maybe", "perhaps", "possibly", "probably", "even", "up", "about", "around", "like", "say", "almost", "nearly",
+        "quiz\u{E1}", "quiz\u{E1}s", "tal", "vez", "incluso", "casi", "unos", "unas", "posiblemente", "probablemente"
+    ])
     /// Right before a number, these say it is not the whole amount.
     private static let partials: Set<String> = ["half", "quarter", "third", "medio", "media", "cuarto", "oh"]
+    /// Before a bare "mil" these are the real count: "treinta y tantos mil".
+    private static let vagueCount = #"^(?:\p{L}*(?:tant[oa]s|pico|algo)|(?:cuant|vari|much|poc|algun|cient)[oa]s"#
+        + #"|bastantes|equis|[nx])$"#
     private static let letters: [Decimal: String] = [1_000: "K", 1_000_000: "M", 1_000_000_000: "B"]
 
     static func applying(to rawText: String, excluding: (String) -> [Range<String.Index>] = { _ in [] }) -> String {
@@ -81,6 +95,12 @@ enum DictationSpokenQuantities {
                 index += 1
                 continue
             }
+            // Neither number of "tres por ciento veinte" is safe to write alone.
+            guard written.next > number.last + 1 || !continues(after: unit.end, at: written.next, of: amounts, in: text)
+            else {
+                index = written.next + 1
+                continue
+            }
             edits.append((amounts[index].range.lowerBound..<written.end, written.text))
             index = written.next
         }
@@ -89,13 +109,43 @@ enum DictationSpokenQuantities {
 
     // MARK: - Reading
 
+    /// False for the end of a range, a list or a longer number.
+    private static func startsHere(_ index: Int, of amounts: [Amount], in text: String) -> Bool {
+        let amount = amounts[index]
+        let previous = amount.neighbors[0] ?? ""
+        // "Between one hundred and two thousand" holds two numbers that read as one.
+        let joinsRange = amount.opensRange && contains(#"\b(?:and|y)\b"#, in: text[amount.range])
+        let isVague = amount.run.first == "mil" && contains(vagueCount, in: previous[...])
+        // "Point five" is not five.
+        let mark = DictationCleanCommands.previousWord(before: amount.range.lowerBound, in: text) ?? ""
+        guard !joinsRange, !isVague, !partials.contains(previous), !decimalMarks.contains(mark) else { return false }
+        guard index > 0 else { return true }
+        let words = gap(before: index, of: amounts, in: text).split { " \t,".contains($0) }.map(String.init)
+        guard let first = words.first else { return false }
+        return words.count > 3 || !(alternatives.contains(first) || hedges.isSuperset(of: words)
+            || (amounts[index - 1].opensRange && joiners.contains(first)))
+    }
+
+    /// Whether another number follows with no unit in between: "twenty dollars fifty", "veinte dólares y cincuenta."
+    private static func continues(
+        after end: String.Index, at index: Int, of amounts: [Amount], in text: String
+    ) -> Bool {
+        guard index < amounts.count else { return false }
+        let between = text[end..<amounts[index].range.lowerBound]
+        guard between.utf8.count <= 16 else { return false }
+        let connector = between.trimmingCharacters(in: .whitespaces).lowercased()
+        return ["", "con"].contains(connector)
+            || (joiners.contains(connector) && endsClause(at: amounts[index], in: text))
+    }
+
+    private static func endsClause(at amount: Amount, in text: String) -> Bool {
+        let follower = text[amount.range.upperBound...].first { $0 != " " && $0 != "\t" }
+        return follower.map(".,;:!?)\n".contains) ?? true
+    }
+
     private static func number(at index: Int, of amounts: [Amount], in text: String) -> Number? {
         let amount = amounts[index]
-        // "Between one hundred and two thousand" holds two numbers that read as one.
-        let joinsRange = amount.opensRange
-            && contains(#"\b(?:and|y)\b"#, in: text[amount.range])
-        guard amount.isDelimited, !joinsRange, !partials.contains(amount.neighbors[0] ?? ""),
-              index == 0 || !joiners.contains(gap(before: index, of: amounts, in: text)) else { return nil }
+        guard amount.isDelimited, startsHere(index, of: amounts, in: text) else { return nil }
         let next = index + 1 < amounts.count && amounts[index + 1].isDelimited ? amounts[index + 1] : nil
         let nextGap = next.map { _ in gap(before: index + 1, of: amounts, in: text) }
 
@@ -130,7 +180,7 @@ enum DictationSpokenQuantities {
     private static func gap(before index: Int, of amounts: [Amount], in text: String) -> String {
         let gap = text[amounts[index - 1].range.upperBound..<amounts[index].range.lowerBound]
         // Longer gaps are never a joiner.
-        guard gap.utf8.count <= 16 else { return "…" }
+        guard gap.utf8.count <= 40 else { return "…" }
         return gap.trimmingCharacters(in: CharacterSet(charactersIn: " \t,")).lowercased()
     }
 
@@ -173,8 +223,8 @@ enum DictationSpokenQuantities {
         }
         let isPound = unit["pound"] != nil || unit["sterling"] != nil
         let symbol = isPound ? "£" : unit["euro"] != nil ? "€" : "$"
-        if let cents = cents(at: next, after: unit.end, of: amounts, isPound: isPound, in: text),
-           number.fractionDigits == 0, number.written?.allSatisfy(\.isNumber) ?? true {
+        if let cents = cents(at: next, after: unit.end, of: amounts, isPound: isPound, in: text) {
+            guard number.fractionDigits == 0, number.written?.allSatisfy(\.isNumber) ?? true else { return nil }
             return ("\(symbol)\(plain(number)).\(cents.digits)", cents.end, next + 1)
         }
         // "Ten pounds" is usually a weight.
@@ -186,7 +236,7 @@ enum DictationSpokenQuantities {
         return (symbol + plain(number) + (isShort ? "0" : ""), unit.end, next)
     }
 
-    /// "and fifty cents", "con cincuenta" when nothing follows it, or "fifty pence".
+    /// "and fifty cents", "fifty pence", or "con cincuenta" when nothing follows it.
     private static func cents(
         at index: Int, after end: String.Index, of amounts: [Amount], isPound: Bool, in text: String
     ) -> (digits: String, end: String.Index)? {
@@ -200,12 +250,10 @@ enum DictationSpokenQuantities {
         let connector = between.trimmingCharacters(in: .whitespaces).lowercased()
         let digits = whole < 10 ? "0\(whole)" : "\(whole)"
         if let unit = match(centsExpression, at: amount.range.upperBound, in: text) {
-            guard ["and", "con", "y"].contains(connector) || (isPound && connector.isEmpty),
-                  (unit["pence"] != nil) == isPound else { return nil }
+            guard ["and", "con", "y", ""].contains(connector), (unit["pence"] != nil) == isPound else { return nil }
             return (digits, unit.end)
         }
-        let follower = text[amount.range.upperBound...].first { $0 != " " && $0 != "\t" }
-        guard connector == "con", !isPound, follower.map(".,;:!?)\n".contains) ?? true else { return nil }
+        guard connector == "con", !isPound, endsClause(at: amount, in: text) else { return nil }
         return (digits, amount.range.upperBound)
     }
 

@@ -26,7 +26,11 @@ struct DictationLiteralEscapeTests {
         Case("type literal twenty dollars and fifty cents", "type twenty dollars and fifty cents"),
         Case("escribe literal arroba Sources slash Foo punto swift", "escribe arroba Sources slash Foo punto swift"),
         Case("say literal new line then new line done", "say new line then\ndone"),
-        Case("literal question mark question mark", "question mark?")
+        Case("literal question mark question mark", "question mark?"),
+        Case("escribe, literal nueva línea", "escribe, nueva línea"),
+        Case("um literal new line", "new line"),
+        Case("say literal new line literal new paragraph", "say new line new paragraph"),
+        Case("type literal new line and literal twenty dollars", "type new line and twenty dollars")
     ])
     func keepsTheCommandAsWords(_ item: Case) {
         #expect(clean(item.spoken) == item.written)
@@ -44,6 +48,28 @@ struct DictationLiteralEscapeTests {
     func theAdjectiveAfterItsNounDoesNotStopACommand() {
         #expect(clean("es una traducción literal punto y coma sigue") == "es una traducción literal; sigue")
         #expect(clean("en sentido literal, nueva línea sigue") == "en sentido literal\nsigue")
+    }
+
+    /// The word is lost only where it asks for an escape.
+    @Test(arguments: [
+        Case("costó literal veinte dólares", "costó literal $20"),
+        Case("me costó, literal veinte dólares", "me costó, literal $20"),
+        Case("it was literal twenty dollars", "it was literal $20"),
+        Case("en forma literal nueva línea sigue", "en forma literal\nsigue"),
+        Case("object literal new line second", "object literal\nsecond"),
+        Case("parse the template literal at foo dot ts", "parse the template literal @foo.ts")
+    ])
+    func anOrdinaryLiteralStaysAndTheCommandRuns(_ item: Case) {
+        #expect(clean(item.spoken) == item.written)
+    }
+
+    @Test
+    func iconsInReplacementsAreNotMarks() {
+        for icon in ["\u{F0000}", "\u{F02A2}", "\u{F14DE}"] {
+            let rules = [DictationReplacement(trigger: "git icon", replacement: icon)]
+            #expect(clean("literal new line git icon", replacements: rules) == "new line \(icon)")
+            #expect(clean("\(icon) literal new line git icon", replacements: rules) == "\(icon) new line \(icon)")
+        }
     }
 
     @Test

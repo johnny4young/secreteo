@@ -94,11 +94,12 @@ enum DictationCodeMentions {
             && (mention.hasPrefix(".") || (stem.count > 1 && stem.contains(where: \.isLetter)))
     }
 
+    /// "Empresa.com.py" is an address too, but "tsconfig.app.json" is a file.
     private static func isAddress(_ mention: String) -> Bool {
         mention.lowercased().split(separator: "/").contains { part in
-            part.split(separator: ".").dropFirst().last.map {
-                DictationSpokenDomains.topLevelDomains.contains(String($0))
-            } ?? false
+            let labels = part.split(separator: ".").dropFirst().map(String.init)
+            return labels.last.map(DictationSpokenDomains.topLevelDomains.contains) == true
+                || !Set(["com", "org", "net", "edu", "gov"]).isDisjoint(with: labels)
         }
     }
 }

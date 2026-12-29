@@ -5,6 +5,7 @@ import Foundation
 struct DictationLiteralEscape {
     let text: String
     private(set) var phrases: [String] = []
+    private var phrasesByMark: [Unicode.Scalar: String] = [:]
 
     private static let marks = UInt32(0xF0000)...0xFFFFD
     /// Enough for "literal w w w punto ejemplo punto com barra docs".
@@ -14,11 +15,16 @@ struct DictationLiteralEscape {
     private static let determiners: Set<String> = [
         "a", "an", "the", "this", "that", "un", "una", "el", "la", "este", "esta"
     ]
-    /// After these "literal" is an adjective, and a command that follows is still a command.
-    private static let describedWords: Set<String> = [
-        "string", "is", "very", "so", "too", "es", "muy", "traducci\u{F3}n", "sentido", "cita", "significado",
-        "interpretaci\u{F3}n", "transcripci\u{F3}n", "texto"
+    /// "Literal" escapes after one of these or where a sentence starts. Anywhere else it is a word of its own, as in
+    /// "a string literal" and "costó literal veinte dólares".
+    private static let verbs: Set<String> = [
+        "type", "types", "write", "writes", "say", "says", "dictate", "insert", "put", "add", "print", "enter",
+        "spell", "use", "keep", "show", "include", "escribe", "escribes", "escribir", "escriba", "escribo", "di",
+        "dice", "decir", "diga", "dicta", "dictar", "pon", "poner", "ponga", "agrega", "agregar", "a\u{F1}ade",
+        "a\u{F1}adir", "inserta", "insertar", "teclea", "teclear", "imprime", "usa", "usar", "muestra", "incluye"
     ]
+    /// These continue an earlier escape: "type literal new line and literal new paragraph".
+    private static let conjunctions: Set<String> = ["and", "or", "then", "y", "o", "luego"]
 
     private static let expression = try? NSRegularExpression(
         pattern: #"(?<![\p{L}\p{N}])literal[ \t]+(?=[\p{L}\p{N}.])"#, options: [.caseInsensitive])
@@ -32,32 +38,42 @@ struct DictationLiteralEscape {
     private static let addressExpression = try? NSRegularExpression(
         pattern: #"(?:https?|www|w[ .,]+w|[^\s]+[ \t]+(?:dot|punto))(?![\p{L}\p{N}])"#, options: [.caseInsensitive])
 
-    /// `triggers` finds the user's own replacements, which win over an escape they touch.
+    /// `triggers` finds the user's own replacements, which win over an escape they touch. The passes may also insert
+    /// `insertions`, whose characters are never used as marks: icon fonts share that range.
     init(
-        _ rawText: String, triggers: (String) -> [Range<String.Index>], preservesCodeTokens: Bool,
-        lexicon: DictationLexicon
+        _ rawText: String, triggers: (String) -> [Range<String.Index>], insertions: [String] = [],
+        preservesCodeTokens: Bool, lexicon: DictationLexicon
     ) {
         let source = rawText.precomposedStringWithCanonicalMapping
-        guard rawText.utf8.count <= DictationSpokenQuantities.maximumBytes, let expression = Self.expression,
-              !source.unicodeScalars.contains(where: { Self.marks.contains($0.value) }) else {
+        let full = NSRange(source.startIndex..., in: source)
+        guard rawText.utf8.count <= DictationSpokenQuantities.maximumBytes,
+              let matches = Self.expression?.matches(in: source, range: full), !matches.isEmpty else {
             text = rawText
             return
         }
+        let used = Set(([source] + insertions).flatMap(\.unicodeScalars).filter { Self.marks.contains($0.value) })
+        var freeMarks = Self.marks.lazy.compactMap(Unicode.Scalar.init).filter { !used.contains($0) }.makeIterator()
         let owned = triggers(source)
         var masked = ""
         var copied = source.startIndex
-        for match in expression.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+        for match in matches {
             guard let word = Range(match.range, in: source), word.lowerBound >= copied else { continue }
-            let previous = DictationCleanCommands.previousWord(before: word.lowerBound, in: source) ?? ""
-            guard !Self.describedWords.contains(previous),
+            // The few words before it, without the pauses a recognizer writes.
+            let head = DictationTextRules.droppingFillerWords(String(source[copied..<word.lowerBound].suffix(80)))
+                .trimmingCharacters(in: CharacterSet(charactersIn: " \t,:"))
+            let previous = DictationCleanCommands.previousWord(before: head.endIndex, in: head) ?? ""
+            let isNamed = Self.determiners.contains(previous)
+            guard previous.isEmpty || isNamed || Self.verbs.contains(previous)
+                    || (!phrases.isEmpty && Self.conjunctions.contains(previous)),
                   let end = Self.phraseEnd(
                       from: word.upperBound, in: source, preservesCodeTokens: preservesCodeTokens, lexicon: lexicon),
                   !owned.contains(where: { $0.overlaps(word.lowerBound..<end) }),
-                  let mark = Unicode.Scalar(Self.marks.lowerBound + UInt32(phrases.count)) else { continue }
-            let start = Self.determiners.contains(previous) ? word.lowerBound : word.upperBound
+                  let mark = freeMarks.next() else { continue }
+            let phrase = String(source[(isNamed ? word.lowerBound : word.upperBound)..<end])
             masked += source[copied..<word.lowerBound]
             masked.unicodeScalars.append(mark)
-            phrases.append(String(source[start..<end]))
+            phrases.append(phrase)
+            phrasesByMark[mark] = phrase
             copied = end
         }
         text = phrases.isEmpty ? rawText : masked + source[copied...]
@@ -67,8 +83,8 @@ struct DictationLiteralEscape {
         guard !phrases.isEmpty else { return text }
         var result = ""
         for scalar in text.unicodeScalars {
-            if Self.marks.contains(scalar.value) {
-                result += phrases[Int(scalar.value - Self.marks.lowerBound)]
+            if let phrase = phrasesByMark[scalar] {
+                result += phrase
             } else {
                 result.unicodeScalars.append(scalar)
             }

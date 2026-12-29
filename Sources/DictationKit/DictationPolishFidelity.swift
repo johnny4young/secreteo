@@ -52,9 +52,11 @@ public enum DictationPolishFidelity {
 
     /// Returns the first rule the candidate breaks, or nil when it is safe to paste.
     /// `protectedTerms` are the user's own spellings (dictionary replacements and vocabulary).
+    /// `literalPhrases` are words the user kept with "literal"; they may only gain the capital of a sentence.
     /// A recipe may restructure: its length is free and list markers are not numbers.
     public static func violation(
-        original: String, candidate: String, protectedTerms: [String] = [], allowsRestructuring: Bool = false
+        original: String, candidate: String, protectedTerms: [String] = [], literalPhrases: [String] = [],
+        allowsRestructuring: Bool = false
     ) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
@@ -70,6 +72,13 @@ public enum DictationPolishFidelity {
             original: original, candidate: candidate, protectedTerms: protectedTerms) {
             return violation
         }
+        if literalPhrases.contains(where: { phrase in
+            containsWord(phrase, in: original, caseSensitive: true)
+                && !containsWord(phrase, in: candidate, caseSensitive: true)
+                && !containsWord(phrase.prefix(1).uppercased() + phrase.dropFirst(), in: candidate, caseSensitive: true)
+        }) {
+            return .protectedTerm
+        }
         if !negationsMatch(
             proseOriginal: strippingIdentifiers(from: original),
             proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
@@ -84,6 +93,7 @@ public enum DictationPolishFidelity {
         let covers = allowsRestructuring ? multisetContains : isSubsequence
         let before = amounts(in: original)
         let after = amounts(in: candidate)
+        guard unitsMatch(before, after) else { return false }
         if digitsMatch(original: original, before.compactMap(\.digits), after.compactMap(\.digits), covers),
            numberWordsMatch(before, after, covers) {
             return true

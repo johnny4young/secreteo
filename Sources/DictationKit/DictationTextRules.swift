@@ -55,7 +55,8 @@ public enum DictationTextRules {
     ) -> String {
         let ordered = canonical(replacements)
         let escape = spokenCommands ? literalEscape(
-            in: text, replacements: ordered, preservesCodeTokens: preservesCodeTokens, lexicon: lexicon) : nil
+            in: text, replacements: ordered, vocabulary: vocabulary, preservesCodeTokens: preservesCodeTokens,
+            lexicon: lexicon) : nil
         let heard = escape?.text ?? text
         var result = removeFillers ? strippingFillers(heard) : heard
         let triggers = ordered.map(\.trigger)
@@ -122,11 +123,13 @@ public enum DictationTextRules {
     }
 
     private static func literalEscape(
-        in text: String, replacements: [DictationReplacement], preservesCodeTokens: Bool, lexicon: DictationLexicon
+        in text: String, replacements: [DictationReplacement], vocabulary: [String] = [], preservesCodeTokens: Bool,
+        lexicon: DictationLexicon
     ) -> DictationLiteralEscape {
         DictationLiteralEscape(
             text, triggers: { replacementRanges(for: replacements, in: $0) },
-            preservesCodeTokens: preservesCodeTokens, lexicon: lexicon)
+            insertions: replacements.map(\.replacement) + vocabulary, preservesCodeTokens: preservesCodeTokens,
+            lexicon: lexicon)
     }
 
     /// The phrase becomes a line or paragraph break when not framed as prose.

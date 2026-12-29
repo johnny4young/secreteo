@@ -26,7 +26,7 @@ struct DictationPolishDeliveryTests {
         var dependencies = harness.dependencies
         dependencies.beginCapture = { { recorder.capturesEnded += 1 } }
         dependencies.beginHistory = { { record in recorder.records.append(record); return true } }
-        dependencies.polishDictation = { text, _, _, recipe in
+        dependencies.polishDictation = { text, _, _, recipe, _ in
             recorder.polishCalls.append(text)
             recorder.recipes.append(recipe)
             recorder.capturesEndedBeforePolish = recorder.capturesEnded
@@ -184,8 +184,8 @@ struct DictationPolishDeliveryTests {
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
         var protected: [String] = []
         var dependencies = harness.dependencies
-        dependencies.polishDictation = { text, _, vocabulary, _ in
-            protected = vocabulary
+        dependencies.polishDictation = { text, _, _, _, literalPhrases in
+            protected = literalPhrases
             return .polished(text)
         }
         try await dictate(harness, dependencies)

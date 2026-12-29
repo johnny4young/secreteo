@@ -40,6 +40,12 @@ struct DictationSpokenQuantitiesTests {
         Case("ten pounds sterling", "£10"),
         Case("diez libras esterlinas", "£10"),
         Case("ten pounds fifty pence", "£10.50"),
+        Case("five dollars fifty cents", "$5.50"),
+        Case("five dollars and one cent", "$5.01"),
+        Case("cuesta mil dólares", "cuesta $1,000"),
+        Case("At this point, twenty dollars", "At this point, $20"),
+        Case("twenty dollars and two beers", "$20 and two beers"),
+        Case("veinte dólares, diez personas", "$20, diez personas"),
         Case("twenty dollars and fifty euros", "$20 and €50"),
         Case("veinte dólares y diez euros", "$20 y €10")
     ])
@@ -62,6 +68,7 @@ struct DictationSpokenQuantitiesTests {
         Case("cero punto seis B parámetros", "0.6B parámetros"),
         Case("two hundred thousand tokens", "200K tokens"),
         Case("cien tokens por segundo", "100 tokens/s"),
+        Case("cien tokens por segundo en mi Mac", "100 tokens/s en mi Mac"),
         Case("two thousand requests per minute", "2,000 requests/min")
     ])
     func formatsPercentagesMagnitudesAndRates(_ item: Case) {
@@ -98,7 +105,23 @@ struct DictationSpokenQuantitiesTests {
         "between twenty and thirty dollars", "between one hundred and two thousand dollars",
         "entre treinta y cinco euros", "entre cien y doscientos euros", "de veinte a treinta por ciento",
         "from twenty to thirty percent", "two or three hundred dollars", "two, three hundred dollars",
-        "20 or 30 dollars", "10-20 dollars",
+        "20 or 30 dollars", "10-20 dollars", "two, maybe three hundred dollars", "dos o quizás tres mil pesos",
+        "between two and maybe three million dollars", "entre dos y, no sé, tres mil dólares",
+        "del dos al cinco por ciento", "ni dos ni tres por ciento", "five up to ten percent",
+        "1,500 dollars and fifty cents", "twenty or even thirty percent", "veinte, tal vez treinta euros",
+        // A vague count of thousands.
+        "cuesta cuarenta y pico mil pesos", "gana treinta y tantos mil pesos al mes", "me debe varios mil pesos",
+        "no sé cuántos mil pesos gastó", "veintitantos mil dólares", "treinta y tantos mil tokens",
+        "treinta y algo mil euros", "muchas mil libras esterlinas",
+        // A decimal without its zero.
+        "growth of point five percent", "subió punto cinco por ciento", "a point six billion parameters model",
+        // Another number right after the unit.
+        "tres por ciento veinte son trescientos sesenta", "cambié veinte por ciento cincuenta euros",
+        "twenty dollars fifty", "veinte dólares cincuenta", "twenty dollars and fifty.", "veinte dólares y cincuenta",
+        "veinte dólares con cincuenta en la mano",
+        // An ordinal after "por".
+        "recibimos mil solicitudes por segundo año consecutivo", "hicimos cien consultas por segundo día seguido",
+        "twenty percent-encoded characters",
         // Digits that are something else.
         "en 2026 mil dólares", "10:30 dollars", "12/05/2026 dollars", "1.2.3 percent", "$20 dollars",
         "1.234 millones de pesos", "-20 dollars",

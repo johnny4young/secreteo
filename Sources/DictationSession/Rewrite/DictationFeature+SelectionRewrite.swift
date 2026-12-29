@@ -169,7 +169,7 @@ struct SelectionRewriteUITestFixture {
             },
             polish: { text, terms, recipe in
                 let replacements = terms.map { DictationReplacement(trigger: $0, replacement: $0) }
-                return await DictationUITestFixture.polishing(nil)(text, replacements, [], recipe)
+                return await DictationUITestFixture.polishing(nil)(text, replacements, [], recipe, [])
             },
             recipes: recipes,
             protectedTerms: { [] },
