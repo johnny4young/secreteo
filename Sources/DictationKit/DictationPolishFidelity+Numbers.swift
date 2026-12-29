@@ -9,14 +9,20 @@ extension DictationPolishFidelity {
         var run: [String] = []
         /// What the digits and their scale add up to.
         var value: String?
-        /// False when the words may not be the whole amount: after "between", or next to a sign or symbol.
-        var isExact = true
+        var range: Range<String.Index>
+        /// After "between" or "from", the words may hold two amounts.
+        var opensRange = false
+        /// False next to a sign or symbol.
+        var isDelimited = true
+        var isIdiom = false
         var neighbors: [String?] = []
         /// "1.500" is a grouped number or a decimal, so once said it is not written out in words.
         var mayBeDecimal = false
         /// The value in words, one per language.
         var spellings: [[String]] = []
 
+        /// False when the words may not be the whole amount.
+        var isExact: Bool { !opensRange && isDelimited && !isIdiom }
         var words: [String] { run.filter { !NumberWords.connectors.contains($0) } }
         /// "one", "uno", "ten" and "once" are also ordinary words.
         var isProse: Bool { [["one"], ["uno"], ["ten"], ["once"]].contains(run) }
@@ -65,12 +71,12 @@ extension DictationPolishFidelity {
             let previous = start > 0 ? tokens[start - 1].word : nil
             amount.neighbors = [previous, index < tokens.count ? tokens[index].word : nil]
             // Up to two words may come between, as in "between about one hundred and two thousand".
-            let opensRange = tokens[..<start].suffix(3).contains {
+            amount.opensRange = tokens[..<start].suffix(3).contains {
                 ["between", "from", "entre", "desde"].contains($0.word)
             }
-            amount.isExact = !opensRange
-                && isDelimited(tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound, in: text)
-                && !isIdiom(amount)
+            amount.range = tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound
+            amount.isDelimited = isDelimited(amount.range, in: text)
+            amount.isIdiom = isIdiom(amount)
             if let number = amount.value.flatMap(Int.init) {
                 amount.spellings = NumberWords.formatters.map { NumberWords.spelling(number, with: $0) }
             }
@@ -107,17 +113,19 @@ extension DictationPolishFidelity {
     /// Reads the longest amount at `index` and moves past it.
     private static func readAmount(in tokens: [Token], at index: inout Int) -> Amount? {
         let first = tokens[index].word
+        let range = tokens[index].range
         if tokens[index].isDigits {
             let digits = normalizedDigits(first)
             index += 1
             guard index < tokens.count, tokens[index].continues,
                   let scale = NumberWords.scales[NumberWords.canonical(tokens[index].word)] else {
                 let mayBeDecimal = first.range(of: #"^\d{1,3}[.,]\d{3}$"#, options: .regularExpression) != nil
-                return Amount(digits: digits, value: digits, mayBeDecimal: mayBeDecimal)
+                return Amount(digits: digits, value: digits, range: range, mayBeDecimal: mayBeDecimal)
             }
             index += 1
             return Amount(
-                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(first, by: scale))
+                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(first, by: scale),
+                range: range)
         }
         guard let language = NumberWords.language(of: first), !["un", "una"].contains(first) else { return nil }
         func isNumber(_ index: Int) -> Bool {
@@ -137,7 +145,7 @@ extension DictationPolishFidelity {
             }
             index += 1
         }
-        return Amount(run: run)
+        return Amount(run: run, range: range)
     }
 
     private static func numberTokens(in text: String) -> [Token] {
@@ -158,6 +166,88 @@ extension DictationPolishFidelity {
         let isNegative = text[..<range.lowerBound].last { !$0.isWhitespace }.map("-\u{2212}\u{2013}".contains) == true
         return !isNegative && (before.isWhitespace || "([\"\u{201C}\u{AB}\u{BF}\u{A1}".contains(before))
             && (after.isWhitespace || ")]\"\u{201D}\u{BB}.,;:!?\u{2026}-\u{2010}\u{2011}".contains(after))
+    }
+
+    /// What written digits may count; an empty name means nothing.
+    private struct Unit {
+        /// The currency or percent sign. Clean writes "$" for dollars and for pesos.
+        var names: Set = [""]
+        var scales: Set = [""]
+        var isPrefix = false
+
+        func matches(_ other: Self) -> Bool {
+            !names.isDisjoint(with: other.names) && !scales.isDisjoint(with: other.scales)
+        }
+    }
+
+    private static let unitNames: [(pattern: String, names: Set<String>)] = [
+        (#"^[ \t-]*%|^[ \t-]+(?:\p{L}+[ \t]+)?per ?cent\b|^[ \t]+por ciento\b"#, ["%"]),
+        // "20 US dollars" and "20 more dollars" are dollars too.
+        (#"^[ \t-]+(?:\p{L}+[ \t]+)?(?:dollars?|d[oó]lar(?:es)?|bucks?|USD)\b"#, ["dollar"]),
+        (#"^[ \t-]+(?:\p{L}+[ \t]+)?pesos?\b"#, ["peso"]),
+        (#"^[ \t-]*€|^[ \t-]+(?:\p{L}+[ \t]+)?(?:euros?|EUR)\b"#, ["€"]),
+        // "Ten pounds" may be a weight.
+        (#"^[ \t-]+(?:\p{L}+[ \t]+)?(?:pounds?|libras?|GBP)\b"#, ["£", ""])
+    ]
+
+    private static func unit(of amount: Amount, in text: String) -> Unit {
+        var unit = Unit()
+        let symbols: [Character: Set<String>] = ["$": ["dollar", "peso"], "€": ["€"], "£": ["£"]]
+        if let names = text[..<amount.range.lowerBound].last(where: { $0 != " " }).flatMap({ symbols[$0] }) {
+            unit = Unit(names: names, isPrefix: true)
+        }
+        var rest = String(text[amount.range.upperBound...].prefix(40))
+        let scales = ["mil": "K", "thousand": "K", "million": "M", "millon": "M", "billion": "B"]
+        if let scale = amount.run.first.flatMap({ scales[$0] }) {
+            // The scale of "2026 mil" is not known.
+            unit.scales = amount.value == nil ? ["", scale] : [scale]
+        }
+        // "5 K", "$5bn" and "401(k)", but "5m" only after a currency.
+        let letters = unit.isPrefix ? "[Kk]|[Bb]n?|[Mm][Mmn]?" : "[Kk]|[Bb]n?|MM?"
+        if let match = rest.range(
+            of: #"^[ \t]?\(?(?:\#(letters))\)?(?![\p{L}\p{N}])"#, options: .regularExpression) {
+            unit.scales = Set(rest[match].filter(\.isLetter).prefix(1).map { $0.uppercased() })
+            rest.removeSubrange(match)
+        }
+        if !unit.isPrefix, let name = unitNames.first(where: {
+            rest.range(of: $0.pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }) {
+            unit.names = name.names
+        }
+        return unit
+    }
+
+    /// Units in `text`, which must be precomposed. In "5 to 10 million dollars" and "$5–10" one unit serves both.
+    private static func units(of amounts: [Amount], in text: String) -> [Unit] {
+        var units = amounts.map { unit(of: $0, in: text) }
+        let joins = zip(amounts, amounts.dropFirst()).map { left, right in
+            String(text[left.range.upperBound..<right.range.lowerBound].prefix(24)).range(
+                of: #"^\s*(?:[,\x{2013}\x{2014}-]|to|or|and|y|o|u|a|al|hasta)?\s*(?:el|la|los|the)?\s*[$€£]?$"#,
+                options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        for index in joins.indices.reversed() where joins[index] {
+            let next = units[index + 1]
+            if units[index].names == [""], !next.isPrefix { units[index].names.formUnion(next.names) }
+            if units[index].scales == [""] { units[index].scales.formUnion(next.scales) }
+        }
+        for index in joins.indices where joins[index] && units[index].isPrefix && units[index + 1].names == [""] {
+            units[index + 1].names.formUnion(units[index].names)
+            units[index + 1].isPrefix = true
+        }
+        return units
+    }
+
+    /// "$20" may become "20 dollars", never "€20" or a bare "20". In words, "twenty dollars" never becomes "twenty euros".
+    static func unitsMatch(
+        _ before: [Amount], in original: String, _ after: [Amount], in candidate: String
+    ) -> Bool {
+        let said = Array(zip(before, units(of: before, in: original)))
+        return zip(after, units(of: after, in: candidate)).allSatisfy { amount, unit in
+            let same = said.filter { $0.0.digits == amount.digits && (amount.digits != nil || $0.0.run == amount.run) }
+            return same.isEmpty || same.contains { said in
+                said.1.matches(unit) || (amount.digits == nil && (said.1.names.contains("") || unit.names.contains("")))
+            }
+        }
     }
 
     /// Drops grouping and writes every other mark as a dot, so "1.250,50" is "1250.50",
@@ -231,15 +321,17 @@ enum NumberWords {
     /// The amounts a run holds: one for "two hundred" or "fifteen hundred", two for "one or two", three for a
     /// "two three five" read out digit by digit.
     static func parts(of run: [String]) -> [Decimal] {
-        let total = value(of: run)
-        let whole = NSDecimalNumber(decimal: total).intValue
-        if formatters.contains(where: { spelling(whole, with: $0) == run }) || (run.count == 2 && run[1] == "hundred") {
-            return [total]
-        }
+        if isOneNumber(run) { return [value(of: run)] }
         for separators in [["or", "o", "u", "to", "a"], ["and", "y"]] where run.contains(where: separators.contains) {
             return run.split(whereSeparator: separators.contains).flatMap { parts(of: Array($0)) }
         }
         return run.map { value(of: [$0]) }
+    }
+
+    /// Whether the words spell exactly one number: "dos mil quinientos" does, "two three five" does not.
+    static func isOneNumber(_ run: [String]) -> Bool {
+        let whole = NSDecimalNumber(decimal: value(of: run)).intValue
+        return formatters.contains { spelling(whole, with: $0) == run } || (run.count == 2 && run[1] == "hundred")
     }
 
     static func language(of word: String) -> Int? {

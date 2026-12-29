@@ -605,4 +605,77 @@ struct DictationCorrectionDeliveryTests {
         try await Task.sleep(for: .milliseconds(30))
         #expect(third.controller.learnableCorrection == nil)
     }
+
+    /// One dictation and the correction after it; `model` is what Polish gets back before its own checks.
+    private func correct(
+        _ heard: String, _ command: String? = nil, corrections: Bool = true, mode: DictationTextMode = .clean,
+        model: String? = nil
+    ) async throws -> String {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: heard)
+        defer { first.controller.cancel() }
+        for text in [heard, command].compactMap(\.self) {
+            let harness = text == heard ? first : DictationControllerHarness(text: text, controller: first.controller)
+            harness.defaults.set(mode.rawValue, forKey: DictationTextPreferences.modeKey)
+            var dependencies = dependencies(harness, receiver: receiver)
+            harness.defaults.set(corrections, forKey: DictationCorrections.defaultsKey)
+            dependencies.polishDictation = { text, _, _, _, _ in
+                await PolishDictation(polisher: FixedPolisher(rewrite: model ?? text))(text)
+            }
+            try await dictate(harness, dependencies)
+        }
+        return receiver.text
+    }
+
+    private struct FixedPolisher: DictationTextPolishing {
+        let rewrite: String
+
+        func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String { rewrite }
+    }
+
+    @Test(arguments: [
+        ("it costs twenty dollars", "change twenty to thirty", "it costs thirty dollars"),
+        ("it costs twenty dollars", "change twenty dollars to thirty dollars", "it costs thirty dollars"),
+        ("cuesta veinte dólares", "cambia dólares por euros", "cuesta veinte euros"),
+        ("it costs twenty dollars today", "delete twenty dollars", "it costs today"),
+        ("twenty people came and it costs twenty dollars", "change twenty to thirty",
+         "twenty people came and it costs thirty dollars"),
+        ("five apples for twenty-five dollars", "change five to six", "five apples for twenty-six dollars"),
+        ("it costs twenty dollars and fifty cents", "change and to or", "it costs twenty dollars or fifty cents"),
+        ("we grew", "change grew to grew five percent", "we grew five percent")
+    ])
+    func withCorrectionsOnAmountsStayInWords(_ heard: String, _ command: String, _ corrected: String) async throws {
+        #expect(try await correct(heard) == heard)
+        #expect(try await correct(heard, command) == corrected)
+    }
+
+    @Test
+    func withCorrectionsOnPolishAndLiteralModeAreCorrectedAsInserted() async throws {
+        let polished = try await correct(
+            "it costs twenty dollars today", "change twenty to thirty", mode: .polish,
+            model: "It costs twenty dollars today.")
+        #expect(polished == "It costs thirty dollars today.")
+        let figures = try await correct(
+            "it costs $20 today", "change $20 to $30", mode: .polish, model: "It costs $20 today.")
+        #expect(figures == "It costs $30 today.")
+        // The rewrite is refused, and Secreteo does not write its amounts to save it.
+        let refused = try await correct("it costs $20 today", mode: .polish, model: "It costs twenty dollars today.")
+        #expect(refused == "it costs $20 today")
+        let literal = try await correct("it costs lunch", "change lunch to twenty dollars", mode: .literal)
+        #expect(literal == "it costs twenty dollars")
+    }
+
+    @Test
+    func withCorrectionsOnLiteralStillLeavesNoTrace() async throws {
+        #expect(try await correct("type literal twenty dollars") == "type twenty dollars")
+        #expect(try await correct("type literal new line") == "type new line")
+    }
+
+    @Test
+    func withCorrectionsOffAmountsAreFigures() async throws {
+        #expect(try await correct("it costs twenty dollars", corrections: false) == "it costs $20")
+        let polished = try await correct(
+            "it costs twenty dollars today", corrections: false, mode: .polish, model: "It costs twenty dollars today.")
+        #expect(polished == "It costs $20 today.")
+    }
 }

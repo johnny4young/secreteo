@@ -194,9 +194,13 @@ extension DictationController {
     ) async -> DictationDeliveryText? {
         let replacements = textPolicy.replacements
         let vocabulary = textPolicy.effectiveVocabulary
+        let literalPhrases = textPolicy.literalPhrases(in: original)
         let recipe = textPolicy.polishRecipe?.instruction
+        let writesAmounts = textPolicy.writesAmounts
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
-            .polish(await dependencies.polishDictation(clean, replacements, vocabulary, recipe))
+            .polish(await PolishDictation.$writesAmounts.withValue(writesAmounts) {
+                await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+            })
         }
         switch end {
         case .ended:

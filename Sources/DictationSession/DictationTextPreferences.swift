@@ -10,6 +10,8 @@ struct DictationTextPreferenceSnapshot: Sendable {
     /// Ephemeral terms read from the active window for this session only; never persisted.
     var ephemeralVocabulary: [String] = []
     var preservesCodeTokens: Bool = false
+    /// Off while spoken corrections are on, since they look for the words that were said.
+    var writesAmounts = true
     var languageOverride: DictationLanguageChoice?
     var recipeID: String?
     /// The built-in and custom recipes read with the snapshot, for a session choice.
@@ -37,7 +39,13 @@ struct DictationTextPreferenceSnapshot: Sendable {
             text, replacements: mode.appliesCleanRules ? replacements : [],
             removeFillers: mode.appliesCleanRules && removeFillers, spokenCommands: mode.appliesCleanRules,
             vocabulary: mode.appliesCleanRules ? effectiveVocabulary : [],
-            preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens)
+            preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens, writesAmounts: writesAmounts)
+    }
+
+    func literalPhrases(in text: String) -> [String] {
+        guard mode.appliesCleanRules else { return [] }
+        return DictationTextRules.literalPhrases(
+            in: text, replacements: replacements, preservesCodeTokens: preservesCodeTokens)
     }
 }
 
@@ -97,6 +105,7 @@ enum DictationTextPreferences {
             vocabulary: DictationVocabularyNormalizer.parse(
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             preservesCodeTokens: profile?.keepsCodeTokens ?? false,
+            writesAmounts: !DictationCorrections.isEnabled(in: defaults),
             languageOverride: profile?.language,
             recipeID: profile.map(\.polishRecipeID) ?? globalRecipeID(in: defaults),
             recipes: recipes(in: defaults),

@@ -22,6 +22,9 @@ public struct PolishDictation: Sendable {
     public static let minimumWords = 3
     public static let maximumCharacters = 2_000
 
+    /// False while amounts stay in words, so none is written to save a rewrite.
+    @TaskLocal public static var writesAmounts = true
+
     private let polisher: any DictationTextPolishing
     private let timeout: Duration
 
@@ -35,6 +38,7 @@ public struct PolishDictation: Sendable {
         _ clean: String,
         protectedTerms: [String] = [],
         vocabulary: [String] = [],
+        literalPhrases: [String] = [],
         recipe: String? = nil,
         accentCorrections: [DictationReplacement] = []
     ) async -> DictationPolishOutcome {
@@ -44,7 +48,8 @@ public struct PolishDictation: Sendable {
         do {
             guard let result = try await withDeadline(timeout, {
                 try await polisher.polish(
-                    clean, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+                    clean, recipe: recipe, vocabulary: literalPhrases + vocabulary,
+                    accentCorrections: accentCorrections)
             })
             else {
                 return .kept(.timedOut)
@@ -58,12 +63,17 @@ public struct PolishDictation: Sendable {
         var seen = Set<String>()
         let allProtected = (protectedTerms + vocabulary + accentCorrections.map(\.replacement))
             .filter { seen.insert($0).inserted }
-        if let violation = DictationPolishFidelity.violation(
-            original: clean, candidate: candidate, protectedTerms: allProtected,
-            allowsRestructuring: recipe != nil) {
-            return .kept(.changedMeaning(violation))
+        func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
+            DictationPolishFidelity.violation(
+                original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
+                allowsRestructuring: recipe != nil)
         }
-        return .polished(candidate)
+        guard let broken = violation(in: candidate) else { return .polished(candidate) }
+        guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }
+        // Models like to spell "$20" out again.
+        let formatted = DictationSpokenQuantities.applying(to: candidate)
+        if broken == .numbers, formatted != candidate, violation(in: formatted) == nil { return .polished(formatted) }
+        return .kept(.changedMeaning(broken))
     }
 
     /// Nil when the deadline wins; the losing branch is cancelled either way.

@@ -51,13 +51,15 @@ public enum DictationTextRules {
         spokenCommands: Bool = false,
         vocabulary: [String] = [],
         preservesCodeTokens: Bool = false,
+        writesAmounts: Bool = true,
         lexicon: DictationLexicon = .system
     ) -> String {
-        var result = text
-        if removeFillers {
-            result = strippingFillers(result)
-        }
         let ordered = canonical(replacements)
+        let escape = spokenCommands ? literalEscape(
+            in: text, replacements: ordered, vocabulary: vocabulary, preservesCodeTokens: preservesCodeTokens,
+            lexicon: lexicon) : nil
+        let heard = escape?.text ?? text
+        var result = removeFillers ? strippingFillers(heard) : heard
         let triggers = ordered.map(\.trigger)
         let claimed = claims(triggers)
         var keepsBreaks = false
@@ -73,12 +75,15 @@ public enum DictationTextRules {
             let parallelExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingParallelRepairs(
                 to: result, claimed: claimed, excludedRanges: parallelExcluded,
-                heard: removeFillers ? droppingFillerWords(text) : nil)
+                heard: removeFillers ? droppingFillerWords(heard) : nil)
             result = DictationSpokenDomains.applying(
                 to: result,
                 claimed: claimed,
                 excludedRanges: { replacementRanges(for: ordered, in: $0) },
                 lexicon: lexicon)
+            if writesAmounts {
+                result = DictationSpokenQuantities.applying(to: result) { replacementRanges(for: ordered, in: $0) }
+            }
             let questionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingImplicitQuestions(
                 to: result, claimed: claimed, excludedRanges: questionExcluded,
@@ -90,9 +95,36 @@ public enum DictationTextRules {
                 vocabulary, to: result, claimed: claimed, excludedRanges: excluded,
                 preservesCodeTokens: preservesCodeTokens, lexicon: lexicon)
         }
+        if spokenCommands, preservesCodeTokens {
+            // After the vocabulary, so a mention gets the user's own spellings.
+            result = DictationCodeMentions.applying(to: result, lexicon: lexicon) {
+                replacementRanges(for: ordered, in: $0)
+            }
+        }
         result = applying(ordered, to: result)
+        result = escape?.restoring(result) ?? result
         // A break the user asked for at either end is part of the text.
         return result.trimmingCharacters(in: keepsBreaks ? .whitespaces : .whitespacesAndNewlines)
+    }
+
+    /// The phrases "literal" keeps as words, which no later rewrite may change.
+    public static func literalPhrases(
+        in text: String, replacements: [DictationReplacement], preservesCodeTokens: Bool,
+        lexicon: DictationLexicon = .system
+    ) -> [String] {
+        literalEscape(
+            in: text, replacements: canonical(replacements), preservesCodeTokens: preservesCodeTokens, lexicon: lexicon
+        ).phrases
+    }
+
+    private static func literalEscape(
+        in text: String, replacements: [DictationReplacement], vocabulary: [String] = [], preservesCodeTokens: Bool,
+        lexicon: DictationLexicon
+    ) -> DictationLiteralEscape {
+        DictationLiteralEscape(
+            text, triggers: { replacementRanges(for: replacements, in: $0) },
+            insertions: replacements.map(\.replacement) + vocabulary, preservesCodeTokens: preservesCodeTokens,
+            lexicon: lexicon)
     }
 
     /// The phrase becomes a line or paragraph break when not framed as prose.
