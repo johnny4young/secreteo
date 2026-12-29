@@ -35,17 +35,20 @@ struct DictationTriggerDefaultsTests {
     }
 
     @Test
-    func theMouseButtonComesFromTheInjectedDefaults() {
+    func theMouseButtonComesFromTheInjectedDefaults() throws {
         let suite = ScratchDefaults("trigger-mouse")
         defer { suite.remove() }
         suite.defaults.set(true, forKey: DictationController.defaultsKey)
         MouseButtonSetting.save(3, to: suite.defaults)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+        // Only a started owner may arm a trigger.
+        feature.start()
 
-        #expect(DictationController.armableMouseButton(mayArm: true, defaults: suite.defaults) == 3)
-        #expect(DictationController.armableMouseButton(mayArm: false, defaults: suite.defaults) == nil)
+        #expect(DictationController.armableMouseButton(services: feature) == 3)
 
         suite.defaults.set(false, forKey: DictationController.defaultsKey)
 
-        #expect(DictationController.armableMouseButton(mayArm: true, defaults: suite.defaults) == nil)
+        #expect(DictationController.armableMouseButton(services: feature) == nil)
     }
 }

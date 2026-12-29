@@ -149,8 +149,7 @@ final class DictationController {
         services: AppServices,
         promptIfNeeded: Bool = false
     ) {
-        let desiredButton = Self.armableMouseButton(
-            mayArm: services.dictationTriggersMayArm, defaults: services.defaults)
+        let desiredButton = Self.armableMouseButton(services: services)
         if mousePTT != nil, mousePTTButton == desiredButton { return }
 
         // Rebinding or disabling while the mouse owns capture would otherwise

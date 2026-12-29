@@ -23,9 +23,9 @@ extension DictationController {
     }
 
     /// The mouse button to arm, or nil when push-to-talk must stay disarmed.
-    static func armableMouseButton(mayArm: Bool, defaults: UserDefaults) -> Int? {
-        guard mayArm, defaults.bool(forKey: defaultsKey) else { return nil }
-        let button = MouseButtonSetting.load(from: defaults)
+    static func armableMouseButton(services: AppServices) -> Int? {
+        guard services.dictationTriggersMayArm, services.defaults.bool(forKey: defaultsKey) else { return nil }
+        let button = MouseButtonSetting.load(from: services.defaults)
         return MouseButtonSetting.isEligible(button) ? button : nil
     }
 
