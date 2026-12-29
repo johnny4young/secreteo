@@ -145,7 +145,7 @@ jobs:
           name: release
           path: artifact
       - run: scripts/verify-macos-15.sh "artifact/Secreteo-${GITHUB_REF_NAME#v}.dmg"
-      - if: failure()
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-15-smoke-results

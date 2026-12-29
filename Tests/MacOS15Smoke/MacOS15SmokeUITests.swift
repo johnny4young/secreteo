@@ -15,12 +15,11 @@ final class MacOS15SmokeUITests: SecreteoUITestCase {
             at: URL(fileURLWithPath: "/Applications/Secreteo.app"), configuration: configuration)
     }
 
-    /// `revealInSettings` needs a foreground app, and an agent app may not report itself as one.
     private func click(_ identifier: String, in app: XCUIApplication) {
         let element = app.control(withIdentifier: identifier)
-        XCTAssertTrue(element.waitForExistence(timeout: 10), identifier)
-        for _ in 0..<12 where !element.isHittable {
-            app.control(withIdentifier: "settings-root").scroll(byDeltaX: 0, deltaY: -400)
+        // A window that is still opening or resizing hides a control for a moment, so waiting comes before scrolling.
+        if !element.waitForStableFrame(timeout: 5), app.control(withIdentifier: "settings-root").exists {
+            _ = app.scrollSettings(to: element)
         }
         XCTAssertTrue(element.waitForStableFrame(timeout: 5), identifier)
         element.click()

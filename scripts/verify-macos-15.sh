@@ -31,7 +31,7 @@ defaults write com.johnny4young.secreteo dictationLiveSpeechEngine -string apple
 xcodegen generate --quiet --spec Tests/MacOS15Smoke/project.yml
 TEST_RUNNER_SECRETEO_HOSTED_SMOKE=1 xcodebuild test -project Tests/MacOS15Smoke/MacOS15Smoke.xcodeproj \
   -scheme MacOS15Smoke -destination 'platform=macOS,arch=arm64' -derivedDataPath build/macos15-smoke/derived \
-  -resultBundlePath "$results"
+  -resultBundlePath "$results" -test-timeouts-enabled YES -default-test-execution-time-allowance 300
 
 # xcodebuild also succeeds when it ran nothing or skipped everything.
 xcrun xcresulttool get test-results summary --path "$results" --compact |

@@ -173,8 +173,13 @@ class LinkageTests(unittest.TestCase):
 
     def test_a_strong_link_to_a_newer_framework_fails(self):
         for command in ("LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"):
-            for library in (self.WEAK[1], "name /usr/lib/swift/libswiftFoundationModels.dylib"):
-                self.assertEqual(len(self.problems((*self.GOOD, (command, library)))), 1, (command, library))
+            for library in ("Frameworks/FoundationModels", "Frameworks/_FoundationModels_SwiftUI",
+                            "Frameworks/_Vision_FoundationModels", "PrivateFrameworks/FoundationModelsCore",
+                            "Frameworks/CoreAI", "SubFrameworks/CoreAIRuntime"):
+                path = f"name /System/Library/{library}.framework/Versions/A/{library.split('/')[1]}"
+                self.assertEqual(len(self.problems((*self.GOOD, (command, path)))), 1, (command, library))
+            overlay = (command, "name /usr/lib/swift/libswiftFoundationModels.dylib")
+            self.assertEqual(len(self.problems((*self.GOOD, overlay))), 1, command)
 
     def test_a_library_the_app_does_not_carry_fails(self):
         for library in ("@rpath/libswiftCompatibilitySpan.dylib", "@loader_path/libother.dylib",
@@ -420,6 +425,10 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertRegex(macos_15, r"^    needs: package\n    runs-on: macos-15\n    timeout-minutes: \d+\n")
         self.assertNotRegex(macos_15, r"(?m)^    (?:if|continue-on-error):")
         self.assertIn('scripts/verify-macos-15.sh "artifact/Secreteo-${GITHUB_REF_NAME#v}.dmg"', macos_15)
+        # A timeout cancels the job, and a hang is when the results matter most.
+        nightly = self.workflow("nightly.yml").split("\n  verify-macos-15:\n", 1)[1].split("\n  signed-handoff:\n")[0]
+        for job in (macos_15, nightly):
+            self.assertIn("- if: failure() || cancelled()\n        uses: actions/upload-artifact@", job)
         self.assertEqual(text.count("gh release create"), 1)
         self.assertIn("--verify-tag", publish)
         self.assertNotIn("--draft ", publish)

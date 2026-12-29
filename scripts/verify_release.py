@@ -20,8 +20,8 @@ FEED = "https://github.com/johnny4young/secreteo/releases/latest/download/appcas
 TEAM_ID = "JGWX5ZT2N2"
 MINIMUM_MACOS = "15.0"
 FRAMEWORKS_RPATH = "@executable_path/../Frameworks"
-# macOS 15 has none of these, so only a weak link lets the app open there.
-WEAK_ONLY = re.compile(r"/(?:libswift)?(?:FoundationModels|CoreAI|CoreAIDelegates)\.(?:framework/|dylib$)")
+# macOS 15 has none of these families, overlays included, so only a weak link lets the app open there.
+WEAK_ONLY = re.compile(r"/[^/]*(?:FoundationModels|CoreAI)[^/]*\.(?:framework/|dylib$)")
 FORBIDDEN_PAYLOAD = (".dSYM", ".debug.dylib", "__preview.dylib", ".xctest", ".swiftmodule", "generate_appcast",
                      "sign_update", "generate_keys")
 BUNDLED_FONTS = ("Contents/Resources/Fonts/InstrumentSerif-Regular.ttf",

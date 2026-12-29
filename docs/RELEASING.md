@@ -14,6 +14,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    README and both landing pages describe the latest release, because that is what their links download. `Tests/Tooling/test_site_dmg_size.mjs` holds their minimum macOS to the one in `project.yml` at that release's tag. So a PR that changes the minimum mid-cycle leaves them alone, and copy for an unreleased feature waits for this PR.
    - If the minimum changed since the last release, update `README.md`, `site/index.html` and `site/es/index.html` here.
    - `scripts/verify_release.py`, `scripts/verify_appcast.py` and `packaging/Casks/secreteo.rb` must already hold the new minimum. A stale `verify_release.py` fails only after the owner's approval, and a stale `verify_appcast.py` only after the release is published.
+   - The macOS 15 run must move to the new minimum too, or it blocks `publish` after the approval: the version check in `scripts/verify-macos-15.sh`, `runs-on` and `verify-ci-toolchain.sh` in the `verify-macos-15` job of `release.yml` and `nightly.yml`, and `Tests/MacOS15Smoke/project.yml`.
    - Merging this PR deploys the site, so that copy is early until the release is out.
 
    No README or site string names the app version. Check it before pushing:
@@ -87,7 +88,7 @@ Rerunning a failed job finishes the same release, and `publish` never touches a 
 4. Sign nested helpers and the app with no ignored failures.
 5. Notarize and staple the app.
 6. Build the DMG, then notarize and staple it.
-7. Verify distribution, the app payload, and that every binary can load on macOS 15.
+7. Verify distribution, the app payload, and each binary's linkage: a deployment target of at most macOS 15.0, embedded libraries inside the app, and only weak links to the FoundationModels and CoreAI families.
 8. Launch the packaged app, since only a launch proves hardened runtime can load Sparkle.
 9. Download the previous release's `appcast.xml`, so older items stay, then `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes` adds this one, writes `<sparkle:bundleIdentifier>com.johnny4young.secreteo</sparkle:bundleIdentifier>`, and appends the EdDSA feed signature block because the packaged app sets `SURequireSignedFeed`. A missing previous feed is fine only on a 404.
 10. Verify the appcast, including `<sparkle:bundleIdentifier>`, the DMG enclosure signature, and the feed's own EdDSA signature against the shipped key.
