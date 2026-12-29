@@ -30,14 +30,24 @@ extension TextInserter {
         var focusIsUnchanged: () -> Bool
         var fieldIsSecure: () -> Bool
         var waitForModifiers: () async -> Bool
-        var copySelection: () async -> CopiedSelection?
+        /// Sends ⌘C only if `mayCopy`, asked after its own waits, still allows it.
+        var copySelection: @MainActor (_ mayCopy: () -> Bool) async -> CopiedSelection?
         var isProcessLive: () -> Bool = { true }
 
-        /// Asked after every modifier wait: the copy must not reach a field that appeared meanwhile.
+        /// The copy must not reach a field that appeared while Secreteo waited.
         func failureBeforeCopy() -> SelectionRewriteFailure? {
             guard isProcessLive() else { return .unavailable }
             guard focusIsUnchanged() else { return .selectionChanged }
             return fieldIsSecure() ? .secureField : nil
+        }
+
+        func copy() async -> (selection: CopiedSelection?, refusal: SelectionRewriteFailure?) {
+            var refusal: SelectionRewriteFailure?
+            let selection = await copySelection {
+                refusal = failureBeforeCopy()
+                return refusal == nil
+            }
+            return (selection, refusal)
         }
     }
 
@@ -79,8 +89,8 @@ extension TextInserter {
             focusIsUnchanged: focusIsUnchanged,
             fieldIsSecure: fieldIsSecure,
             waitForModifiers: waitForModifierRelease,
-            copySelection: {
-                await DictationClipboard.shared.copySelection(on: pasteboard) {
+            copySelection: { mayCopy in
+                await DictationClipboard.shared.copySelection(on: pasteboard, mayCopy: mayCopy) {
                     postCommandC(to: application.processIdentifier)
                 }
             },
@@ -97,8 +107,9 @@ extension TextInserter {
     ) async -> Result<CapturedSelection, SelectionRewriteFailure> {
         // The shortcut's own modifiers would turn the copy into another command.
         guard await probe.waitForModifiers() else { return .failure(.unavailable) }
-        if let failure = probe.failureBeforeCopy() { return .failure(failure) }
-        guard let copied = await probe.copySelection(),
+        let attempt = await probe.copy()
+        if let refusal = attempt.refusal { return .failure(refusal) }
+        guard let copied = attempt.selection,
               copied.isFromEmptySelection != true,
               !copied.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure(.nothingSelected)
@@ -110,8 +121,9 @@ extension TextInserter {
             revalidate: {
                 if let failure = probe.failureBeforeCopy() { return failure }
                 guard await probe.waitForModifiers() else { return .selectionChanged }
-                if let failure = probe.failureBeforeCopy() { return failure }
-                guard let current = await probe.copySelection(),
+                let attempt = await probe.copy()
+                if let refusal = attempt.refusal { return refusal }
+                guard let current = attempt.selection,
                       current.isFromEmptySelection != true, current.text == text else { return .selectionChanged }
                 return nil
             },

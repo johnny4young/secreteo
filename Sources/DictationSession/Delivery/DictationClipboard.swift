@@ -98,11 +98,11 @@ final class DictationClipboard {
     /// as the copy, so it is returned and replaced; the pasteboard names no writer.
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
-        post: () -> Bool
+        mayCopy: () -> Bool = { true }, post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
-              copying[pasteboard.name] == nil,
+              copying[pasteboard.name] == nil, mayCopy(),
               let original = PasteboardSnapshot(of: pasteboard), post() else { return nil }
         copying[pasteboard.name] = original
         // Copy is on its way: the board goes back even if the caller has given up.

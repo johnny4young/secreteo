@@ -254,6 +254,26 @@ struct SelectionCopyClipboardTests {
     }
 
     @Test
+    func theCopyIsAllowedOnlyAfterTheLastPasteIsRestored() async throws {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let clipboard = DictationClipboard()
+        let loan = try #require(clipboard.borrow("the last dictation", on: board))
+        clipboard.restoreLater(loan, on: board, after: .milliseconds(50))
+        var boardWhenAsked: String?
+        var posted = false
+        _ = await clipboard.copySelection(on: board, mayCopy: {
+            boardWhenAsked = board.string(forType: .string)
+            return false
+        }, post: {
+            posted = true
+            return true
+        })
+        #expect(boardWhenAsked == "The user's clipboard")
+        #expect(!posted)
+    }
+
+    @Test
     func anEditorThatCopiesNothingLeavesTheClipboardAlone() async {
         let board = board()
         defer { board.releaseGlobally() }
@@ -297,6 +317,7 @@ struct SelectionCaptureClipboardTests {
         var isSecure = false
         var isLive = true
         var duringWait: () -> Void = {}
+        var duringCopyWait: () -> Void = {}
 
         init(_ copies: CopiedSelection?...) { self.copies = copies }
 
@@ -308,7 +329,10 @@ struct SelectionCaptureClipboardTests {
                     focusIsUnchanged: { self.isFocused },
                     fieldIsSecure: { self.isSecure },
                     waitForModifiers: { self.duringWait(); return true },
-                    copySelection: { self.copies.removeFirst() },
+                    copySelection: { mayCopy in
+                        self.duringCopyWait()
+                        return mayCopy() ? self.copies.removeFirst() : nil
+                    },
                     isProcessLive: { self.isLive }))
         }
     }
@@ -333,10 +357,22 @@ struct SelectionCaptureClipboardTests {
         }
     }
 
-    @Test(arguments: Interruption.allCases)
-    func nothingIsCopiedWhenTheTargetChangesWhileModifiersAreHeld(_ interruption: Interruption) async {
+    enum Wait: CaseIterable {
+        case heldModifiers, lastPaste
+    }
+
+    private func interrupt(_ editor: Editor, during wait: Wait, with interruption: Interruption) {
+        let change = { self.interrupt(editor, with: interruption) }
+        switch wait {
+        case .heldModifiers: editor.duringWait = change
+        case .lastPaste: editor.duringCopyWait = change
+        }
+    }
+
+    @Test(arguments: Interruption.allCases, Wait.allCases)
+    func nothingIsCopiedWhenTheTargetChangesWhileWaiting(_ interruption: Interruption, _ wait: Wait) async {
         let editor = Editor(CopiedSelection(text: "selected"))
-        editor.duringWait = { self.interrupt(editor, with: interruption) }
+        interrupt(editor, during: wait, with: interruption)
         guard case .failure(let failure) = await editor.capture() else {
             Issue.record("A changed target was copied")
             return
@@ -345,13 +381,13 @@ struct SelectionCaptureClipboardTests {
         #expect(editor.copies.count == 1)
     }
 
-    @Test(arguments: Interruption.allCases)
-    func revalidationDoesNotCopyWhenTheTargetChangesWhileModifiersAreHeld(
-        _ interruption: Interruption
+    @Test(arguments: Interruption.allCases, Wait.allCases)
+    func revalidationDoesNotCopyWhenTheTargetChangesWhileWaiting(
+        _ interruption: Interruption, _ wait: Wait
     ) async throws {
         let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
         let captured = try await editor.capture().get()
-        editor.duringWait = { self.interrupt(editor, with: interruption) }
+        interrupt(editor, during: wait, with: interruption)
         #expect(await captured.revalidate() == interruption.failure)
         #expect(editor.copies.count == 1)
     }
