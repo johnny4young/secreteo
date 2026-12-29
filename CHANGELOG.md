@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 📖 **Choose which Portavoz dictionary entries to import**: when importing from Portavoz overflows Personal Vocabulary or Text Replacements, the preview lets you pick which entries take the remaining slots — or shows which ones are waiting when a list is full — instead of automatically bringing back an entry you removed to make room.
+- 📖 **Choose which Portavoz dictionary entries to import**: when Vocabulary or Text Replacements has no room for all of them, the import lists the new entries and you pick which ones take the free slots, so an entry you removed no longer takes the slot by itself.
 - 💻 **More reliable dictation in terminals**: the Code / Terminal preset adds WezTerm, Kitty, Alacritty and Herdr. In terminals, a live redraw no longer refuses the paste and a trailing line break is removed so it cannot submit a command; spoken correction and edit learning stay off there. Code mode leaves branch names, paths and flags alone, and vocabulary catches near misses of five-letter terms such as `Codex`.
 - 🎛️ **Settings and History in motion**: the selected tab and segment slide to the choice, rows ease in and out, and the Settings window follows their height. Every pop-up in Settings and History shares one look, and the lists of one choice show a check beside it. In History, a row's actions appear when the pointer or the keyboard reaches it, deleted rows fade out, Copy answers with a check, and an empty page shows why. Nothing moves under Reduce Motion.
 - 🎙️ **Closing punctuation on longer Parakeet dictations**: updated the Parakeet speech runtime (`FluidAudio 0.18.8`) so longer dictations ending in silence keep their final sentence punctuation.

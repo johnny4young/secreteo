@@ -323,7 +323,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
         XCTAssertEqual(items.count, 0)
         XCTAssertFalse(confirm.exists, "There is nothing to import")
-        let waiting = app.descendants(matching: .any).matching(identifier: "settings-portavoz-import-waiting-entry")
+        let waiting = app.descendants(matching: .any).matching(identifier: "settings-portavoz-import-vocabulary-entry")
         XCTAssertEqual(waiting.count, 3)
         let waitingLabels = waiting.allElementsBoundByIndex.map { renderedText(of: $0) }
         XCTAssertTrue(waitingLabels.contains("Secreteo"))
@@ -344,12 +344,10 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         let existingTerms = (1...99).map { "Existing\($0)" }.joined(separator: ", ")
         let existingRules = (1...499).map { ["trigger": "r\($0)", "replacement": "R\($0)"] }
         let rulesJSON = String(decoding: try JSONSerialization.data(withJSONObject: existingRules), as: UTF8.self)
-        let escapedRules = String(
-            decoding: try JSONSerialization.data(withJSONObject: [rulesJSON]), as: UTF8.self
-        ).dropFirst().dropLast()
+        let escapedRules = String(decoding: try JSONEncoder().encode(rulesJSON), as: UTF8.self)
         let app = try launchEnabled(
             defaults: #""customVocabulary":"\#(existingTerms)","dictationReplacements":\#(escapedRules)"#,
-            arguments: ["-seed-portavoz-vocabulary", "-seed-portavoz-replacements"],
+            arguments: ["-seed-portavoz-vocabulary"],
             language: "es")
         defer { finishUITestApplication(app) }
         let importRow = app.control(withIdentifier: "settings-portavoz-import")
@@ -375,9 +373,9 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         let ganchoBox = importCheckBox(
             in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Gancho")
         let kognosusBox = importCheckBox(
-            in: app, identifier: "settings-portavoz-import-replacement-entry", matching: "kognosus → Cognosos")
+            in: app, identifier: "settings-portavoz-import-replacements-entry", matching: "kognosus → Cognosos")
         let portavosBox = importCheckBox(
-            in: app, identifier: "settings-portavoz-import-replacement-entry", matching: "portavos → Portavoz")
+            in: app, identifier: "settings-portavoz-import-replacements-entry", matching: "portavos → Portavoz")
         secreteoBox.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { ganchoBox.isEnabled })
         ganchoBox.click()
@@ -395,8 +393,10 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         let editDictionary = app.control(withIdentifier: "settings-portavoz-import-edit-dictionary")
         XCTAssertTrue(editDictionary.waitForStableFrame(timeout: 5))
-        let waiting = app.descendants(matching: .any).matching(identifier: "settings-portavoz-import-waiting-entry")
-        let waitingLabels = waiting.allElementsBoundByIndex.map { renderedText(of: $0) }
+        let waitingLabels = ["vocabulary", "replacements"].flatMap { list in
+            app.descendants(matching: .any).matching(identifier: "settings-portavoz-import-\(list)-entry")
+                .allElementsBoundByIndex.map { renderedText(of: $0) }
+        }
         XCTAssertTrue(waitingLabels.contains("Secreteo"))
         XCTAssertFalse(waitingLabels.contains("Gancho"))
         XCTAssertTrue(waitingLabels.contains("kognosus → Cognosos"))

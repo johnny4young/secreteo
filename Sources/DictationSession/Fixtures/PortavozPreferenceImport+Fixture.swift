@@ -20,15 +20,6 @@ extension PortavozPreferenceImport {
         [
             DictationController.vocabularyKey: "Secreteo, Portavoz, Herdr, Gancho",
             DictationController.replacementsKey: DictationTextRules.encode([
-                DictationReplacement(trigger: "kognosus", replacement: "Cognosos")
-            ])
-        ]
-    }
-
-    /// Synthetic Portavoz replacements fixture for verifying replacement overflow selection in UI tests.
-    static var replacementsMergeFixture: [String: Any] {
-        [
-            DictationController.replacementsKey: DictationTextRules.encode([
                 DictationReplacement(trigger: "kognosus", replacement: "Cognosos"),
                 DictationReplacement(trigger: "portavos", replacement: "Portavoz"),
                 DictationReplacement(trigger: "sekreteo", replacement: "Secreteo")

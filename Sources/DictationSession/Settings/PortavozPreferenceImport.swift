@@ -21,17 +21,10 @@ struct PortavozPreferenceImport {
         let accepts: (Any) -> Bool
     }
 
-    private struct DictionaryMergeOutput {
-        let changes: [Change]
-        let values: [String: Any]
-        let skipped: DictationDictionaryBackup.Skipped
-        let plan: DictationDictionaryMerge.Plan
-    }
-
     let changes: [Change]
     let values: [String: Any]
-    let skipped: DictationDictionaryBackup.Skipped
-    let dictionaryPlan: DictationDictionaryMerge.Plan
+    let dictionary: DictationDictionaryBackup.MergeResult
+    var skipped: DictationDictionaryBackup.Skipped { dictionary.skipped }
 
     /// Applying `values` and comparing again yields no changes.
     init(
@@ -80,30 +73,23 @@ struct PortavozPreferenceImport {
         }
         self.changes = changes
         self.values = values
-        skipped = dictionaryMerge.skipped
-        dictionaryPlan = dictionaryMerge.plan
+        dictionary = dictionaryMerge.merged
     }
 
     private static func mergeDictionaryEntries(
-        from source: [String: Any], into defaults: UserDefaults,
-        selection: DictationDictionaryMerge.Selection?
-    ) -> DictionaryMergeOutput {
+        from source: [String: Any], into defaults: UserDefaults, selection: DictationDictionaryMerge.Selection?
+    ) -> (changes: [Change], values: [String: Any], merged: DictationDictionaryBackup.MergeResult) {
         var changes: [Change] = []
         var values: [String: Any] = [:]
-        let incomingVocab = DictationVocabularyNormalizer.parse(
-            source[DictationController.vocabularyKey] as? String ?? "")
-        let incomingRules = DictationTextRules.decode(
-            replacements: source[DictationController.replacementsKey] as? String ?? "")
-        let storedVocab = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
-        let storedRules = DictationTextRules.decode(
-            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
-        let plan = DictationDictionaryMerge.plan(
-            vocabulary: incomingVocab, replacements: incomingRules,
-            intoVocabulary: storedVocab, replacements: storedRules)
         let merged = DictationDictionaryMerge.merge(
-            vocabulary: incomingVocab, replacements: incomingRules,
-            intoVocabulary: storedVocab, replacements: storedRules,
-            selecting: selection)
+            vocabulary: DictationVocabularyNormalizer.parse(
+                source[DictationController.vocabularyKey] as? String ?? ""),
+            replacements: DictationTextRules.decode(
+                replacements: source[DictationController.replacementsKey] as? String ?? ""),
+            intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
+            replacements: DictationTextRules.decode(
+                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""),
+            selection: selection)
 
         if merged.importedReplacementCount > 0 {
             let label = merged.importedReplacementCount == 1
@@ -119,7 +105,7 @@ struct PortavozPreferenceImport {
             changes.append(Change(key: DictationController.vocabularyKey, name: label))
             values[DictationController.vocabularyKey] = merged.vocabulary
         }
-        return DictionaryMergeOutput(changes: changes, values: values, skipped: merged.skipped, plan: plan)
+        return (changes, values, merged)
     }
 
     private static let legacyModeKeys = [

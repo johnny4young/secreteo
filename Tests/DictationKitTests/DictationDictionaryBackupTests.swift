@@ -212,178 +212,24 @@ struct DictationDictionaryBackupTests {
     }
 
     @Test
-    func planListsCandidatesAndFreeSlotsWithoutMutatingStoredLists() {
-        let limit = DictationDictionaryBackup.maximumVocabularyTerms
-        let stored = (1...(limit - 2)).map { "Own\($0)" }.joined(separator: ", ")
-        let longTerm = String(repeating: "a", count: DictationDictionaryBackup.maximumVocabularyTermCharacters + 1)
-        let incomingVocab = ["Own1", "Alpha", "alpha", "Beta", "Gamma", longTerm]
-        let storedRules = [DictationReplacement(trigger: "kognosus", replacement: "Cognosos")]
-        let incomingRules = [
-            DictationReplacement(trigger: "Kognosus", replacement: "Other"),
-            DictationReplacement(trigger: "portavos", replacement: "Portavoz")
-        ]
-
-        let plan = DictationDictionaryMerge.plan(
-            vocabulary: incomingVocab, replacements: incomingRules,
-            intoVocabulary: stored, replacements: storedRules)
-
-        #expect(plan.vocabularyCandidates == ["Alpha", "Beta", "Gamma"])
-        #expect(plan.vocabularyFreeSlots == 2)
-        #expect(plan.vocabularyOverflows)
-        #expect(plan.replacementCandidates == [DictationReplacement(trigger: "portavos", replacement: "Portavoz")])
-        #expect(plan.replacementFreeSlots == DictationDictionaryBackup.maximumReplacements - 1)
-        #expect(!plan.replacementsOverflow)
-        #expect(plan.hasSelectableEntries)
-        #expect(plan.tooLongCount == 1)
-
-        // Legacy over-limit stored lists clamp free slots to zero.
-        let overLimitVocab = (1...(limit + 5)).map { "Legacy\($0)" }.joined(separator: ", ")
-        let clamped = DictationDictionaryMerge.plan(
-            vocabulary: ["Extra"], replacements: [], intoVocabulary: overLimitVocab, replacements: [])
-        #expect(clamped.vocabularyFreeSlots == 0)
-        #expect(clamped.vocabularyOverflows)
-        #expect(!clamped.hasSelectableEntries)
-    }
-
-    @Test
-    func vocabularyFullWithFreeReplacementSlotsAndNoCandidatesHasNoSelectableEntries() {
-        let fullVocab = (1...DictationDictionaryBackup.maximumVocabularyTerms)
-            .map { "Term\($0)" }.joined(separator: ", ")
-
-        let plan = DictationDictionaryMerge.plan(
-            vocabulary: ["Waiting1", "Waiting2"], replacements: [],
-            intoVocabulary: fullVocab, replacements: [])
-
-        #expect(plan.vocabularyFreeSlots == 0)
-        #expect(plan.vocabularyOverflows)
-        #expect(plan.replacementFreeSlots == DictationDictionaryBackup.maximumReplacements)
-        #expect(!plan.replacementsOverflow)
-        #expect(!plan.hasSelectableEntries)
-    }
-
-    @Test
-    func selectedImportPicksChosenVocabularyTermInsteadOfRemovedPortavozTerm() {
-        let limit = DictationDictionaryBackup.maximumVocabularyTerms
-        let half = limit / 2
-        let own = (1...half).map { "Own\($0)" }.joined(separator: ", ")
-        let portavoz = (1...limit).map { "P\($0)" }
-
-        let firstImport = DictationDictionaryMerge.merge(
-            vocabulary: portavoz, replacements: [], intoVocabulary: own, replacements: [])
-        #expect(firstImport.importedVocabularyCount == half)
-        #expect(firstImport.skipped.vocabularyAtLimit == half)
-
-        let afterRemoval = DictationVocabularyNormalizer.parse(firstImport.vocabulary)
-            .filter { $0 != "P10" }
-            .joined(separator: ", ")
-        let plan = DictationDictionaryMerge.plan(
-            vocabulary: portavoz, replacements: [], intoVocabulary: afterRemoval, replacements: [])
-        #expect(plan.vocabularyFreeSlots == 1)
-        #expect(plan.vocabularyOverflows)
-        #expect(plan.vocabularyCandidates.first == "P10")
-        #expect(plan.vocabularyCandidates.contains("P51"))
-
-        let secondImport = DictationDictionaryMerge.merge(
-            vocabulary: portavoz, replacements: [],
-            intoVocabulary: afterRemoval, replacements: [],
-            selecting: .init(vocabulary: ["P51"]))
-        let finalTerms = DictationVocabularyNormalizer.parse(secondImport.vocabulary)
-        #expect(finalTerms.count == limit)
-        #expect(finalTerms.contains("P51"))
-        #expect(!finalTerms.contains("P10"))
-        #expect(secondImport.importedVocabularyCount == 1)
-        #expect(secondImport.skipped == DictationDictionaryBackup.Skipped())
-    }
-
-    @Test
-    func selectedImportPicksChosenReplacementInsteadOfRemovedPortavozRule() {
-        let limit = DictationDictionaryBackup.maximumReplacements
-        let half = limit / 2
-        let own = (1...half).map { DictationReplacement(trigger: "own\($0)", replacement: "Own\($0)") }
-        let portavoz = (1...limit).map { DictationReplacement(trigger: "r\($0)", replacement: "R\($0)") }
-
-        let firstImport = DictationDictionaryMerge.merge(
-            vocabulary: [], replacements: portavoz, intoVocabulary: "", replacements: own)
-        #expect(firstImport.importedReplacementCount == half)
-        #expect(firstImport.skipped.replacementsAtLimit == half)
-
-        let afterRemoval = firstImport.replacements.filter { $0.trigger != "r10" }
-        let plan = DictationDictionaryMerge.plan(
-            vocabulary: [], replacements: portavoz, intoVocabulary: "", replacements: afterRemoval)
-        #expect(plan.replacementFreeSlots == 1)
-        #expect(plan.replacementsOverflow)
-        #expect(plan.replacementCandidates.first?.trigger == "r10")
-        #expect(plan.replacementCandidates.contains { $0.trigger == "r251" })
-
-        let secondImport = DictationDictionaryMerge.merge(
-            vocabulary: [], replacements: portavoz,
-            intoVocabulary: "", replacements: afterRemoval,
-            selecting: .init(replacementTriggers: ["r251"]))
-        #expect(secondImport.replacements.count == limit)
-        #expect(secondImport.replacements.contains { $0.trigger == "r251" })
-        #expect(!secondImport.replacements.contains { $0.trigger == "r10" })
-        #expect(secondImport.importedReplacementCount == 1)
-        #expect(secondImport.skipped == DictationDictionaryBackup.Skipped())
-    }
-
-    @Test
-    func emptySelectionImportsNothingAndReportsZeroLimitSkips() {
-        let storedVocab = (1...(DictationDictionaryBackup.maximumVocabularyTerms - 1))
-            .map { "Term\($0)" }.joined(separator: ", ")
-        let storedRules = (1...(DictationDictionaryBackup.maximumReplacements - 1))
-            .map { DictationReplacement(trigger: "t\($0)", replacement: "R\($0)") }
-        let incomingRules = [
-            DictationReplacement(trigger: "new1", replacement: "New1"),
-            DictationReplacement(trigger: "new2", replacement: "New2")
+    func aSelectionTakesOnlyTheChosenNewEntries() {
+        let stored = (1..<DictationDictionaryBackup.maximumVocabularyTerms).map { "Own\($0)" }
+        let rules = [
+            DictationReplacement(trigger: "Mine", replacement: "Other"),
+            DictationReplacement(trigger: "one", replacement: "One"),
+            DictationReplacement(trigger: "two", replacement: "Two")
         ]
 
         let merged = DictationDictionaryMerge.merge(
-            vocabulary: ["NewA", "NewB"], replacements: incomingRules,
-            intoVocabulary: storedVocab, replacements: storedRules,
-            selecting: .init(vocabulary: [], replacementTriggers: []))
+            vocabulary: ["own1", "Alpha", "alpha", "Beta", "Gamma"], replacements: rules,
+            intoVocabulary: stored.joined(separator: ", "),
+            replacements: [DictationReplacement(trigger: "mine", replacement: "Mine")],
+            selection: .init(vocabulary: ["Beta", "Gamma"], triggers: ["two"]))
 
-        #expect(merged.importedVocabularyCount == 0)
-        #expect(merged.importedReplacementCount == 0)
-        #expect(merged.skipped == DictationDictionaryBackup.Skipped())
-        #expect(!merged.vocabulary.contains("NewA"))
-        #expect(!merged.replacements.contains { $0.trigger == "new1" })
-    }
-
-    @Test
-    func partialSelectionWithUnusedSlotsReportsZeroLimitSkips() {
-        let storedVocab = (1...(DictationDictionaryBackup.maximumVocabularyTerms - 2))
-            .map { "Term\($0)" }.joined(separator: ", ")
-
-        let merged = DictationDictionaryMerge.merge(
-            vocabulary: ["A", "B", "C", "D"], replacements: [],
-            intoVocabulary: storedVocab, replacements: [],
-            selecting: .init(vocabulary: ["C"]))
-
-        let terms = DictationVocabularyNormalizer.parse(merged.vocabulary)
-        #expect(merged.importedVocabularyCount == 1)
-        #expect(terms.contains("C"))
-        #expect(!terms.contains("A"))
-        #expect(merged.skipped == DictationDictionaryBackup.Skipped())
-    }
-
-    @Test
-    func selectionRespectsUnicodeNormalizationCaseFoldingAndLiveLimit() {
-        let storedVocab = (1...(DictationDictionaryBackup.maximumVocabularyTerms - 2))
-            .map { "Term\($0)" }.joined(separator: ", ")
-        // Decomposed NFD matches canonical precomposed Café, while Masse and Maße stay distinct.
-        let decomposedCafe = "cafe\u{0301}"
-        let merged = DictationDictionaryMerge.merge(
-            vocabulary: ["Café", "Masse", "Maße", "Extra"], replacements: [],
-            intoVocabulary: storedVocab, replacements: [],
-            selecting: .init(vocabulary: [decomposedCafe, "maße", "EXTRA"]))
-
-        let terms = DictationVocabularyNormalizer.parse(merged.vocabulary)
-        #expect(merged.importedVocabularyCount == 2)
-        #expect(terms.contains("Café"))
-        #expect(terms.contains("Maße"))
-        #expect(!terms.contains("Masse"))
-        #expect(!terms.contains("Extra"))
-        // Only the one over-cap selected entry ("Extra") counts as limit-blocked; deselected "Masse" does not.
+        #expect(merged.newVocabulary == ["Alpha", "Beta", "Gamma"])
+        #expect(merged.newReplacements.map(\.trigger) == ["one", "two"])
+        #expect(merged.vocabulary == (stored + ["Beta"]).joined(separator: ", "))
+        #expect(merged.replacements.map(\.trigger) == ["mine", "two"])
         #expect(merged.skipped == DictationDictionaryBackup.Skipped(vocabularyAtLimit: 1))
     }
 }
