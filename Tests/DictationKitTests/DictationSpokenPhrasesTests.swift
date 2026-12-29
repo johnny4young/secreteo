@@ -18,7 +18,10 @@ struct DictationSpokenPhrasesTests {
         "two or three hundred dollars", "two to almost three million dollars", "del dos al cinco por ciento",
         "between two and maybe three million dollars", "tres por ciento veinte son trescientos sesenta",
         "cambié veinte por ciento cincuenta euros", "recibimos mil solicitudes por segundo año consecutivo",
-        "hicimos cien consultas por segundo día seguido", "twenty dollars fifty", "veinte dólares cincuenta"
+        "hicimos cien consultas por segundo día seguido", "twenty dollars fifty", "veinte dólares cincuenta",
+        "cinco con dos por ciento", "dos con cincuenta dólares", "dos con cinco millones de pesos",
+        "zero dot five percent", "uno con cinco por ciento", "5 con dos por ciento", "one dot five million dollars",
+        "cero con cinco por ciento"
     ])
     func aDoubtfulAmountStays(_ phrase: String) {
         #expect(clean(phrase) == phrase)
@@ -42,6 +45,8 @@ struct DictationSpokenPhrasesTests {
         ("cien tokens por segundo máximo", "100 tokens/s máximo"),
         ("genera cien tokens por segundo usando la GPU", "genera 100 tokens/s usando la GPU"),
         ("da cien tokens por segundo cada tarjeta", "da 100 tokens/s cada tarjeta"),
+        ("veinte dólares con cincuenta", "$20.50"), ("un café con dos dólares", "un café con $2"),
+        ("pagué con veinte dólares", "pagué con $20"),
         ("five dollars fifty cents", "$5.50"), ("five dollars and one cent", "$5.01")
     ])
     func aPlainAmountIsWritten(_ spoken: String, _ written: String) {

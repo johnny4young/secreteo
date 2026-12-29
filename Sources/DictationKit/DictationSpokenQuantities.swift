@@ -48,7 +48,9 @@ enum DictationSpokenQuantities {
     private static let hedges = joiners.union([
         "maybe", "perhaps", "possibly", "probably", "even", "up", "about", "around", "like", "say", "almost", "nearly",
         "rather", "quiz\u{E1}", "quiz\u{E1}s", "tal", "vez", "incluso", "casi", "unos", "unas", "mejor", "digamos",
-        "posiblemente", "probablemente", "no", "s\u{E9}"
+        "posiblemente", "probablemente", "no", "s\u{E9}",
+        // "Dos con cinco" and "zero dot five" are decimals nobody asked to write.
+        "con", "dot"
     ])
     /// Right before a number, these say it is not the whole amount.
     private static let partials: Set<String> = ["half", "quarter", "third", "medio", "media", "cuarto", "oh"]
