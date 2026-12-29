@@ -35,7 +35,7 @@ For PR evidence from UI tests, dispatch only the UI lanes, because the macOS run
 
 ### Local macOS runner
 
-- With the repository variable `USE_LOCAL_MACOS_RUNNER` set to `true`, a manual `ci.yml` dispatch runs `unit` on the self-hosted `tart-macos-26` VM: it builds cold, with a 20-minute limit instead of 10. External fork pull requests always stay on hosted `macos-26`.
+- With the repository variable `USE_LOCAL_MACOS_RUNNER` set to `true`, a manual `ci.yml` dispatch runs `unit` on the self-hosted `tart-macos-26` VM: it builds cold, with a 20-minute limit instead of 10. The unmodified workflow routes external fork pull requests to hosted `macos-26`. A fork can change that routing, so do not approve its run before checking its `.github/workflows` changes.
 - If the Mac is asleep, offline or busy, the run stays queued. Dispatch it again on hosted: `gh workflow run ci.yml --ref <branch> -f runner=macos-26`. The new run cancels the queued one on the same ref.
 - To turn the local runner off: `gh variable set USE_LOCAL_MACOS_RUNNER --body false`.
 - `ci.yml` does not check whether the Mac is online, because that API needs the `administration` permission.

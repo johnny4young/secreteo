@@ -98,7 +98,7 @@ jobs:
   unit:
     needs: changes
     # Same-repository pull requests verify Swift/macOS locally or via manual workflow_dispatch;
-    # external forks and manual dispatches keep the hosted macOS lane.
+    # external forks and manual dispatches still run the macOS lane.
     if: >-
       needs.changes.outputs.code != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
