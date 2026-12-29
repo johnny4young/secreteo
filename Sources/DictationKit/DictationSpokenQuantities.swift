@@ -30,8 +30,8 @@ enum DictationSpokenQuantities {
             + #"|(?:[ \t]+de)?[ \t]+(?<rate>tokens|requests|queries|operations|frames|peticiones|solicitudes|consultas"#
             + #"|operaciones|cuadros)[ \t]+(?:per|por)[ \t]+(?<period>second|minute|minuto|hour|hora"#
             // "Por segundo año" is an ordinal.
-            + #"|segundo(?![ \t]+(?!(?:y|e|o|u|en|con|de|para|por|que|cuando|si|como|pero|mientras|sin|a|al|es|son|and"#
-            + #"|or|in|on|with|for|when)(?!\p{L}))[\p{L}\p{N}]))"#
+            + #"|segundo(?![ \t]+(?:a[nñ]o|d[ií]a|mes|trimestre|semestre|fin|turno|intento|\p{L}+[ \t]+"#
+            + #"(?:consecutiv|seguid)[oa])\b))"#
             + #"|(?:[ \t]+(?<letter>(?-i:[KMB])))?(?:[ \t]+de)?[ \t]+(?<noun>param(?:eter)?s|par[aá]metros|tokens"#
             + #"|embeddings))(?![\p{L}\p{N}_]|-\p{L}|[ \t]+(?:and a half|y medi[oa])\b)"#,
         options: [.caseInsensitive])
@@ -41,14 +41,14 @@ enum DictationSpokenQuantities {
     private static let codeExpression = try? NSRegularExpression(pattern: #"```[\s\S]*?```|`[^`\n]+`"#)
     private static let decimalMarks: Set<String> = ["point", "punto", "coma"]
     /// Between two numbers, any of these makes a range, a list or a longer number.
-    private static let joiners = alternatives.union(["and", "y"])
-    private static let alternatives = decimalMarks.union([
-        "or", "nor", "to", "through", "o", "u", "ni", "a", "al", "hasta"
+    private static let joiners = decimalMarks.union([
+        "and", "or", "nor", "to", "through", "y", "o", "u", "ni", "a", "al", "hasta"
     ])
     /// With these the second number is still part of the range: "two, maybe three hundred".
     private static let hedges = joiners.union([
         "maybe", "perhaps", "possibly", "probably", "even", "up", "about", "around", "like", "say", "almost", "nearly",
-        "quiz\u{E1}", "quiz\u{E1}s", "tal", "vez", "incluso", "casi", "unos", "unas", "posiblemente", "probablemente"
+        "rather", "quiz\u{E1}", "quiz\u{E1}s", "tal", "vez", "incluso", "casi", "unos", "unas", "mejor", "digamos",
+        "posiblemente", "probablemente", "no", "s\u{E9}"
     ])
     /// Right before a number, these say it is not the whole amount.
     private static let partials: Set<String> = ["half", "quarter", "third", "medio", "media", "cuarto", "oh"]
@@ -96,7 +96,7 @@ enum DictationSpokenQuantities {
                 continue
             }
             // Neither number of "tres por ciento veinte" is safe to write alone.
-            guard written.next > number.last + 1 || !continues(after: unit.end, at: written.next, of: amounts, in: text)
+            guard written.next > number.last + 1 || !continues(after: unit, at: written.next, of: amounts, in: text)
             else {
                 index = written.next + 1
                 continue
@@ -116,26 +116,33 @@ enum DictationSpokenQuantities {
         // "Between one hundred and two thousand" holds two numbers that read as one.
         let joinsRange = amount.opensRange && contains(#"\b(?:and|y)\b"#, in: text[amount.range])
         let isVague = amount.run.first == "mil" && contains(vagueCount, in: previous[...])
-        // "Point five" is not five.
-        let mark = DictationCleanCommands.previousWord(before: amount.range.lowerBound, in: text) ?? ""
-        guard !joinsRange, !isVague, !partials.contains(previous), !decimalMarks.contains(mark) else { return false }
+        // "Point five" is not five, but "at this point five dollars" is.
+        let isDecimal = contains(
+            #"(?<!\b(?:at|en|hasta)[ \t](?:this|that|some|este|ese)[ \t])\b(?:point|punto|coma)[ \t]+$"#,
+            in: text[..<amount.range.lowerBound].suffix(32))
+        guard !joinsRange, !isVague, !isDecimal, !partials.contains(previous) else { return false }
         guard index > 0 else { return true }
         let words = gap(before: index, of: amounts, in: text).split { " \t,".contains($0) }.map(String.init)
-        guard let first = words.first else { return false }
-        return words.count > 3 || !(alternatives.contains(first) || hedges.isSuperset(of: words)
-            || (amounts[index - 1].opensRange && joiners.contains(first)))
+        return !hedges.isSuperset(of: words)
     }
 
-    /// Whether another number follows with no unit in between: "twenty dollars fifty", "veinte dólares y cincuenta."
+    /// Whether the next number may belong to this one: "twenty dollars fifty.", "tres por ciento veinte".
     private static func continues(
-        after end: String.Index, at index: Int, of amounts: [Amount], in text: String
+        after unit: Match, at index: Int, of amounts: [Amount], in text: String
     ) -> Bool {
         guard index < amounts.count else { return false }
-        let between = text[end..<amounts[index].range.lowerBound]
+        let between = text[unit.end..<amounts[index].range.lowerBound]
         guard between.utf8.count <= 16 else { return false }
         let connector = between.trimmingCharacters(in: .whitespaces).lowercased()
-        return ["", "con"].contains(connector)
-            || (joiners.contains(connector) && endsClause(at: amounts[index], in: text))
+        if connector.isEmpty, unit["percent"]?.lowercased().hasSuffix("ciento") == true { return true }
+        if endsClause(at: amounts[index], in: text) {
+            return ["", "con"].contains(connector) || joiners.contains(connector)
+        }
+        return connector == "con" && unit["percent"] == nil && (value(of: amounts[index]) ?? 0) >= 10
+    }
+
+    private static func value(of amount: Amount) -> Decimal? {
+        amount.digits.flatMap { Decimal(string: $0) } ?? NumberWords.exactValue(of: amount.run)
     }
 
     private static func endsClause(at amount: Amount, in text: String) -> Bool {
@@ -244,7 +251,7 @@ enum DictationSpokenQuantities {
         let amount = amounts[index]
         let between = text[end..<amount.range.lowerBound]
         guard between.utf8.count <= 16, amount.isDelimited,
-              let value = amount.digits.flatMap({ Decimal(string: $0) }) ?? NumberWords.exactValue(of: amount.run),
+              let value = value(of: amount),
               amount.digits == nil || amount.run.isEmpty,
               value >= 1, value < 100, let whole = Int("\(value)") else { return nil }
         let connector = between.trimmingCharacters(in: .whitespaces).lowercased()

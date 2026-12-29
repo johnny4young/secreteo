@@ -638,7 +638,8 @@ struct DictationCorrectionDeliveryTests {
             (heard: "growth was 1,500% this year", command: "change five hundred percent to six percent",
              kept: "growth was 1,500% this year"),
             (heard: "margin 12.5% and", command: "delete five percent", kept: "margin 12.5% and"),
-            (heard: "it cost $5 million", command: "change five dollars to six dollars", kept: "it cost $5 million")
+            (heard: "it cost $5 million", command: "change five dollars to six dollars", kept: "it cost $5 million"),
+            (heard: "costó $20 millones", command: "cambia veinte dólares por treinta dólares", kept: "costó $20 millones")
         ]
         for item in cases {
             let receiver = DictationFixtureReceiver()

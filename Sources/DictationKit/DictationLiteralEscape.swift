@@ -15,19 +15,26 @@ struct DictationLiteralEscape {
     private static let determiners: Set<String> = [
         "a", "an", "the", "this", "that", "un", "una", "el", "la", "este", "esta"
     ]
-    /// "Literal" escapes after one of these or where a sentence starts. Anywhere else it is a word of its own, as in
-    /// "a string literal" and "costó literal veinte dólares".
-    private static let verbs: Set<String> = [
-        "type", "types", "write", "writes", "say", "says", "dictate", "insert", "put", "add", "print", "enter",
-        "spell", "use", "keep", "show", "include", "escribe", "escribes", "escribir", "escriba", "escribo", "di",
-        "dice", "decir", "diga", "dicta", "dictar", "pon", "poner", "ponga", "agrega", "agregar", "a\u{F1}ade",
-        "a\u{F1}adir", "inserta", "insertar", "teclea", "teclear", "imprime", "usa", "usar", "muestra", "incluye"
+    /// After these "literal" is an adjective, and a command that follows is still a command.
+    private static let describedWords: Set<String> = [
+        "string", "template", "object", "array", "number", "numeric", "boolean", "is", "very", "so", "too", "not",
+        "more", "es", "muy", "m\u{E1}s", "traducci\u{F3}n", "sentido", "cita", "significado",
+        "interpretaci\u{F3}n", "transcripci\u{F3}n", "texto", "forma", "manera", "valor"
     ]
-    /// These continue an earlier escape: "type literal new line and literal new paragraph".
-    private static let conjunctions: Set<String> = ["and", "or", "then", "y", "o", "luego"]
+    /// Before an amount "literal" may only add emphasis, as in "costó literal veinte dólares", so there it escapes after
+    /// one of these or where a sentence starts.
+    private static let verbs: Set<String> = [
+        "type", "write", "say", "said", "put", "use", "keep", "escribe", "escribir", "di", "dice", "decir", "dicta",
+        "pon", "poner", "usa"
+    ]
 
+    /// A pause may come before a cue that deletes text, because the words are lost when the escape is not seen.
     private static let expression = try? NSRegularExpression(
-        pattern: #"(?<![\p{L}\p{N}])literal[ \t]+(?=[\p{L}\p{N}.])"#, options: [.caseInsensitive])
+        pattern: #"(?<![\p{L}\p{N}])literal(?<pause>[ \t]*(?:[,:;\x{2026}\x{2013}\x{2014}-]|\.{3}))?[ \t]+(?:(?:"#
+            + DictationTextRules.fillers.joined(separator: "|") + #")\b,?[ \t]+)*(?=[\p{L}\p{N}.])"#,
+        options: [.caseInsensitive])
+    private static let deletionExpression = DictationTextRules.wholeWordExpression(
+        for: DictationCleanCommands.selfCorrectionCues)
     private static let commandExpression: NSRegularExpression? = {
         let phrases = DictationTextRules.paragraphCommands + DictationTextRules.lineBreakCommands
             + DictationCleanCommands.terminalPunctuation.flatMap(\.phrases)
@@ -62,14 +69,14 @@ struct DictationLiteralEscape {
             let head = DictationTextRules.droppingFillerWords(String(source[copied..<word.lowerBound].suffix(80)))
                 .trimmingCharacters(in: CharacterSet(charactersIn: " \t,:"))
             let previous = DictationCleanCommands.previousWord(before: head.endIndex, in: head) ?? ""
-            let isNamed = Self.determiners.contains(previous)
-            guard previous.isEmpty || isNamed || Self.verbs.contains(previous)
-                    || (!phrases.isEmpty && Self.conjunctions.contains(previous)),
-                  let end = Self.phraseEnd(
-                      from: word.upperBound, in: source, preservesCodeTokens: preservesCodeTokens, lexicon: lexicon),
+            guard let (end, kind) = Self.phrase(
+                    at: word.upperBound, in: source, preservesCodeTokens: preservesCodeTokens, lexicon: lexicon),
+                  let keepsWord = Self.keepsWord(
+                    after: ["and", "y"].contains(previous) && !phrases.isEmpty ? "" : previous, kind,
+                    hasPause: match.range(withName: "pause").length > 0),
                   !owned.contains(where: { $0.overlaps(word.lowerBound..<end) }),
                   let mark = freeMarks.next() else { continue }
-            let phrase = String(source[(isNamed ? word.lowerBound : word.upperBound)..<end])
+            let phrase = String(source[(keepsWord ? word.lowerBound : word.upperBound)..<end])
             masked += source[copied..<word.lowerBound]
             masked.unicodeScalars.append(mark)
             phrases.append(phrase)
@@ -92,18 +99,33 @@ struct DictationLiteralEscape {
         return result
     }
 
+    private enum Kind { case deletion, amount, other }
+
+    /// Whether "literal" stays in front of the kept phrase; nil when it is prose and the phrase is formatted as usual.
+    private static func keepsWord(after previous: String, _ kind: Kind, hasPause: Bool) -> Bool? {
+        if determiners.contains(previous), !hasPause { return true }
+        // In doubt nothing is deleted.
+        if hasPause || describedWords.contains(previous) { return kind == .deletion ? true : nil }
+        return kind == .amount && !previous.isEmpty && !verbs.contains(previous) ? nil : false
+    }
+
     /// Where the longest command, address, mention or amount at `start` ends; nil when an ordinary word follows.
-    private static func phraseEnd(
-        from start: String.Index, in text: String, preservesCodeTokens: Bool, lexicon: DictationLexicon
-    ) -> String.Index? {
+    private static func phrase(
+        at start: String.Index, in text: String, preservesCodeTokens: Bool, lexicon: DictationLexicon
+    ) -> (end: String.Index, kind: Kind)? {
         let ends = wordEnds(from: start, in: text)
         guard let last = ends.last else { return nil }
         let phrase = String(text[start..<last])
         let full = NSRange(phrase.startIndex..., in: phrase)
         var lengths = [commandExpression?.firstMatch(in: phrase, options: .anchored, range: full)?.range.length ?? 0]
-        var edits = DictationSpokenQuantities.edits(in: phrase)
-        if preservesCodeTokens { edits += DictationCodeMentions.edits(in: phrase, lexicon: lexicon) }
-        lengths += edits.filter { $0.range.lowerBound == phrase.startIndex }.map { phrase[$0.range].utf16.count }
+        if let match = deletionExpression?.firstMatch(in: phrase, options: .anchored, range: full) {
+            return (text.utf16.index(start, offsetBy: match.range.length), .deletion)
+        }
+        let opening = { (edits: [DictationSpokenQuantities.Edit]) in
+            edits.first { $0.range.lowerBound == phrase.startIndex }.map { phrase[$0.range].utf16.count } ?? 0
+        }
+        let amount = opening(DictationSpokenQuantities.edits(in: phrase))
+        if preservesCodeTokens { lengths.append(opening(DictationCodeMentions.edits(in: phrase, lexicon: lexicon))) }
         if addressExpression?.firstMatch(in: phrase, options: .anchored, range: full) != nil {
             let address = ends.reversed().map { String(text[start..<$0]) }.first { words in
                 let written = DictationSpokenDomains.applying(to: words, claimed: { _ in false }, lexicon: lexicon)
@@ -111,8 +133,9 @@ struct DictationLiteralEscape {
             }
             lengths.append(address?.utf16.count ?? 0)
         }
-        let length = lengths.max() ?? 0
-        return length > 0 ? text.utf16.index(start, offsetBy: length) : nil
+        let other = lengths.max() ?? 0
+        guard max(amount, other) > 0 else { return nil }
+        return (text.utf16.index(start, offsetBy: max(amount, other)), amount > other ? .amount : .other)
     }
 
     /// The ends of the next words on this line, without the punctuation that closes them.

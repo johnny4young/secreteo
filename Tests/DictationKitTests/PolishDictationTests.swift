@@ -70,17 +70,31 @@ struct PolishDictationTests {
         ("it grew by 5% today", "It grew by $5 today."), ("un modelo de 600M parámetros", "Un modelo de 600B parámetros."),
         ("a model with 600 million parameters", "A model with 600B parameters."),
         ("a model with 600M parameters", "A model with six hundred billion parameters."),
+        ("we need 5 to 10 million dollars", "We need $5 to €10 million."),
+        ("we need 5 to 10 million dollars", "We need $5K to $10 million."),
         ("it costs $20 and €30 today", "It costs €20 and $30 today.")
     ])
     func aRewriteKeepsTheUnitOfEveryAmount(_ original: String, _ reply: String) async {
         #expect(await polish(original) { _ in reply } == .kept(.changedMeaning(.numbers)))
+        #expect(DictationPolishFidelity.violation(
+            original: "it costs 20 dollars", candidate: "It costs 20 pesos.") == .numbers)
     }
 
     @Test(arguments: [
         ("it costs $20 today", "It costs 20 dollars today."), ("la venta subió 35% ayer", "La venta subió 35 por ciento ayer."),
         ("it costs 20 to 30 dollars today", "It costs $20 to $30 today."),
         ("the model has 7b parameters", "The model has 7B parameters."),
-        ("we raised 5 million dollars today", "We raised $5M today.")
+        ("we raised 5 million dollars today", "We raised $5M today."),
+        ("we need 5 to 10 million dollars", "We need $5 to $10 million."),
+        ("we need 5 to 10 million dollars", "We need $5–10 million."),
+        ("pide entre 5 y 10 millones de dólares", "Pide entre $5 y $10 millones."),
+        ("cuesta $50,000 al mes", "Cuesta 50,000 pesos al mes."), ("entre 20 y 30 pesos", "Entre $20 y $30."),
+        ("me debe 500 pesos mexicanos", "Me debe $500 pesos mexicanos."),
+        ("fueron 1.500 millones de pesos", "Fueron $1.500 millones."),
+        ("he gave me a 20 dollar bill", "He gave me a 20-dollar bill."),
+        ("a 10 percent increase this year", "A 10-percent increase this year."),
+        ("it cost 20 US dollars in total", "It cost US$20 in total."), ("it cost 50 Canadian dollars", "It cost CA$50."),
+        ("I have 20 more dollars", "I have $20 more."), ("it costs £20 today", "It costs 20 pounds today.")
     ])
     func aRewriteMayWriteAUnitAnotherWay(_ original: String, _ reply: String) async {
         #expect(await polish(original) { _ in reply } == .polished(reply))

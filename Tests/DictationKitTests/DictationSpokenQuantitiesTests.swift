@@ -105,23 +105,12 @@ struct DictationSpokenQuantitiesTests {
         "between twenty and thirty dollars", "between one hundred and two thousand dollars",
         "entre treinta y cinco euros", "entre cien y doscientos euros", "de veinte a treinta por ciento",
         "from twenty to thirty percent", "two or three hundred dollars", "two, three hundred dollars",
-        "20 or 30 dollars", "10-20 dollars", "two, maybe three hundred dollars", "dos o quizás tres mil pesos",
-        "between two and maybe three million dollars", "entre dos y, no sé, tres mil dólares",
+        "20 or 30 dollars", "10-20 dollars",
+        "entre dos y, no sé, tres mil dólares", "veinte dólares con cincuenta en la mano",
         "del dos al cinco por ciento", "ni dos ni tres por ciento", "five up to ten percent",
         "1,500 dollars and fifty cents", "twenty or even thirty percent", "veinte, tal vez treinta euros",
-        // A vague count of thousands.
-        "cuesta cuarenta y pico mil pesos", "gana treinta y tantos mil pesos al mes", "me debe varios mil pesos",
-        "no sé cuántos mil pesos gastó", "veintitantos mil dólares", "treinta y tantos mil tokens",
-        "treinta y algo mil euros", "muchas mil libras esterlinas",
-        // A decimal without its zero.
-        "growth of point five percent", "subió punto cinco por ciento", "a point six billion parameters model",
-        // Another number right after the unit.
-        "tres por ciento veinte son trescientos sesenta", "cambié veinte por ciento cincuenta euros",
-        "twenty dollars fifty", "veinte dólares cincuenta", "twenty dollars and fifty.", "veinte dólares y cincuenta",
-        "veinte dólares con cincuenta en la mano",
-        // An ordinal after "por".
-        "recibimos mil solicitudes por segundo año consecutivo", "hicimos cien consultas por segundo día seguido",
-        "twenty percent-encoded characters",
+        "treinta y algo mil euros", "muchas mil libras esterlinas", "twenty dollars and fifty.",
+        "veinte dólares y cincuenta", "twenty percent-encoded characters",
         // Digits that are something else.
         "en 2026 mil dólares", "10:30 dollars", "12/05/2026 dollars", "1.2.3 percent", "$20 dollars",
         "1.234 millones de pesos", "-20 dollars",

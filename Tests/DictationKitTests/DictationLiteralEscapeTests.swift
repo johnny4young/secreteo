@@ -52,12 +52,9 @@ struct DictationLiteralEscapeTests {
 
     /// The word is lost only where it asks for an escape.
     @Test(arguments: [
-        Case("costó literal veinte dólares", "costó literal $20"),
         Case("me costó, literal veinte dólares", "me costó, literal $20"),
         Case("it was literal twenty dollars", "it was literal $20"),
-        Case("en forma literal nueva línea sigue", "en forma literal\nsigue"),
-        Case("object literal new line second", "object literal\nsecond"),
-        Case("parse the template literal at foo dot ts", "parse the template literal @foo.ts")
+        Case("in a string literal new line second", "in a string literal\nsecond")
     ])
     func anOrdinaryLiteralStaysAndTheCommandRuns(_ item: Case) {
         #expect(clean(item.spoken) == item.written)

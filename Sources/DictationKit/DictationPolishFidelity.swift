@@ -91,9 +91,11 @@ public enum DictationPolishFidelity {
 
     private static func numbersMatch(original: String, candidate: String, allowsRestructuring: Bool) -> Bool {
         let covers = allowsRestructuring ? multisetContains : isSubsequence
+        let original = original.precomposedStringWithCanonicalMapping
+        let candidate = candidate.precomposedStringWithCanonicalMapping
         let before = amounts(in: original)
         let after = amounts(in: candidate)
-        guard unitsMatch(before, after) else { return false }
+        guard unitsMatch(before, in: original, after, in: candidate) else { return false }
         if digitsMatch(original: original, before.compactMap(\.digits), after.compactMap(\.digits), covers),
            numberWordsMatch(before, after, covers) {
             return true
@@ -101,7 +103,7 @@ public enum DictationPolishFidelity {
         return before.count == after.count
             && isConversion(before, after, allowsRestructuring: allowsRestructuring)
             && fractionWords(in: original) == fractionWords(in: candidate)
-            && original.precomposedStringWithCanonicalMapping.range(
+            && original.range(
                 of: possibleCorrectionPattern, options: [.regularExpression, .caseInsensitive]) == nil
     }
 

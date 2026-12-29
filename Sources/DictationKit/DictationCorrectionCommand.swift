@@ -77,7 +77,7 @@ public enum DictationCorrectionCommand: Equatable, Sendable {
         let before = wholeAmounts ? #"(?<![\p{L}\p{N}\p{M}_$€£%/+\x{2212}\x{2013}-]|[\p{N}][.,:])"#
             : #"(?<![\p{L}\p{N}\p{M}])"#
         let after = wholeAmounts
-            ? #"(?![.,:/+\x{2013}-]?[\p{L}\p{N}\p{M}_]|%|[ \t]+(?:hundred|thousand|mil|\p{L}*ill(?:ion|[oó]n))\b)"#
+            ? #"(?![.,:/+\x{2013}-]?[\p{L}\p{N}\p{M}_]|%|[ \t]+(?:hundred|thousand|mil|\p{L}*ill(?:ion|[oó]n|ones))\b)"#
             : #"(?![\p{L}\p{N}\p{M}])"#
         let pattern = before + "(?:" + pauseTolerantPattern(for: target) + ")" + after
         if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
