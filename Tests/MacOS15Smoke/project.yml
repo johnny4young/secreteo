@@ -27,6 +27,7 @@ targets:
     platform: macOS
     sources:
       - MacOS15SmokeUITests.swift
+      - ../SecreteoUITests/DictationUITestSupport.swift
     dependencies:
       - target: SecreteoMacOS15SmokeHost
     settings:

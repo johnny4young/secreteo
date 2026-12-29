@@ -62,32 +62,18 @@ reject_bad_artifacts() {
     echo "error: an ad-hoc DMG passed as production" >&2
     exit 1
   fi
-  local bad_link="$work/bad-link"
-  rm -rf "$bad_link"
-  mkdir -p "$bad_link"
-  ditto "build/release-stage/$new_version/Secreteo.app" "$bad_link/Secreteo.app"
-  printf 'int main(void) { return 0; }\n' > "$bad_link/stub.c"
-  clang -arch arm64 -mmacosx-version-min=15.0 -Wl,-needed_framework,FoundationModels \
-    "$bad_link/stub.c" -o "$bad_link/Secreteo.app/Contents/MacOS/Secreteo"
-  python3 - "$bad_link/Secreteo.app" <<'PY'
-import sys
-from pathlib import Path
 
-sys.path.insert(0, "scripts")
-import verify_release
-
-app = Path(sys.argv[1])
-otool = verify_release.run("otool", "-arch", "arm64", "-l", str(app / "Contents/MacOS/Secreteo"))
-parsed = verify_release.parse_macho_load_commands(otool.stdout)
-assert any(cmd == "LC_LOAD_DYLIB" and "FoundationModels" in path for cmd, path in parsed["dylibs"]), (
-    f"expected clang stub to strongly link FoundationModels, got {parsed['dylibs']}"
-)
-problems = verify_release.bundle_linkage_problems(app)
-assert any("strongly links macOS 26-only" in p and "FoundationModels" in p for p in problems), (
-    f"expected verify_release to reject strong FoundationModels linkage, got {problems}"
-)
-PY
-  rm -rf "$bad_link"
+  local strong="$work/strong/Secreteo.app"
+  mkdir -p "$work/strong"
+  ditto "build/release-stage/$new_version/Secreteo.app" "$strong"
+  echo 'int main(void) { return 0; }' | xcrun clang -arch arm64 -mmacosx-version-min=15.0 \
+    -Wl,-needed_framework,FoundationModels -x c - -o "$strong/Contents/MacOS/Secreteo"
+  if ! PYTHONPATH=scripts python3 -c 'import pathlib, sys, verify_release
+print(*verify_release.bundle_linkage_problems(pathlib.Path(sys.argv[1])), sep="\n")' "$strong" |
+    grep -q 'MacOS/Secreteo links .*FoundationModels strongly'; then
+    echo "error: an app that macOS 15 cannot open passed" >&2
+    exit 1
+  fi
 
   # The note keeps its length, so only the signature can tell the altered feed apart.
   local feed="$work/feed/appcast" bad

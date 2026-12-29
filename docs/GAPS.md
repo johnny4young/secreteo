@@ -96,7 +96,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - Active-window vocabulary capture in real apps.
 - Apple Speech regional and "Prioritize Vocabulary Over Punctuation" asset downloads.
 - Read-only `secreteo-mcp` integration from a real MCP client.
-- Hardware- and TCC-gated runtime paths on macOS 15 (Sequoia): `verify-macos-15` in `nightly.yml` and `release.yml` runs the packaged app, Onboarding, Settings macOS 26 unavailability checks, and `secreteo-mcp` on GitHub's `macos-15` runner, while Microphone capture, Accessibility delivery, and Fn tap remain unverified on macOS 15.
+- Dictating on macOS 15: `verify-macos-15` covers launch, onboarding, Settings and `secreteo-mcp` on a hosted runner, which has no microphone or Accessibility permission, so capture, delivery and the Fn key are unverified there.
 
 Delivery into another app, which covers retry, recovery, the clipboard restore, capitals and spacing from the caret, readback and spoken corrections, is in [G9](#g9-delivery-limits-a-real-device-has-to-settle).
 

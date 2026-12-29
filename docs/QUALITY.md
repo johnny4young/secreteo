@@ -18,7 +18,7 @@ Hosted CI is green on the final head, no mechanical review threads are open, and
 | Same-repository PR | Linux gates only; Swift tests and macOS checks run locally (`make check-pr-fast` / `make check-pr`) or via manual `gh workflow run ci.yml --ref <branch>` |
 | External fork PR or manual `ci.yml` dispatch (Swift sources, tests, fixtures, app resources, notices or Swift CI scripts) | `unit` on macOS (`scripts/run-swift-tests.sh`: single `--build-tests` pass, pooled `xcrun xctest`, Swift Testing) |
 | `DictationSession`, `DictationOwnership`, `Package.swift`, `Package.resolved`, `SparkleUpdater.swift`, release or Swift CI scripts (when `unit` runs) | `UpdateDryRun` trait compile at the end of `unit` |
-| Manual dispatch (`nightly.yml`) | `ui-full` (in two parallel halves), `release-dryrun`, `verify-macos-15` (when `ui_only` is false) and `signed-handoff` |
+| Manual dispatch (`nightly.yml`) | `ui-full` (in two parallel halves), `release-dryrun`, `verify-macos-15` and `signed-handoff` |
 
 For PR evidence from UI tests, dispatch only the UI lanes, because the macOS runners are shared across repositories: `gh workflow run nightly.yml --ref <branch> -f ui_only=true`.
 
@@ -143,7 +143,7 @@ A release needs every row that blocks one, even if smoke is green. The rows mark
 | No audio or dictated text in logs | `Tests/Tooling/test_log_privacy.mjs` in hygiene | Yes |
 | Database upgrade and rollback in scratch | `Tests/DictationStoreTests/DictationStoreSchemaTests.swift` in `unit` | Yes |
 | A real Sparkle update | `scripts/release-dryrun.sh` with a throwaway key, on packaging changes and nightly | Yes |
-| Packaged macOS 15 linkage and runtime smoke | `scripts/verify_release.py` Mach-O checks and `verify-macos-15` (`scripts/verify-macos-15.sh` on `macos-15`) in `nightly.yml` and `release.yml` | Yes |
+| The packaged app opens on macOS 15 | Linkage in `scripts/verify_release.py`, and `verify-macos-15` in `release.yml` and `nightly.yml` | Yes |
 | The published release | `verify` in `update-cask.yml`, which updates the previous release through the live feed | Runs after publishing |
 | Signature and notarization | `release.yml` with the owner's secrets | Yes |
 | Permissions on a clean account | The [runbook](RUNBOOK.md) | No |

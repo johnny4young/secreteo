@@ -144,13 +144,11 @@ jobs:
         with:
           name: release
           path: artifact
-      - run: |
-          version="${GITHUB_REF_NAME#v}"
-          scripts/verify-macos-15.sh "artifact/Secreteo-$version.dmg" "artifact/Secreteo-$version.dmg.sha256"
+      - run: scripts/verify-macos-15.sh "artifact/Secreteo-${GITHUB_REF_NAME#v}.dmg"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-macos-15-smoke-results
+          name: macos-15-smoke-results
           path: build/macos15-smoke/results.xcresult
           if-no-files-found: ignore
           retention-days: 7

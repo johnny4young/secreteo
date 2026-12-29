@@ -78,7 +78,6 @@ jobs:
 
   verify-macos-15:
     needs: release-dryrun
-    if: ${{ !inputs.ui_only }}
     runs-on: macos-15
     timeout-minutes: 15
     env:
@@ -91,7 +90,7 @@ jobs:
         with:
           name: macos-15-dryrun
           path: artifact
-      - run: scripts/verify-macos-15.sh artifact/Secreteo-9.0.1.dmg artifact/Secreteo-9.0.1.dmg.sha256
+      - run: scripts/verify-macos-15.sh artifact/Secreteo-9.0.1.dmg
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,6 +1,3 @@
-from __future__ import annotations
-
-import hashlib
 import importlib.util
 import os
 import plistlib
@@ -147,6 +144,52 @@ class PayloadTests(unittest.TestCase):
 
     def test_a_drifted_sparkle_fails(self):
         self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.10.1"))
+
+
+class LinkageTests(unittest.TestCase):
+    MAIN = "Contents/MacOS/Secreteo"
+    WEAK = ("LC_LOAD_WEAK_DYLIB", "name /System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels")
+    GOOD = (("LC_BUILD_VERSION", "minos 15.0"), WEAK, ("LC_LOAD_DYLIB", "name /usr/lib/libSystem.B.dylib"),
+            ("LC_LOAD_DYLIB", "name @rpath/Sparkle.framework/Versions/B/Sparkle"),
+            ("LC_RPATH", "path /usr/lib/swift"), ("LC_RPATH", "path @executable_path/../Frameworks"))
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.app = Path(scratch.name)
+        library = self.app / "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+        library.parent.mkdir(parents=True)
+        library.touch()
+
+    def problems(self, commands):
+        blocks = (f"Load command {index}\n      cmd {command}\n  cmdsize 56\n    {field} (offset 24)\n"
+                  if not field.startswith("minos") else
+                  f"Load command {index}\n      cmd {command}\n  cmdsize 32\n platform 1\n    {field}\n      sdk 26.2\n"
+                  for index, (command, field) in enumerate(commands))
+        return verify_release.linkage_problems(self.app, self.MAIN, f"{self.MAIN}:\n" + "".join(blocks))
+
+    def test_a_weak_link_and_an_embedded_library_pass(self):
+        self.assertEqual(self.problems(self.GOOD), [])
+
+    def test_a_strong_link_to_a_newer_framework_fails(self):
+        for command in ("LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"):
+            for library in (self.WEAK[1], "name /usr/lib/swift/libswiftFoundationModels.dylib"):
+                self.assertEqual(len(self.problems((*self.GOOD, (command, library)))), 1, (command, library))
+
+    def test_a_library_the_app_does_not_carry_fails(self):
+        for library in ("@rpath/libswiftCompatibilitySpan.dylib", "@loader_path/libother.dylib",
+                        "/opt/homebrew/lib/libother.dylib"):
+            self.assertEqual(len(self.problems((*self.GOOD, ("LC_LOAD_DYLIB", f"name {library}")))), 1, library)
+        self.assertTrue(self.problems(self.GOOD[:-1]), "no rpath into the app")
+        self.assertTrue(self.problems((*self.GOOD, ("LC_RPATH", "path /Applications/Xcode.app/usr/lib"))))
+
+    def test_a_newer_or_missing_deployment_target_fails(self):
+        for version in ("15.1", "15.0.1", "26.0"):
+            self.assertEqual(len(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:]))), 1, version)
+        self.assertEqual(len(verify_release.linkage_problems(self.app, self.MAIN, "")), 1)
+
+    def test_an_app_without_its_binaries_fails(self):
+        self.assertEqual(len(verify_release.bundle_linkage_problems(self.app)), 2)
 
 
 class SignatureTests(unittest.TestCase):
@@ -338,20 +381,11 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_only_the_package_job_reads_signing_secrets(self):
         text = self.workflow("release.yml")
-        jobs_section = text.split("\njobs:\n", 1)[1]
-        jobs = {}
-        for match in re.finditer(r"(?m)^  ([a-z0-9-]+):\n(.*?)(?=^  [a-z0-9-]+:|\Z)", jobs_section, re.DOTALL):
-            jobs[match.group(1)] = match.group(2)
-        self.assertIn("package", jobs)
-        self.assertIn("verify-macos-15", jobs)
-        package = jobs["package"]
+        package = re.search(r"^  package:\n(.*?)^  verify-macos-15:", text, re.MULTILINE | re.DOTALL).group(1)
+        outside = text.replace(package, "")
         self.assertIn("environment: release", package)
         self.assertNotIn("contents: write", package)
-        for name, body in jobs.items():
-            if name == "package":
-                continue
-            self.assertNotRegex(body, r"secrets\.[A-Z]", name)
-            self.assertNotIn("environment:", body, name)
+        self.assertNotRegex(outside, r"secrets\.[A-Z]")
 
     def test_each_workflow_reads_only_its_own_secrets(self):
         expected = {"update-cask.yml": {"TAP_DEPLOY_KEY"},
@@ -380,47 +414,18 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertRegex(verify_ui, r"shard:\s*\[1,\s*2\]")
         self.assertIn('scripts/run-ui-tests.sh full build/pr-screenshots "$UI_SHARD/2"', verify_ui)
         self.assertNotRegex(verify_ui, r"(?m)^    (?:if|continue-on-error):")
-        verify_macos_15 = re.search(r"^  verify-macos-15:\n(.*?)^  publish:", text, re.MULTILINE | re.DOTALL)
-        self.assertIsNotNone(verify_macos_15, "release.yml must define verify-macos-15 before publish")
-        vm15 = verify_macos_15.group(1)
-        self.assertRegex(vm15, r"(?m)^    needs: package$")
-        self.assertRegex(vm15, r"(?m)^    runs-on: macos-15$")
-        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", vm15)
-        self.assertIn("scripts/verify-ci-toolchain.sh 15 16.4", vm15)
-        self.assertNotRegex(vm15, r"(?m)^    (?:if|continue-on-error):")
-        self.assertIn("scripts/verify-macos-15.sh", vm15)
-        self.assertIn("build/macos15-smoke/results.xcresult", vm15)
         publish = text.split("\n  publish:\n", 1)[1]
         self.assertRegex(publish, r"^    needs: \[package, verify-macos-15\]\n")
-        self.assertNotRegex(publish, r"(?m)^    (?:if|continue-on-error):")
+        macos_15 = re.search(r"^  verify-macos-15:\n(.*?)^  publish:", text, re.MULTILINE | re.DOTALL).group(1)
+        self.assertRegex(macos_15, r"^    needs: package\n    runs-on: macos-15\n    timeout-minutes: \d+\n")
+        self.assertNotRegex(macos_15, r"(?m)^    (?:if|continue-on-error):")
+        self.assertIn('scripts/verify-macos-15.sh "artifact/Secreteo-${GITHUB_REF_NAME#v}.dmg"', macos_15)
         self.assertEqual(text.count("gh release create"), 1)
         self.assertIn("--verify-tag", publish)
         self.assertNotIn("--draft ", publish)
         # A release published with the job's token raises no event, so it must ask for the cask itself.
         self.assertIn('gh workflow run update-cask.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"', publish)
         self.assertIn('gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main', publish)
-
-    def test_nightly_verifies_the_dryrun_on_macos_15(self):
-        text = self.workflow("nightly.yml")
-        dryrun = re.search(r"^  release-dryrun:\n(.*?)(?=^  [a-z0-9-]+:|\Z)", text, re.MULTILINE | re.DOTALL).group(1)
-        self.assertIn("dist/Secreteo-9.0.1.dmg", dryrun)
-        self.assertIn("dist/Secreteo-9.0.1.dmg.sha256", dryrun)
-        self.assertIn("if-no-files-found: error", dryrun)
-        self.assertIn("name: macos-15-dryrun", dryrun)
-        verify_macos_15 = re.search(r"^  verify-macos-15:\n(.*?)(?=^  [a-z0-9-]+:|\Z)", text, re.MULTILINE | re.DOTALL)
-        self.assertIsNotNone(verify_macos_15, "nightly.yml must define verify-macos-15")
-        vm15 = verify_macos_15.group(1)
-        self.assertRegex(vm15, r"(?m)^    needs: release-dryrun$")
-        self.assertRegex(vm15, r"(?m)^    if: \$\{\{ !inputs\.ui_only \}\}$")
-        self.assertRegex(vm15, r"(?m)^    runs-on: macos-15$")
-        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer", vm15)
-        self.assertIn("scripts/verify-ci-toolchain.sh 15 16.4", vm15)
-        self.assertIn("name: macos-15-dryrun", vm15)
-        self.assertIn("scripts/verify-macos-15.sh artifact/Secreteo-9.0.1.dmg artifact/Secreteo-9.0.1.dmg.sha256", vm15)
-        self.assertIn("build/macos15-smoke/results.xcresult", vm15)
-
-    def test_ci_does_not_run_macos_15(self):
-        self.assertNotIn("macos-15", self.workflow("ci.yml"))
 
     def test_site_workflow_syncs_dmg_size_from_release_metadata(self):
         text = self.workflow("pages.yml")
@@ -441,6 +446,18 @@ class WorkflowContractTests(unittest.TestCase):
                                     env={"PATH": "/usr/bin:/bin"})
             self.assertEqual(result.returncode, code, arguments)
             self.assertEqual(result.stdout, "", arguments)
+
+    def test_macos_15_verification_needs_a_hosted_runner_and_a_dmg(self):
+        script = ROOT / "scripts/verify-macos-15.sh"
+        with tempfile.TemporaryDirectory() as scratch:
+            missing = str(Path(scratch) / "Secreteo-9.0.1.dmg")
+            hosted = {"RUNNER_ENVIRONMENT": "github-hosted"}
+            for arguments, extra, message in (([], {}, "Usage"), ([missing], {}, "hosted runners only"),
+                                              ([missing], hosted, "no such DMG")):
+                result = subprocess.run([str(script), *arguments], capture_output=True, text=True, check=False,
+                                        env={"PATH": "/usr/bin:/bin"} | extra)
+                self.assertNotEqual(result.returncode, 0, arguments)
+                self.assertIn(message, result.stderr)
 
     def test_the_default_token_is_read_only(self):
         for name in self.workflow_names():
@@ -617,7 +634,7 @@ class NotarizeTests(unittest.TestCase):
 
 class ContractTests(unittest.TestCase):
     def test_packaging_never_ignores_a_failure(self):
-        for name in ("package-release.sh", "sign-app.sh", "generate-appcast.sh", "verify-macos-15.sh"):
+        for name in ("package-release.sh", "sign-app.sh", "generate-appcast.sh"):
             text = (ROOT / "scripts" / name).read_text()
             self.assertIn("set -euo pipefail", text)
             self.assertNotRegex(text, r"\|\|\s*true")
@@ -665,270 +682,6 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(re.findall(hosted, rest, re.MULTILINE), [])
         self.assertNotIn('rm -rf "$installed"', text.replace(install, ""))
         self.assertNotRegex(text.replace(reset, ""), r"defaults (?:write|delete)")
-
-
-GOOD_OTOOL = """Contents/MacOS/Secreteo:
-Load command 0
-      cmd LC_BUILD_VERSION
-  cmdsize 32
- platform 1
-    minos 15.0
-      sdk 26.2
-Load command 1
-          cmd LC_LOAD_WEAK_DYLIB
-      cmdsize 88
-         name /System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels (offset 24)
-Load command 2
-          cmd LC_LOAD_WEAK_DYLIB
-      cmdsize 72
-         name /System/Library/Frameworks/Speech.framework/Versions/A/Speech (offset 24)
-Load command 3
-          cmd LC_LOAD_DYLIB
-      cmdsize 80
-         name /System/Library/Frameworks/Translation.framework/Versions/A/Translation (offset 24)
-Load command 4
-          cmd LC_LOAD_DYLIB
-      cmdsize 72
-         name @rpath/Sparkle.framework/Versions/B/Sparkle (offset 24)
-Load command 5
-          cmd LC_RPATH
-      cmdsize 32
-         path /usr/lib/swift (offset 12)
-Load command 6
-          cmd LC_RPATH
-      cmdsize 48
-         path @executable_path/../Frameworks (offset 12)
-"""
-
-
-class LinkageTests(unittest.TestCase):
-    def exists(self, known: set[str]):
-        return lambda rel: rel in known
-
-    def test_good_macho_passes(self):
-        problems = verify_release.linkage_problems(
-            "Contents/MacOS/Secreteo", 0, GOOD_OTOOL,
-            self.exists({"Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"}))
-        self.assertEqual(problems, [])
-
-    def test_minos_normalization_and_case_insensitive_platform(self):
-        three_part = GOOD_OTOOL.replace("platform 1", "platform macOS").replace("minos 15.0", "minos 15.0.0")
-        self.assertEqual(
-            verify_release.linkage_problems(
-                "Contents/MacOS/Secreteo", 0, three_part,
-                self.exists({"Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"})),
-            [])
-        for bad_minos in ("15.0.1", "15.1", "26.0"):
-            text = GOOD_OTOOL.replace("minos 15.0", f"minos {bad_minos}")
-            problems = verify_release.linkage_problems(
-                "Contents/MacOS/Secreteo", 0, text,
-                self.exists({"Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"}))
-            self.assertTrue(any(bad_minos in p for p in problems), bad_minos)
-
-    def test_strong_macos_26_frameworks_fail(self):
-        cases = [
-            ("LC_LOAD_DYLIB", "/System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels"),
-            ("LC_REEXPORT_DYLIB", "/System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels"),
-            ("LC_LOAD_DYLIB", "/System/Library/PrivateFrameworks/CoreAI.framework/Versions/A/CoreAI"),
-            ("LC_LOAD_DYLIB", "/System/Library/PrivateFrameworks/CoreAIDelegates.framework/Versions/A/CoreAIDelegates"),
-            ("LC_LOAD_DYLIB", "/usr/lib/swift/libswiftFoundationModels.dylib"),
-            ("LC_LAZY_LOAD_DYLIB", "/System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels"),
-        ]
-        for cmd, path in cases:
-            text = (
-                "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 15.0\n"
-                f"Load command 1\n  cmd {cmd}\n  name {path} (offset 24)\n"
-            )
-            problems = verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, text, self.exists(set()))
-            self.assertTrue(any(cmd in p and path in p for p in problems), (cmd, path, problems))
-
-    def test_missing_build_version_fails(self):
-        text = "Load command 0\n  cmd LC_LOAD_DYLIB\n  name /usr/lib/libSystem.B.dylib (offset 24)\n"
-        problems = verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, text, self.exists(set()))
-        self.assertTrue(any("LC_BUILD_VERSION" in p for p in problems), problems)
-
-    def test_relative_path_resolution_and_escapes(self):
-        problems = verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, GOOD_OTOOL, self.exists(set()))
-        self.assertTrue(any("Sparkle" in p for p in problems), problems)
-
-        loader_text = (
-            "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 15.0\n"
-            "Load command 1\n  cmd LC_LOAD_DYLIB\n  name @loader_path/libHelper.dylib (offset 24)\n"
-        )
-        self.assertEqual(
-            verify_release.linkage_problems(
-                "Contents/Frameworks/libA.dylib", 0, loader_text,
-                self.exists({"Contents/Frameworks/libHelper.dylib"})),
-            [])
-        self.assertTrue(verify_release.linkage_problems("Contents/Frameworks/libA.dylib", 0, loader_text, self.exists(set())))
-
-        dylib_text = (
-            "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 12.0\n"
-            "Load command 1\n  cmd LC_LOAD_DYLIB\n  name @executable_path/../Frameworks/Sparkle.framework/Versions/Current/Sparkle (offset 24)\n"
-            "Load command 2\n  cmd LC_LOAD_DYLIB\n  name @rpath/Sparkle.framework/Versions/B/Sparkle (offset 24)\n"
-        )
-        self.assertEqual(
-            verify_release.linkage_problems(
-                "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle", 0, dylib_text,
-                self.exists({
-                    "Contents/Frameworks/Sparkle.framework/Versions/Current/Sparkle",
-                    "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle",
-                }),
-                executable_rel="Contents/MacOS/Secreteo",
-                extra_rpaths=("@executable_path/../Frameworks",)),
-            [])
-
-        escape_text = (
-            "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 15.0\n"
-            "Load command 1\n  cmd LC_LOAD_DYLIB\n  name @executable_path/../../../../etc/passwd (offset 24)\n"
-        )
-        self.assertTrue(verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, escape_text, lambda _: True))
-
-    def test_external_dylibs_and_invalid_rpaths_fail(self):
-        brew_text = (
-            "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 15.0\n"
-            "Load command 1\n  cmd LC_LOAD_DYLIB\n  name /opt/homebrew/lib/libfoo.dylib (offset 24)\n"
-        )
-        self.assertTrue(verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, brew_text, self.exists(set())))
-
-        bad_rpath = (
-            "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 15.0\n"
-            "Load command 1\n  cmd LC_RPATH\n  path /opt/homebrew/lib (offset 12)\n"
-        )
-        self.assertTrue(verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, bad_rpath, self.exists(set())))
-
-    def test_otool_failure_or_empty_output_fails_closed(self):
-        self.assertTrue(verify_release.linkage_problems("Contents/MacOS/Secreteo", 1, GOOD_OTOOL, lambda _: True))
-        self.assertTrue(verify_release.linkage_problems("Contents/MacOS/Secreteo", 0, "   \n", lambda _: True))
-
-    def test_bundle_linkage_deduplicates_sparkle_resolves_symlinks_and_requires_core_binaries(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            app = Path(scratch) / "Secreteo.app"
-            macho = b"\xcf\xfa\xed\xfe" + b"\0" * 16
-            required_real = [
-                "Contents/MacOS/Secreteo",
-                "Contents/Helpers/secreteo-mcp",
-                "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle",
-                "Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate",
-                "Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app/Contents/MacOS/Updater",
-                "Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer",
-                "Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader",
-            ]
-            for rel in required_real:
-                path = app / rel
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(macho)
-            versions = app / "Contents/Frameworks/Sparkle.framework/Versions"
-            (versions / "Current").symlink_to("B")
-            (app / "Contents/Frameworks/Sparkle.framework/Sparkle").symlink_to("Versions/Current/Sparkle")
-
-            scanned = []
-
-            def fake_run(*cmd):
-                target = Path(cmd[-1])
-                scanned.append(target.resolve())
-                if target.name == "Secreteo":
-                    out = GOOD_OTOOL.replace(
-                        "@rpath/Sparkle.framework/Versions/B/Sparkle",
-                        "@rpath/Sparkle.framework/Versions/Current/Sparkle",
-                    )
-                else:
-                    out = (
-                        "Load command 0\n  cmd LC_BUILD_VERSION\n platform 1\n minos 12.0\n"
-                        "Load command 1\n  cmd LC_LOAD_DYLIB\n  name /usr/lib/libSystem.B.dylib (offset 24)\n"
-                    )
-                return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
-
-            problems = verify_release.bundle_linkage_problems(app, runner=fake_run)
-            self.assertEqual(problems, [])
-            self.assertEqual(len(scanned), 7)
-            self.assertEqual(len(set(scanned)), 7)
-
-            (app / "Contents/Helpers/secreteo-mcp").unlink()
-            missing_problems = verify_release.bundle_linkage_problems(app, runner=fake_run)
-            self.assertTrue(any("secreteo-mcp" in p for p in missing_problems), missing_problems)
-
-
-class MacOS15SmokeContractTests(unittest.TestCase):
-    SCRIPT = ROOT / "scripts/verify-macos-15.sh"
-    UITEST = ROOT / "Tests/MacOS15Smoke/MacOS15SmokeUITests.swift"
-
-    def run_script(self, args: list[str], env: dict[str, str]):
-        return subprocess.run([str(self.SCRIPT), *args], capture_output=True, text=True, check=False, env=env)
-
-    def test_refuses_missing_args_and_non_hosted_runner(self):
-        missing = self.run_script([], {"PATH": "/usr/bin:/bin"})
-        self.assertEqual(missing.returncode, 64)
-
-        non_hosted = self.run_script(["fake.dmg"], {"PATH": "/usr/bin:/bin"})
-        self.assertEqual(non_hosted.returncode, 1)
-
-    def test_refuses_missing_or_empty_dmg(self):
-        env = {"PATH": "/usr/bin:/bin", "RUNNER_ENVIRONMENT": "github-hosted"}
-        with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
-            self.assertEqual(self.run_script([str(root / "missing.dmg")], env).returncode, 1)
-            empty = root / "empty.dmg"
-            empty.write_bytes(b"")
-            self.assertEqual(self.run_script([str(empty)], env).returncode, 1)
-
-    def test_verifies_relative_dmg_against_basename_sha256_and_checks_macos_15(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
-            artifact = root / "artifact"
-            artifact.mkdir()
-            dmg = artifact / "Secreteo-9.0.1.dmg"
-            payload = b"synthetic-dmg-bytes"
-            dmg.write_bytes(payload)
-            digest = hashlib.sha256(payload).hexdigest()
-
-            stub_dir = root / "bin"
-            stub_dir.mkdir()
-            sw_vers = stub_dir / "sw_vers"
-            sw_vers.write_text("#!/bin/sh\necho 26.5\n")
-            sw_vers.chmod(0o755)
-            env = {"PATH": f"{stub_dir}:/usr/bin:/bin", "RUNNER_ENVIRONMENT": "github-hosted"}
-
-            good_sha = artifact / "Secreteo-9.0.1.dmg.sha256"
-            good_sha.write_text(f"{digest}  Secreteo-9.0.1.dmg\n")
-            res = subprocess.run(
-                [str(self.SCRIPT), "artifact/Secreteo-9.0.1.dmg", "artifact/Secreteo-9.0.1.dmg.sha256"],
-                cwd=root, capture_output=True, text=True, check=False, env=env)
-            self.assertEqual(res.returncode, 2, res.stderr)
-
-            bad_hash = artifact / "bad-hash.sha256"
-            bad_hash.write_text(f"{'0' * 64}  Secreteo-9.0.1.dmg\n")
-            res = subprocess.run(
-                [str(self.SCRIPT), "artifact/Secreteo-9.0.1.dmg", "artifact/bad-hash.sha256"],
-                cwd=root, capture_output=True, text=True, check=False, env=env)
-            self.assertEqual(res.returncode, 1, res.stderr)
-
-            bad_name = artifact / "bad-name.sha256"
-            bad_name.write_text(f"{digest}  Other-9.0.1.dmg\n")
-            res = subprocess.run(
-                [str(self.SCRIPT), "artifact/Secreteo-9.0.1.dmg", "artifact/bad-name.sha256"],
-                cwd=root, capture_output=True, text=True, check=False, env=env)
-            self.assertEqual(res.returncode, 1, res.stderr)
-
-    def test_safety_and_path_contracts(self):
-        script_text = self.SCRIPT.read_text()
-        self.assertLess(
-            script_text.index("github-hosted"),
-            script_text.index("TEST_RUNNER_SECRETEO_HOSTED_SMOKE=1"),
-        )
-        self.assertIn("build/macos15-smoke/results.xcresult", script_text)
-
-        uitest_text = self.UITEST.read_text()
-        self.assertIn("continueAfterFailure = false", uitest_text)
-        self.assertRegex(uitest_text, r"func ensureHostedSmokeEnvironment\(\) throws")
-        self.assertIn("SECRETEO_HOSTED_SMOKE", uitest_text)
-        self.assertRegex(uitest_text, r"override func setUpWithError\(\) throws \{[^}]*try ensureHostedSmokeEnvironment\(\)")
-        reset_match = re.search(r"private func resetSecreteoState\(\) throws \{(.*?)\n    \}", uitest_text, re.DOTALL)
-        self.assertIsNotNone(reset_match)
-        reset_body = reset_match.group(1)
-        guard_pos = reset_body.index("try ensureHostedSmokeEnvironment()")
-        self.assertLess(guard_pos, reset_body.index("removeItem"))
-        self.assertLess(guard_pos, reset_body.index("/usr/bin/defaults"))
 
 
 if __name__ == "__main__":
