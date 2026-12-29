@@ -52,14 +52,9 @@ public enum DictationPolishFidelity {
 
     /// Returns the first rule the candidate breaks, or nil when it is safe to paste.
     /// `protectedTerms` are the user's own spellings (dictionary replacements and vocabulary).
-    /// `literalTerms` are phrases explicitly escaped via `literal` and must survive in full text.
     /// A recipe may restructure: its length is free and list markers are not numbers.
     public static func violation(
-        original: String,
-        candidate: String,
-        protectedTerms: [String] = [],
-        literalTerms: [String] = [],
-        allowsRestructuring: Bool = false
+        original: String, candidate: String, protectedTerms: [String] = [], allowsRestructuring: Bool = false
     ) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
@@ -68,9 +63,6 @@ public enum DictationPolishFidelity {
             return .numbers
         }
         if identifiers(in: original) != identifiers(in: candidate) { return .identifiers }
-        if !literalTermsPreserved(literalTerms, original: original, candidate: candidate) {
-            return .protectedTerm
-        }
         let proseOriginal = strippingIdentifiers(from: original)
         let proseCandidate = strippingIdentifiers(from: candidate)
         for term in protectedTerms where containsWord(term, in: proseOriginal, caseSensitive: true) {
@@ -87,31 +79,6 @@ public enum DictationPolishFidelity {
             return .language
         }
         return nil
-    }
-
-    private static func literalTermsPreserved(
-        _ literalTerms: [String], original: String, candidate: String
-    ) -> Bool {
-        guard !literalTerms.isEmpty else { return true }
-        let preOriginal = original.precomposedStringWithCanonicalMapping
-        let preCandidate = candidate.precomposedStringWithCanonicalMapping
-        var requestedCounts: [String: (term: String, count: Int)] = [:]
-        for rawTerm in literalTerms {
-            let trimmed = rawTerm.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-            let key = trimmed.lowercased()
-            let existing = requestedCounts[key]?.count ?? 0
-            requestedCounts[key] = (trimmed, existing + 1)
-        }
-        for entry in requestedCounts.values {
-            let originalCount = wordMatchCount(entry.term, in: preOriginal, caseSensitive: false)
-            let requiredCount = min(entry.count, originalCount)
-            guard requiredCount > 0 else { continue }
-            if wordMatchCount(entry.term, in: preCandidate, caseSensitive: false) < requiredCount {
-                return false
-            }
-        }
-        return true
     }
 
     private static func numbersMatch(original: String, candidate: String, allowsRestructuring: Bool) -> Bool {
@@ -357,8 +324,7 @@ public enum DictationPolishFidelity {
 
     private static let identifierPattern = #"(?:https?://|www\.)[^\s]+[^\s.,;:!?)\]]"#
         + #"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#
-        + #"|(?<![\w@])@\.?[\p{L}\p{N}_+-]+(?:(?:/\.?|\.)[\p{L}\p{N}_+-]+)*"#
-        + #"|(?<![\w@])#[\p{L}\p{N}_]+"#
+        + #"|(?<![\w@])[@#]\.?[\p{L}\p{N}_]+(?:(?:/\.?|[.+-])[\p{L}\p{N}_]+)*"#
 
     private static let pathPattern = #"(?:~|\.\.?|[\p{L}\p{N}_-]+)?(?:/[\p{L}\p{N}_.-]+){2,}"#
         + #"|(?:~|\.\.?)/[\p{L}\p{N}_.-]+"#

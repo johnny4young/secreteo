@@ -85,9 +85,9 @@ struct DictationScreenVocabularySessionTests {
             }
         }
         deps.readScreenVocabulary = { _ in ["FastAPI", "PostgreSQL", "session_token"] }
-        deps.polishDictation = { request in
-            recorder.vocabularies.append(request.vocabulary)
-            return .polished(request.text + ".")
+        deps.polishDictation = { text, _, vocabulary, _ in
+            recorder.vocabularies.append(vocabulary)
+            return .polished(text + ".")
         }
 
         try await dictate(harness, deps)

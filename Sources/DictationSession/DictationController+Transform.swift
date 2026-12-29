@@ -163,7 +163,7 @@ extension DictationController {
     /// The clean text after Polish and translation when they apply; nil when the session ended.
     func textToDeliver(
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies,
-        capture: DictationCaptureOwnership, literalTerms: [String] = []
+        capture: DictationCaptureOwnership
     ) async -> DictationDeliveryText? {
         guard textPolicy.mode == .polish || textPolicy.translationTarget != .off else {
             return DictationDeliveryText(text: clean)
@@ -172,9 +172,8 @@ extension DictationController {
         capture.end()
         var delivery = DictationDeliveryText(text: clean)
         if textPolicy.mode == .polish {
-            guard let polished = await polish(
-                clean, original: original, sessionID: sessionID,
-                dependencies: dependencies, literalTerms: literalTerms) else { return nil }
+            guard let polished = await polish(clean, original: original, sessionID: sessionID,
+                                              dependencies: dependencies) else { return nil }
             delivery = polished
         }
         guard textPolicy.translationTarget != .off else { return delivery }
@@ -191,17 +190,13 @@ extension DictationController {
     /// Nil when the session ended meanwhile. A skip, Escape or the strip's button,
     /// pastes the clean text at once; the rewrite is abandoned, never awaited.
     private func polish(
-        _ clean: String, original: String, sessionID: UUID,
-        dependencies: DictationSessionDependencies, literalTerms: [String] = []
+        _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
-        let request = DictationPolishRequest(
-            text: clean,
-            replacements: textPolicy.replacements,
-            vocabulary: textPolicy.effectiveVocabulary,
-            recipe: textPolicy.polishRecipe?.instruction,
-            literalTerms: literalTerms)
+        let replacements = textPolicy.replacements
+        let vocabulary = textPolicy.literalPhrases(in: original) + textPolicy.effectiveVocabulary
+        let recipe = textPolicy.polishRecipe?.instruction
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
-            .polish(await dependencies.polishDictation(request))
+            .polish(await dependencies.polishDictation(clean, replacements, vocabulary, recipe))
         }
         switch end {
         case .ended:

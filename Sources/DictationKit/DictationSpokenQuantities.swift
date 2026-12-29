@@ -1,526 +1,273 @@
 import Foundation
 
-/// Deterministic bilingual formatter for spoken currencies, percentages, technical magnitudes,
-/// and rates. Runs in Clean mode and optionally on Polish candidates.
+/// Spoken amounts with an explicit unit: "twenty dollars and fifty cents" becomes "$20.50" and "treinta y cinco por
+/// ciento" becomes "35%". A bare number, a range, or a unit with another meaning ("ten pounds") stays as heard.
 enum DictationSpokenQuantities {
-    static let maxUTF8Bytes = 65_536
+    typealias Edit = (range: Range<String.Index>, replacement: String)
+    typealias Amount = DictationPolishFidelity.Amount
 
-    private struct Match {
-        let range: Range<String.Index>
-        let replacement: String
-        let nextTokenIndex: Int
+    static let maximumBytes = 65_536
+
+    /// A number read from one or two amounts: "three point five million" is 3.5 by 1,000,000.
+    private struct Number {
+        /// Digits the recognizer wrote, kept with their own marks.
+        var written: String?
+        var mantissa: Decimal
+        var fractionDigits = 0
+        var scale: Decimal = 1
+        var last: Int
+
+        var value: Decimal { mantissa * scale }
     }
 
-    private struct CurrencySpec {
-        let symbol: String
-        let afterNounIndex: Int
-        let isSpanish: Bool
-        let trailingSuffix: String
-        let allowsCents: Bool
-        let isPounds: Bool
-    }
+    private static let unitExpression = try? NSRegularExpression(
+        pattern: #"(?<![ \t])(?:(?<percent>[ \t]+(?:percent|per cent|por ciento))"#
+            + #"|(?:[ \t]+de)?[ \t]+(?:(?<dollar>dollars|d[oó]lares|pesos)|(?<euro>euros)"#
+            + #"|(?<sterling>British pounds|pounds sterling|libras esterlinas)|(?<pound>pounds|libras))"#
+            // "Pesos mexicanos" are not the dollars that "$" suggests.
+            + #"(?![ \t]+(?:canadian|australian|canadienses|australianos|mexicanos|colombianos|argentinos|chilenos"#
+            + #"|uruguayos|dominicanos|cubanos)\b)"#
+            + #"|(?:[ \t]+de)?[ \t]+(?<rate>tokens|requests|queries|operations|frames|peticiones|solicitudes|consultas"#
+            + #"|operaciones|cuadros)[ \t]+(?:per|por)[ \t]+(?<period>second|segundo|minute|minuto|hour|hora)"#
+            + #"|(?:[ \t]+(?<letter>(?-i:[KMB])))?(?:[ \t]+de)?[ \t]+(?<noun>param(?:eter)?s|par[aá]metros|tokens"#
+            + #"|embeddings))(?![\p{L}\p{N}_]|[ \t]+(?:and a half|y medi[oa])\b)"#,
+        options: [.caseInsensitive])
+    private static let centsExpression = try? NSRegularExpression(
+        pattern: #"[ \t]+(?:(?<cents>cents|centavos|c[eé]ntimos)|(?<pence>pence|peniques))(?![\p{L}\p{N}_])"#,
+        options: [.caseInsensitive])
+    private static let codeExpression = try? NSRegularExpression(pattern: #"```[\s\S]*?```|`[^`\n]+`"#)
+    private static let decimalMarks: Set<String> = ["point", "punto", "coma"]
+    /// Between two numbers, any of these makes a range, a list or a longer number.
+    private static let joiners = decimalMarks.union(["and", "or", "to", "y", "o", "u", "a", "hasta", ""])
+    /// Right before a number, these say it is not the whole amount.
+    private static let partials: Set<String> = ["half", "quarter", "third", "medio", "media", "cuarto", "oh"]
+    private static let letters: [Decimal: String] = [1_000: "K", 1_000_000: "M", 1_000_000_000: "B"]
 
-    private static let protectedExpression: NSRegularExpression? = {
-        // Anchored with negative lookbehinds and possessive quantifiers to guarantee linear O(N) matching.
-        let pattern =
-            #"```[\s\S]*?```|`[^`\n]++`"#
-            + #"|(?:https?://|www\.)[^\s]++"#
-            + #"|(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)+"#
-            + #"|(?<![\w@])@\.?[\p{L}\p{N}_+-]++(?:(?:/\.?|\.)[\p{L}\p{N}_+-]++)*"#
-            + #"|(?<![\w@])#[\p{L}\p{N}_]++"#
-            + #"|(?<![\p{L}\p{N}_./~-])(?:~|\.\.?|[\p{L}\p{N}_-]++)?(?:/[\p{L}\p{N}_.-]++){2,}"#
-            + #"|(?<![\p{L}\p{N}_./~-])(?:~|\.\.?)/[\p{L}\p{N}_.-]++"#
-            + #"|(?<!\S)/[\p{L}\p{N}_.-]++"#
-            + #"|(?<![\p{L}\p{N}_-])[\p{L}\p{N}_-]++/(?:[\p{L}\p{N}_-]++\.)+[\p{L}\p{N}_-]++"#
-        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
-    }()
-
-    private static let spanishPesoQualifiers: Set<String> = [
-        "mexicano", "mexicanos", "colombiano", "colombianos", "argentino", "argentinos",
-        "chileno", "chilenos", "uruguayo", "uruguayos"
-    ]
-
-    private static let spanishBareCentsConnectors: Set<String> = [
-        "y", "pero", "porque", "para", "en", "si", "que"
-    ]
-
-    private static let techMagnitudeNouns: Set<String> = [
-        "parameters", "parameter", "parametros", "parametro", "params",
-        "tokens", "token", "requests", "request", "solicitudes", "solicitud",
-        "peticiones", "peticion", "users", "user", "usuarios", "usuario",
-        "rows", "row", "filas", "fila", "records", "record", "registros", "registro",
-        "events", "event", "eventos", "evento", "queries", "query", "consultas", "consulta",
-        "messages", "message", "mensajes", "mensaje", "downloads", "download", "descargas", "descarga",
-        "views", "view", "vistas", "vista", "files", "file", "archivos", "archivo",
-        "lines", "line", "lineas", "linea", "items", "item", "elementos", "elemento",
-        "samples", "sample", "muestras", "muestra", "vectors", "vector", "vectores",
-        "embeddings", "embedding", "connections", "connection", "conexiones", "conexion",
-        "ops", "operations", "operaciones", "calls", "llamadas", "jobs", "tareas",
-        "frames", "cuadros", "chars", "characters", "caracteres", "words", "palabras",
-        "bytes", "nodes", "nodos", "edges", "aristas", "transactions", "transacciones",
-        "packets", "paquetes"
-    ]
-
-    private static let rateUnits: Set<String> = [
-        "requests", "request", "tokens", "token", "solicitudes", "solicitud",
-        "peticiones", "peticion", "queries", "query", "consultas", "consulta",
-        "ops", "operations", "operaciones", "events", "event", "eventos", "evento",
-        "messages", "message", "mensajes", "mensaje", "calls", "llamadas",
-        "frames", "cuadros", "samples", "muestras", "jobs", "transactions", "transacciones",
-        "packets", "paquetes", "words", "palabras", "characters", "caracteres"
-    ]
-
-    private static let ratePeriodSuffix: [String: String] = [
-        "second": "s", "segundo": "s",
-        "minute": "min", "minuto": "min",
-        "hour": "h", "hora": "h"
-    ]
-
-    static func applying(
-        to rawText: String,
-        claimed: (String) -> Bool = { _ in false },
-        excludedRanges: [Range<String.Index>] = []
-    ) -> String {
-        var unusedLiterals: [Range<String.Index>] = []
-        return applying(to: rawText, claimed: claimed, excludedRanges: excludedRanges, shifting: &unusedLiterals)
-    }
-
-    static func applying(
-        to rawText: String,
-        claimed: (String) -> Bool = { _ in false },
-        excludedRanges: [Range<String.Index>] = [],
-        shifting literalRanges: inout [Range<String.Index>]
-    ) -> String {
-        guard !rawText.isEmpty, rawText.utf8.count <= maxUTF8Bytes else { return rawText }
+    static func applying(to rawText: String, excluding: (String) -> [Range<String.Index>] = { _ in [] }) -> String {
+        guard rawText.utf8.count <= maximumBytes else { return rawText }
         let text = rawText.precomposedStringWithCanonicalMapping
-        let mappedExclusions = DictationCleanCommands.mapRanges(excludedRanges, from: rawText, to: text)
-        var shiftedLiterals = DictationCleanCommands.mapRanges(literalRanges, from: rawText, to: text)
-        let protected = protectedRanges(in: text) + mappedExclusions + shiftedLiterals
-        let tokens = tokenize(text)
-        guard !tokens.isEmpty else { return rawText }
-
-        let skipped = rangeAndAlternativeSkippedIndices(in: tokens, text: text)
-        let matches = collectMatches(
-            in: text, tokens: tokens, protected: protected, skipped: skipped, claimed: claimed)
-        guard !matches.isEmpty else { return rawText }
-
-        let utf16Edits = matches.map { (NSRange($0.range, in: text), $0.replacement) }
-        var output = text
-        for (nsRange, replacement) in utf16Edits.reversed() {
-            guard let range = Range(nsRange, in: output) else { continue }
-            DictationCleanCommands.replace(
-                range, with: replacement, in: &output, shifting: &shiftedLiterals)
-        }
-        literalRanges = shiftedLiterals
-        return output
+        let edits = edits(in: text)
+        guard !edits.isEmpty else { return rawText }
+        return replacing(edits, in: text, excluding: excluding(text) + codeSpans(in: text)) ?? rawText
     }
 
-    private static let anchoredWindowBytes = 256
-
-    /// Returns the end index of a quantity match starting at `start` in `text`, or nil.
-    static func anchoredMatchEnd(
-        at start: String.Index, in text: String, claimed: (String) -> Bool
-    ) -> String.Index? {
-        guard !text.isEmpty, text.utf8.count <= maxUTF8Bytes,
-              canStartNumber(at: start, in: text),
-              !hasBlockedPrefixAtStart(of: start, in: text) else { return nil }
-        let windowEnd = boundedWindowEnd(from: start, in: text, maxUTF8: anchoredWindowBytes)
-        let window = String(text[start..<windowEnd])
-        let tokens = tokenize(window)
-        guard let first = tokens.first, first.range.lowerBound == window.startIndex else { return nil }
-        let skipped = rangeAndAlternativeSkippedIndices(in: tokens, text: window)
-        guard !skipped.contains(0) else { return nil }
-        guard let match = matchQuantity(at: 0, in: tokens, text: window, claimed: claimed) else { return nil }
-        let consumedUTF16 = match.range.upperBound.utf16Offset(in: window)
-        let targetUTF16 = start.utf16Offset(in: text) + consumedUTF16
-        guard targetUTF16 <= text.utf16.count else { return nil }
-        return String.Index(utf16Offset: targetUTF16, in: text)
+    /// Nil when every edit touches an excluded range.
+    static func replacing(_ edits: [Edit], in text: String, excluding: [Range<String.Index>]) -> String? {
+        let kept = edits.filter { edit in !excluding.contains { $0.overlaps(edit.range) } }
+        guard !kept.isEmpty else { return nil }
+        var result = text
+        for edit in kept.reversed() { result.replaceSubrange(edit.range, with: edit.replacement) }
+        return result
     }
 
-    private static func collectMatches(
-        in text: String, tokens: [QuantityToken],
-        protected: [Range<String.Index>], skipped: Set<Int>,
-        claimed: (String) -> Bool
-    ) -> [Match] {
-        var matches: [Match] = []
+    static func codeSpans(in text: String) -> [Range<String.Index>] {
+        (codeExpression?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? [])
+            .compactMap { Range($0.range, in: text) }
+    }
+
+    /// Edits in document order; `text` must be precomposed.
+    static func edits(in text: String) -> [Edit] {
+        guard let unitExpression,
+              unitExpression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        else { return [] }
+        let amounts = DictationPolishFidelity.amounts(in: text)
+        var edits: [Edit] = []
         var index = 0
-        while index < tokens.count {
-            if skipped.contains(index) {
+        while index < amounts.count {
+            guard let number = number(at: index, of: amounts, in: text),
+                  let unit = match(unitExpression, at: amounts[number.last].range.upperBound, in: text),
+                  isSpoken(amounts[index], in: unit),
+                  let written = written(number, unit: unit, amounts: amounts, in: text) else {
                 index += 1
                 continue
             }
-            if let number = parseNumber(at: index, in: tokens, text: text) {
-                if let match = matchQuantity(for: number, in: tokens, text: text, claimed: claimed),
-                   !protected.contains(where: { $0.overlaps(match.range) }) {
-                    matches.append(match)
-                    index = match.nextTokenIndex
-                } else {
-                    index += 1
-                }
-            } else {
-                index = endOfRejectedNumberRun(from: index, in: tokens)
+            edits.append((amounts[index].range.lowerBound..<written.end, written.text))
+            index = written.next
+        }
+        return edits
+    }
+
+    // MARK: - Reading
+
+    private static func number(at index: Int, of amounts: [Amount], in text: String) -> Number? {
+        let amount = amounts[index]
+        // "Between one hundred and two thousand" holds two numbers that read as one.
+        let joinsRange = amount.opensRange
+            && contains(#"\b(?:and|y)\b"#, in: text[amount.range])
+        guard amount.isDelimited, !joinsRange, !partials.contains(amount.neighbors[0] ?? ""),
+              index == 0 || !joiners.contains(gap(before: index, of: amounts, in: text)) else { return nil }
+        let next = index + 1 < amounts.count && amounts[index + 1].isDelimited ? amounts[index + 1] : nil
+        let nextGap = next.map { _ in gap(before: index + 1, of: amounts, in: text) }
+
+        if let digits = amount.digits {
+            guard let written = text[amount.range].split(whereSeparator: \.isWhitespace).first,
+                  written.count <= 20,
+                  contains(#"^(?:\d+|\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d+)?$"#, in: written),
+                  let mantissa = Decimal(string: digits) else { return nil }
+            var number = Number(written: String(written), mantissa: mantissa, last: index)
+            guard let word = amount.run.first else { return number }
+            // Without a value the digits may be a year or a grouped number: "2026 mil".
+            guard amount.value != nil, let scale = NumberWords.scales[word] else { return nil }
+            number.scale = Decimal(scale)
+            if word == "mil", nextGap?.isEmpty == true, next?.digits == nil, next?.run == ["millon"] {
+                number.scale *= 1_000_000
+                number.last += 1
             }
+            return letters[number.scale] == nil ? nil : number
         }
-        return matches
+        guard let whole = NumberWords.exactValue(of: amount.run) else { return nil }
+        if let next, let nextGap, decimalMarks.contains(nextGap) {
+            let (digits, scale) = splittingScale(next.run)
+            guard next.digits == nil, whole < 1_000, let fraction = fractionDigits(digits),
+                  let mantissa = Decimal(string: "\(whole).\(fraction)") else { return nil }
+            return Number(mantissa: mantissa, fractionDigits: fraction.count, scale: scale, last: index + 1)
+        }
+        let scale = splittingScale(amount.run).scale
+        return Number(mantissa: whole / scale, scale: scale, last: index)
     }
 
-    private static func matchQuantity(
-        at start: Int, in tokens: [QuantityToken], text: String, claimed: (String) -> Bool
-    ) -> Match? {
-        guard let number = parseNumber(at: start, in: tokens, text: text) else { return nil }
-        return matchQuantity(for: number, in: tokens, text: text, claimed: claimed)
+    /// The words between two amounts, without spaces and commas.
+    private static func gap(before index: Int, of amounts: [Amount], in text: String) -> String {
+        let gap = text[amounts[index - 1].range.upperBound..<amounts[index].range.lowerBound]
+        // Longer gaps are never a joiner.
+        guard gap.utf8.count <= 16 else { return "…" }
+        return gap.trimmingCharacters(in: CharacterSet(charactersIn: " \t,")).lowercased()
     }
 
-    private static func matchQuantity(
-        for number: ParsedNumber, in tokens: [QuantityToken], text: String, claimed: (String) -> Bool
-    ) -> Match? {
-        if hasTrailingFractionSuffix(at: number.endIndex, in: tokens) { return nil }
-
-        let candidate = matchPercent(number, in: tokens, text: text)
-            ?? matchCurrency(number, in: tokens, text: text)
-            ?? matchRate(number, in: tokens, text: text)
-            ?? matchTechMagnitude(number, in: tokens, text: text)
-
-        guard let candidate else { return nil }
-        guard !claimed(String(text[candidate.range])) else { return nil }
-        return candidate
+    /// The digits after "point": "zero five" is "05" and "twenty-five" is "25".
+    private static func fractionDigits(_ run: [String]) -> String? {
+        let digits = run.compactMap { NumberWords.exactValue(of: [$0]) }
+        if !digits.isEmpty, digits.count == run.count, digits.count <= 6, digits.allSatisfy({ $0 < 10 }) {
+            return digits.map { "\($0)" }.joined()
+        }
+        guard let value = NumberWords.exactValue(of: run), value >= 10, value < 100 else { return nil }
+        return "\(value)"
     }
 
-    private static func hasTrailingFractionSuffix(at index: Int, in tokens: [QuantityToken]) -> Bool {
-        guard index + 1 < tokens.count, tokens[index].spaceContinues,
-              tokens[index + 1].spaceContinues else { return false }
-        let first = tokens[index].folded
-        let second = tokens[index + 1].folded
-        if first == "y", second == "medio" || second == "media" { return true }
-        if first == "and", second == "a", index + 2 < tokens.count,
-           tokens[index + 2].spaceContinues, tokens[index + 2].folded == "half" {
-            return true
-        }
-        return false
+    /// "seis mil millones" is "seis" by 1,000,000,000.
+    private static func splittingScale(_ run: [String]) -> (rest: [String], scale: Decimal) {
+        let words = run.reversed().prefix { NumberWords.scales[$0, default: 0] >= 1_000 }
+        return (run.dropLast(words.count), words.isEmpty ? 1 : NumberWords.value(of: words.reversed()))
     }
 
-    // MARK: - Percentages
-
-    private static func matchPercent(
-        _ number: ParsedNumber, in tokens: [QuantityToken], text: String
-    ) -> Match? {
-        let idx = number.endIndex
-        guard idx < tokens.count, tokens[idx].spaceContinues else { return nil }
-        let endToken: Int
-        if tokens[idx].folded == "percent" {
-            endToken = idx + 1
-        } else if (tokens[idx].folded == "por" && idx + 1 < tokens.count
-                   && tokens[idx + 1].spaceContinues && tokens[idx + 1].folded == "ciento")
-                    || (tokens[idx].folded == "per" && idx + 1 < tokens.count
-                        && tokens[idx + 1].spaceContinues && tokens[idx + 1].folded == "cent") {
-            endToken = idx + 2
-        } else {
-            return nil
-        }
-        let formatted = formatPlainNumber(number) + "%"
-        let range = tokens[number.startIndex].range.lowerBound..<tokens[endToken - 1].range.upperBound
-        return Match(range: range, replacement: formatted, nextTokenIndex: endToken)
+    /// "Ten" is a verb in Spanish and "once" an adverb in English, so the unit has to be in their language.
+    private static func isSpoken(_ amount: Amount, in unit: Match) -> Bool {
+        let isSpanish = contains(#"d[oó]lares|pesos|libras|ciento|par[aá]metros"#, in: unit.text[...])
+        if amount.run == ["once"] { return isSpanish }
+        return !amount.isIdiom && !(amount.run == ["ten"] && isSpanish)
     }
 
-    // MARK: - Currencies
+    // MARK: - Writing
 
-    private static func matchCurrency(
-        _ number: ParsedNumber, in tokens: [QuantityToken], text: String
-    ) -> Match? {
-        guard let spec = parseCurrencyNoun(for: number, in: tokens) else { return nil }
-        var endIndex = spec.afterNounIndex
-        var cents: Int?
-        if spec.allowsCents, !number.hasDecimalPart {
-            if let parsedCents = parseTrailingCents(
-                at: endIndex, in: tokens, text: text, isSpanish: spec.isSpanish, isPounds: spec.isPounds) {
-                cents = parsedCents.cents
-                endIndex = parsedCents.endIndex
-            } else if spec.isPounds && !spec.trailingSuffix.hasPrefix("qualified") {
-                return nil
-            }
-        } else if spec.isPounds && !spec.trailingSuffix.hasPrefix("qualified") {
-            return nil
+    private static func written(
+        _ number: Number, unit: Match, amounts: [Amount], in text: String
+    ) -> (text: String, end: String.Index, next: Int)? {
+        let next = number.last + 1
+        if unit["percent"] != nil { return (plain(number) + "%", unit.end, next) }
+        if let name = unit["rate"], let period = unit["period"]?.lowercased() {
+            let short = period.hasPrefix("h") ? "h" : period.hasPrefix("m") ? "min" : "s"
+            return ("\(plain(number)) \(name)/\(short)", unit.end, next)
         }
-
-        let suffix = spec.trailingSuffix.hasPrefix("qualified:")
-            ? String(spec.trailingSuffix.dropFirst("qualified:".count))
-            : ""
-        if spec.symbol == "$", tokens[spec.afterNounIndex - 1].folded == "peso",
-           cents == nil, suffix.isEmpty {
-            return nil
+        if let noun = unit["noun"] {
+            return magnitude(number, letter: unit["letter"]).map { ("\($0) \(noun)", unit.end, next) }
         }
-        let formatted = formatCurrency(number, symbol: spec.symbol, cents: cents) + suffix
-        let range = tokens[number.startIndex].range.lowerBound..<tokens[endIndex - 1].range.upperBound
-        return Match(range: range, replacement: formatted, nextTokenIndex: endIndex)
+        let isPound = unit["pound"] != nil || unit["sterling"] != nil
+        let symbol = isPound ? "£" : unit["euro"] != nil ? "€" : "$"
+        if let cents = cents(at: next, after: unit.end, of: amounts, isPound: isPound, in: text),
+           number.fractionDigits == 0, number.written?.allSatisfy(\.isNumber) ?? true {
+            return ("\(symbol)\(plain(number)).\(cents.digits)", cents.end, next + 1)
+        }
+        // "Ten pounds" is usually a weight.
+        guard unit["pound"] == nil, number.fractionDigits <= 2 else { return nil }
+        let isShort = number.scale == 1 && number.written.map { contains(#"^\d+[.,]\d$"#, in: $0[...]) } == true
+        if number.fractionDigits > 0, number.scale == 1 {
+            return (symbol + formatted(number.value, fraction: 2...2), unit.end, next)
+        }
+        return (symbol + plain(number) + (isShort ? "0" : ""), unit.end, next)
     }
 
-    private static func parseCurrencyNoun(
-        for number: ParsedNumber, in tokens: [QuantityToken]
-    ) -> CurrencySpec? {
-        var idx = number.endIndex
-        guard idx < tokens.count, tokens[idx].spaceContinues else { return nil }
-        if number.scale == .mega || number.scale == .giga, tokens[idx].folded == "de" {
-            idx += 1
-            guard idx < tokens.count, tokens[idx].spaceContinues else { return nil }
+    /// "and fifty cents", "con cincuenta" when nothing follows it, or "fifty pence".
+    private static func cents(
+        at index: Int, after end: String.Index, of amounts: [Amount], isPound: Bool, in text: String
+    ) -> (digits: String, end: String.Index)? {
+        guard let centsExpression, index < amounts.count else { return nil }
+        let amount = amounts[index]
+        let between = text[end..<amount.range.lowerBound]
+        guard between.utf8.count <= 16, amount.isDelimited,
+              let value = amount.digits.flatMap({ Decimal(string: $0) }) ?? NumberWords.exactValue(of: amount.run),
+              amount.digits == nil || amount.run.isEmpty,
+              value >= 1, value < 100, let whole = Int("\(value)") else { return nil }
+        let connector = between.trimmingCharacters(in: .whitespaces).lowercased()
+        let digits = whole < 10 ? "0\(whole)" : "\(whole)"
+        if let unit = match(centsExpression, at: amount.range.upperBound, in: text) {
+            guard ["and", "con", "y"].contains(connector) || (isPound && connector.isEmpty),
+                  (unit["pence"] != nil) == isPound else { return nil }
+            return (digits, unit.end)
         }
-        let word = tokens[idx].folded
-        if ["dollar", "dollars", "dolar", "dolares"].contains(word) {
-            let spanish = word.hasPrefix("dolar")
-            return CurrencySpec(
-                symbol: "$", afterNounIndex: idx + 1, isSpanish: spanish,
-                trailingSuffix: "", allowsCents: true, isPounds: false)
-        }
-        if word == "pesos" {
-            return CurrencySpec(
-                symbol: "$", afterNounIndex: idx + 1, isSpanish: true,
-                trailingSuffix: "", allowsCents: true, isPounds: false)
-        }
-        if word == "peso" {
-            var qualifier = ""
-            var after = idx + 1
-            if after < tokens.count, tokens[after].spaceContinues,
-               spanishPesoQualifiers.contains(tokens[after].folded) {
-                qualifier = "qualified: \(tokens[after].raw)"
-                after += 1
-            }
-            return CurrencySpec(
-                symbol: "$", afterNounIndex: after, isSpanish: true,
-                trailingSuffix: qualifier, allowsCents: qualifier.isEmpty, isPounds: false)
-        }
-        if word == "euro" || word == "euros" {
-            return CurrencySpec(
-                symbol: "\u{20AC}", afterNounIndex: idx + 1, isSpanish: number.isSpanish,
-                trailingSuffix: "", allowsCents: true, isPounds: false)
-        }
-        return parsePoundNoun(at: idx, in: tokens)
+        let follower = text[amount.range.upperBound...].first { $0 != " " && $0 != "\t" }
+        guard connector == "con", !isPound, follower.map(".,;:!?)\n".contains) ?? true else { return nil }
+        return (digits, amount.range.upperBound)
     }
 
-    private static func parsePoundNoun(at idx: Int, in tokens: [QuantityToken]) -> CurrencySpec? {
-        let word = tokens[idx].folded
-        if word == "british", idx + 1 < tokens.count, tokens[idx + 1].spaceContinues,
-           ["pound", "pounds"].contains(tokens[idx + 1].folded) {
-            return CurrencySpec(
-                symbol: "\u{A3}", afterNounIndex: idx + 2, isSpanish: false,
-                trailingSuffix: "qualified:", allowsCents: true, isPounds: true)
-        }
-        if word == "pound" || word == "pounds" {
-            if idx + 1 < tokens.count, tokens[idx + 1].spaceContinues,
-               tokens[idx + 1].folded == "sterling" {
-                return CurrencySpec(
-                    symbol: "\u{A3}", afterNounIndex: idx + 2, isSpanish: false,
-                    trailingSuffix: "qualified:", allowsCents: true, isPounds: true)
-            }
-            return CurrencySpec(
-                symbol: "\u{A3}", afterNounIndex: idx + 1, isSpanish: false,
-                trailingSuffix: "", allowsCents: true, isPounds: true)
-        }
-        if word == "libra" || word == "libras", idx + 1 < tokens.count, tokens[idx + 1].spaceContinues,
-           ["esterlina", "esterlinas"].contains(tokens[idx + 1].folded) {
-            return CurrencySpec(
-                symbol: "\u{A3}", afterNounIndex: idx + 2, isSpanish: true,
-                trailingSuffix: "qualified:", allowsCents: true, isPounds: true)
-        }
-        return nil
+    private static func plain(_ number: Number) -> String {
+        if number.scale == 1, let written = number.written { return written }
+        return formatted(number.value, fraction: number.scale == 1 ? number.fractionDigits...6 : 0...6)
     }
 
-    private static func parseTrailingCents(
-        at start: Int, in tokens: [QuantityToken], text: String, isSpanish: Bool, isPounds: Bool
-    ) -> (cents: Int, endIndex: Int)? {
-        guard start < tokens.count, tokens[start].spaceContinues else { return nil }
-        var cursor = start
-        let connector = tokens[cursor].folded
-        let hasCon = connector == "con"
-        let hasAndOrY = connector == "and" || connector == "y"
-        if hasCon || hasAndOrY {
-            cursor += 1
-            guard cursor < tokens.count, tokens[cursor].spaceContinues else { return nil }
-        } else if !isPounds {
-            return nil
+    /// "600M" or "0.6B", with the speaker's own scale; nil for a number said without one.
+    private static func magnitude(_ number: Number, letter: String?) -> String? {
+        if let letter { return number.scale == 1 ? plain(number) + letter : nil }
+        guard let name = letters[number.scale] else { return nil }
+        if let written = number.written { return written + name }
+        // "Mil quinientos millones" is 1.5B, not 1,500M.
+        if number.mantissa >= 1_000, let larger = letters[number.scale * 1_000] {
+            let mantissa = number.mantissa / 1_000
+            let short = formatted(mantissa, fraction: 0...6)
+            return short.count <= 6 ? short + larger : nil
         }
-
-        guard let (cents, afterCents) = parseSmallInteger(
-            at: cursor, in: tokens, spanish: isSpanish || hasCon || connector == "y") else { return nil }
-        let explicitUnits: Set<String> = isPounds
-            ? ["pence", "p", "penique", "peniques"]
-            : ["cent", "cents", "centavo", "centavos", "centimo", "centimos"]
-        if afterCents < tokens.count, tokens[afterCents].spaceContinues,
-           explicitUnits.contains(tokens[afterCents].folded) {
-            return (cents, afterCents + 1)
-        }
-        // Only Spanish "con <cents>" allows omitting the cents word, under a strict follower guard.
-        guard hasCon, !isPounds else { return nil }
-        guard passesSpanishBareCentsFollowerGuard(after: afterCents - 1, in: tokens, text: text) else { return nil }
-        return (cents, afterCents)
+        return formatted(number.mantissa, fraction: number.fractionDigits...6) + name
     }
 
-    private static func passesSpanishBareCentsFollowerGuard(
-        after lastCentsIndex: Int, in tokens: [QuantityToken], text: String
-    ) -> Bool {
-        let endPos = tokens[lastCentsIndex].range.upperBound
-        let nextIndex = lastCentsIndex + 1
-        if nextIndex >= tokens.count { return true }
-        let gap = text[endPos..<tokens[nextIndex].range.lowerBound]
-        if gap.contains(where: { ".,;:!?)]\n\"\u{201D}".contains($0) }) { return true }
-        guard tokens[nextIndex].spaceContinues else { return false }
-        let follower = tokens[nextIndex].folded
-        return spanishBareCentsConnectors.contains(follower)
+    private static func formatted(_ value: Decimal, fraction: ClosedRange<Int>) -> String {
+        value.formatted(.number.locale(Locale(identifier: "en_US")).precision(.fractionLength(fraction)))
     }
 
-    // MARK: - Technical Magnitudes & Rates
+    // MARK: - Matching
 
-    private static func matchRate(
-        _ number: ParsedNumber, in tokens: [QuantityToken], text: String
-    ) -> Match? {
-        let unitIdx = number.endIndex
-        guard unitIdx + 2 < tokens.count,
-              tokens[unitIdx].spaceContinues,
-              tokens[unitIdx + 1].spaceContinues,
-              tokens[unitIdx + 2].spaceContinues,
-              rateUnits.contains(tokens[unitIdx].folded),
-              tokens[unitIdx + 1].folded == "per" || tokens[unitIdx + 1].folded == "por",
-              let period = ratePeriodSuffix[tokens[unitIdx + 2].folded] else { return nil }
-        let numText = number.scale != nil ? formatMagnitudeNumber(number) : formatPlainNumber(number)
-        let replacement = "\(numText) \(tokens[unitIdx].raw)/\(period)"
-        let range = tokens[number.startIndex].range.lowerBound..<tokens[unitIdx + 2].range.upperBound
-        return Match(range: range, replacement: replacement, nextTokenIndex: unitIdx + 3)
+    private struct Match {
+        let result: NSTextCheckingResult
+        let source: String
+        let end: String.Index
+
+        var text: String { Range(result.range, in: source).map { String(source[$0]) } ?? "" }
+
+        subscript(_ name: String) -> String? {
+            Range(result.range(withName: name), in: source).map { String(source[$0]) }
+        }
     }
 
-    private static func matchTechMagnitude(
-        _ number: ParsedNumber, in tokens: [QuantityToken], text: String
-    ) -> Match? {
-        var idx = number.endIndex
-        guard idx < tokens.count, tokens[idx].spaceContinues else { return nil }
-
-        // Explicit letter shorthand: "cero punto seis B parámetros" -> "0.6B parámetros".
-        if number.scale == nil, let explicitScale = explicitScaleLetter(tokens[idx].raw) {
-            var nounIdx = idx + 1
-            guard nounIdx < tokens.count, tokens[nounIdx].spaceContinues else { return nil }
-            if tokens[nounIdx].folded == "de" {
-                nounIdx += 1
-                guard nounIdx < tokens.count, tokens[nounIdx].spaceContinues else { return nil }
-            }
-            guard techMagnitudeNouns.contains(tokens[nounIdx].folded) else { return nil }
-            let replacement = "\(formatPlainNumber(number))\(explicitScale.rawValue) \(tokens[nounIdx].raw)"
-            let range = tokens[number.startIndex].range.lowerBound..<tokens[nounIdx].range.upperBound
-            return Match(range: range, replacement: replacement, nextTokenIndex: nounIdx + 1)
-        }
-
-        guard number.scale != nil else { return nil }
-        if tokens[idx].folded == "de" {
-            idx += 1
-            guard idx < tokens.count, tokens[idx].spaceContinues else { return nil }
-        }
-        guard techMagnitudeNouns.contains(tokens[idx].folded) else { return nil }
-        let replacement = "\(formatMagnitudeNumber(number)) \(tokens[idx].raw)"
-        let range = tokens[number.startIndex].range.lowerBound..<tokens[idx].range.upperBound
-        return Match(range: range, replacement: replacement, nextTokenIndex: idx + 1)
+    private static func contains(_ pattern: String, in text: Substring) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    private static func explicitScaleLetter(_ raw: String) -> ScaleSuffix? {
-        switch raw {
-        case "K": .kilo
-        case "M": .mega
-        case "B": .giga
-        default: nil
-        }
+    private static func match(_ expression: NSRegularExpression, at start: String.Index, in text: String) -> Match? {
+        guard let result = expression.firstMatch(
+            in: text, options: .anchored, range: NSRange(start..<text.endIndex, in: text)),
+              let range = Range(result.range, in: text) else { return nil }
+        return Match(result: result, source: text, end: range.upperBound)
     }
 }
 
-private extension DictationSpokenQuantities {
-    // MARK: - Formatting Helpers
-
-    static func formatCurrency(_ number: ParsedNumber, symbol: String, cents: Int?) -> String {
-        if let cents {
-            let integer = groupedIntegerString(from: number.value)
-            let paddedCents = cents < 10 ? "0\(cents)" : "\(cents)"
-            return "\(symbol)\(integer).\(paddedCents)"
-        }
-        if number.scale == nil, number.hasDecimalPart, let frac = number.fractionalDigits {
-            let intPart = integerPartString(from: number.value)
-            let padded = frac.count == 1 ? frac + "0" : frac
-            return "\(symbol)\(insertCommas(intPart)).\(padded)"
-        }
-        return "\(symbol)\(formatDecimalValue(number.value, padCurrencyCents: true))"
-    }
-
-    static func formatPlainNumber(_ number: ParsedNumber) -> String {
-        if number.scale == nil, number.hasDecimalPart, let frac = number.fractionalDigits {
-            let intPart = integerPartString(from: number.value)
-            return "\(insertCommas(intPart)).\(frac)"
-        }
-        return formatDecimalValue(number.value, padCurrencyCents: false)
-    }
-
-    static func formatMagnitudeNumber(_ number: ParsedNumber) -> String {
-        guard let scale = number.scale else { return formatPlainNumber(number) }
-        let scaled = number.value / scale.divisor
-        if let short = formatUpToTwoDecimals(scaled) {
-            return "\(short)\(scale.rawValue)"
-        }
-        return formatDecimalValue(number.value, padCurrencyCents: false)
-    }
-    static func formatDecimalValue(_ value: Decimal, padCurrencyCents: Bool) -> String {
-        let str = NSDecimalNumber(decimal: value).stringValue
-        guard let dot = str.firstIndex(of: ".") else { return insertCommas(str) }
-        let intPart = insertCommas(String(str[..<dot]))
-        var frac = String(str[str.index(after: dot)...])
-        while frac.last == "0" { frac.removeLast() }
-        guard !frac.isEmpty else { return intPart }
-        if padCurrencyCents, frac.count == 1 { frac.append("0") }
-        return "\(intPart).\(frac)"
-    }
-
-    static func boundedWindowEnd(from start: String.Index, in text: String, maxUTF8: Int) -> String.Index {
-        var cursor = start
-        var bytes = 0
-        while cursor < text.endIndex, !text[cursor].isNewline, bytes < maxUTF8 {
-            bytes += text[cursor].utf8.count
-            cursor = text.index(after: cursor)
-        }
-        while cursor < text.endIndex, !text[cursor].isWhitespace {
-            cursor = text.index(after: cursor)
-        }
-        return cursor
-    }
-    static func formatUpToTwoDecimals(_ value: Decimal) -> String? {
-        let hundredths = value * Decimal(100)
-        var rounded = Decimal()
-        var copy = hundredths
-        NSDecimalRound(&rounded, &copy, 0, .plain)
-        guard rounded == hundredths else { return nil }
-        let str = NSDecimalNumber(decimal: value).stringValue
-        if !str.contains(".") { return insertCommas(str) }
-        let parts = str.split(separator: ".", maxSplits: 1)
-        let intPart = insertCommas(String(parts[0]))
-        var frac = String(parts[1])
-        while frac.last == "0" { frac.removeLast() }
-        return frac.isEmpty ? intPart : "\(intPart).\(frac)"
-    }
-
-    static func groupedIntegerString(from value: Decimal) -> String {
-        insertCommas(integerPartString(from: value))
-    }
-
-    static func integerPartString(from value: Decimal) -> String {
-        var truncated = Decimal()
-        var copy = value
-        NSDecimalRound(&truncated, &copy, 0, .down)
-        return NSDecimalNumber(decimal: truncated).stringValue
-    }
-
-    static func insertCommas(_ digits: String) -> String {
-        guard digits.count > 3 else { return digits }
-        var result = ""
-        for (offset, char) in digits.reversed().enumerated() {
-            if offset > 0, offset.isMultiple(of: 3) { result.append(",") }
-            result.append(char)
-        }
-        return String(result.reversed())
-    }
-
-    static func protectedRanges(in text: String) -> [Range<String.Index>] {
-        guard let protectedExpression else { return [] }
-        return protectedExpression.matches(in: text, range: NSRange(text.startIndex..., in: text))
-            .compactMap { Range($0.range, in: text) }
+extension NumberWords {
+    /// What a run is worth when its words spell exactly one number: "dos mil quinientos", but not "two three five".
+    static func exactValue(of run: [String]) -> Decimal? {
+        // A Spanish billón is a million millions, so its value depends on the listener.
+        guard !run.isEmpty, run.count <= 24, run.allSatisfy({ !["billon", "trillon", "trillion"].contains($0) })
+        else { return nil }
+        let value = value(of: run)
+        guard value < 1_000_000_000_000, let whole = Int("\(value)"),
+              formatters.contains(where: { spelling(whole, with: $0) == run })
+                || (run.count == 2 && run[1] == "hundred") else { return nil }
+        return value
     }
 }

@@ -9,14 +9,20 @@ extension DictationPolishFidelity {
         var run: [String] = []
         /// What the digits and their scale add up to.
         var value: String?
-        /// False when the words may not be the whole amount: after "between", or next to a sign or symbol.
-        var isExact = true
+        var range: Range<String.Index>
+        /// After "between" or "from", the words may hold two amounts.
+        var opensRange = false
+        /// False next to a sign or symbol.
+        var isDelimited = true
+        var isIdiom = false
         var neighbors: [String?] = []
         /// "1.500" is a grouped number or a decimal, so once said it is not written out in words.
         var mayBeDecimal = false
         /// The value in words, one per language.
         var spellings: [[String]] = []
 
+        /// False when the words may not be the whole amount.
+        var isExact: Bool { !opensRange && isDelimited && !isIdiom }
         var words: [String] { run.filter { !NumberWords.connectors.contains($0) } }
         /// "one", "uno", "ten" and "once" are also ordinary words.
         var isProse: Bool { [["one"], ["uno"], ["ten"], ["once"]].contains(run) }
@@ -65,12 +71,12 @@ extension DictationPolishFidelity {
             let previous = start > 0 ? tokens[start - 1].word : nil
             amount.neighbors = [previous, index < tokens.count ? tokens[index].word : nil]
             // Up to two words may come between, as in "between about one hundred and two thousand".
-            let opensRange = tokens[..<start].suffix(3).contains {
+            amount.opensRange = tokens[..<start].suffix(3).contains {
                 ["between", "from", "entre", "desde"].contains($0.word)
             }
-            amount.isExact = !opensRange
-                && isDelimited(tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound, in: text)
-                && !isIdiom(amount)
+            amount.range = tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound
+            amount.isDelimited = isDelimited(amount.range, in: text)
+            amount.isIdiom = isIdiom(amount)
             if let number = amount.value.flatMap(Int.init) {
                 amount.spellings = NumberWords.formatters.map { NumberWords.spelling(number, with: $0) }
             }
@@ -107,17 +113,19 @@ extension DictationPolishFidelity {
     /// Reads the longest amount at `index` and moves past it.
     private static func readAmount(in tokens: [Token], at index: inout Int) -> Amount? {
         let first = tokens[index].word
+        let range = tokens[index].range
         if tokens[index].isDigits {
             let digits = normalizedDigits(first)
             index += 1
             guard index < tokens.count, tokens[index].continues,
                   let scale = NumberWords.scales[NumberWords.canonical(tokens[index].word)] else {
                 let mayBeDecimal = first.range(of: #"^\d{1,3}[.,]\d{3}$"#, options: .regularExpression) != nil
-                return Amount(digits: digits, value: digits, mayBeDecimal: mayBeDecimal)
+                return Amount(digits: digits, value: digits, range: range, mayBeDecimal: mayBeDecimal)
             }
             index += 1
             return Amount(
-                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(first, by: scale))
+                digits: digits, run: [NumberWords.canonical(tokens[index - 1].word)], value: scaling(first, by: scale),
+                range: range)
         }
         guard let language = NumberWords.language(of: first), !["un", "una"].contains(first) else { return nil }
         func isNumber(_ index: Int) -> Bool {
@@ -137,7 +145,7 @@ extension DictationPolishFidelity {
             }
             index += 1
         }
-        return Amount(run: run)
+        return Amount(run: run, range: range)
     }
 
     private static func numberTokens(in text: String) -> [Token] {
@@ -184,7 +192,7 @@ extension DictationPolishFidelity {
     }
 }
 
-private enum NumberWords {
+enum NumberWords {
     static let formatters = ["en_US", "es_MX"].map { identifier in
         let formatter = NumberFormatter()
         formatter.numberStyle = .spellOut
@@ -194,11 +202,38 @@ private enum NumberWords {
     static let connectors: Set<String> = ["and", "y", "or", "o", "u", "to", "a"]
     static let scales = [
         "hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000,
-        "mil": 1_000, "millon": 1_000_000
+        "trillion": 1_000_000_000_000, "mil": 1_000, "millon": 1_000_000, "billon": 1_000_000_000_000,
+        "trillon": 1_000_000_000_000_000_000
     ]
     private static let vocabularies = formatters.map { formatter in
         let numbers = Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) + [101] + Array(scales.values)
         return Set(numbers.flatMap { spelling($0, with: formatter) }).subtracting(connectors)
+    }
+
+    /// What each word is worth on its own: "seven", "treinta", "mil".
+    static let values = formatters.reduce(into: scales.merging(["ciento": 100]) { $1 }) { values, formatter in
+        for number in Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) {
+            let words = spelling(number, with: formatter)
+            if words.count == 1 { values[words[0]] = number }
+        }
+    }
+
+    /// What the words add up to: "dos mil quinientos" is 2500 and "cinco mil millones" is 5000000000.
+    static func value(of run: [String]) -> Decimal {
+        var total: Decimal = 0
+        var current: Decimal = 0
+        for word in run {
+            if word == "hundred" {
+                current = max(current, 1) * 100
+            } else if let scale = scales[word].map({ Decimal($0) }) {
+                let scaled = total < scale ? total : 0
+                total += max(scaled + current, 1) * scale - scaled
+                current = 0
+            } else {
+                current += Decimal(values[word] ?? 0)
+            }
+        }
+        return total + current
     }
 
     static func language(of word: String) -> Int? {
@@ -217,7 +252,7 @@ private enum NumberWords {
 
     /// One form for gender and number: "quinientas", "veintiún" and "millones".
     static func canonical(_ word: String) -> String {
-        if word == "millones" { return "millon" }
+        if word.hasSuffix("llones") { return String(word.dropLast(2)) }
         if ["un", "una", "veintiun", "veintiuna"].contains(word) { return word.hasPrefix("v") ? "veintiuno" : "uno" }
         return word.hasSuffix("ientas") ? word.dropLast(2) + "os" : word
     }

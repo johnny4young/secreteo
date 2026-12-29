@@ -57,7 +57,11 @@ extension DictationController {
               let pasted = lastText.current else { return false }
         // Sleep, lock or 15 minutes end Paste last, and with it the right to edit that text.
         let reference = lastInsertion?.text ?? pasted
-        guard let (command, edit) = resolveCorrection(for: parsed, in: reference) else { return false }
+        var command = normalizedCorrectionCommand(parsed)
+        if command.edit(in: reference) == nil, let written = writtenCorrectionCommand(parsed, in: reference) {
+            command = written
+        }
+        guard let edit = command.edit(in: reference) else { return false }
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
@@ -95,46 +99,10 @@ extension DictationController {
         return true
     }
 
-    private func resolveCorrection(
-        for parsed: DictationCorrectionCommand, in reference: String
-    ) -> (DictationCorrectionCommand, DictationCorrectionCommand.Edit)? {
-        if let directCommand = normalizedCorrectionCommand(parsed, matchedTarget: nil),
-           let directEdit = directCommand.edit(in: reference) {
-            return (directCommand, directEdit)
-        }
-        guard textPolicy.mode.appliesCleanRules else { return nil }
-        switch parsed {
-        case .replace(let target, with: let replacement):
-            guard let normalizedTarget = normalizedCorrectionTarget(target) else { return nil }
-            let resolvedReplacement = normalizedReplacementText(replacement, matchedTarget: normalizedTarget)
-            let resolvedCommand = DictationCorrectionCommand.replace(normalizedTarget, with: resolvedReplacement)
-            guard let edit = resolvedCommand.edit(in: reference),
-                  isWholeFormattedToken(edit.range, in: reference) else { return nil }
-            return (resolvedCommand, edit)
-        case .delete(let target):
-            guard let normalizedTarget = normalizedCorrectionTarget(target) else { return nil }
-            let resolvedCommand = DictationCorrectionCommand.delete(normalizedTarget)
-            guard let edit = resolvedCommand.edit(in: reference),
-                  let rawMatch = DictationCorrectionCommand.replace(normalizedTarget, with: "").edit(in: reference),
-                  isWholeFormattedToken(rawMatch.range, in: reference) else { return nil }
-            return (resolvedCommand, edit)
-        case .deleteLast:
-            return nil
-        }
-    }
-
-    private func normalizedCorrectionCommand(
-        _ command: DictationCorrectionCommand, matchedTarget: String?
-    ) -> DictationCorrectionCommand? {
+    private func normalizedCorrectionCommand(_ command: DictationCorrectionCommand) -> DictationCorrectionCommand {
         guard textPolicy.mode.appliesCleanRules, case .replace(let target, with: let replacement) = command else {
             return command
         }
-        let compareTarget = matchedTarget ?? target
-        let resolvedReplacement = normalizedReplacementText(replacement, matchedTarget: compareTarget)
-        return .replace(target, with: resolvedReplacement)
-    }
-
-    private func normalizedReplacementText(_ replacement: String, matchedTarget: String) -> String {
         let normalized = DictationTextRules.apply(
             replacement,
             replacements: textPolicy.replacements,
@@ -142,46 +110,37 @@ extension DictationController {
             spokenCommands: true,
             vocabulary: textPolicy.effectiveVocabulary,
             preservesCodeTokens: textPolicy.preservesCodeTokens)
-        // "change JSON to Jason" undoes a rule; rewriting it back to the matched target would be a no-op.
+        // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
-              normalized.compare(matchedTarget, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
-        else { return replacement }
-        return normalized
+              normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
+        else { return command }
+        return .replace(target, with: normalized)
     }
 
-    private func normalizedCorrectionTarget(_ target: String) -> String? {
-        let normalized = DictationTextRules.normalizeCorrectionTarget(
-            target,
-            replacements: textPolicy.replacements,
-            vocabulary: textPolicy.effectiveVocabulary,
-            preservesCodeTokens: textPolicy.preservesCodeTokens)
-        guard !normalized.isEmpty,
-              normalized != target,
-              !normalized.contains(where: \.isNewline),
-              normalized.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
-        return normalized
-    }
-
-    /// Rejects partial-token matches like "$20" inside "$20.50"/"$20,000" or "@Sources" inside "@Sources/Foo.swift".
-    private func isWholeFormattedToken(_ nsRange: NSRange, in text: String) -> Bool {
-        guard let range = Range(nsRange, in: text) else { return false }
-        if range.lowerBound > text.startIndex {
-            let before = text[text.index(before: range.lowerBound)]
-            if before.isLetter || before.isNumber || "/@.$\u{20AC}\u{A3}\u{A5}".contains(before) { return false }
+    /// The command with its target as Clean wrote it, so "change twenty dollars" finds "$20" but not part of "$20.50".
+    private func writtenCorrectionCommand(
+        _ command: DictationCorrectionCommand, in text: String
+    ) -> DictationCorrectionCommand? {
+        guard textPolicy.mode.appliesCleanRules else { return nil }
+        let written = { [textPolicy] in
+            DictationTextRules.writtenForm(of: $0, preservesCodeTokens: textPolicy.preservesCodeTokens)
         }
-        if range.upperBound < text.endIndex {
-            let after = text[range.upperBound]
-            if after.isLetter || after.isNumber || "/_+%".contains(after) { return false }
-            let nextIdx = text.index(after: range.upperBound)
-            if nextIdx < text.endIndex {
-                let next = text[nextIdx]
-                if after == ".", next.isLetter || next.isNumber || next == "_" || next == "+" || next == "-" {
-                    return false
-                }
-                if after == ",", next.isNumber { return false }
-            }
+        let target: String
+        let result: DictationCorrectionCommand
+        switch command {
+        case .replace(let spoken, with: let replacement):
+            target = written(spoken)
+            result = normalizedCorrectionCommand(.replace(target, with: replacement))
+        case .delete(let spoken):
+            target = written(spoken)
+            result = .delete(target)
+        case .deleteLast:
+            return nil
         }
-        return true
+        guard let found = DictationCorrectionCommand.replace(target, with: "").edit(in: text) else { return nil }
+        let rest = (text as NSString).substring(from: NSMaxRange(found.range))
+        let isPart = rest.range(of: #"^(?:[.,/+-]?[\p{L}\p{N}_]|%)"#, options: .regularExpression) != nil
+        return isPart ? nil : result
     }
 
     private static func correctionSummary(

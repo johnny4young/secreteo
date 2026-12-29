@@ -642,9 +642,9 @@ struct DictationOwnershipCoordinatorTests {
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
         var dependencies = harness.dependencies
         var polished = 0
-        dependencies.polishDictation = { request in
+        dependencies.polishDictation = { text, _, _, _ in
             polished += 1
-            return .polished(request.text)
+            return .polished(text)
         }
         dependencies.handoffGrace = .milliseconds(20)
         harness.controller.toggle(using: dependencies)

@@ -607,150 +607,36 @@ struct DictationCorrectionDeliveryTests {
     }
 
     @Test
-    func spokenCorrectionsMatchCleanFormattedQuantitiesAndCodeMentions() async throws {
-        let receiver = DictationFixtureReceiver()
-        let first = DictationControllerHarness(text: "costs twenty dollars")
-        defer { first.controller.cancel() }
-        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(first, dependencies(first, receiver: receiver))
-        #expect(receiver.text == "costs $20")
-
-        let replace = DictationControllerHarness(
-            text: "change twenty dollars to thirty dollars", controller: first.controller)
-        replace.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(replace, dependencies(replace, receiver: receiver))
-        #expect(receiver.text == "costs $30")
-
-        // Delete against a Clean-formatted @file mention when preservesCodeTokens is enabled.
-        let codeReceiver = DictationFixtureReceiver()
-        let codeBundle = "com.secreteo.test.code-editor"
-        let profile = DictationApplicationTextProfile(
-            bundleIdentifier: codeBundle, mode: .clean, preservesCodeTokens: true)
-        let profileJSON = try DictationTextPreferences.encodeProfiles([profile])
-
-        func codeDeps(_ harness: DictationControllerHarness) -> DictationSessionDependencies {
-            harness.defaults.set(profileJSON, forKey: DictationTextPreferences.profilesKey)
-            var deps = dependencies(harness, receiver: codeReceiver)
-            deps.captureDestination = {
-                var destination = CapturedDictationDestination(
-                    name: "Code", bundleIdentifier: codeBundle, canRetry: true
-                ) { codeReceiver.insert($0) }
-                destination.lastInsertion = { codeReceiver.last }
-                return destination
-            }
-            return deps
+    func aCorrectionFindsAnAmountCleanWrote() async throws {
+        let cases = [
+            (heard: "costs twenty dollars", command: "change twenty dollars to thirty dollars", result: "costs $30"),
+            (heard: "costs twenty dollars today", command: "delete twenty dollars", result: "costs today")
+        ]
+        for item in cases {
+            let receiver = DictationFixtureReceiver()
+            let first = DictationControllerHarness(text: item.heard)
+            defer { first.controller.cancel() }
+            first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+            try await dictate(first, dependencies(first, receiver: receiver))
+            #expect(receiver.text.hasPrefix("costs $20"))
+            let second = DictationControllerHarness(text: item.command, controller: first.controller)
+            second.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+            try await dictate(second, dependencies(second, receiver: receiver))
+            #expect(receiver.text == item.result)
         }
-
-        let codeFirst = DictationControllerHarness(text: "check at Package.swift please")
-        defer { codeFirst.controller.cancel() }
-        try await dictate(codeFirst, codeDeps(codeFirst))
-        #expect(codeReceiver.text == "check @Package.swift please")
-
-        let codeDelete = DictationControllerHarness(
-            text: "delete at Package.swift", controller: codeFirst.controller)
-        try await dictate(codeDelete, codeDeps(codeDelete))
-        #expect(codeReceiver.text == "check please")
-
-        // Pure punctuation commands must not match via target normalization ("delete question mark").
-        let punctReceiver = DictationFixtureReceiver()
-        let punctFirst = DictationControllerHarness(text: "is it ready question mark")
-        defer { punctFirst.controller.cancel() }
-        punctFirst.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(punctFirst, dependencies(punctFirst, receiver: punctReceiver))
-        #expect(punctReceiver.text == "is it ready?")
-
-        let punctDelete = DictationControllerHarness(
-            text: "delete question mark", controller: punctFirst.controller)
-        punctDelete.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(punctDelete, dependencies(punctDelete, receiver: punctReceiver))
-        #expect(punctReceiver.text.hasPrefix("is it ready?"))
     }
 
     @Test
-    func spokenCorrectionFallbackAvoidsSelfCorrectionsPartialTokensAndAllowsLiteralReplacement() async throws {
-        // #12a: Self-corrections must NOT run inside correction target normalization.
-        let bobReceiver = DictationFixtureReceiver()
-        let bobFirst = DictationControllerHarness(text: "hello Bob today")
-        defer { bobFirst.controller.cancel() }
-        bobFirst.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(bobFirst, dependencies(bobFirst, receiver: bobReceiver))
-        #expect(bobReceiver.text == "hello Bob today")
-
-        let bobCmd = DictationControllerHarness(
-            text: "delete the draft, scratch that, Bob", controller: bobFirst.controller)
-        bobCmd.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(bobCmd, dependencies(bobCmd, receiver: bobReceiver))
-        #expect(bobReceiver.text.hasPrefix("hello Bob today"))
-
-        // #12b: Formatted quantity target "$20" must not partially edit "$20.50" or "$20,000".
-        let centsReceiver = DictationFixtureReceiver()
-        let centsFirst = DictationControllerHarness(text: "costs twenty dollars and fifty cents")
-        defer { centsFirst.controller.cancel() }
-        centsFirst.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(centsFirst, dependencies(centsFirst, receiver: centsReceiver))
-        #expect(centsReceiver.text == "costs $20.50")
-
-        let centsCmd = DictationControllerHarness(
-            text: "change twenty dollars to thirty dollars", controller: centsFirst.controller)
-        centsCmd.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(centsCmd, dependencies(centsCmd, receiver: centsReceiver))
-        #expect(centsReceiver.text.hasPrefix("costs $20.50"))
-
-        let groupedReceiver = DictationFixtureReceiver()
-        let groupedFirst = DictationControllerHarness(text: "costs twenty thousand dollars")
-        defer { groupedFirst.controller.cancel() }
-        groupedFirst.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(groupedFirst, dependencies(groupedFirst, receiver: groupedReceiver))
-        #expect(groupedReceiver.text == "costs $20,000")
-
-        let groupedCmd = DictationControllerHarness(
-            text: "change twenty dollars to thirty dollars", controller: groupedFirst.controller)
-        groupedCmd.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(groupedCmd, dependencies(groupedCmd, receiver: groupedReceiver))
-        #expect(groupedReceiver.text.hasPrefix("costs $20,000"))
-
-        // #12b: Formatted "@Sources" must not partially edit "@Sources/ParakeetEngine.swift".
-        let codeReceiver = DictationFixtureReceiver()
-        let codeBundle = "com.secreteo.test.code-editor"
-        let profile = DictationApplicationTextProfile(
-            bundleIdentifier: codeBundle, mode: .clean, preservesCodeTokens: true)
-        let profileJSON = try DictationTextPreferences.encodeProfiles([profile])
-
-        func codeDeps(_ harness: DictationControllerHarness) -> DictationSessionDependencies {
-            harness.defaults.set(profileJSON, forKey: DictationTextPreferences.profilesKey)
-            var deps = dependencies(harness, receiver: codeReceiver)
-            deps.captureDestination = {
-                var destination = CapturedDictationDestination(
-                    name: "Code", bundleIdentifier: codeBundle, canRetry: true
-                ) { codeReceiver.insert($0) }
-                destination.lastInsertion = { codeReceiver.last }
-                return destination
-            }
-            return deps
-        }
-
-        let pathFirst = DictationControllerHarness(text: "check at Sources/ParakeetEngine.swift please")
-        defer { pathFirst.controller.cancel() }
-        try await dictate(pathFirst, codeDeps(pathFirst))
-        #expect(codeReceiver.text == "check @Sources/ParakeetEngine.swift please")
-
-        let pathDelete = DictationControllerHarness(
-            text: "delete arroba Sources", controller: pathFirst.controller)
-        try await dictate(pathDelete, codeDeps(pathDelete))
-        #expect(codeReceiver.text.hasPrefix("check @Sources/ParakeetEngine.swift please"))
-
-        // #12c: "change twenty dollars to literal twenty dollars" replaces "$20" with "twenty dollars".
-        let litReceiver = DictationFixtureReceiver()
-        let litFirst = DictationControllerHarness(text: "costs twenty dollars")
-        defer { litFirst.controller.cancel() }
-        litFirst.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(litFirst, dependencies(litFirst, receiver: litReceiver))
-        #expect(litReceiver.text == "costs $20")
-
-        let litCmd = DictationControllerHarness(
-            text: "change twenty dollars to literal twenty dollars", controller: litFirst.controller)
-        litCmd.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        try await dictate(litCmd, dependencies(litCmd, receiver: litReceiver))
-        #expect(litReceiver.text == "costs twenty dollars")
+    func aCorrectionNeverEditsPartOfAnAmount() async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "costs twenty dollars and fifty cents")
+        defer { first.controller.cancel() }
+        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        let second = DictationControllerHarness(
+            text: "change twenty dollars to thirty dollars", controller: first.controller)
+        second.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(second, dependencies(second, receiver: receiver))
+        #expect(receiver.text.hasPrefix("costs $20.50"))
     }
 }

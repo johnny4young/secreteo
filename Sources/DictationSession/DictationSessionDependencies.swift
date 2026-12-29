@@ -6,29 +6,6 @@ import DictationKit
 import LiveSpeech
 import SpeechCore
 
-/// Single request seam into dictation Polish so production, fixtures, and tests share identical wiring.
-struct DictationPolishRequest: Equatable, Sendable {
-    let text: String
-    let replacements: [DictationReplacement]
-    let vocabulary: [String]
-    let recipe: String?
-    let literalTerms: [String]
-
-    init(
-        text: String,
-        replacements: [DictationReplacement] = [],
-        vocabulary: [String] = [],
-        recipe: String? = nil,
-        literalTerms: [String] = []
-    ) {
-        self.text = text
-        self.replacements = replacements
-        self.vocabulary = vocabulary
-        self.recipe = recipe
-        self.literalTerms = literalTerms
-    }
-}
-
 /// Session-scoped side effects. The controller still owns the production
 /// lifecycle; disposable tests replace audio and model work, and skip the stop tail's wait.
 @MainActor
@@ -143,24 +120,10 @@ struct DictationSessionDependencies {
     var translateDictation: (String, String?, String) async -> DictationTranslationOutcome = { _, _, _ in
         .kept(.unsupported)
     }
-    /// Polish mode only: the clean text, replacement rules, vocabulary, recipe, and literal escapes.
-    var polishDictation: (DictationPolishRequest) async -> DictationPolishOutcome = { _ in .kept(.failed) }
-
-    static func polishing(
-        using polisher: any DictationTextPolishing,
-        formatSpokenQuantities: Bool = true
-    ) -> (DictationPolishRequest) async -> DictationPolishOutcome {
-        { request in
-            await PolishDictation(polisher: polisher)(
-                request.text,
-                protectedTerms: request.replacements.map(\.replacement),
-                vocabulary: request.vocabulary,
-                recipe: request.recipe,
-                accentCorrections: request.replacements,
-                literalTerms: request.literalTerms,
-                formatSpokenQuantities: formatSpokenQuantities)
-        }
-    }
+    /// Polish mode only: the clean text, replacement rules (for protection and accent hints),
+    /// personal vocabulary, and an optional recipe.
+    var polishDictation: (String, [DictationReplacement], [String], String?) async -> DictationPolishOutcome =
+        { _, _, _, _ in .kept(.failed) }
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
         await DictationScreenVocabularyReader.detached {
@@ -263,6 +226,13 @@ struct DictationSessionDependencies {
             translateDictation: { text, source, target in
                 await TranslateDictation(translator: AppleDictationTranslator())(text, source: source, target: target)
             },
-            polishDictation: polishing(using: services.dictationPolisher))
+            polishDictation: { [polisher = services.dictationPolisher] text, replacements, vocabulary, recipe in
+                await PolishDictation(polisher: polisher)(
+                    text,
+                    protectedTerms: replacements.map(\.replacement),
+                    vocabulary: vocabulary,
+                    recipe: recipe,
+                    accentCorrections: replacements)
+            })
     }
 }
