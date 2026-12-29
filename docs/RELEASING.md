@@ -170,7 +170,7 @@ Delete the local copies of the private keys once they are stored safely.
 
 ## Sparkle
 
-- The EdDSA key belongs to this app. Back it up with `generate_keys -x` before the first public build. Losing it does not brick installed copies permanently (see recovery below), but forces a 20-day wait per install unless users update manually or through Homebrew.
+- The EdDSA key belongs to this app. Back it up with `generate_keys -x` before the first public build. Losing it does not brick installed copies permanently (see recovery below), but each install waits 20 days and then needs its user to accept the update, unless they update manually or through Homebrew.
 - Framework and tools come from one checksum-pinned fetch at one version.
 - Shipped builds enable `SUVerifyUpdateBeforeExtraction = true`, `SURequireSignedFeed = true`, `SURequireFeedBundleIdentifier = true`, and `SUAllowsPackageUpdates = false`. Sparkle verifies the feed signature and `<sparkle:bundleIdentifier>` before trusting feed metadata, verifies the DMG signature before extraction, and refuses `.pkg` installers (moving to `.pkg` needs an earlier release that drops `SUAllowsPackageUpdates`).
 - `SUAllowsKeyRotationBeforeExtraction` and `SUSignedFeedFailureExpirationInterval` stay at Sparkle's defaults (`true` and 20 days). Secreteo ships only notarized, stapled Developer ID DMGs and stores the Apple signing, notarization, and EdDSA secrets in the same `release` Environment, so keeping the defaults preserves Sparkle's documented key-loss failsafe while still rejecting unsigned or tampered feeds immediately.
@@ -183,7 +183,7 @@ Use this flow only when the old private key is gone. If the old key still exists
 
 1. Generate a new key pair using a fresh `--account` name (or on a clean machine, because `generate_keys --account com.johnny4young.secreteo` returns an existing Keychain key if present) and back it up immediately with `generate_keys -x`.
 2. Update `SPARKLE_PUBLIC_ED_KEY` in `project.yml` and `SPARKLE_EDDSA_PRIVATE_KEY` in the `release` Environment, then ship a notarized, stapled Developer ID DMG signed with the new key without changing the Apple Developer ID team in the same release.
-3. Installed copies recover automatically 20 days after each copy's first failed feed check (`SUSignedFeedFailureExpirationInterval`), falling back to Developer ID code-signing verification (matching Team ID) before extraction without displaying release notes, while macOS Gatekeeper enforces notarization. Users who do not want to wait can update immediately by downloading the DMG from GitHub Releases or running `brew upgrade --cask secreteo`.
+3. Each installed copy offers the update again 20 days after its first failed feed check (`SUSignedFeedFailureExpirationInterval`). Sparkle never downloads it on its own, even with automatic updates on: the copy shows the update row in the menu, without release notes in the alert, and stays on the old version until the user accepts. Sparkle then checks the DMG's Developer ID signature (matching Team ID) before extraction, while macOS Gatekeeper enforces notarization. Users who do not want to wait can update immediately by downloading the DMG from GitHub Releases or running `brew upgrade --cask secreteo`.
 4. On that recovery release, the `verify` job in `update-cask.yml` is expected to time out while updating from the previous release because the previous copy rejects the new key's feed until its 20-day clock expires. `update-cask` runs first, so Homebrew still updates.
 
 ## Homebrew
