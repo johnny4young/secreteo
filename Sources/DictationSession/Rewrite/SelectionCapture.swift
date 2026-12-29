@@ -30,41 +30,75 @@ struct CapturedSelection {
 }
 
 extension TextInserter {
+    /// What a read of the captured focus says. No answer says nothing about where focus is.
+    enum FocusReading: Equatable {
+        case held, moved, unreadable
+    }
+
+    /// Why ⌘C may not be sent, and whether asking again could change the answer.
+    struct CopyRefusal {
+        let failure: SelectionRewriteFailure
+        var isUnanswered = false
+    }
+
     @MainActor
     struct ClipboardSelectionProbe {
-        var focusIsUnchanged: () -> Bool
-        var fieldIsSecure: () -> Bool
+        var focus: () -> FocusReading
+        var fieldSecurity: () -> FocusedFieldSecurity
         var waitForModifiers: () async -> Bool
         /// Sends ⌘C only if `mayCopy`, asked after its own waits, still allows it.
         var copySelection: @MainActor (
             _ mayCopy: () -> Bool, _ keptChanging: () -> Void
         ) async -> CopiedSelection?
         var isProcessLive: () -> Bool = { true }
+        /// False for an app that reports no focused element: there an unreadable security cannot refuse.
+        var isPinned = true
+        var pause: @MainActor () async throws -> Void = TextInserter.pauseBetweenReads
 
         /// The copy must not reach a field that appeared while Secreteo waited.
-        func failureBeforeCopy() -> SelectionRewriteFailure? {
-            guard isProcessLive(), focusIsUnchanged() else { return .focusMoved }
-            return fieldIsSecure() ? .secureField : nil
+        func refusalNow() -> CopyRefusal? {
+            guard isProcessLive() else { return CopyRefusal(failure: .focusMoved) }
+            switch focus() {
+            case .held: break
+            case .moved: return CopyRefusal(failure: .focusMoved)
+            case .unreadable: return CopyRefusal(failure: .unavailable, isUnanswered: true)
+            }
+            switch fieldSecurity() {
+            case .secure: return CopyRefusal(failure: .secureField)
+            case .unavailable where isPinned: return CopyRefusal(failure: .unavailable, isUnanswered: true)
+            case .regular, .unavailable: return nil
+            }
+        }
+
+        /// `refusalNow`, asked again while the app gives no answer.
+        func settledRefusal() async -> CopyRefusal? {
+            await TextInserter.retryingUnanswered(pause: pause, { refusalNow() }, isUnanswered: {
+                $0?.isUnanswered == true
+            })
         }
 
         /// At Replace a rewrite exists, so the reason says what became of it.
         static func atReplace(_ failure: SelectionRewriteFailure) -> SelectionRewriteFailure {
             switch failure {
             case .focusMoved: .selectionChanged
-            case .clipboardChanged: .notReplaced
+            case .clipboardChanged, .unavailable: .notReplaced
             default: failure
             }
         }
 
+        /// Each try reads the clipboard afresh, so the last check still runs right before ⌘C.
         func copy() async -> (selection: CopiedSelection?, refusal: SelectionRewriteFailure?) {
-            var refusal: SelectionRewriteFailure?
-            let selection = await copySelection({
-                refusal = failureBeforeCopy()
-                return refusal == nil
-            }, {
-                refusal = .clipboardChanged
-            })
-            return (selection, refusal)
+            let attempt = await TextInserter.retryingUnanswered(pause: pause, {
+                var refusal: CopyRefusal?
+                let selection = await copySelection({
+                    refusal = refusalNow()
+                    return refusal == nil
+                }, {
+                    refusal = CopyRefusal(failure: .clipboardChanged)
+                })
+                return (selection: selection, refusal: refusal)
+            }, isUnanswered: { $0.refusal?.isUnanswered == true })
+            return (attempt.selection, attempt.refusal?.failure)
         }
     }
 
@@ -76,19 +110,22 @@ extension TextInserter {
         guard let application = NSWorkspace.shared.frontmostApplication,
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
         let element = focusedApplicationElement(application.processIdentifier)
-        let fieldIsSecure = {
-            let security = element.map { pinned in settledSecurity { fieldSecurity(of: pinned) } }
+        let readSecurity = {
+            element.map(fieldSecurity(of:))
                 ?? sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
-            return security == .secure
         }
-        guard !fieldIsSecure() else { return .failure(.secureField) }
+        // Taken with the element, before any pause lets focus move between the two.
         let destination = captureDestination(pasteboard: pasteboard)
-        let focusIsUnchanged = {
+        let security = await retryingUnanswered({ readSecurity() }, isUnanswered: {
+            element != nil && $0 == .unavailable
+        })
+        guard security != .secure else { return .failure(.secureField) }
+        let focus = { () -> FocusReading in
             guard let current = NSWorkspace.shared.frontmostApplication, application.isEqual(current) else {
-                return false
+                return .moved
             }
-            guard let element else { return true }
-            return focusStays(on: element) { focusedApplicationElement(current.processIdentifier) }
+            guard let element else { return .held }
+            return focusReading(of: focusedApplicationElement(current.processIdentifier), captured: element)
         }
         if let element, let selected = accessibleSelection(in: element) {
             let (range, text, readback) = selected
@@ -96,15 +133,16 @@ extension TextInserter {
             return .success(CapturedSelection(
                 text: text, applicationName: application.localizedName,
                 revalidate: {
-                    guard focusIsUnchanged(), readback.position()?.selection == range,
+                    guard await retryingUnanswered({ focus() }, isUnanswered: { $0 == .unreadable }) == .held,
+                          readback.position()?.selection == range,
                           readback.string(range) == text else { return .selectionChanged }
                     return nil
                 },
                 destination: destination))
         }
         let probe = ClipboardSelectionProbe(
-            focusIsUnchanged: focusIsUnchanged,
-            fieldIsSecure: fieldIsSecure,
+            focus: focus,
+            fieldSecurity: readSecurity,
             waitForModifiers: waitForModifierRelease,
             copySelection: { mayCopy, keptChanging in
                 await DictationClipboard.shared.copySelection(
@@ -113,7 +151,8 @@ extension TextInserter {
                     postCommandC(to: application.processIdentifier)
                 }
             },
-            isProcessLive: { !application.isTerminated })
+            isProcessLive: { !application.isTerminated },
+            isPinned: element != nil)
         return await captureClipboardSelection(
             applicationName: application.localizedName, destination: destination, probe: probe)
     }
@@ -138,7 +177,9 @@ extension TextInserter {
         return .success(CapturedSelection(
             text: text, applicationName: applicationName,
             revalidate: {
-                if let failure = probe.failureBeforeCopy() { return ClipboardSelectionProbe.atReplace(failure) }
+                if let refusal = await probe.settledRefusal() {
+                    return ClipboardSelectionProbe.atReplace(refusal.failure)
+                }
                 guard await probe.waitForModifiers() else { return .selectionChanged }
                 let attempt = await probe.copy()
                 if let refusal = attempt.refusal { return ClipboardSelectionProbe.atReplace(refusal) }
@@ -150,27 +191,28 @@ extension TextInserter {
             requiresWholeLineConfirmation: copied.mayBeUnselectedLines))
     }
 
-    /// A busy app can miss a read. A different element is final; a focus still unreadable refuses.
-    @MainActor
-    static func focusStays(on element: AXUIElement, read: () -> AXUIElement?) -> Bool {
-        answered(read).map { CFEqual($0, element) } ?? false
-    }
-
-    /// The same patience for a field's security. One still unreadable does not count as secure.
-    @MainActor
-    static func settledSecurity(read: () -> FocusedFieldSecurity) -> FocusedFieldSecurity {
-        answered {
-            let security = read()
-            return security == .unavailable ? nil : security
-        } ?? .unavailable
+    static func focusReading(of current: AXUIElement?, captured: AXUIElement) -> FocusReading {
+        guard let current else { return .unreadable }
+        return CFEqual(current, captured) ? .held : .moved
     }
 
     @MainActor
-    private static func answered<Value>(_ read: () -> Value?) -> Value? {
-        for _ in 0..<3 {
-            if let value = read() { return value }
+    static func pauseBetweenReads() async throws {
+        try await Task.sleep(for: .milliseconds(100))
+    }
+
+    /// Up to three tries, pausing between them, while the app gives no answer. A cancelled pause ends them.
+    @MainActor
+    static func retryingUnanswered<Value>(
+        pause: @MainActor () async throws -> Void = pauseBetweenReads,
+        _ attempt: @MainActor () async -> Value, isUnanswered: (Value) -> Bool
+    ) async -> Value {
+        var value = await attempt()
+        for _ in 0..<2 {
+            guard isUnanswered(value), (try? await pause()) != nil else { break }
+            value = await attempt()
         }
-        return nil
+        return value
     }
 
     /// The selected span and its text through Accessibility; nil when the field exposes neither.

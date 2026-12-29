@@ -417,6 +417,12 @@ struct SelectionCaptureClipboardTests {
         var duringWait: () -> Void = {}
         var duringCopyWait: () -> Void = {}
         var clipboardKeepsChanging = false
+        /// Answers given before the ones `isFocused` and `isSecure` describe.
+        var focusReadings: [TextInserter.FocusReading] = []
+        var securityReadings: [TextInserter.FocusedFieldSecurity] = []
+        var isPinned = true
+        var pauses = 0
+        var pauseIsCancelled = false
 
         init(_ copies: CopiedSelection?...) { self.copies = copies }
 
@@ -425,8 +431,14 @@ struct SelectionCaptureClipboardTests {
                 applicationName: "Editor",
                 destination: CapturedDictationDestination(name: "Editor", canRetry: false) { _ in .verified },
                 probe: TextInserter.ClipboardSelectionProbe(
-                    focusIsUnchanged: { self.isFocused },
-                    fieldIsSecure: { self.isSecure },
+                    focus: {
+                        guard self.focusReadings.isEmpty else { return self.focusReadings.removeFirst() }
+                        return self.isFocused ? .held : .moved
+                    },
+                    fieldSecurity: {
+                        guard self.securityReadings.isEmpty else { return self.securityReadings.removeFirst() }
+                        return self.isSecure ? .secure : .regular
+                    },
                     waitForModifiers: { self.duringWait(); return true },
                     copySelection: { mayCopy, keptChanging in
                         self.duringCopyWait()
@@ -434,7 +446,12 @@ struct SelectionCaptureClipboardTests {
                         guard !self.clipboardKeepsChanging else { keptChanging(); return nil }
                         return self.copies.removeFirst()
                     },
-                    isProcessLive: { self.isLive }))
+                    isProcessLive: { self.isLive },
+                    isPinned: isPinned,
+                    pause: {
+                        self.pauses += 1
+                        if self.pauseIsCancelled { throw CancellationError() }
+                    }))
         }
     }
 
@@ -507,39 +524,86 @@ struct SelectionCaptureClipboardTests {
         #expect(await captured.revalidate() == .notReplaced)
     }
 
-    @Test(arguments: [
-        (reads: [.secure], expected: .secure, asked: 1),
-        (reads: [.unavailable, .secure], expected: .secure, asked: 2),
-        (reads: [.unavailable, .unavailable, .regular], expected: .regular, asked: 3),
-        (reads: [.unavailable, .unavailable, .unavailable, .secure], expected: .unavailable, asked: 3)
-    ] as [(reads: [TextInserter.FocusedFieldSecurity], expected: TextInserter.FocusedFieldSecurity, asked: Int)])
-    func onlyAMissedSecurityReadIsRetried(
-        reads: [TextInserter.FocusedFieldSecurity], expected: TextInserter.FocusedFieldSecurity, asked: Int
-    ) {
-        var count = 0
-        let security = TextInserter.settledSecurity {
-            defer { count += 1 }
-            return reads[count]
-        }
-        #expect(security == expected)
-        #expect(count == asked)
+    struct Reads: Sendable {
+        var focus: [TextInserter.FocusReading] = []
+        var security: [TextInserter.FocusedFieldSecurity] = []
+        /// Nil when the selection is copied in the end.
+        var failure: SelectionRewriteFailure?
+        var pauses = 0
     }
 
-    /// Which of the two elements each read returns, nil for a read the app missed.
     @Test(arguments: [
-        (reads: [1], stays: true, asked: 1),
-        (reads: [nil, 1], stays: true, asked: 2),
-        (reads: [nil, 2, 1], stays: false, asked: 2),
-        (reads: [nil, nil, nil, 1], stays: false, asked: 3)
-    ] as [(reads: [pid_t?], stays: Bool, asked: Int)])
-    func onlyAMissedFocusReadIsRetried(reads: [pid_t?], stays: Bool, asked: Int) {
-        var count = 0
-        let held = TextInserter.focusStays(on: AXUIElementCreateApplication(1)) {
-            defer { count += 1 }
-            return reads[count].map(AXUIElementCreateApplication)
+        Reads(focus: [.unreadable, .held], pauses: 1),
+        Reads(focus: [.unreadable, .unreadable, .held], pauses: 2),
+        Reads(focus: [.unreadable, .unreadable, .unreadable, .held], failure: .unavailable, pauses: 2),
+        Reads(focus: [.moved, .held], failure: .focusMoved),
+        Reads(focus: [.unreadable, .moved, .held], failure: .focusMoved, pauses: 1),
+        Reads(security: [.unavailable, .regular], pauses: 1),
+        Reads(security: [.unavailable, .unavailable, .unavailable, .regular], failure: .unavailable, pauses: 2),
+        Reads(security: [.secure, .regular], failure: .secureField),
+        Reads(security: [.unavailable, .secure, .regular], failure: .secureField, pauses: 1)
+    ])
+    func onlyAReadTheAppMissesIsAskedAgain(_ reads: Reads) async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.focusReadings = reads.focus
+        editor.securityReadings = reads.security
+        let result = await editor.capture()
+        if case .failure(let failure) = result {
+            #expect(failure == reads.failure)
+        } else {
+            #expect(reads.failure == nil)
         }
-        #expect(held == stays)
-        #expect(count == asked)
+        #expect(editor.copies.count == (reads.failure == nil ? 0 : 1))
+        #expect(editor.pauses == reads.pauses)
+    }
+
+    @Test
+    func anAppThatReportsNoFieldIsCopiedFromWithUnreadableSecurity() async throws {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.isPinned = false
+        editor.securityReadings = [.unavailable]
+        _ = try await editor.capture().get()
+        #expect(editor.pauses == 0)
+    }
+
+    @Test
+    func aCancelledPauseEndsTheTriesWithoutCopying() async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.focusReadings = [.unreadable, .held]
+        editor.pauseIsCancelled = true
+        _ = await editor.capture()
+        #expect(editor.copies.count == 1)
+        #expect(editor.focusReadings == [.held])
+    }
+
+    @Test(arguments: [
+        (security: [.unavailable], failure: nil, copiesLeft: 0),
+        (security: [.unavailable, .unavailable, .unavailable], failure: .notReplaced, copiesLeft: 1)
+    ] as [(security: [TextInserter.FocusedFieldSecurity], failure: SelectionRewriteFailure?, copiesLeft: Int)])
+    func replaceSendsNoCopyWhileSecurityStaysUnreadable(
+        security: [TextInserter.FocusedFieldSecurity], failure: SelectionRewriteFailure?, copiesLeft: Int
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.securityReadings = security
+        #expect(await captured.revalidate() == failure)
+        #expect(editor.copies.count == copiesLeft)
+    }
+
+    @Test
+    func aMissedReadIsAskedAgainOnlyAfterAPause() async {
+        var asked: [ContinuousClock.Instant] = []
+        _ = await TextInserter.retryingUnanswered({ asked.append(.now) }, isUnanswered: { _ in true })
+        #expect(asked.count == 3)
+        #expect(zip(asked, asked.dropFirst()).allSatisfy { $0.duration(to: $1) >= .milliseconds(90) })
+    }
+
+    @Test
+    func aDifferentElementIsNotAnUnreadableOne() {
+        let captured = AXUIElementCreateApplication(1)
+        #expect(TextInserter.focusReading(of: nil, captured: captured) == .unreadable)
+        #expect(TextInserter.focusReading(of: AXUIElementCreateApplication(1), captured: captured) == .held)
+        #expect(TextInserter.focusReading(of: AXUIElementCreateApplication(2), captured: captured) == .moved)
     }
 
     @Test
