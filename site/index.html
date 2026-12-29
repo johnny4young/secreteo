@@ -77,7 +77,7 @@
             <svg class="light"><use href="#light"/></svg>
             <svg class="glyph"><use href="#g-listen"/></svg>
             <span class="words"><span data-step="0">Deploy</span> <span data-step="1">el</span> <span data-step="2">fix</span> <span data-step="3">de</span> <span data-step="4">Kubernetes</span> <span data-step="5">hoy</span></span>
-            <span class="chip chip--app">Auto</span><span class="chip chip--ok" data-step="7">✓ 6 words</span>
+            <span class="chip chip--app">Notes</span><span class="chip chip--ok" data-step="7">✓ 6 words</span>
           </div>
         </div>
         <button class="pause" type="button" aria-pressed="false" aria-label="Pause the demo" hidden></button>
@@ -255,15 +255,14 @@
         <article class="card">
           <h3>Learns from each dictation you correct</h3>
           <p>Fix a misheard word once and Secreteo offers Always write.<span> Vocabulary matches phonetic spellings too.</span></p>
-          <div class="stage stage--cut stage--stack" role="img" aria-label="Result pill saying 6 words in Slack with the 1-click Always write Kubernetes chip above the Teach Replacement sheet">
-            <div class="cap cap--pill cap--learn" aria-hidden="true"><svg class="glyph"><use href="#g-ok"/></svg><span>6 words in Slack</span><span class="chip chip--learn">Always write “Kubernetes”</span></div>
+          <div class="stage stage--stack stage--full" role="img" aria-label="Result pill saying cubernetis was changed to Kubernetes, with the Always write Kubernetes button, above the Teach Replacement sheet">
+            <div class="cap cap--pill cap--learn" aria-hidden="true"><svg class="glyph"><use href="#g-ok"/></svg><span>Changed “cubernetis” to “Kubernetes”.</span><span class="chip chip--learn">Always write “Kubernetes”</span></div>
             <div class="sheet" aria-hidden="true">
               <div class="sheet__t">Teach Replacement</div>
               <div class="pair">Heard <span>cubernetis</span></div>
               <div class="pair">Type Instead <span>Kubernetes</span></div>
               <div class="words-row"><span class="pick">Kubernetes</span><span class="pick">FastAPI</span><span class="pick">Node.js</span><span class="pick">GitHub</span></div>
-              <div class="pair">Heard <span>guit hub</span></div>
-              <div class="pair">Type Instead <span>GitHub</span></div>
+              <div class="sheet__save"><span class="b b--primary">Save</span></div>
             </div>
           </div>
         </article>
@@ -284,21 +283,18 @@
         <article class="card">
           <h3>Shrinks to a small indicator under the caret</h3>
           <p>Turn on the compact indicator to keep only the moving parentheses under your cursor.<span> Outcomes that need an action still open the full card.</span></p>
-          <div class="stage stage--stack stage--full" role="img" aria-label="A Notes window with the compact lacquer indicator and elapsed time 0:04 under the caret, plus an icon-only compact option below">
+          <div class="stage stage--stack stage--full" role="img" aria-label="A Notes window with the small indicator under the caret, above the Show Elapsed Time and Show a Backdrop options">
             <div class="win win--compact" aria-hidden="true">
               <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Notes</span></div>
               <div class="doc">
                 <h4>Design review</h4>
-                <p>Ship the compact bead under the caret<span class="caret"></span></p>
-                <div class="bead-anchor">
-                  <span class="bead"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span>
-                </div>
+                <p>Ship the small indicator under the caret<span class="caret-anchor"><span class="caret"></span><span class="bead bead--bare"><svg class="glyph"><use href="#g-listen"/></svg></span></span></p>
               </div>
             </div>
             <div class="sheet sheet--compact" aria-hidden="true">
-              <div class="sheet__t">Compact indicator</div>
-              <div class="prof"><span>With elapsed time</span><span class="bead"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span></div>
-              <div class="prof"><span>Icon only</span><span class="bead bead--quiet"><svg class="glyph"><use href="#g-listen"/></svg></span></div>
+              <div class="sheet__t">While Dictating</div>
+              <div class="prof"><span>Show Elapsed Time</span><span class="bead bead--flat"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span></div>
+              <div class="prof"><span>Show a Backdrop</span><span class="bead"><svg class="glyph"><use href="#g-listen"/></svg></span></div>
             </div>
           </div>
         </article>
@@ -308,10 +304,10 @@
           <div class="stage stage--full">
             <div class="term term--mcp" role="img" aria-label="Terminal registering secreteo-mcp with Claude Code and calling search_dictations with structured JSON output"><span class="dots"><i></i><i></i><i></i></span><span class="p">$</span> claude mcp add secreteo -- \
 <span class="a">/Applications/<wbr>Secreteo.app/<wbr>Contents/<wbr>Helpers/<wbr>secreteo-mcp</span>
-<span class="p">→</span> <span class="k">search_dictations</span> {"query": "Kubernetes hotfix"}
+<span class="p">→</span> <span class="k">search_dictations</span> {"query": "Kubernetes"}
 {
-  "allowed": <span class="k">true</span>, "total": 2, "offset": 0, "nextOffset": 1,
-  "byMeaning": 1, "items": [{
+  "allowed": <span class="k">true</span>, "total": 1, "offset": 0,
+  "byMeaning": 0, "items": [{
     "applicationName": "Slack",
     "delivery": "inserted", "mode": "clean",
     "preview": "Deploy el fix de Kubernetes hoy.",

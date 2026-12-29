@@ -210,10 +210,8 @@ test('no page loads a third-party image or media resource', () => {
 
 test('README visual previews exist under site/, stay optimized, and include an above-the-fold hero', () => {
   const readme = read('README.md');
-  const extractImages = text => [
-    ...[...text.matchAll(/!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map(match => match[1]),
-    ...[...text.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map(match => match[1]),
-  ];
+  // previews are sized <img> tags; markdown images are only the remote badges
+  const extractImages = text => [...text.matchAll(/<img\b[^>]*>/g)].map(match => match[0]);
   const installAt = readme.indexOf('\n## Install');
   assert.ok(installAt > 0, 'README.md is missing ## Install');
   const aboveFold = extractImages(readme.slice(0, installAt));
@@ -222,7 +220,11 @@ test('README visual previews exist under site/, stay optimized, and include an a
   const images = extractImages(readme);
   assert.ok(images.length >= 2, `README.md needs at least 2 visual previews, found ${images.length}`);
 
-  for (const src of images) {
+  for (const image of images) {
+    for (const attribute of ['alt', 'width', 'height']) {
+      assert.match(image, new RegExp(`\\s${attribute}="[^"]+"`), `README image needs ${attribute}: ${image}`);
+    }
+    const src = /\ssrc="([^"]+)"/.exec(image)?.[1] ?? '';
     assert.ok(src.startsWith('site/'), `README image must be self-hosted under site/: ${src}`);
     const fullPath = join(ROOT, src);
     assert.ok(existsSync(fullPath), `README image does not exist: ${src}`);
@@ -242,13 +244,16 @@ test('README visual previews exist under site/, stay optimized, and include an a
 });
 
 test('both landing pages stay in visual demo parity (bilingual hero, Always Write pill, compact indicator, MCP)', () => {
+  const { strings } = JSON.parse(read('Apps/Secreteo/Localizable.xcstrings'));
+  const app = (language, key, ...values) =>
+    values.reduce((text, value) => text.replace('%@', value), strings[key].localizations[language].stringUnit.value);
   const specs = [
-    { page: 'site/index.html', alwaysWrite: 'Always write' },
-    { page: 'site/es/index.html', alwaysWrite: 'Escribir siempre' },
+    { page: 'site/index.html', language: 'en' },
+    { page: 'site/es/index.html', language: 'es' },
   ];
   const cardCounts = [];
 
-  for (const { page, alwaysWrite } of specs) {
+  for (const { page, language } of specs) {
     const html = read(page);
     const cards = html.match(/<article class="card">/g) ?? [];
     assert.ok(cards.length >= 6, `${page}: expected at least 6 feature cards, got ${cards.length}`);
@@ -260,10 +265,18 @@ test('both landing pages stay in visual demo parity (bilingual hero, Always Writ
     assert.ok(steps.includes('Deploy') && steps.includes('hoy'), `${page}: hero steps must show bilingual ES/EN words`);
 
     const pills = [...html.matchAll(/<div class="cap cap--pill[^"]*"[\s\S]*?<\/div>/g)].map(match => match[0]);
+    // the offer only ever follows a correction, so the pill says what changed
+    const offer = [
+      app(language, 'Changed “%@” to “%@”.', 'cubernetis', 'Kubernetes'),
+      app(language, 'Always write “%@”', 'Kubernetes'),
+    ];
     assert.ok(
-      pills.some(pill => pill.includes(alwaysWrite)),
-      `${page}: missing cap--pill containing "${alwaysWrite}"`,
+      pills.some(pill => offer.every(text => pill.includes(text))),
+      `${page}: missing cap--pill reading ${offer.join(' + ')}`,
     );
+    for (const key of ['While Dictating', 'Show Elapsed Time', 'Show a Backdrop']) {
+      assert.ok(html.includes(`>${app(language, key)}<`), `${page}: missing the app's "${key}" label`);
+    }
 
     assert.match(html, /class="[^"]*\bbead\b[^"]*"/, `${page}: missing compact indicator (.bead)`);
     assert.ok(html.includes('secreteo-mcp'), `${page}: missing secreteo-mcp showcase`);

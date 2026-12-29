@@ -77,7 +77,7 @@
             <svg class="light"><use href="#light"/></svg>
             <svg class="glyph"><use href="#g-listen"/></svg>
             <span class="words"><span data-step="0">Deploy</span> <span data-step="1">el</span> <span data-step="2">fix</span> <span data-step="3">de</span> <span data-step="4">Kubernetes</span> <span data-step="5">hoy</span></span>
-            <span class="chip chip--app">Auto</span><span class="chip chip--ok" data-step="7">✓ 6 palabras</span>
+            <span class="chip chip--app">Notas</span><span class="chip chip--ok" data-step="7">✓ 6 palabras</span>
           </div>
         </div>
         <button class="pause" type="button" aria-pressed="false" aria-label="Pausar la demostración" hidden></button>
@@ -255,15 +255,14 @@
         <article class="card">
           <h3>Aprende de cada dictado que corriges</h3>
           <p>Corrige una vez una palabra mal oída y Secreteo ofrece Escribir siempre.<span> El Vocabulario también reconoce grafías fonéticas.</span></p>
-          <div class="stage stage--cut stage--stack" role="img" aria-label="Píldora de resultado con 6 palabras en Slack y el botón Escribir siempre Kubernetes sobre la hoja Enseñar reemplazo">
-            <div class="cap cap--pill cap--learn" aria-hidden="true"><svg class="glyph"><use href="#g-ok"/></svg><span>6 palabras en Slack</span><span class="chip chip--learn">Escribir siempre “Kubernetes”</span></div>
+          <div class="stage stage--stack stage--full" role="img" aria-label="Píldora de resultado que dice que cubernetis cambió por Kubernetes, con el botón Escribir siempre Kubernetes, sobre la hoja Enseñar reemplazo">
+            <div class="cap cap--pill cap--learn" aria-hidden="true"><svg class="glyph"><use href="#g-ok"/></svg><span>Cambiado “cubernetis” por “Kubernetes”.</span><span class="chip chip--learn">Escribir siempre “Kubernetes”</span></div>
             <div class="sheet" aria-hidden="true">
               <div class="sheet__t">Enseñar reemplazo</div>
               <div class="pair">Lo que se oye <span>cubernetis</span></div>
               <div class="pair">Lo que se escribe <span>Kubernetes</span></div>
               <div class="words-row"><span class="pick">Kubernetes</span><span class="pick">FastAPI</span><span class="pick">Node.js</span><span class="pick">GitHub</span></div>
-              <div class="pair">Lo que se oye <span>guit hub</span></div>
-              <div class="pair">Lo que se escribe <span>GitHub</span></div>
+              <div class="sheet__save"><span class="b b--primary">Guardar</span></div>
             </div>
           </div>
         </article>
@@ -284,21 +283,18 @@
         <article class="card">
           <h3>Se encoge a un indicador discreto bajo el cursor</h3>
           <p>Activa el indicador compacto para dejar solo los paréntesis en movimiento bajo tu cursor.<span> Los resultados que piden una acción abren la tarjeta completa.</span></p>
-          <div class="stage stage--stack stage--full" role="img" aria-label="Una ventana de Notas con el indicador compacto y el tiempo 0:04 bajo el cursor, más la opción de solo ícono debajo">
+          <div class="stage stage--stack stage--full" role="img" aria-label="Una ventana de Notas con el indicador pequeño bajo el cursor, sobre las opciones Mostrar el tiempo transcurrido y Mostrar un fondo">
             <div class="win win--compact" aria-hidden="true">
               <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Notas</span></div>
               <div class="doc">
                 <h4>Revisión de diseño</h4>
-                <p>Lanzar el indicador compacto bajo el cursor<span class="caret"></span></p>
-                <div class="bead-anchor">
-                  <span class="bead"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span>
-                </div>
+                <p>Lanzar el indicador bajo el cursor<span class="caret-anchor"><span class="caret"></span><span class="bead bead--bare"><svg class="glyph"><use href="#g-listen"/></svg></span></span></p>
               </div>
             </div>
             <div class="sheet sheet--compact" aria-hidden="true">
-              <div class="sheet__t">Indicador compacto</div>
-              <div class="prof"><span>Con tiempo transcurrido</span><span class="bead"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span></div>
-              <div class="prof"><span>Solo ícono</span><span class="bead bead--quiet"><svg class="glyph"><use href="#g-listen"/></svg></span></div>
+              <div class="sheet__t">Mientras dictas</div>
+              <div class="prof"><span>Mostrar el tiempo transcurrido</span><span class="bead bead--flat"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span></div>
+              <div class="prof"><span>Mostrar un fondo</span><span class="bead"><svg class="glyph"><use href="#g-listen"/></svg></span></div>
             </div>
           </div>
         </article>
@@ -308,10 +304,10 @@
           <div class="stage stage--full">
             <div class="term term--mcp" role="img" aria-label="Terminal registrando secreteo-mcp en Claude Code y consultando search_dictations con salida JSON estructurada"><span class="dots"><i></i><i></i><i></i></span><span class="p">$</span> claude mcp add secreteo -- \
 <span class="a">/Applications/<wbr>Secreteo.app/<wbr>Contents/<wbr>Helpers/<wbr>secreteo-mcp</span>
-<span class="p">→</span> <span class="k">search_dictations</span> {"query": "Kubernetes hotfix"}
+<span class="p">→</span> <span class="k">search_dictations</span> {"query": "Kubernetes"}
 {
-  "allowed": <span class="k">true</span>, "total": 2, "offset": 0, "nextOffset": 1,
-  "byMeaning": 1, "items": [{
+  "allowed": <span class="k">true</span>, "total": 1, "offset": 0,
+  "byMeaning": 0, "items": [{
     "applicationName": "Slack",
     "delivery": "inserted", "mode": "clean",
     "preview": "Deploy el fix de Kubernetes hoy.",

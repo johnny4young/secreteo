@@ -10,7 +10,7 @@ Global, local, private dictation from your Mac's menu bar.
 
 Hold a key, speak, and the text lands in whatever app you are using. Speech recognition runs on your Mac.
 
-[![Secreteo's Brasa capsule streaming mixed English and Spanish dictation ("Deploy el fix de Kubernetes hoy") under the caret in Notes](site/media/hero-demo.webp)](https://secreteo.app)
+<a href="https://secreteo.app"><img src="site/media/hero-demo.webp" alt="Secreteo's capsule streaming the mixed English and Spanish sentence Deploy el fix de Kubernetes hoy over a note" width="651" height="440"></a>
 
 *Live bilingual ES↔EN streaming under your caret, with provisional words in italics settling as you speak — [see the live demo at secreteo.app](https://secreteo.app).*
 
@@ -24,8 +24,8 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 
 | 1-click **Always write** learning | Compact indicator under the caret |
 |---|---|
-| ![Result pill offering Always write “Kubernetes” above Teach Replacement](site/media/always-write-demo.webp) | ![Compact lacquer indicator with elapsed time under the caret in Notes](site/media/compact-indicator-demo.webp) |
-| Fix a misheard word once after pasting and click **Always write** to save it alongside phonetic matches (`cubernetis` → `Kubernetes`). | Shrink the capsule to moving parentheses (with optional elapsed time) while keeping full cards for actions and recovery. |
+| <img src="site/media/always-write-demo.webp" alt="Result pill saying cubernetis was changed to Kubernetes, with an Always write button, above the Teach Replacement sheet" width="624" height="340"> | <img src="site/media/compact-indicator-demo.webp" alt="Small indicator under the caret in Notes, above the Show Elapsed Time and Show a Backdrop options" width="624" height="358"> |
+| With opt-in post-paste learning, fix a misheard word and click **Always write** to save it as a text replacement (`cubernetis` → `Kubernetes`). | Shrink the capsule to moving parentheses (with optional elapsed time and backdrop) while keeping full cards for actions and recovery. |
 
 ## What it does
 

@@ -118,7 +118,8 @@ section { padding-block: clamp(72px, 9vw, 128px); }
 .cap--pill { display: inline-flex; width: auto; padding-right: 22px; font-size: 15px; font-weight: 500;
              background: linear-gradient(var(--lift), var(--lacquer)) padding-box, linear-gradient(90deg, var(--ok), rgb(251 241 230 / .16) 16%, rgb(251 241 230 / .16) 84%, var(--ok)) border-box; }
 .cap--pill .glyph { color: var(--ok); }
-.cap--learn { height: auto; min-height: 48px; max-width: 100%; padding: 8px 12px 8px 14px; font-size: 14px; }
+.cap--learn { height: auto; min-height: 48px; padding: 8px 12px 8px 14px; font-size: 13.5px; flex-wrap: wrap; justify-content: center; }
+.card .stage > .cap--learn { max-width: 100%; }
 .chip--learn { color: var(--cap-accent); border-color: rgb(232 147 106 / .32); background: rgb(232 147 106 / .12); }
 
 /* compact indicator bead */
@@ -127,14 +128,19 @@ section { padding-block: clamp(72px, 9vw, 128px); }
         box-shadow: 0 10px 22px -10px rgb(0 0 0 / .75); }
 .bead .glyph { width: 22px; height: 20px; }
 .bead .time { font-size: 12px; font-weight: 600; color: var(--ink); }
-.bead--quiet { padding: 0 6px; background: rgb(21 16 13 / .88); border-color: rgb(251 241 230 / .18); }
-.bead-anchor { margin-top: 8px; display: flex; align-items: center; gap: 10px; }
+.bead:not(:has(.time)) { padding: 0 6px; }
+.bead--flat { border-color: transparent; }
+.bead--bare { height: auto; background: none; border: 0; box-shadow: none; filter: drop-shadow(0 0 1px #100e0d) drop-shadow(0 0 1px #100e0d); }
+.bead--bare .glyph { width: 28px; height: 25px; }
+.caret-anchor { position: relative; }
+.caret-anchor .bead { position: absolute; top: calc(100% + 6px); left: 0; }
 .win--compact { width: 100%; }
 .win--compact .win__bar { height: 34px; }
-.win--compact .doc { padding: 14px 18px 16px; font-size: 14px; line-height: 1.5; }
+.win--compact .doc { padding: 14px 18px 40px; font-size: 14px; line-height: 1.5; }
 .win--compact .doc h4 { margin-bottom: 6px; font-size: 24px; }
 .win--compact .doc p { margin-top: 0; color: var(--p-ink); }
 .sheet--compact { padding: 12px 16px; }
+.sheet__save { display: flex; justify-content: flex-end; margin-top: 12px; }
 .sheet--compact .prof { padding: 8px 0; grid-template-columns: minmax(0, 1fr) auto; }
 
 /* a capsule card: recovery and Rewrite Selection */
@@ -332,9 +338,8 @@ footer { padding-block: clamp(72px, 9vw, 128px) 40px; }
   .cap .chip, .hero-stage .cap { display: none; }
   .cap--learn { width: 100%; height: auto; min-height: 0; flex-wrap: wrap; justify-content: center; gap: 6px 8px; padding: 10px 12px; border-radius: 20px; font-size: 13px; }
   .cap--learn .chip--learn { display: inline-flex; }
-  .win--compact .doc { padding: 10px 14px 12px; font-size: 13px; }
+  .win--compact .doc { padding: 10px 14px 38px; font-size: 13px; }
   .win--compact .doc h4 { font-size: 20px; }
-  .bead-anchor { margin-top: 6px; }
   .term--mcp { font-size: 10.5px; line-height: 1.45; padding: 12px; }
   .cap .words { font-size: 15px; } .cap .words i { font-size: 17px; }
   .hero-stage { height: 280px; }
