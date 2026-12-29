@@ -133,3 +133,7 @@ Before Rewrite Selection offers a translation, `DictationPolishFidelity.translat
 - **It refuses some correct translations.** That happens when one language counts or negates and the other does not, and when a Spanish number in the user's own text can be read two ways, as in "2,500 millones".
 
 "Say how" translates only a request it recognizes in full, for the whole selection. Any other wording goes to Polish, which never translates.
+
+## G27. Rewrite Selection cannot always tell where focus is
+
+Before ⌘C, Rewrite Selection checks that the same app and field still have focus. Some Electron, Java and remote clients expose no focused element when the shortcut fires: for them only the app is compared, so a move to another field inside it goes unnoticed, and a field whose security cannot be read is copied from. A field reported as secure is always refused. The opposite also happens: when the element cannot be read again after three tries, or an app reports a new one by itself, nothing is copied even though focus did not move.

@@ -9,6 +9,8 @@ enum SelectionRewriteFailure: Error, Equatable {
     case nothingSelected
     case tooLong
     case unavailable
+    /// The target moved or quit before anything was copied from it.
+    case focusMoved
     case selectionChanged
 }
 
@@ -36,9 +38,13 @@ extension TextInserter {
 
         /// The copy must not reach a field that appeared while Secreteo waited.
         func failureBeforeCopy() -> SelectionRewriteFailure? {
-            guard isProcessLive() else { return .unavailable }
-            guard focusIsUnchanged() else { return .selectionChanged }
+            guard isProcessLive(), focusIsUnchanged() else { return .focusMoved }
             return fieldIsSecure() ? .secureField : nil
+        }
+
+        /// At Replace a rewrite exists, so a target that moved or quit reads as a changed selection.
+        static func atReplace(_ failure: SelectionRewriteFailure) -> SelectionRewriteFailure {
+            failure == .focusMoved ? .selectionChanged : failure
         }
 
         func copy() async -> (selection: CopiedSelection?, refusal: SelectionRewriteFailure?) {
@@ -71,7 +77,7 @@ extension TextInserter {
                 return false
             }
             guard let element else { return true }
-            return focusedApplicationElement(current.processIdentifier).map { CFEqual($0, element) } ?? false
+            return focusStays(on: element) { focusedApplicationElement(current.processIdentifier) }
         }
         if let element, let selected = accessibleSelection(in: element) {
             let (range, text, readback) = selected
@@ -119,16 +125,25 @@ extension TextInserter {
         return .success(CapturedSelection(
             text: text, applicationName: applicationName,
             revalidate: {
-                if let failure = probe.failureBeforeCopy() { return failure }
+                if let failure = probe.failureBeforeCopy() { return ClipboardSelectionProbe.atReplace(failure) }
                 guard await probe.waitForModifiers() else { return .selectionChanged }
                 let attempt = await probe.copy()
-                if let refusal = attempt.refusal { return refusal }
+                if let refusal = attempt.refusal { return ClipboardSelectionProbe.atReplace(refusal) }
                 guard let current = attempt.selection,
                       current.isFromEmptySelection != true, current.text == text else { return .selectionChanged }
                 return nil
             },
             destination: destination,
             requiresWholeLineConfirmation: copied.mayBeUnselectedLines))
+    }
+
+    /// A busy app can miss a read. A different element is final; a focus still unreadable refuses.
+    @MainActor
+    static func focusStays(on element: AXUIElement, read: () -> AXUIElement?) -> Bool {
+        for _ in 0..<3 {
+            if let current = read() { return CFEqual(current, element) }
+        }
+        return false
     }
 
     /// The selected span and its text through Accessibility; nil when the field exposes neither.

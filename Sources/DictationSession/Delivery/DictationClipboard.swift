@@ -102,8 +102,10 @@ final class DictationClipboard {
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
-              copying[pasteboard.name] == nil, mayCopy(),
-              let original = PasteboardSnapshot(of: pasteboard), post() else { return nil }
+              copying[pasteboard.name] == nil, let original = PasteboardSnapshot(of: pasteboard),
+              // The snapshot can block, so ask after it; asking can let someone else publish.
+              mayCopy(), pasteboard.changeCount == original.changeCount,
+              post() else { return nil }
         copying[pasteboard.name] = original
         // Copy is on its way: the board goes back even if the caller has given up.
         return await Task {

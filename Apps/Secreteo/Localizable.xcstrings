@@ -3030,6 +3030,22 @@
         }
       }
     },
+    "Focus moved, so nothing was copied. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Focus moved, so nothing was copied. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El foco cambió, así que no se copió nada. Vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "Formal" : {
       "localizations" : {
         "en" : {

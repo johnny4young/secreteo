@@ -430,6 +430,8 @@ final class SelectionRewriteController {
             L10n.text("Select at most 2,000 characters to rewrite.")
         case .unavailable:
             L10n.text("This app does not let Secreteo read its selection.")
+        case .focusMoved:
+            L10n.text("Focus moved, so nothing was copied. Try again.")
         case .selectionChanged:
             L10n.text("The selection changed, so nothing was replaced. Copy the rewrite instead.")
         }

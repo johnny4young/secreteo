@@ -273,6 +273,52 @@ struct SelectionCopyClipboardTests {
         #expect(!posted)
     }
 
+    private final class PromisedText: NSObject, NSPasteboardItemDataProvider {
+        /// Written and read on the main thread only, where the board asks for its data.
+        nonisolated(unsafe) var wasRead = false
+
+        func pasteboard(
+            _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+        ) {
+            wasRead = true
+            item.setString("promised", forType: type)
+        }
+    }
+
+    @Test
+    func theCopyIsAskedForOnlyAfterTheClipboardIsRead() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = PromisedText()
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        var readWhenAsked: Bool?
+        _ = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            readWhenAsked = provider.wasRead
+            return false
+        }, post: { true })
+        #expect(readWhenAsked == true)
+    }
+
+    @Test
+    func aCopyPublishedWhileAskingIsNotTakenForTheSelection() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var posted = false
+        let copied = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            board.clearContents()
+            return board.setString("a newer copy", forType: .string)
+        }, post: {
+            posted = true
+            return true
+        })
+        #expect(copied == nil)
+        #expect(!posted)
+        #expect(board.string(forType: .string) == "a newer copy")
+    }
+
     @Test
     func anEditorThatCopiesNothingLeavesTheClipboardAlone() async {
         let board = board()
@@ -340,13 +386,8 @@ struct SelectionCaptureClipboardTests {
     enum Interruption: CaseIterable {
         case focusMoved, turnedSecure, processExited
 
-        var failure: SelectionRewriteFailure {
-            switch self {
-            case .focusMoved: .selectionChanged
-            case .turnedSecure: .secureField
-            case .processExited: .unavailable
-            }
-        }
+        var atCapture: SelectionRewriteFailure { self == .turnedSecure ? .secureField : .focusMoved }
+        var atReplace: SelectionRewriteFailure { self == .turnedSecure ? .secureField : .selectionChanged }
     }
 
     private func interrupt(_ editor: Editor, with interruption: Interruption) {
@@ -377,7 +418,7 @@ struct SelectionCaptureClipboardTests {
             Issue.record("A changed target was copied")
             return
         }
-        #expect(failure == interruption.failure)
+        #expect(failure == interruption.atCapture)
         #expect(editor.copies.count == 1)
     }
 
@@ -388,8 +429,25 @@ struct SelectionCaptureClipboardTests {
         let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
         let captured = try await editor.capture().get()
         interrupt(editor, during: wait, with: interruption)
-        #expect(await captured.revalidate() == interruption.failure)
+        #expect(await captured.revalidate() == interruption.atReplace)
         #expect(editor.copies.count == 1)
+    }
+
+    /// Which of the two elements each read returns, nil for a read the app missed.
+    @Test(arguments: [
+        (reads: [1], stays: true, asked: 1),
+        (reads: [nil, 1], stays: true, asked: 2),
+        (reads: [nil, 2, 1], stays: false, asked: 2),
+        (reads: [nil, nil, nil, 1], stays: false, asked: 3)
+    ] as [(reads: [pid_t?], stays: Bool, asked: Int)])
+    func onlyAMissedFocusReadIsRetried(reads: [pid_t?], stays: Bool, asked: Int) {
+        var count = 0
+        let held = TextInserter.focusStays(on: AXUIElementCreateApplication(1)) {
+            defer { count += 1 }
+            return reads[count].map(AXUIElementCreateApplication)
+        }
+        #expect(held == stays)
+        #expect(count == asked)
     }
 
     @Test
