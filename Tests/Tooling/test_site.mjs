@@ -248,12 +248,14 @@ test('both landing pages stay in visual demo parity (bilingual hero, Always Writ
   const app = (language, key, ...values) =>
     values.reduce((text, value) => text.replace('%@', value), strings[key].localizations[language].stringUnit.value);
   const specs = [
-    { page: 'site/index.html', language: 'en' },
-    { page: 'site/es/index.html', language: 'es' },
+    { page: 'site/index.html', language: 'en',
+      agentNote: 'Your client receives the matching text and may send it off your Mac.' },
+    { page: 'site/es/index.html', language: 'es',
+      agentNote: 'Tu cliente recibe el texto que coincide y puede enviarlo fuera de tu Mac.' },
   ];
   const cardCounts = [];
 
-  for (const { page, language } of specs) {
+  for (const { page, language, agentNote } of specs) {
     const html = read(page);
     const cards = html.match(/<article class="card">/g) ?? [];
     assert.ok(cards.length >= 6, `${page}: expected at least 6 feature cards, got ${cards.length}`);
@@ -281,6 +283,8 @@ test('both landing pages stay in visual demo parity (bilingual hero, Always Writ
     assert.match(html, /class="[^"]*\bbead\b[^"]*"/, `${page}: missing compact indicator (.bead)`);
     assert.ok(html.includes('secreteo-mcp'), `${page}: missing secreteo-mcp showcase`);
     assert.ok(html.includes('search_dictations'), `${page}: missing search_dictations showcase`);
+    assert.ok(html.includes(agentNote), `${page}: the agent card must say the client may send the text off the Mac`);
+    assert.doesNotMatch(html, /local AI tools|herramientas de IA locales/i, `${page}: the AI client need not be local`);
   }
 
   assert.equal(cardCounts[0], cardCounts[1], 'EN and ES landing pages must have the same number of feature cards');
