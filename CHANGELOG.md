@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🌐 **Translate in Rewrite Selection**: on macOS 26 and later, translate a selection between English and Spanish on your Mac, from the card or with **Say how**, and check it before replacing. When a rewrite changes the language, Polish and Rewrite now say so instead of blaming a fact, name or number.
 - 💻 **More reliable dictation in terminals**: the Code / Terminal preset adds WezTerm, Kitty, Alacritty and Herdr. In terminals, a live redraw no longer refuses the paste and a trailing line break is removed so it cannot submit a command; spoken correction and edit learning stay off there. Code mode leaves branch names, paths and flags alone, and vocabulary catches near misses of five-letter terms such as `Codex`.
 - 🎛️ **Settings and History in motion**: the selected tab and segment slide to the choice, rows ease in and out, and the Settings window follows their height. Every pop-up in Settings and History shares one look, and the lists of one choice show a check beside it. In History, a row's actions appear when the pointer or the keyboard reaches it, deleted rows fade out, Copy answers with a check, and an empty page shows why. Nothing moves under Reduce Motion.
 - 🎙️ **Closing punctuation on longer Parakeet dictations**: updated the Parakeet speech runtime (`FluidAudio 0.18.8`) so longer dictations ending in silence keep their final sentence punctuation.

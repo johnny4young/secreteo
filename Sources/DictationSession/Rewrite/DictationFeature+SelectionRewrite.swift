@@ -90,7 +90,9 @@ extension DictationFeature {
             recipes: recipes,
             protectedTerms: { replacements().map(\.replacement) },
             copyText: { TextInserter.copy($0) },
-            registerKey: { keyCode, onPress in GlobalHotkey(keyCode: keyCode, modifiers: 0, onPress: onPress) })
+            registerKey: { keyCode, onPress in GlobalHotkey(keyCode: keyCode, modifiers: 0, onPress: onPress) },
+            translate: Self.selectionRewriteTranslate(
+                translator: AppleDictationTranslator(), replacements: replacements, vocabulary: vocabulary))
     }
 }
 
@@ -107,20 +109,40 @@ extension DictationFeature {
                 accentCorrections: replacements())
         }
     }
+
+    /// Rewrite translation protects vocabulary and name-like replacements while allowing prose replacements to translate.
+    static func selectionRewriteTranslate(
+        translator: any DictationTextTranslating,
+        replacements: @escaping () -> [DictationReplacement],
+        vocabulary: @escaping () -> [String]
+    ) -> (String, String?, String) async -> DictationTranslationOutcome {
+        { text, source, target in
+            var seen: Set<String> = []
+            let protectedTerms = (vocabulary() + DictationPolishFidelity.nameLikeReplacements(replacements()))
+                .filter { seen.insert($0).inserted }
+            return await TranslateDictation(translator: translator, timeout: SelectionRewriteController.timeout)(
+                text, source: source, target: target, checksFidelity: true, protectedTerms: protectedTerms)
+        }
+    }
 }
 
 /// Disposable launches rewrite a fixed selection with no Accessibility, clipboard or engine.
 @MainActor
 struct SelectionRewriteUITestFixture {
-    static let text = "Don't delete these notes."
+    nonisolated static let text = "Don't delete these notes."
+    nonisolated static let spanishText = "No borres estas notas."
     let selectsNothing: Bool
     let selectionChanges: Bool
     let wholeLine: Bool
+    let spanish: Bool
+    let translationIsMissing: Bool
 
     init(arguments: [String]) {
         selectsNothing = arguments.contains("-seed-rewrite-nothing-selected")
         selectionChanges = arguments.contains("-seed-rewrite-selection-changes")
         wholeLine = arguments.contains("-seed-rewrite-whole-line")
+        spanish = arguments.contains("-seed-rewrite-spanish")
+        translationIsMissing = arguments.contains("-seed-dictation-translate-missing")
     }
 
     func dependencies(
@@ -129,11 +151,15 @@ struct SelectionRewriteUITestFixture {
         let selectsNothing = selectsNothing
         let selectionChanges = selectionChanges
         let wholeLine = wholeLine
+        let spanish = spanish
+        let translator = FixtureTranslator(isMissing: translationIsMissing)
+        let translate = TranslateDictation(translator: translator, timeout: SelectionRewriteController.timeout)
         return SelectionRewriteController.Dependencies(
             admission: admission,
             capture: {
                 guard !selectsNothing else { return .failure(.nothingSelected) }
-                let text = wholeLine ? Self.text + "\n" : Self.text
+                let baseText = spanish ? Self.spanishText : Self.text
+                let text = wholeLine ? baseText + "\n" : baseText
                 return .success(CapturedSelection(
                     text: text, applicationName: "Rewrite test receiver",
                     revalidate: { selectionChanges ? .selectionChanged : nil },
@@ -148,6 +174,24 @@ struct SelectionRewriteUITestFixture {
             recipes: recipes,
             protectedTerms: { [] },
             copyText: { _ in true },
-            wait: DictationUITestFixture.waitHoldingFeedback)
+            wait: DictationUITestFixture.waitHoldingFeedback,
+            translate: { text, source, target in
+                await translate(text, source: source, target: target, checksFidelity: true)
+            },
+            translationIsSupportedOS: AppleDictationTranslator.isSupportedOS)
+    }
+
+    private struct FixtureTranslator: DictationTextTranslating {
+        let isMissing: Bool
+
+        func translate(_ text: String, from source: String, to target: String) async throws -> String {
+            guard AppleDictationTranslator.isSupportedOS else {
+                throw DictationTranslationUnavailable(.unsupportedOS)
+            }
+            guard !isMissing else { throw DictationTranslationUnavailable(.notInstalled) }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let pairs = [SelectionRewriteUITestFixture.spanishText: SelectionRewriteUITestFixture.text]
+            return pairs[trimmed] ?? pairs.first { $0.value == trimmed }?.key ?? "[\(target)] \(trimmed)"
+        }
     }
 }
