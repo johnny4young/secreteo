@@ -60,7 +60,7 @@ public struct SettingsView: View {
             practiceShown(active == .dictation)
         }
         .modifier(DictationHost(dictation: model.dictation, showsPortavozImport: $showsPortavozImport) {
-            model.selectedSettingsTab = .text
+            model.selectedSettingsTab = $0
         })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-root")
@@ -159,12 +159,12 @@ public struct SettingsView: View {
 private struct DictationHost: ViewModifier {
     let dictation: DictationFeature?
     @Binding var showsPortavozImport: Bool
-    let openTextTab: () -> Void
+    let openTab: (SettingsTab) -> Void
 
     func body(content: Content) -> some View {
         if let dictation {
             content.modifier(DictationSettingsHost(
-                dictation: dictation, showsPortavozImport: $showsPortavozImport, openTextTab: openTextTab))
+                dictation: dictation, showsPortavozImport: $showsPortavozImport, openTab: openTab))
         } else {
             content
         }

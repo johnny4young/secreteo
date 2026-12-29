@@ -30,7 +30,26 @@ struct PortavozPreferenceImport {
     let changes: [Change]
     let values: [String: Any]
     let dictionary: DictationDictionaryBackup.MergeResult
+    /// Portavoz has recipes, and the saved ones cannot be read, so none arrive.
+    let recipesUnreadable: Bool
     var skipped: DictationDictionaryBackup.Skipped { dictionary.skipped }
+
+    /// Where the user makes room or resets a list, when the import has nothing else to offer.
+    var tabToFix: SettingsTab? {
+        guard changes.isEmpty else { return nil }
+        if skipped.needsDictionaryEdit { return .text }
+        return recipesUnreadable ? .polish : nil
+    }
+
+    /// One sentence per reason something is left out, given the entries chosen in each list.
+    func notices(vocabulary: PortavozImportList, replacements: PortavozImportList) -> [String] {
+        let dictionary = DictationDictionaryBackup.Skipped(
+            vocabularyAtLimit: vocabulary.leftOut, replacementsAtLimit: replacements.leftOut,
+            tooLong: skipped.tooLong, replacementsUnreadable: skipped.replacementsUnreadable
+        ).messages
+        guard recipesUnreadable else { return dictionary }
+        return dictionary + [L10n.text("Your saved Polish Recipes could not be read, so none were added.")]
+    }
 
     /// Applying `values` and comparing again yields no changes.
     init(
@@ -45,7 +64,11 @@ struct PortavozPreferenceImport {
         // Recipes and profiles replace a list, so they arrive only where Secreteo has none of its own to lose.
         var ownLists: Set<String> = []
         // An unreadable list still belongs to the user until they reset it.
-        if (try? DictationTextPreferences.loadRecipes(in: defaults))?.isEmpty != true {
+        let ownRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
+        let incomingRecipes = (source[DictationTextPreferences.recipesKey] as? String)
+            .flatMap { try? DictationTextPreferences.decodeRecipes($0) } ?? []
+        recipesUnreadable = ownRecipes == nil && !incomingRecipes.isEmpty
+        if ownRecipes?.isEmpty != true {
             ownLists.insert(DictationTextPreferences.recipesKey)
         }
         if (try? DictationTextPreferences.loadProfiles(in: defaults))?.isEmpty != true {

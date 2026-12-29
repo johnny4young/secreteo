@@ -23,8 +23,8 @@ extension DictationFeature {
     /// Exports Personal Vocabulary and Text Replacements to a user-selected JSON file.
     /// Returns a brief status message when an export completed or failed; nil if cancelled.
     func exportDictionary() async -> String? {
-        let backup = currentDictionaryBackup()
-        guard !backup.isEmpty else { return nil }
+        guard storedDictionary().replacements != nil else { return Self.exportRefusal }
+        guard !currentDictionaryBackup().isEmpty else { return nil }
         guard let window = transferSheetWindow else {
             return L10n.text("Open Settings to export your dictionary.")
         }
@@ -36,10 +36,15 @@ extension DictationFeature {
         return await exportDictionary(to: url)
     }
 
-    /// Writes the backup and names how many entries exceeded the backup limits.
+    private static var exportRefusal: String {
+        L10n.text("Your saved Text Replacements could not be read, so the dictionary was not exported.")
+    }
+
+    /// Writes the backup and names how many entries exceeded the backup limits. Writes nothing while the
+    /// saved replacements are unreadable, so a partial file never looks complete.
     func exportDictionary(to url: URL) async -> String {
         let (vocabulary, storedReplacements) = storedDictionary()
-        let replacements = storedReplacements ?? []
+        guard let replacements = storedReplacements else { return Self.exportRefusal }
         let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
         do {
             let data = try backup.encode()
@@ -49,16 +54,13 @@ extension DictationFeature {
         } catch {
             return L10n.text("Could not export the dictionary.")
         }
-        let status: String
         switch DictationDictionaryBackup.omittedCount(vocabulary: vocabulary, replacements: replacements) {
-        case 0: status = L10n.text("Dictionary exported.")
-        case 1: status = L10n.text("Dictionary exported. 1 entry exceeded the backup limits and was left out.")
+        case 0: return L10n.text("Dictionary exported.")
+        case 1: return L10n.text("Dictionary exported. 1 entry exceeded the backup limits and was left out.")
         case let omitted:
-            status = L10n.format(
+            return L10n.format(
                 "Dictionary exported. %d entries exceeded the backup limits and were left out.", omitted)
         }
-        guard storedReplacements == nil else { return status }
-        return status + " " + L10n.text("Your saved Text Replacements could not be read and were not exported.")
     }
 
     /// Imports a versioned JSON dictionary and merges it into existing Vocabulary and Replacements.

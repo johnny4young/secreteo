@@ -5,7 +5,7 @@ import SwiftUI
 /// shows its entries, so the user picks the ones that take the free slots.
 struct PortavozImportSheet: View {
     let offer: PortavozPreferenceImport?
-    let editDictionary: () -> Void
+    let openTab: (SettingsTab) -> Void
     let onImport: (PortavozPreferenceImport.DictionaryEntries) -> Void
     /// Importing refreshes the offer while the sheet closes, so the closing sheet keeps what it showed.
     @State private var frozen: PortavozPreferenceImport?
@@ -16,7 +16,6 @@ struct PortavozImportSheet: View {
     var body: some View {
         let shown = frozen ?? offer
         let changes = shown?.changes ?? []
-        let skipped = shown?.skipped ?? DictationDictionaryBackup.Skipped()
         let vocabulary = vocabularyList(shown?.dictionary)
         let replacements = replacementList(shown?.dictionary)
         let summarized = changes.filter {
@@ -44,7 +43,7 @@ struct PortavozImportSheet: View {
                     countIdentifier: "settings-portavoz-import-replacements-count",
                     entryIdentifier: "settings-portavoz-import-replacements-entry")
             }
-            ForEach(notAdded(vocabulary, replacements, skipped: skipped), id: \.self) { message in
+            ForEach(shown?.notices(vocabulary: vocabulary, replacements: replacements) ?? [], id: \.self) { message in
                 Text(message)
                     .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoDesign.secondaryText)
@@ -56,11 +55,16 @@ struct PortavozImportSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("settings-portavoz-import-cancel")
-                if changes.isEmpty, skipped.needsDictionaryEdit {
-                    Button("Edit Dictionary", action: editDictionary)
+                switch shown?.tabToFix {
+                case .text:
+                    Button("Edit Dictionary") { openTab(.text) }
                         .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("settings-portavoz-import-edit-dictionary")
-                } else {
+                case .polish:
+                    Button("Edit Recipes") { openTab(.polish) }
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("settings-portavoz-import-edit-recipes")
+                default:
                     Button("Import") {
                         frozen = shown
                         onImport(entries(vocabulary, replacements, of: shown?.dictionary))
@@ -98,16 +102,6 @@ struct PortavozImportSheet: View {
         .init(
             vocabulary: (merged?.newVocabulary ?? []).filter(vocabulary.chosen.contains),
             replacements: (merged?.newReplacements ?? []).filter { replacements.chosen.contains($0.trigger) })
-    }
-
-    private func notAdded(
-        _ vocabulary: PortavozImportList, _ replacements: PortavozImportList,
-        skipped: DictationDictionaryBackup.Skipped
-    ) -> [String] {
-        DictationDictionaryBackup.Skipped(
-            vocabularyAtLimit: vocabulary.leftOut, replacementsAtLimit: replacements.leftOut,
-            tooLong: skipped.tooLong, replacementsUnreadable: skipped.replacementsUnreadable
-        ).messages
     }
 }
 

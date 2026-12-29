@@ -26,4 +26,10 @@ extension PortavozPreferenceImport {
             ])
         ]
     }
+
+    /// One synthetic Polish recipe.
+    static var recipesFixture: [String: Any] {
+        let recipe = DictationRecipe(id: "custom-1", name: "Standup", instruction: "Write it as a standup note.")
+        return [DictationTextPreferences.recipesKey: (try? DictationTextPreferences.encodeRecipes([recipe])) ?? "[]"]
+    }
 }

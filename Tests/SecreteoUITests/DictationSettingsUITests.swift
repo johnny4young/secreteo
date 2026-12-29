@@ -1053,4 +1053,56 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(trigger.waitForExistence(timeout: 5))
         XCTAssertFalse(notice.exists)
     }
+    func testUnreadableRecipesAreKeptUntilTheirReset() throws {
+        let app = try launchEnabled(
+            defaults: #""dictationRecipes":"not json""#, arguments: ["-seed-portavoz-recipes"])
+        defer { finishUITestApplication(app) }
+        let importRow = app.control(withIdentifier: "settings-portavoz-import")
+        let edit = app.control(withIdentifier: "settings-portavoz-import-edit-recipes")
+        let confirm = app.control(withIdentifier: "settings-portavoz-import-confirm")
+        let items = app.staticTexts.matching(identifier: "settings-portavoz-import-item")
+        XCTAssertTrue(app.revealInSettings(importRow, tab: .general))
+
+        importRow.click()
+
+        XCTAssertTrue(edit.waitForStableFrame(timeout: 5))
+        XCTAssertFalse(confirm.exists, "There is nothing to import")
+        XCTAssertEqual(items.count, 0)
+        XCTAssertEqual(
+            renderedText(of: app.control(withIdentifier: "settings-portavoz-import-skipped")),
+            "Your saved Polish Recipes could not be read, so none were added.")
+        attachScreenshot(named: "pr-portavoz-import-recipes-unreadable")
+
+        edit.click()
+
+        let reset = app.control(withIdentifier: "settings-dictation-recipe-reset")
+        XCTAssertTrue(app.revealInSettings(reset, tab: .polish))
+        reset.click()
+        XCTAssertTrue(reset.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(app.revealInSettings(importRow, tab: .general))
+        importRow.click()
+
+        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5), "The reset list takes the recipes")
+        XCTAssertEqual(items.count, 1)
+        XCTAssertFalse(app.control(withIdentifier: "settings-portavoz-import-skipped").exists)
+    }
+
+    func testExportIsRefusedWhileReplacementsAreUnreadable() throws {
+        let app = try launchEnabled(
+            defaults: #""customVocabulary":"Secreteo","dictationReplacements":"not json""#)
+        defer { finishUITestApplication(app) }
+        let export = app.buttons["settings-dictation-dictionary-export"]
+        let status = app.control(withIdentifier: "settings-dictation-dictionary-status")
+        XCTAssertTrue(app.revealInSettings(export, tab: .text))
+        XCTAssertFalse(status.exists)
+
+        export.click()
+
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            renderedText(of: status),
+            "Your saved Text Replacements could not be read, so the dictionary was not exported.")
+        XCTAssertEqual(app.sheets.count, 0, "Refused before asking where to save")
+        attachScreenshot(named: "pr-settings-dictionary-export-refused")
+    }
 }

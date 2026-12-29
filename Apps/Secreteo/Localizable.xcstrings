@@ -2838,6 +2838,22 @@
         }
       }
     },
+    "Edit Recipes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Recipes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar recetas"
+          }
+        }
+      }
+    },
     "Email" : {
       "localizations" : {
         "en" : {
@@ -8431,18 +8447,18 @@
         }
       }
     },
-    "Your saved Text Replacements could not be read and were not exported." : {
+    "Your saved Polish Recipes could not be read, so none were added." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your saved Text Replacements could not be read and were not exported."
+            "value" : "Your saved Polish Recipes could not be read, so none were added."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudieron leer tus reemplazos de texto guardados y no se exportaron."
+            "value" : "No se pudieron leer tus recetas de Pulir guardadas, así que no se agregó ninguna."
           }
         }
       }
@@ -8458,7 +8474,23 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudieron leer tus reemplazos de texto guardados, así que no se añadió ninguno."
+            "value" : "No se pudieron leer tus reemplazos de texto guardados, así que no se agregó ninguno."
+          }
+        }
+      }
+    },
+    "Your saved Text Replacements could not be read, so the dictionary was not exported." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved Text Replacements could not be read, so the dictionary was not exported."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer tus reemplazos de texto guardados, así que no se exportó el diccionario."
           }
         }
       }

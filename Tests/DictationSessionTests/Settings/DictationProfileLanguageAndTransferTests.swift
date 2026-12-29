@@ -257,7 +257,7 @@ struct DictationProfileLanguageAndTransferTests {
     }
 
     @Test
-    func dictionaryTransferProtectsUnreadableStoredReplacementsAndWarnsOnExport() async throws {
+    func dictionaryTransferProtectsUnreadableStoredReplacementsAndRefusesExport() async throws {
         let suite = ScratchDefaults("DictationUnreadableTransferTests")
         defer { suite.remove() }
         let defaults = suite.defaults
@@ -297,7 +297,8 @@ struct DictationProfileLanguageAndTransferTests {
 
             let exportStatus = await feature.exportDictionary(to: exportURL)
             #expect(exportStatus
-                == "Dictionary exported. Your saved Text Replacements could not be read and were not exported.")
+                == "Your saved Text Replacements could not be read, so the dictionary was not exported.")
+            #expect(!FileManager.default.fileExists(atPath: exportURL.path))
             #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
         }
     }
@@ -392,5 +393,30 @@ struct DictationProfileLanguageAndTransferTests {
 
         suite.defaults.set("not json", forKey: DictationController.replacementsKey)
         #expect(rereads { feature.updateReplacements { $0 } })
+    }
+    @Test
+    func aRefusedExportWritesNothingAndWorksAgainAfterTheReset() async throws {
+        let refusal = "Your saved Text Replacements could not be read, so the dictionary was not exported."
+        let suite = ScratchDefaults("DictationRefusedExportTests")
+        defer { suite.remove() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let earlier = directory.appendingPathComponent("earlier.json")
+        try Data("earlier backup".utf8).write(to: earlier)
+        suite.defaults.set("Secreteo", forKey: DictationController.vocabularyKey)
+        suite.defaults.set("not json", forKey: DictationController.replacementsKey)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+
+        #expect(await feature.exportDictionary() == refusal, "Refused before asking where to save")
+        #expect(await feature.exportDictionary(to: earlier) == refusal)
+        #expect(try Data(contentsOf: earlier) == Data("earlier backup".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["earlier.json"])
+        #expect(suite.defaults.string(forKey: DictationController.replacementsKey) == "not json")
+
+        feature.resetReplacements()
+        #expect(await feature.exportDictionary(to: earlier) == "Dictionary exported.")
+        #expect(try DictationDictionaryBackup.decode(Data(contentsOf: earlier)).vocabulary == ["Secreteo"])
     }
 }

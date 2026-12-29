@@ -78,14 +78,15 @@ extension DictationFeature {
 public struct DictationSettingsHost: ViewModifier {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
-    let openTextTab: () -> Void
+    let openTab: (SettingsTab) -> Void
 
     public init(
-        dictation: DictationFeature, showsPortavozImport: Binding<Bool>, openTextTab: @escaping () -> Void
+        dictation: DictationFeature, showsPortavozImport: Binding<Bool>,
+        openTab: @escaping (SettingsTab) -> Void
     ) {
         self.dictation = dictation
         _showsPortavozImport = showsPortavozImport
-        self.openTextTab = openTextTab
+        self.openTab = openTab
     }
 
     public func body(content: Content) -> some View {
@@ -94,9 +95,9 @@ public struct DictationSettingsHost: ViewModifier {
             .sheet(isPresented: $showsPortavozImport) {
                 PortavozImportSheet(
                     offer: dictation.portavozImport,
-                    editDictionary: {
+                    openTab: { tab in
                         showsPortavozImport = false
-                        openTextTab()
+                        openTab(tab)
                     },
                     onImport: { entries in
                         showsPortavozImport = false
@@ -110,7 +111,7 @@ public struct DictationSettingsHost: ViewModifier {
     }
 }
 
-/// Shown while Portavoz has something to import, or a dictionary entry a full or unreadable list left out.
+/// Shown while Portavoz has something to import, or something a full or unreadable list left out.
 public struct DictationPortavozImportRow: View {
     let dictation: DictationFeature
     @Binding var showsPortavozImport: Bool
@@ -245,6 +246,7 @@ struct DictationPolishTab: View {
         SettingsCard { DictationPolishPreview() }
         SettingsEyebrow(Text("Polish Recipes"))
         SettingsCard { DictationRecipeSettings(model: text) }
+            .onChange(of: text.hasInvalidRecipes) { dictation.refreshPortavozImport() }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-dictation-recipes")
         SettingsEyebrow(Text("Translate and Rewrite"))
