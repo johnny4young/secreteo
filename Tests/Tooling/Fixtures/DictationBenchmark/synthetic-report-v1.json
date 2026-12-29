@@ -78,6 +78,18 @@
       "eligiblePlanned": 3,
       "estimator": "success-conditional-nearest-rank",
       "measuredCompleted": 1,
+      "metric": "stop-to-dispatch",
+      "missingOrUnsuccessful": 2,
+      "missingReason": "missing-phase-or-unsuccessful-attempt",
+      "p50": 300,
+      "p95": 300,
+      "temperature": "warm",
+      "unit": "ms"
+    },
+    {
+      "eligiblePlanned": 3,
+      "estimator": "success-conditional-nearest-rank",
+      "measuredCompleted": 1,
       "metric": "stop-to-observed-edit",
       "missingOrUnsuccessful": 2,
       "missingReason": "missing-phase-or-unsuccessful-attempt",
@@ -119,6 +131,18 @@
       "missingReason": null,
       "p50": 500,
       "p95": 500,
+      "temperature": "process-cold",
+      "unit": "ms"
+    },
+    {
+      "eligiblePlanned": 1,
+      "estimator": "success-conditional-nearest-rank",
+      "measuredCompleted": 1,
+      "metric": "stop-to-dispatch",
+      "missingOrUnsuccessful": 0,
+      "missingReason": null,
+      "p50": 600,
+      "p95": 600,
       "temperature": "process-cold",
       "unit": "ms"
     },

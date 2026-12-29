@@ -52,14 +52,14 @@ body:
     id: macos
     attributes:
       label: macOS version
-      placeholder: e.g. 26.1 (25B78)
+      placeholder: e.g. 15.5 or 26.1 (25B78)
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Secreteo version
-      placeholder: e.g. 1.4.0, or a commit
+      placeholder: e.g. 1.6.0, or a commit
     validations:
       required: true
   - type: input

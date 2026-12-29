@@ -399,7 +399,30 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_the_default_token_is_read_only(self):
         for name in self.workflow_names():
-            self.assertRegex(self.workflow(name), r"(?m)^permissions:\n  contents: read$", name)
+            # The block runs to the next top-level key, so a scope added below the first one counts.
+            blocks = re.findall(r"(?m)^permissions:(.*(?:\n(?:[ #].*)?)*)", self.workflow(name))
+            self.assertEqual(len(blocks), 1, name)
+            entries = [line.rstrip() for line in blocks[0].splitlines()
+                       if line.strip() and not line.lstrip().startswith("#")]
+            self.assertIn(entries, ([" {}"], ["  contents: read"]), name)
+
+    def test_no_workflow_inherits_all_secrets(self):
+        for name in self.workflow_names():
+            self.assertNotRegex(self.workflow(name), r"""(?m)^\s*secrets:\s*["']?inherit\b""", name)
+
+    def test_release_verify_uses_pooled_tests_and_matches_nightly_ui_timeout(self):
+        text = self.workflow("release.yml")
+        verify = re.search(r"^  verify:\n(.*?)^  verify-ui:", text, re.MULTILINE | re.DOTALL).group(1)
+        self.assertIn(
+            "scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors",
+            verify,
+        )
+        self.assertNotIn("swift test --parallel", verify)
+        verify_ui = re.search(r"^  verify-ui:\n(.*?)^  package:", text, re.MULTILINE | re.DOTALL).group(1)
+        ui_full = re.search(r"^  ui-full:\n(.*?)^  release-dryrun:", self.workflow("nightly.yml"),
+                            re.MULTILINE | re.DOTALL).group(1)
+        limit = r"(?m)^    timeout-minutes: (\d+)$"
+        self.assertEqual(re.findall(limit, verify_ui), re.findall(limit, ui_full))
 
     def test_nothing_privileged_runs_on_untrusted_input(self):
         for name in ("release.yml", "update-cask.yml", "pages.yml"):
