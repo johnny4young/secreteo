@@ -55,15 +55,10 @@ extension DictationController {
               let parsed = DictationCorrectionCommand.parse(
                   DictationTextRules.apply(original, replacements: [], removeFillers: true)),
               let pasted = lastText.current else { return false }
+        let command = normalizedCorrectionCommand(parsed)
         // Sleep, lock or 15 minutes end Paste last, and with it the right to edit that text.
         let reference = lastInsertion?.text ?? pasted
-        var command = normalizedCorrectionCommand(parsed)
-        var found = command.edit(in: reference)
-        if found == nil, let written = writtenCorrectionCommand(parsed) {
-            command = written
-            found = written.edit(in: reference, wholeAmounts: true)
-        }
-        guard let edit = found else { return false }
+        guard let edit = command.edit(in: reference) else { return false }
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
@@ -111,28 +106,13 @@ extension DictationController {
             removeFillers: false,
             spokenCommands: true,
             vocabulary: textPolicy.effectiveVocabulary,
-            preservesCodeTokens: textPolicy.preservesCodeTokens)
+            preservesCodeTokens: textPolicy.preservesCodeTokens,
+            writesAmounts: textPolicy.writesAmounts)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
         else { return command }
         return .replace(target, with: normalized)
-    }
-
-    /// The command with its target as Clean wrote it, so "change twenty dollars" finds "$20".
-    private func writtenCorrectionCommand(_ command: DictationCorrectionCommand) -> DictationCorrectionCommand? {
-        guard textPolicy.mode.appliesCleanRules else { return nil }
-        let written = { [textPolicy] in
-            DictationTextRules.writtenForm(of: $0, preservesCodeTokens: textPolicy.preservesCodeTokens)
-        }
-        switch command {
-        case .replace(let spoken, with: let replacement):
-            return normalizedCorrectionCommand(.replace(written(spoken), with: replacement))
-        case .delete(let spoken):
-            return .delete(written(spoken))
-        case .deleteLast:
-            return nil
-        }
     }
 
     private static func correctionSummary(

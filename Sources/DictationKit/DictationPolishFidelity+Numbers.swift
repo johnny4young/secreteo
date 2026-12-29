@@ -237,14 +237,16 @@ extension DictationPolishFidelity {
         return units
     }
 
-    /// "$20" may become "20 dollars", never "€20" or a bare "20".
+    /// "$20" may become "20 dollars", never "€20" or a bare "20". In words, "twenty dollars" never becomes "twenty euros".
     static func unitsMatch(
         _ before: [Amount], in original: String, _ after: [Amount], in candidate: String
     ) -> Bool {
-        let said = Array(zip(before, units(of: before, in: original))).filter { $0.0.digits != nil }
+        let said = Array(zip(before, units(of: before, in: original)))
         return zip(after, units(of: after, in: candidate)).allSatisfy { amount, unit in
-            let same = said.filter { $0.0.digits == amount.digits }
-            return same.isEmpty || same.contains { $0.1.matches(unit) }
+            let same = said.filter { $0.0.digits == amount.digits && (amount.digits != nil || $0.0.run == amount.run) }
+            return same.isEmpty || same.contains { said in
+                said.1.matches(unit) || (amount.digits == nil && (said.1.names.contains("") || unit.names.contains("")))
+            }
         }
     }
 

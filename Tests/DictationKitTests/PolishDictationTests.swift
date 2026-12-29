@@ -118,4 +118,22 @@ struct PolishDictationTests {
         }
         #expect(outcome == .kept(.timedOut))
     }
+
+    /// With spoken corrections on, Clean leaves the amount in words, so its unit is checked there too.
+    @Test(arguments: [
+        ("it costs twenty dollars today", "It costs twenty dollars today.", true),
+        ("it costs twenty dollars today", "It costs 20 dollars today.", true),
+        ("cuesta veinte pesos hoy", "Cuesta 20 pesos hoy.", true),
+        ("we grew twenty percent today", "We grew twenty percent today.", true),
+        ("it costs in euros twenty today", "It costs twenty euros today.", true),
+        ("between twenty and thirty dollars today", "Between twenty dollars and thirty dollars today.", true),
+        ("it costs twenty dollars today", "It costs twenty euros today.", false),
+        ("it costs twenty dollars today", "It costs 20 euros today.", false),
+        ("it costs twenty dollars today", "It costs €20 today.", false),
+        ("it costs twenty dollars today", "It costs twenty percent today.", false),
+        ("it costs five million dollars today", "It costs five billion dollars today.", false)
+    ])
+    func anAmountInWordsKeepsItsUnit(_ clean: String, _ rewrite: String, _ isAccepted: Bool) {
+        #expect((DictationPolishFidelity.violation(original: clean, candidate: rewrite) == nil) == isAccepted)
+    }
 }

@@ -22,6 +22,9 @@ public struct PolishDictation: Sendable {
     public static let minimumWords = 3
     public static let maximumCharacters = 2_000
 
+    /// False while amounts stay in words, so none is written to save a rewrite.
+    @TaskLocal public static var writesAmounts = true
+
     private let polisher: any DictationTextPolishing
     private let timeout: Duration
 
@@ -66,6 +69,7 @@ public struct PolishDictation: Sendable {
                 allowsRestructuring: recipe != nil)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }
+        guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }
         // Models like to spell "$20" out again.
         let formatted = DictationSpokenQuantities.applying(to: candidate)
         if broken == .numbers, formatted != candidate, violation(in: formatted) == nil { return .polished(formatted) }
