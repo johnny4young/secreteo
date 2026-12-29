@@ -35,11 +35,10 @@ For PR evidence from UI tests, dispatch only the UI lanes, because the macOS run
 
 ### Local macOS runner
 
-- When the repository variable `USE_LOCAL_MACOS_RUNNER` is set to `true`, manual `workflow_dispatch` runs of `ci.yml` route `unit` to the self-hosted `tart-macos-26` VM, skip the hosted cache restore, build cold, and use a 20-minute timeout (hosted `macos-26` runs keep the 10-minute timeout and restore `main`'s build cache). Same-repository pull requests skip `unit`, and external fork pull requests always stay on hosted `macos-26`.
-- One-off dispatch fallback without changing repository settings: `gh workflow run ci.yml --ref <branch> -f runner=macos-26` (or `-f runner=tart-macos-26`; default `auto`).
-- Turn the switch off globally: `gh variable set USE_LOCAL_MACOS_RUNNER --body false` (or GitHub Settings → Secrets and variables → Actions → Variables).
-- Recover a queued or stuck run when the local Mac is asleep, offline, or busy: cancel it with `gh run cancel <run-id>`, then re-dispatch with `-f runner=macos-26` (or turn `USE_LOCAL_MACOS_RUNNER` off first and re-dispatch).
-- `ci.yml` does not query self-hosted runner availability automatically because that API requires `administration` permission, which is excluded from pull-request workflows (`permissions: contents: read`).
+- With the repository variable `USE_LOCAL_MACOS_RUNNER` set to `true`, a manual `ci.yml` dispatch runs `unit` on the self-hosted `tart-macos-26` VM: it builds cold, with a 20-minute limit instead of 10. External fork pull requests always stay on hosted `macos-26`.
+- If the Mac is asleep, offline or busy, the run stays queued. Dispatch it again on hosted: `gh workflow run ci.yml --ref <branch> -f runner=macos-26`. The new run cancels the queued one on the same ref.
+- To turn the local runner off: `gh variable set USE_LOCAL_MACOS_RUNNER --body false`.
+- `ci.yml` does not check whether the Mac is online, because that API needs the `administration` permission.
 
 ### A push to `main`
 
