@@ -43,7 +43,7 @@ Dictation on, Secreteo the owner: if the menu offers Use Secreteo for Dictation,
 | Step | Expect | Updates |
 |---|---|---|
 | Dictate into Notes, Slack or another Electron app, and Safari's address bar | Text lands once in each, nothing extra on the clipboard | Readback and verified delivery, G9 |
-| Copy an image, dictate, then paste with ⌘V | The image comes back after 1.5 s, or right after the paste is verified (faster terminal restore applies only after per-terminal qualification) | Clipboard restored, G9 |
+| Copy an image, dictate, then paste with ⌘V | The image comes back after 1.5 s, or right after the paste is verified | Clipboard restored, G9 |
 | Dictate into Ghostty, iTerm2, WezTerm, Kitty, Alacritty, Warp, Terminal.app, and Herdr (plain shell and active TUI) | Record each terminal's focused AX element, role/subrole, route (`pinned` vs `session`), and whether words land cleanly without false target-changed refusals or 750 ms stalls | G9 |
 | Dictate a multiline prompt (internal newline + spoken "new line" at the end) in each terminal (bracketed-paste shell vs non-bracketed receiver such as `ssh`/`docker exec`/REPL) | Trailing newline is stripped and never submits in bracketed-paste shells; document non-bracketed receiver behavior as a known limit | G9 |
 | Run rapid consecutive dictations under heavy terminal output and with the [timing log](specs/dictation-timing-log.md) on | Panel/indicator anchors cleanly (or falls back to pointer rather than a screen corner), clipboard never pastes stale contents, and record per-terminal safe restore delay plus p50/p95 delivery latency | G9 |

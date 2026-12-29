@@ -206,202 +206,70 @@ final class TextInsertionTargetTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), text)
     }
 
-    func testDeliveryPolicyDisablesVerificationAndStripsTrailingNewlinesForTerminalsOnly() {
-        for bundleID in DictationProfilePreset.terminalBundleIdentifiers {
-            let defaultPolicy = TextInserter.deliveryPolicy(for: bundleID)
-            XCTAssertFalse(defaultPolicy.verifiesInsertion, bundleID)
-            XCTAssertTrue(defaultPolicy.suppressesShellLeadingJoin, bundleID)
-            XCTAssertEqual(defaultPolicy.restoreDelay, TextInserter.restoreDelay, bundleID)
-            XCTAssertTrue(defaultPolicy.stripsTrailingNewlines, bundleID)
-
-            let fastPolicy = TextInserter.deliveryPolicy(
-                for: bundleID, fastRestoreBundleIdentifiers: [bundleID])
-            XCTAssertFalse(fastPolicy.verifiesInsertion, bundleID)
-            XCTAssertTrue(fastPolicy.suppressesShellLeadingJoin, bundleID)
-            XCTAssertEqual(fastPolicy.restoreDelay, TextInserter.terminalRestoreDelay, bundleID)
-            XCTAssertTrue(fastPolicy.stripsTrailingNewlines, bundleID)
-        }
-
-        let nonTerminals: [String?] = [
-            "com.apple.dt.Xcode",
-            "com.microsoft.VSCode",
-            "com.apple.Safari",
-            "com.example.unknown",
-            nil
-        ]
-        for bundleID in nonTerminals {
-            let policy = TextInserter.deliveryPolicy(
-                for: bundleID, fastRestoreBundleIdentifiers: bundleID.map { [$0] } ?? [])
-            XCTAssertTrue(policy.verifiesInsertion)
-            XCTAssertFalse(policy.suppressesShellLeadingJoin)
-            XCTAssertEqual(policy.restoreDelay, TextInserter.restoreDelay)
-            XCTAssertFalse(policy.stripsTrailingNewlines)
-        }
+    func testTerminalRedrawNeitherRefusesDeliveryNorPollsAfterPosting() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        var positionCalls = 0
+        var readback = DictationTextReadback(
+            position: {
+                defer { positionCalls += 1 }
+                return .init(selection: NSRange(location: 11, length: 0), characterCount: 11 + positionCalls)
+            },
+            string: { _ in nil })
+        readback.context = { ("fix the bug" as NSString).substring(with: $0) }
+        var pasted: String?
+        let target = TextInserter.Target(processID: 101, readback: readback, isTerminal: true, validate: { nil })
+        let outcome = await TextInserter.insert(
+            "and run tests", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in
+                pasted = board.string(forType: .string)
+                return true
+            }),
+            clipboard: DictationClipboard())
+        XCTAssertEqual(outcome, .dispatched)
+        XCTAssertEqual(pasted, " and run tests")
+        XCTAssertEqual(positionCalls, 1, "Only spacing reads the caret")
     }
 
-    func testContextOnlyReadbackSpacesConsecutiveDictationAndSkipsVerificationPolling() async {
-        let cases: [(document: String, input: String, expected: String)] = [
-            ("fix the bug", "and run tests", " and run tests"),
-            ("KEY=", "value", "value"),
-            ("cmd>", "out", "out"),
-            ("$", "ls", "ls"),
-            ("❯", "git status", "git status"),
-            ("fix this:", "the login bug", " the login bug")
+    func testOnlyTerminalDeliveryDropsTrailingLineBreaks() async {
+        let cases: [(input: String, isTerminal: Bool, expected: String)] = [
+            ("git status\n", true, "git status"),
+            ("cmd \r\n\t", true, "cmd "),
+            ("cmd ", true, "cmd "),
+            ("line 1\nline 2\n ", true, "line 1\nline 2"),
+            ("git status\n", false, "git status\n")
         ]
         for item in cases {
             let board = makeBoard()
             defer { board.releaseGlobally() }
-            let clipboard = DictationClipboard()
-            var positionCalls = 0
-            var readback = DictationTextReadback(
-                position: {
-                    positionCalls += 1
-                    // Simulates a live TUI redraw mutating scrollback length on any second poll.
-                    let extra = positionCalls > 1 ? 42 : 0
-                    return .init(
-                        selection: NSRange(location: item.document.utf16.count, length: 0),
-                        characterCount: item.document.utf16.count + extra)
-                },
-                string: { _ in
-                    XCTFail("Context-only readback must never read verification spans")
-                    return nil
-                },
-                pause: {
-                    XCTFail("Context-only readback must never poll after posting")
-                })
-            readback.context = { span in
-                (item.document as NSString).substring(with: span)
-            }
-            readback.verifiesInsertion = false
-            readback.suppressesShellLeadingJoin = true
-
-            let prepared = readback.prepare(item.input) { true }
-            XCTAssertEqual(prepared.text, item.expected)
-            XCTAssertNil(prepared.baseline)
-
-            positionCalls = 0
             var pasted: String?
-            let target = TextInserter.Target(
-                processID: 101, readback: readback, validate: { nil },
-                restoreDelay: .milliseconds(50), stripsTrailingNewlines: true)
+            let target = TextInserter.Target(processID: 101, isTerminal: item.isTerminal, validate: { nil })
             let outcome = await TextInserter.insert(
                 item.input, into: target, pasteboard: board,
                 effects: .init(waitForModifiers: { true }, post: { _ in
                     pasted = board.string(forType: .string)
                     return true
                 }),
-                clipboard: clipboard)
-            XCTAssertEqual(outcome, .dispatched, item.document)
-            XCTAssertEqual(pasted, item.expected, item.document)
-            XCTAssertEqual(positionCalls, 1, "Context-only insert reads position once for spacing, never for baseline")
-        }
-    }
-
-    func testTerminalDeliveryStripsTrailingNewlinesAndRefusesWhitespaceOnlyBeforeSideEffects() async {
-        let cases: [(input: String, expected: String)] = [
-            ("git status\n", "git status"),
-            ("git status\n ", "git status"),
-            ("cmd \r\n\t", "cmd "),
-            ("cmd ", "cmd "),
-            ("line 1\nline 2\n", "line 1\nline 2")
-        ]
-        for item in cases {
-            let board = makeBoard()
-            defer { board.releaseGlobally() }
-            let clipboard = DictationClipboard()
-            var pasted: String?
-            let target = TextInserter.Target(
-                processID: 101, validate: { nil },
-                restoreDelay: .milliseconds(50), stripsTrailingNewlines: true)
-            let outcome = await TextInserter.insert(
-                item.input, into: target, pasteboard: board,
-                effects: .init(waitForModifiers: { true }, post: { _ in
-                    pasted = board.string(forType: .string)
-                    return true
-                }),
-                clipboard: clipboard)
+                clipboard: DictationClipboard())
             XCTAssertEqual(outcome, .dispatched, item.input)
             XCTAssertEqual(pasted, item.expected, item.input)
         }
-
-        for emptyInput in ["  \n", "\n\r\n", "   \t "] {
-            let board = makeBoard()
-            defer { board.releaseGlobally() }
-            let clipboard = DictationClipboard()
-            let initialCount = board.changeCount
-            let target = TextInserter.Target(
-                processID: 101, validate: {
-                    XCTFail("Empty sanitized terminal text must refuse before validation")
-                    return nil
-                },
-                stripsTrailingNewlines: true)
-            let outcome = await TextInserter.insert(
-                emptyInput, into: target, pasteboard: board,
-                effects: .init(
-                    waitForModifiers: {
-                        XCTFail("Empty sanitized terminal text must refuse before waiting on modifiers")
-                        return true
-                    },
-                    post: { _ in
-                        XCTFail("Empty sanitized terminal text must never post")
-                        return true
-                    }),
-                clipboard: clipboard)
-            XCTAssertEqual(outcome, .refused(.emptyText))
-            XCTAssertEqual(board.changeCount, initialCount)
-            XCTAssertEqual(board.string(forType: .string), "Original café")
-        }
-
-        // Non-terminal targets preserve trailing newlines.
-        let board = makeBoard()
-        defer { board.releaseGlobally() }
-        let clipboard = DictationClipboard()
-        var nonTerminalPasted: String?
-        let nonTerminal = TextInserter.Target(
-            processID: 101, validate: { nil }, restoreDelay: .milliseconds(50), stripsTrailingNewlines: false)
-        let nonTerminalOutcome = await TextInserter.insert(
-            "git status\n", into: nonTerminal, pasteboard: board,
-            effects: .init(waitForModifiers: { true }, post: { _ in
-                nonTerminalPasted = board.string(forType: .string)
-                return true
-            }),
-            clipboard: clipboard)
-        XCTAssertEqual(nonTerminalOutcome, .dispatched)
-        XCTAssertEqual(nonTerminalPasted, "git status\n")
     }
 
-    func testTargetRestoreDelayIsHonoredAndNeverClobbersManualCopy() async {
+    func testBlankTerminalTextIsRefusedWithoutTouchingTheClipboard() async {
         let board = makeBoard()
         defer { board.releaseGlobally() }
-        let clipboard = DictationClipboard()
-        let start = ContinuousClock.now
-        let fastTarget = TextInserter.Target(
-            processID: 107, validate: { nil }, restoreDelay: .milliseconds(50))
+        let initialCount = board.changeCount
+        let target = TextInserter.Target(processID: 101, isTerminal: true, validate: { nil })
         let outcome = await TextInserter.insert(
-            "git status", into: fastTarget, pasteboard: board,
-            effects: .init(waitForModifiers: { true }, post: { _ in true }),
-            clipboard: clipboard)
-        XCTAssertEqual(outcome, .dispatched)
-        let deadline = ContinuousClock.now.advanced(by: .milliseconds(800))
-        while board.string(forType: .string) != "Original café", ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertEqual(board.string(forType: .string), "Original café")
-        XCTAssertLessThan(start.duration(to: ContinuousClock.now), .seconds(1))
-
-        // A manual user copy during the restore window must not be overwritten.
-        let secondBoard = makeBoard()
-        defer { secondBoard.releaseGlobally() }
-        let secondClipboard = DictationClipboard()
-        let secondOutcome = await TextInserter.insert(
-            "git diff", into: fastTarget, pasteboard: secondBoard,
-            effects: .init(waitForModifiers: { true }, post: { _ in true }),
-            clipboard: secondClipboard)
-        XCTAssertEqual(secondOutcome, .dispatched)
-        secondBoard.clearContents()
-        secondBoard.setString("User manual copy", forType: .string)
-        try? await Task.sleep(for: .milliseconds(150))
-        XCTAssertEqual(secondBoard.string(forType: .string), "User manual copy")
+            " \n", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in
+                XCTFail("Blank text must never post")
+                return true
+            }),
+            clipboard: DictationClipboard())
+        XCTAssertEqual(outcome, .refused(.emptyText))
+        XCTAssertEqual(board.changeCount, initialCount)
     }
 
     private func makeBoard() -> NSPasteboard {

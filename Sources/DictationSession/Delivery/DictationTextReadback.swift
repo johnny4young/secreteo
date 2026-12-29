@@ -32,10 +32,6 @@ struct DictationTextReadback {
     var context: ((NSRange) -> String?)?
     /// Opt-in: reads more of the text before the caret to match the first word's case.
     var caretCase: DictationCaretCase?
-    /// When false (terminals), keeps caret-join context without baseline checks or verification polling.
-    var verifiesInsertion = true
-    /// When true (terminals), omits a leading space after shell symbols (`=`, `>`, `$`, `❯`).
-    var suppressesShellLeadingJoin = false
 
     func baseline(for text: String) -> Position? {
         guard Self.admitsLength(of: text), let value = position() else { return nil }
@@ -44,10 +40,13 @@ struct DictationTextReadback {
 
     /// The exact output for this field and its baseline. `admits` revalidates
     /// the field (focus, secure input) immediately before any text is requested.
-    func prepare(_ text: String, admits: () -> Bool) -> (text: String, baseline: Position?) {
+    /// A terminal redraws its grid at any time, so it gives caret context but no baseline to verify against.
+    func prepare(
+        _ text: String, inTerminal: Bool = false, admits: () -> Bool
+    ) -> (text: String, baseline: Position?) {
         guard Self.admitsLength(of: text), let value = position(), value.isValid else { return (text, nil) }
         guard let context, admits() else {
-            return (text, verifiesInsertion ? baseline(for: text, at: value) : nil)
+            return (text, inTerminal ? nil : baseline(for: text, at: value))
         }
         let start = value.selection.location
         let end = start + value.selection.length
@@ -58,9 +57,8 @@ struct DictationTextReadback {
         let cased = before.flatMap { preceding in
             caretCase?.adapt(text, after: preceding, atFieldStart: beforeLength == start)
         } ?? text
-        let output = DictationCaretJoin.join(
-            cased, after: before, before: after, suppressesShellLeadingJoin: suppressesShellLeadingJoin)
-        return (output, verifiesInsertion ? baseline(for: output, at: value) : nil)
+        let output = DictationCaretJoin.join(cased, after: before, before: after, inTerminal: inTerminal)
+        return (output, inTerminal ? nil : baseline(for: output, at: value))
     }
 
     private static func admitsLength(of text: String) -> Bool {

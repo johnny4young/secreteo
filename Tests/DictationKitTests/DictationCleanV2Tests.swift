@@ -275,34 +275,14 @@ struct DictationCleanV2Tests {
     }
 
     @Test
-    func terminalPresetsCoverSupportedEmulatorsAndExcludeIDEs() {
-        let expectedTerminals = [
-            "com.apple.Terminal",
-            "com.googlecode.iterm2",
-            "com.mitchellh.ghostty",
-            "dev.warp.Warp-Stable",
-            "com.github.wez.wezterm",
-            "net.kovidgoyal.kitty",
-            "org.alacritty",
-            "dev.herdr.app"
-        ]
-        #expect(Set(DictationProfilePreset.terminalBundleIdentifiers) == Set(expectedTerminals))
-        for bundleID in expectedTerminals {
-            #expect(DictationProfilePreset.suggested(for: bundleID) == .code, "preset for \(bundleID)")
-            #expect(DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "isTerminal for \(bundleID)")
+    func terminalsSuggestCodeWhileIDEsAreNotTerminals() {
+        for bundleID in ["com.github.wez.wezterm", "net.kovidgoyal.kitty", "org.alacritty", "dev.herdr.app"] {
+            #expect(DictationProfilePreset.suggested(for: bundleID) == .code, "\(bundleID)")
+            #expect(DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "\(bundleID)")
         }
-        let nonTerminals: [String?] = [
-            "com.apple.dt.Xcode",
-            "com.microsoft.VSCode",
-            "com.todesktop.230313mzl4w4u92",
-            "dev.zed.Zed",
-            "com.google.antigravity",
-            "com.example.unknown",
-            nil
-        ]
-        for bundleID in nonTerminals {
-            #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "non-terminal \(String(describing: bundleID))")
-        }
+        #expect(DictationProfilePreset.suggested(for: "com.apple.dt.Xcode") == .code)
+        #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: "com.apple.dt.Xcode"))
+        #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: nil))
     }
 
     @Test

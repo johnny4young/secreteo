@@ -41,56 +41,15 @@ extension TextInserter {
         case session
     }
 
-    struct DeliveryPolicy: Equatable {
-        let verifiesInsertion: Bool
-        let suppressesShellLeadingJoin: Bool
-        let restoreDelay: Duration
-        let stripsTrailingNewlines: Bool
-    }
-
     @MainActor
     struct Target {
         let processID: pid_t
         var readback: DictationTextReadback?
+        /// Pastes without a trailing line break, which could submit a command, and without readback verification.
+        var isTerminal = false
         /// Nil permits this exact attempt. Revalidation never activates an app.
         let validate: () -> DictationDeliveryOutcome.Refusal?
         var route: EventRoute = .process
-        var restoreDelay: Duration = TextInserter.restoreDelay
-        var stripsTrailingNewlines = false
-    }
-
-    static func deliveryPolicy(
-        for bundleIdentifier: String?,
-        fastRestoreBundleIdentifiers: Set<String> = TextInserter.fastRestoreTerminalBundleIdentifiers
-    ) -> DeliveryPolicy {
-        guard DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier) else {
-            return DeliveryPolicy(
-                verifiesInsertion: true,
-                suppressesShellLeadingJoin: false,
-                restoreDelay: restoreDelay,
-                stripsTrailingNewlines: false)
-        }
-        let delay = bundleIdentifier.map(fastRestoreBundleIdentifiers.contains) == true
-            ? terminalRestoreDelay : restoreDelay
-        return DeliveryPolicy(
-            verifiesInsertion: false,
-            suppressesShellLeadingJoin: true,
-            restoreDelay: delay,
-            stripsTrailingNewlines: true)
-    }
-
-    @MainActor
-    private static func configuredReadback(
-        for bundleIdentifier: String?, element: AXUIElement,
-        caretCase: DictationCaretCase?, policy: DeliveryPolicy
-    ) -> DictationTextReadback? {
-        var readback = DictationTextReadback.accessibility(element)
-        let preservesCode = caretCase?.preservesCodeTokens(
-            bundleIdentifier: bundleIdentifier, activeDomain: nil) ?? false
-        readback?.verifiesInsertion = policy.verifiesInsertion
-        readback?.suppressesShellLeadingJoin = policy.suppressesShellLeadingJoin
-        readback?.caretCase = preservesCode ? nil : caretCase
-        return readback
     }
 
     @MainActor
@@ -124,11 +83,11 @@ extension TextInserter {
                                 bundleIdentifier: application.bundleIdentifier,
                                 result: initialSecurity == .secure ? .secureField : .focusUnavailable)
         }
-        let policy = deliveryPolicy(for: application.bundleIdentifier)
-        let readback = configuredReadback(
-            for: application.bundleIdentifier, element: element, caretCase: caretCase, policy: policy)
-        let targetBox = PinnedTargetBox(
-            pinnedTarget(for: application, element: element, readback: readback, policy: policy))
+        var readback = DictationTextReadback.accessibility(element)
+        let preservesCode = caretCase?.preservesCodeTokens(
+            bundleIdentifier: application.bundleIdentifier, activeDomain: nil) ?? false
+        readback?.caretCase = preservesCode ? nil : caretCase
+        let targetBox = PinnedTargetBox(pinnedTarget(for: application, element: element, readback: readback))
         let recorded = DictationInsertionRecord()
         let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
             guard let readback = targetBox.value.readback else { return }
@@ -167,31 +126,26 @@ extension TextInserter {
 
     @MainActor
     private static func pinnedTarget(
-        for application: NSRunningApplication, element: AXUIElement,
-        readback: DictationTextReadback?, policy: DeliveryPolicy
+        for application: NSRunningApplication, element: AXUIElement, readback: DictationTextReadback?
     ) -> Target {
-        Target(
-            processID: application.processIdentifier,
-            readback: readback,
-            validate: {
-                guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
-                // Apple specifies NSRunningApplication equality for process identity,
-                // not PID equality. launchDate is absent for non-LaunchServices apps.
-                guard !application.isTerminated,
-                      let current = NSWorkspace.shared.frontmostApplication,
-                      application.isEqual(current), !current.isTerminated else { return .targetChanged }
-                guard let focused = focusedApplicationElement(current.processIdentifier) else {
-                    return .focusUnavailable
-                }
-                guard CFEqual(element, focused) else { return .targetChanged }
-                switch fieldSecurity(of: focused) {
-                case .regular: return nil
-                case .secure: return .secureField
-                case .unavailable: return .focusUnavailable
-                }
-            },
-            restoreDelay: policy.restoreDelay,
-            stripsTrailingNewlines: policy.stripsTrailingNewlines)
+        let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
+        return Target(processID: application.processIdentifier, readback: readback, isTerminal: isTerminal) {
+            guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
+            // Apple specifies NSRunningApplication equality for process identity,
+            // not PID equality. launchDate is absent for non-LaunchServices apps.
+            guard !application.isTerminated,
+                  let current = NSWorkspace.shared.frontmostApplication,
+                  application.isEqual(current), !current.isTerminated else { return .targetChanged }
+            guard let focused = focusedApplicationElement(current.processIdentifier) else {
+                return .focusUnavailable
+            }
+            guard CFEqual(element, focused) else { return .targetChanged }
+            switch fieldSecurity(of: focused) {
+            case .regular: return nil
+            case .secure: return .secureField
+            case .unavailable: return .focusUnavailable
+            }
+        }
     }
 
     @MainActor
@@ -208,29 +162,24 @@ extension TextInserter {
     static func sessionDestination(
         for application: NSRunningApplication, activeDomain: String? = nil, pasteboard: NSPasteboard
     ) -> CapturedDictationDestination {
-        let policy = deliveryPolicy(for: application.bundleIdentifier)
-        let target = Target(
-            processID: application.processIdentifier,
-            validate: {
-                guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
-                guard !application.isTerminated,
-                      let current = NSWorkspace.shared.frontmostApplication,
-                      application.isEqual(current), !current.isTerminated else { return .targetChanged }
-                // Clicking Reinsert makes the non-activating panel key without
-                // activating Secreteo; the session stream would paste there.
-                let app = NSApplication.shared
-                guard sessionStreamReachesFrontmostApplication(
-                    appIsActive: app.isActive, appHasKeyWindow: app.keyWindow != nil
-                ) else { return .focusUnavailable }
-                switch sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier) {
-                case .regular: return nil
-                case .secure: return .secureField
-                case .unavailable: return .focusUnavailable
-                }
-            },
-            route: .session,
-            restoreDelay: policy.restoreDelay,
-            stripsTrailingNewlines: policy.stripsTrailingNewlines)
+        let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
+        let target = Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
+            guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
+            guard !application.isTerminated,
+                  let current = NSWorkspace.shared.frontmostApplication,
+                  application.isEqual(current), !current.isTerminated else { return .targetChanged }
+            // Clicking Reinsert makes the non-activating panel key without
+            // activating Secreteo; the session stream would paste there.
+            let app = NSApplication.shared
+            guard sessionStreamReachesFrontmostApplication(
+                appIsActive: app.isActive, appHasKeyWindow: app.keyWindow != nil
+            ) else { return .focusUnavailable }
+            switch sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier) {
+            case .regular: return nil
+            case .secure: return .secureField
+            case .unavailable: return .focusUnavailable
+            }
+        }, route: .session)
         // A Reinsert click keys the panel, which this route then always refuses.
         return CapturedDictationDestination(
             name: application.localizedName, processID: application.processIdentifier,

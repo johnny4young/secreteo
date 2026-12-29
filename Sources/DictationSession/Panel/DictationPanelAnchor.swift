@@ -72,23 +72,16 @@ enum DictationPanelAnchor: Equatable {
         NSRect(x: rect.minX, y: primaryScreenHeight - rect.maxY, width: rect.width, height: rect.height)
     }
 
-    /// Rejects non-finite, negative-width, full-pane, and off-screen AX bounds so the panel
-    /// falls back to the pointer instead of clamping to a screen corner.
+    /// Nil for bounds that cannot be a caret on a screen, so the panel uses the pointer instead of a
+    /// screen corner. Reads `size` because `CGRect.width` hides a negative one.
     static func validatedCaretRect(
         fromAccessibility rect: CGRect, primaryScreenHeight: CGFloat, screenFrames: [NSRect]
     ) -> NSRect? {
-        guard !rect.isNull, !rect.isInfinite,
-              rect.origin.x.isFinite, rect.origin.y.isFinite,
-              rect.size.width.isFinite, rect.size.height.isFinite,
-              rect.size.width >= 0, rect.size.height > 0, rect.size.height <= maximumCaretHeight,
+        guard rect.size.width >= 0, rect.size.height > 0, rect.size.height <= maximumCaretHeight,
               rect.origin != .zero else { return nil }
         let cocoa = cocoaRect(fromAccessibility: rect, primaryScreenHeight: primaryScreenHeight)
         let center = NSPoint(x: cocoa.midX, y: cocoa.midY)
-        guard center.x.isFinite, center.y.isFinite,
-              screenFrames.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(center) }) else {
-            return nil
-        }
-        return cocoa
+        return screenFrames.contains { $0.insetBy(dx: -1, dy: -1).contains(center) } ? cocoa : nil
     }
 
     var point: NSPoint {

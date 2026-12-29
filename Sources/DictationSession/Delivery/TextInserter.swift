@@ -39,10 +39,6 @@ enum TextInserter {
     static let restoreDelay: Duration = .milliseconds(1500)
     /// Once AX readback confirms the target received the paste, the board can return promptly.
     static let verifiedRestoreDelay: Duration = .milliseconds(50)
-    /// Shorter unverified restore delay reserved for terminals qualified under live load.
-    static let terminalRestoreDelay: Duration = .milliseconds(400)
-    /// Populated only after live-Mac qualification confirms a terminal ingests pastes safely under load.
-    static let fastRestoreTerminalBundleIdentifiers: Set<String> = []
 
     /// Explicit recovery Copy is a user-initiated Copy command, not a paste:
     /// like any Copy it replaces whatever the clipboard held, including several
@@ -120,7 +116,7 @@ enum TextInserter {
         restoresClipboard: Bool = true,
         onVerified: ((_ span: NSRange, _ output: String) -> Void)? = nil
     ) async -> DictationDeliveryOutcome {
-        let sanitized = sanitizingForDelivery(text, stripsTrailingNewlines: target.stripsTrailingNewlines)
+        let sanitized = target.isTerminal ? removingTrailingLineBreaks(text) : text
         guard !sanitized.isEmpty else { return .refused(.emptyText) }
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
@@ -130,7 +126,7 @@ enum TextInserter {
         guard await clipboard.waitForRestoration(on: pasteboard) else { return .refused(.cancelled) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
 
-        let prepared = target.readback?.prepare(sanitized) { target.validate() == nil }
+        let prepared = target.readback?.prepare(sanitized, inTerminal: target.isTerminal) { target.validate() == nil }
             ?? (text: sanitized, baseline: nil)
         let output = prepared.text
         let baseline = prepared.baseline
@@ -164,7 +160,7 @@ enum TextInserter {
             context.clipboard.restore(loan, on: context.pasteboard)
             return .refused(.eventUnavailable)
         }
-        context.clipboard.restoreLater(loan, on: context.pasteboard, after: target.restoreDelay)
+        context.clipboard.restoreLater(loan, on: context.pasteboard, after: restoreDelay)
         let outcome = await verifyPosted(context, into: target)
         if outcome == .verified {
             context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
@@ -437,21 +433,10 @@ enum TextInserter {
 }
 
 extension TextInserter {
-    /// Strips trailing newlines (and any whitespace following them) for terminal targets
-    /// so pasted text cannot submit a shell command while keeping internal newlines intact.
-    static func sanitizingForDelivery(_ text: String, stripsTrailingNewlines: Bool) -> String {
-        guard stripsTrailingNewlines else { return text }
-        guard !text.allSatisfy(\.isWhitespace) else { return "" }
-        var trailingStart = text.endIndex
-        while trailingStart > text.startIndex {
-            let previous = text.index(before: trailingStart)
-            guard text[previous].isWhitespace else { break }
-            trailingStart = previous
-        }
-        guard let firstNewline = text[trailingStart...].firstIndex(where: \.isNewline) else {
-            return text
-        }
-        return String(text[..<firstNewline])
+    /// Cuts at the first line break after the last word, keeping inner line breaks. Blank text becomes empty.
+    static func removingTrailingLineBreaks(_ text: String) -> String {
+        guard let lastWord = text.lastIndex(where: { !$0.isWhitespace }) else { return "" }
+        return String(text[..<(text[lastWord...].firstIndex(where: \.isNewline) ?? text.endIndex)])
     }
 }
 

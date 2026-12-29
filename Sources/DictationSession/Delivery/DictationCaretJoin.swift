@@ -14,22 +14,17 @@ enum DictationCaretJoin {
     /// - Parameters:
     ///   - preceding: the text just before the selection; nil when it is unknown.
     ///   - following: the text just after the selection; nil when it is unknown.
-    ///   - suppressesShellLeadingJoin: when true (terminals only), omits a leading space after shell symbols.
+    ///   - inTerminal: omits the leading space after shell symbols.
     static func join(
-        _ text: String, after preceding: String?, before following: String? = nil,
-        suppressesShellLeadingJoin: Bool = false
+        _ text: String, after preceding: String?, before following: String? = nil, inTerminal: Bool = false
     ) -> String {
-        leading(text, after: preceding, suppressesShellLeadingJoin: suppressesShellLeadingJoin)
-            + text
-            + trailing(text, before: following)
+        leading(text, after: preceding, inTerminal: inTerminal) + text + trailing(text, before: following)
     }
 
-    private static func leading(
-        _ text: String, after preceding: String?, suppressesShellLeadingJoin: Bool = false
-    ) -> String {
+    private static func leading(_ text: String, after preceding: String?, inTerminal: Bool) -> String {
         guard let preceding, let last = preceding.last, let first = text.first,
               !last.isWhitespace, !opensText.contains(last),
-              !(suppressesShellLeadingJoin && shellOpensText.contains(last)),
+              !(inTerminal && shellOpensText.contains(last)),
               !opensStraightQuote(preceding),
               !first.isWhitespace, !attachesLeft.contains(first) else { return "" }
         return " "
