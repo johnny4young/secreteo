@@ -109,22 +109,22 @@ final class DictationPanelAnchorTests: XCTestCase {
         XCTAssertEqual(
             DictationPanelAnchor.validatedCaretRect(
                 fromAccessibility: CGRect(x: 100, y: 200, width: 2, height: 18),
-                primaryScreenHeight: primaryHeight, screenFrames: screens),
+                isCollapsed: true, primaryScreenHeight: primaryHeight, screenFrames: screens),
             NSRect(x: 100, y: 900 - 218, width: 2, height: 18))
         XCTAssertEqual(
             DictationPanelAnchor.validatedCaretRect(
                 fromAccessibility: CGRect(x: 0, y: 200, width: 0, height: 18),
-                primaryScreenHeight: primaryHeight, screenFrames: screens),
+                isCollapsed: true, primaryScreenHeight: primaryHeight, screenFrames: screens),
             NSRect(x: 0, y: 900 - 218, width: 0, height: 18))
         XCTAssertEqual(
             DictationPanelAnchor.validatedCaretRect(
                 fromAccessibility: CGRect(x: -500, y: 200, width: 2, height: 18),
-                primaryScreenHeight: primaryHeight, screenFrames: screens),
+                isCollapsed: true, primaryScreenHeight: primaryHeight, screenFrames: screens),
             NSRect(x: -500, y: 900 - 218, width: 2, height: 18))
         XCTAssertNotNil(
             DictationPanelAnchor.validatedCaretRect(
                 fromAccessibility: CGRect(x: 100, y: 200, width: 2, height: DictationPanelAnchor.maximumCaretHeight),
-                primaryScreenHeight: primaryHeight, screenFrames: screens))
+                isCollapsed: true, primaryScreenHeight: primaryHeight, screenFrames: screens))
 
         let rejected: [CGRect] = [
             .zero,
@@ -142,8 +142,18 @@ final class DictationPanelAnchorTests: XCTestCase {
         for bogus in rejected {
             XCTAssertNil(
                 DictationPanelAnchor.validatedCaretRect(
-                    fromAccessibility: bogus, primaryScreenHeight: primaryHeight, screenFrames: screens),
+                    fromAccessibility: bogus, isCollapsed: true, primaryScreenHeight: primaryHeight, screenFrames: screens),
                 "expected rejection for \(bogus)")
+        }
+    }
+
+    func testTallSelectionStillAnchorsThePanel() {
+        let screens = [NSRect(x: 0, y: 0, width: 1_440, height: 900)]
+        for selection in [CGRect(x: 100, y: 200, width: 600, height: 400), CGRect(x: 100, y: -900, width: 600, height: 1_000)] {
+            XCTAssertEqual(
+                DictationPanelAnchor.validatedCaretRect(
+                    fromAccessibility: selection, isCollapsed: false, primaryScreenHeight: 900, screenFrames: screens),
+                DictationPanelAnchor.cocoaRect(fromAccessibility: selection, primaryScreenHeight: 900))
         }
     }
 }

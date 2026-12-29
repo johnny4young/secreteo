@@ -320,6 +320,22 @@ struct DictationCleanV2Tests {
     }
 
     @Test
+    func hyphenatedTermsWithADotOrASpaceApplyInCodeMode() {
+        let cases = [
+            ("GPT-5.1", "use gpt-5.1 here", "use GPT-5.1 here"),
+            ("GPT-5 Turbo", "use gpt-5 turbo here", "use GPT-5 Turbo here"),
+            ("Wi-Fi 6E", "on wi-fi 6e", "on Wi-Fi 6E"),
+            ("GPT-5 Turbo", "run gpt-5-codex", "run gpt-5-codex")
+        ]
+        for (term, text, expected) in cases {
+            #expect(
+                DictationVocabularyNormalizer.applying(
+                    [term], to: text, preservesCodeTokens: true, lexicon: DictationLexicon { _, _ in false })
+                    == expected, "\(term)")
+        }
+    }
+
+    @Test
     func anchoredParallelSelfCorrectionsRepairSpanAndProtectProse() {
         let cases: [(String, String)] = [
             ("Vamos el martes, no mejor el miércoles a las tres.", "Vamos el miércoles a las tres."),

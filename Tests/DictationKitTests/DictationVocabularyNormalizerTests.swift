@@ -215,10 +215,10 @@ struct DictationVocabularyNormalizerTests {
     func fiveLetterFuzzyGuardProtectsRealWordsAndAccentedVerbsUnderSystemLexicon() {
         let vocab = ["Claude", "Codex", "Herdr", "Linux", "Redis", "Liner"]
 
-        let positive = "usa claud, kodex, codax, herdre, herdr y codex"
+        let positive = "usa claud, kodex, herdre, herdr y codex"
         #expect(
             DictationVocabularyNormalizer.applying(vocab, to: positive, lexicon: .system)
-                == "usa Claude, Codex, Codex, Herdr, Herdr y Codex")
+                == "usa Claude, Codex, Herdr, Herdr y Codex")
 
         let protected = "El developer codea y codeó sobre clade con Linus en el redil sin linea."
         #expect(DictationVocabularyNormalizer.applying(vocab, to: protected, lexicon: .system) == protected)
@@ -228,5 +228,30 @@ struct DictationVocabularyNormalizerTests {
         #expect(
             DictationVocabularyNormalizer.applying(["Codex"], to: "él codeó hoy", lexicon: emptyLexicon)
                 == "él codeó hoy")
+    }
+
+    @Test
+    func fiveLetterTermsNeverRewriteAnotherName() {
+        let cases = [
+            ("Julia", "I met Julie"), ("Marta", "Marte es un planeta; Mirta llega"), ("Karen", "Ask Karin"),
+            ("Mario", "Email Maria and Marie"), ("Erika", "Ask Erica"), ("Cathy", "Ask Kathy"),
+            ("Oscar", "Ask Oskar"), ("Louis", "Ask Louise"), ("Mocha", "comí mochi"), ("Astro", "per astra")
+        ]
+        for (term, text) in cases {
+            #expect(DictationVocabularyNormalizer.applying([term], to: text, lexicon: .system) == text, "\(term)")
+        }
+    }
+
+    @Test
+    func accentedMishearingsOfLongerTermsStillMatch() {
+        let vocab = ["Kubernetes", "Cognosos", "Secreteo", "Supabase", "Anthropic", "Vercel", "Cursor"]
+        let lexicon = DictationLexicon { _, _ in false }
+        #expect(
+            DictationVocabularyNormalizer.applying(
+                vocab, to: "kubernétis cubernétes cógnosus secretéyo Anthrópik", lexicon: lexicon)
+                == "Kubernetes Kubernetes Cognosos Secreteo Anthropic")
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: "supabése vércol cúrsar", lexicon: lexicon)
+                == "Supabase Vercel Cursor")
     }
 }
