@@ -48,7 +48,9 @@ extension DictationController {
     func correctsLastInsertion(
         original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> Bool {
+        // A terminal insertion is never verified, so the phrase could only be refused there.
         guard !dependencies.deliversInternally, dependencies.admissionKind == .global,
+              !DictationProfilePreset.isTerminal(bundleIdentifier: destination?.bundleIdentifier),
               DictationCorrections.isEnabled(in: dependencies.defaults),
               let parsed = DictationCorrectionCommand.parse(
                   DictationTextRules.apply(original, replacements: [], removeFillers: true)),

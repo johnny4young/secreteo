@@ -88,8 +88,8 @@ Rerunning a failed job finishes the same release, and `publish` never touches a 
 6. Build the DMG, then notarize and staple it.
 7. Verify distribution and the app payload.
 8. Launch the packaged app, since only a launch proves hardened runtime can load Sparkle.
-9. Download the previous release's `appcast.xml`, so older items stay, then `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes` adds this one. A missing previous feed is fine only on a 404.
-10. Verify the appcast, including its signature against the shipped key.
+9. Download the previous release's `appcast.xml`, so older items stay, then `generate_appcast --ed-key-file - --download-url-prefix .../releases/download/v<version>/ --embed-release-notes` adds this one, writes `<sparkle:bundleIdentifier>com.johnny4young.secreteo</sparkle:bundleIdentifier>`, and appends the EdDSA feed signature block because the packaged app sets `SURequireSignedFeed`. A missing previous feed is fine only on a 404.
+10. Verify the appcast, including `<sparkle:bundleIdentifier>`, the DMG enclosure signature, and the feed's own EdDSA signature against the shipped key.
 11. After the owner approves the `release` Environment for steps 3 to 10, publish the release as `Secreteo <version>` with the CHANGELOG section as notes, and start `update-cask.yml` and `pages.yml`. A release published with the job's token raises no event of its own.
 12. `update-cask.yml` updates the tap. Then `scripts/verify-published-release.sh` runs on a hosted Mac and checks four things: the live feed against the shipped key, the tap's version and sha256, a Homebrew install that Gatekeeper accepts, and a Sparkle update from the previous release through the live feed.
 
@@ -99,10 +99,13 @@ The feed stays at `releases/latest/download/appcast.xml`. Enclosures are version
 
 `scripts/release-dryrun.sh` packages versions 9.0.0 and 9.0.1 through `scripts/package-release.sh` with ad-hoc signing and a throwaway key, and builds a feed that holds both. These two are exactly what a tag builds. It then packages a third, instrumented 9.0.0 (`package-release.sh 9.0.0 instrumented`), which compiles `SECRETEO_UPDATE_DRYRUN` in its own derived data. That condition adds two things only: a launch argument that holds a practice lease until a file is deleted, and an immediate install, so Sparkle takes its relaunch path. `scripts/verify_release.py` refuses the argument in production and exact dry-run artifacts and requires it in the instrumented one.
 
-On a hosted runner the update stage runs two scenarios against the same local feed:
+On a hosted runner the update stage runs five scenarios against the same local feed directory:
 
-1. It installs the exact 9.0.0 and waits for the real updater to replace it with 9.0.1 when the app quits.
-2. It installs the instrumented 9.0.0 with the lease held. Sparkle must log a postponed relaunch, and the old process must stay up with 9.0.0 installed for 20 seconds. Once the file is deleted, Sparkle must install 9.0.1 and relaunch it with no `open` from the script.
+1. It installs the exact 9.0.0 and waits for the real updater to replace it with 9.0.1 from the signed `appcast.xml` when the app quits.
+2. It points 9.0.0 at an unsigned copy of the feed (`appcast-unsigned.xml`) and verifies that Sparkle logs the rejection and never downloads the DMG.
+3. It points 9.0.0 at a same-length tampered copy of the feed (`appcast-tampered.xml`) and verifies the same refusal.
+4. It strips `SURequireSignedFeed`, `SUVerifyUpdateBeforeExtraction`, and `SURequireFeedBundleIdentifier` from 9.0.0, re-signs it ad-hoc, and verifies that it still updates from the signed feed to 9.0.1. Copies released before the feed was signed behave this way.
+5. It installs the instrumented 9.0.0 with the lease held. Sparkle must log a postponed relaunch, and the old process must stay up with 9.0.0 installed for 20 seconds. Once the file is deleted, Sparkle must install 9.0.1 and relaunch it with no `open` from the script.
 
 `nightly.yml` runs it on manual `workflow_dispatch` (no daily cron). The instrumented build compiles cold and reuses the packages the exact pair already cloned. The `unit` job compiles the update seam on every Swift PR. `make release-dryrun` runs the exact packaging on any Mac, and `scripts/release-dryrun.sh instrumented` adds the third DMG after it.
 
@@ -167,10 +170,21 @@ Delete the local copies of the private keys once they are stored safely.
 
 ## Sparkle
 
-- The EdDSA key belongs to this app. Back it up with `generate_keys -x` before the first public build. Losing it leaves users without automatic updates.
+- The EdDSA key belongs to this app. Back it up with `generate_keys -x` before the first public build. Losing it does not brick installed copies permanently (see recovery below), but each install waits 20 days and then needs its user to accept the update, unless they update manually or through Homebrew.
 - Framework and tools come from one checksum-pinned fetch at one version.
-- Updates are DMG only: `SUAllowsPackageUpdates` is false, so moving to `.pkg` needs an earlier release that drops the key.
+- Shipped builds enable `SUVerifyUpdateBeforeExtraction = true`, `SURequireSignedFeed = true`, `SURequireFeedBundleIdentifier = true`, and `SUAllowsPackageUpdates = false`. Sparkle verifies the feed signature and `<sparkle:bundleIdentifier>` before trusting feed metadata, verifies the DMG signature before extraction, and refuses `.pkg` installers (moving to `.pkg` needs an earlier release that drops `SUAllowsPackageUpdates`).
+- `SUAllowsKeyRotationBeforeExtraction` and `SUSignedFeedFailureExpirationInterval` stay at Sparkle's defaults (`true` and 20 days). Secreteo ships only notarized, stapled Developer ID DMGs and stores the Apple signing, notarization, and EdDSA secrets in the same `release` Environment, so keeping the defaults preserves Sparkle's documented key-loss failsafe while still rejecting unsigned or tampered feeds immediately.
+- Never edit `appcast.xml` after `scripts/generate-appcast.sh` writes it: any byte change invalidates the feed signature. Once a release with `SURequireSignedFeed` ships, every later feed must stay signed.
 - The public key is `SPARKLE_PUBLIC_ED_KEY` in `project.yml`. Debug builds and `make install` blank it, so only a release build checks the real feed. With it empty, the updater stays off.
+
+### Recovery if the EdDSA private key is lost
+
+Use this flow only when the old private key is gone. If the old key still exists, back it up and do not use this flow: a planned rotation signed with the old key avoids the 20-day wait and requires a separate `scripts/verify_appcast.py` change.
+
+1. Generate a new key pair using a fresh `--account` name (or on a clean machine, because `generate_keys --account com.johnny4young.secreteo` returns an existing Keychain key if present) and back it up immediately with `generate_keys -x`.
+2. Update `SPARKLE_PUBLIC_ED_KEY` in `project.yml` and `SPARKLE_EDDSA_PRIVATE_KEY` in the `release` Environment, then ship a notarized, stapled Developer ID DMG signed with the new key without changing the Apple Developer ID team in the same release.
+3. Each installed copy offers the update again 20 days after its first failed feed check (`SUSignedFeedFailureExpirationInterval`). Sparkle never downloads it on its own, even with automatic updates on: the copy shows the update row in the menu, without release notes in the alert, and stays on the old version until the user accepts. Sparkle then checks the DMG's Developer ID signature (matching Team ID) before extraction, while macOS Gatekeeper enforces notarization. Users who do not want to wait can update immediately by downloading the DMG from GitHub Releases or running `brew upgrade --cask secreteo`.
+4. On that recovery release, the `verify` job in `update-cask.yml` is expected to time out while updating from the previous release because the previous copy rejects the new key's feed until its 20-day clock expires. `update-cask` runs first, so Homebrew still updates.
 
 ## Homebrew
 
@@ -216,4 +230,4 @@ gh release delete v<version> --yes --cleanup-tag
 
 Then revert the preparation commit in a PR. That restores `MARKETING_VERSION`, the CHANGELOG and any copy it changed, and its merge redeploys the site. Until then the copy check takes the withdrawn version for one in preparation: if that release changed the minimum, it accepts the false copy and rejects a PR that corrects only the copy. If `CHANGELOG.md` conflicts because newer entries sit under `## Unreleased`, remove only the version heading and keep every entry.
 
-The next release needs a version higher than the withdrawn one. With its tag gone, `check_release.py` would accept the same number, but Sparkle would not offer it to anyone who already installed it.
+The next release needs a version higher than the withdrawn one. With its tag gone, `check_release.py` would accept the same number, but Sparkle would not offer it to anyone who already installed it. If the first signed-feed release is withdrawn, restoring the previous unsigned `1.6.0` feed leaves copies already on the withdrawn release rejecting that unsigned feed until a newer signed release ships, so ship the next signed patch promptly.

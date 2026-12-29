@@ -68,6 +68,19 @@ final class DictationToolboxTests: XCTestCase {
         XCTAssertTrue(past.hasSuffix("Offset is past the end."))
     }
 
+    func testNegativeOffsetAndOutOfRangeLimitsAreClamped() async throws {
+        let tools = DictationToolbox.tools(reader: .local(store: try await populatedStore(sharing: true)))
+
+        let negativeList = try await call(tools, "list_dictations", #"{"offset":-5,"limit":0}"#)
+        XCTAssertTrue(negativeList.hasPrefix("secreteo-dictations/1 total=3 range=1-1 next_offset=1"))
+
+        let negativeLimitList = try await call(tools, "list_dictations", #"{"offset":-2,"limit":-10}"#)
+        XCTAssertTrue(negativeLimitList.hasPrefix("secreteo-dictations/1 total=3 range=1-1 next_offset=1"))
+
+        let negativeSearch = try await call(tools, "search_dictations", #"{"query":"notas","offset":-3,"limit":0}"#)
+        XCTAssertTrue(negativeSearch.hasPrefix("secreteo-dictations/1 total=1 range=1-1 next_offset=none"))
+    }
+
     func testSearchFiltersBeforePagingAndTreatsSyntaxAsText() async throws {
         let tools = DictationToolbox.tools(reader: .local(store: try await populatedStore(sharing: true)))
 
@@ -254,8 +267,13 @@ final class DictationToolboxTests: XCTestCase {
         for (key, value) in object {
             let propSchema = try XCTUnwrap(properties[key], "unexpected key \(key)")
             switch propSchema["type"] as? String {
-            case "boolean": XCTAssertTrue(value is Bool, "\(key) must be boolean")
-            case "integer": XCTAssertTrue(value is Int, "\(key) must be integer")
+            case "boolean":
+                let number = try XCTUnwrap(value as? NSNumber, "\(key) must be boolean")
+                XCTAssertEqual(CFGetTypeID(number), CFBooleanGetTypeID(), "\(key) must be a JSON boolean, not a number")
+            case "integer":
+                let number = try XCTUnwrap(value as? NSNumber, "\(key) must be integer")
+                XCTAssertNotEqual(CFGetTypeID(number), CFBooleanGetTypeID(), "\(key) must be a JSON integer, not a boolean")
+                XCTAssertTrue(value is Int, "\(key) must be integer")
             case "string": XCTAssertTrue(value is String, "\(key) must be string")
             case "object":
                 let nested = try XCTUnwrap(value as? [String: Any], "\(key) must be object")
