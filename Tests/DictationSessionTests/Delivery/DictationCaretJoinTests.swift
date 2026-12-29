@@ -53,6 +53,16 @@ final class DictationCaretJoinTests: XCTestCase {
                            "\(String(describing: item.preceding)) + \(item.text)")
         }
     }
+
+    func testShellSymbolsTakeNoLeadingSpaceOnlyInATerminal() {
+        for symbol in ["KEY=", "cmd>", "$", "❯"] {
+            XCTAssertEqual(DictationCaretJoin.join("ls", after: symbol, inTerminal: true), "ls", symbol)
+            XCTAssertEqual(DictationCaretJoin.join("ls", after: symbol), " ls", symbol)
+        }
+        for prose in ["fix this:", "fix the bug"] {
+            XCTAssertEqual(DictationCaretJoin.join("ls", after: prose, inTerminal: true), " ls", prose)
+        }
+    }
 }
 
 @MainActor

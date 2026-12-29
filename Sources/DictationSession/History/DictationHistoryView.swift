@@ -14,7 +14,7 @@ public struct DictationHistoryView: View {
     @State private var query = ""
     @State private var days = DictationHistoryDays()
     @FocusState private var searchIsFocused: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(dictation: DictationFeature) {
         self.init(
@@ -131,14 +131,11 @@ public struct DictationHistoryView: View {
     }
 
     private var search: some View {
-        let shape = RoundedRectangle(cornerRadius: 9)
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityHidden(true)
             TextField("Search Dictations", text: $query)
-                .textFieldStyle(.plain)
-                .foregroundStyle(SecreteoDesign.text)
                 .focused($searchIsFocused)
                 .onKeyPress(keys: [.escape], phases: [.down]) { press in
                     guard press.modifiers.chord.isEmpty, !query.isEmpty else { return .ignored }
@@ -161,18 +158,8 @@ public struct DictationHistoryView: View {
                 .help(L10n.text("Clear Search"))
             }
         }
-        .font(.secreteo(.callout))
-        .padding(.horizontal, 10)
-        .frame(width: 230, height: 30)
-        .background(SecreteoDesign.field, in: shape)
-        .overlay(
-            shape.strokeBorder(SecreteoDesign.controlBorder, lineWidth: SecreteoDesign.borderWidth(contrast))
-                .allowsHitTesting(false))
-        .overlay {
-            if searchIsFocused {
-                SettingsFocusOutline(radius: 9)
-            }
-        }
+        .modifier(DictationHistoryFieldFace(isFocused: searchIsFocused, radius: 9, padding: 10, height: 30))
+        .frame(width: 230)
     }
 
     @ViewBuilder private var content: some View {
@@ -181,20 +168,21 @@ public struct DictationHistoryView: View {
                 ProgressView().controlSize(.small).padding(.horizontal, 6)
             }
         } else if model.records.isEmpty, !model.filter.isUnfiltered {
-            Text("No dictations match.")
-                .foregroundStyle(SecreteoDesign.secondaryText)
-                .padding(.horizontal, 6)
-                .accessibilityIdentifier("dictation-history-no-results")
+            DictationHistoryEmptyState(face: .noSpeech) {
+                Text("No dictations match.")
+                    .accessibilityIdentifier("dictation-history-no-results")
+            }
         } else if model.records.isEmpty, !model.policy.isEnabled {
-            Button("Turn On History") { Task { await model.update(isEnabled: true) } }
-                .buttonStyle(.secreteo(.primary))
-                .padding(.horizontal, 6)
-                .accessibilityIdentifier("dictation-history-enable")
+            DictationHistoryEmptyState(face: .notSaved) {
+                Button("Turn On History") { Task { await model.update(isEnabled: true) } }
+                    .buttonStyle(.secreteo(.primary))
+                    .accessibilityIdentifier("dictation-history-enable")
+            }
         } else if model.records.isEmpty {
-            Text("Your dictations will appear here.")
-                .foregroundStyle(SecreteoDesign.secondaryText)
-                .padding(.horizontal, 6)
-                .accessibilityIdentifier("dictation-history-empty")
+            DictationHistoryEmptyState(face: .ready) {
+                Text("Your dictations will appear here.")
+                    .accessibilityIdentifier("dictation-history-empty")
+            }
         } else {
             log
         }
@@ -222,6 +210,9 @@ public struct DictationHistoryView: View {
                     .accessibilityIdentifier("dictation-history-more")
             }
         }
+        // A deleted or filtered-out row fades while the rows under it close the gap.
+        .animation(
+            SecreteoMotion.standard.animation(reduceMotion: reduceMotion), value: model.records.map(\.id))
     }
 
     private func row(_ entry: DictationDayLog.Entry, datesRow: Bool) -> some View {
@@ -232,6 +223,7 @@ public struct DictationHistoryView: View {
             canTeach: canTeachReplacement,
             onTeach: onTeachReplacement,
             onDelete: { Task { await model.delete(entry.record.id) } })
+            .transition(.opacity)
     }
 
     private func refreshForCalendarChange() {
@@ -245,15 +237,13 @@ public struct DictationHistoryView: View {
 
     private var filters: some View {
         HStack(spacing: 10) {
-            Picker("App", selection: filterBinding(\.applicationName)) {
-                Text("All Apps").tag(String?.none)
-                ForEach(model.applications, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("dictation-history-app-filter")
+            SettingsMenu(
+                identifier: "dictation-history-app-filter", label: Text("App"),
+                selection: filterBinding(\.applicationName),
+                options: [.init(value: String?.none, title: L10n.text("All Apps"))]
+                    + model.applications.map { .init(value: Optional($0), title: $0) })
             Toggle("Only Not Delivered", isOn: filterBinding(\.onlyNotDelivered))
-                .toggleStyle(.button)
+                .toggleStyle(SettingsChipToggleStyle())
                 .accessibilityIdentifier("dictation-history-undelivered-filter")
             Spacer(minLength: 0)
             if !model.records.isEmpty {
@@ -281,5 +271,26 @@ public struct DictationHistoryView: View {
                 filter.recordID = nil
                 Task { await model.apply(filter) }
             })
+    }
+}
+
+/// What the page shows in place of the log: the glyph's face for the reason, over the line or the action.
+private struct DictationHistoryEmptyState<Content: View>: View {
+    let face: SecreteoGlyphFace
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 18) {
+            // Untinted: history that is off is a choice, not a failure.
+            SecreteoGlyph(face, ink: SecreteoDesign.tertiaryText, tinted: false)
+                .frame(width: 48, height: 44)
+                .accessibilityHidden(true)
+            content
+                .font(.secreteoSerif(24))
+                .foregroundStyle(SecreteoDesign.secondaryText)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 72)
     }
 }

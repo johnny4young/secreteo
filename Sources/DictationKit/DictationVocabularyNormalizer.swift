@@ -7,6 +7,7 @@ import Foundation
 public enum DictationVocabularyNormalizer {
     static let maximumTerms = DictationDictionaryBackup.maximumVocabularyTerms
     private static let minimumCompoundLength = 5
+    private static let minimumDistanceOneFuzzyLength = 5
     private static let minimumFuzzyLength = 6
     private static let minimumJoinedPunctuatedLength = 4
     private static let minimumPluralStemLength = 4
@@ -56,8 +57,10 @@ public enum DictationVocabularyNormalizer {
     private static let tokenExpression = try? NSRegularExpression(pattern: #"[\p{L}\p{N}]+"#)
 
     private static let codeTokenExpression = try? NSRegularExpression(
-        pattern: #"`[^`]+`|(?<![\p{L}\p{N}_-])--?[a-zA-Z0-9][a-zA-Z0-9-]*(?:=[a-zA-Z0-9._/-]+)?"#
-            + #"|\b[a-z][a-z0-9]*[A-Z][a-zA-Z0-9]*\b"#)
+        pattern: #"`[^`]+`"#
+            + #"|(?<![\p{L}\p{N}_-])--?[a-zA-Z0-9][a-zA-Z0-9_-]*(?:=[a-zA-Z0-9._/,:=-]+|/[a-zA-Z0-9._/-]+)?"#
+            + #"|\b[a-z][a-z0-9]*[A-Z][a-zA-Z0-9]*\b"#
+            + #"|(?<![\p{L}\p{N}_/])[\p{L}\p{N}_.-]+(?:(?:/[\p{L}\p{N}_.-]+)+/?|/)(?![\p{L}\p{N}_/])"#)
 
     /// Parses the comma- or newline-separated vocabulary string stored in preferences.
     public static func parse(_ raw: String) -> [String] {
@@ -89,6 +92,7 @@ public enum DictationVocabularyNormalizer {
         var protected = protectedRanges(in: text, exemptDotTerms: dotEntries) + mappedExclusions
         if preservesCodeTokens {
             protected += codeTokenRanges(in: text)
+                + kebabTokenRanges(in: text, entries: entries)
         }
         let tokens = extractTokens(in: text, excluding: protected)
         guard !tokens.isEmpty else { return rawText }
@@ -116,7 +120,7 @@ public enum DictationVocabularyNormalizer {
         let compounds = Dictionary(
             singleWord.filter { $0.foldedJoined.count >= minimumCompoundLength }.map { ($0.foldedJoined, $0) },
             uniquingKeysWith: { first, _ in first })
-        let fuzzyPool = singleWord.filter { $0.foldedJoined.count >= minimumFuzzyLength }
+        let fuzzyPool = singleWord.filter { $0.foldedJoined.count >= minimumDistanceOneFuzzyLength }
         let dotEntries = entries.filter { $0.hasInternalDot && $0.isSpaceFree && $0.parts.count == 2 }
         let structuredPool = entries.filter {
             $0.isSpaceFree && $0.foldedJoined.count >= minimumFuzzyLength
@@ -292,23 +296,27 @@ public enum DictationVocabularyNormalizer {
     /// One edit away is not enough on its own: the initials must agree, and with no such
     /// candidate only a longer word with the same phonetic key qualifies.
     private static func matchFuzzy(token: Token, pool: [Entry], lexicon: DictationLexicon) -> Entry? {
-        guard token.folded.count >= minimumFuzzyLength, !pool.isEmpty else { return nil }
+        guard token.folded.count >= minimumDistanceOneFuzzyLength, !pool.isEmpty else { return nil }
+        // Recognizers capitalize names, and the dictionaries know few of them.
+        let isPlainLowercase = token.text == token.folded
         let distanceOne = pool.filter { entry in
             abs(entry.foldedJoined.count - token.folded.count) <= 1
                 && token.folded != entry.foldedJoined + "s"
                 && entry.foldedJoined != token.folded + "s"
                 && initialsCompatible(token.folded, entry.foldedJoined)
+                && (min(token.folded.count, entry.foldedJoined.count) >= minimumFuzzyLength
+                    || (isPlainLowercase && isShortDistanceOneCompatible(token.folded, entry.foldedJoined)))
                 && damerauLevenshteinDistance(token.folded, entry.foldedJoined, limit: 1) == 1
         }
         let winner: Entry?
         if distanceOne.count == 1 {
             winner = distanceOne.first
-        } else if distanceOne.isEmpty {
+        } else if distanceOne.isEmpty, token.folded.count >= minimumFuzzyLength {
             let tokenHasDiacritics = token.text.lowercased() != token.folded
             let tokenPhonetic = bilingualPhoneticKey(token.folded)
             let phonetic = pool.filter { entry in
                 !entry.phoneticKey.isEmpty
-                    && entry.foldedJoined.count >= 6
+                    && entry.foldedJoined.count >= minimumFuzzyLength
                     && !(tokenHasDiacritics && entry.spelling.lowercased() == entry.foldedJoined)
                     && entry.phoneticKey == tokenPhonetic
                     && abs(entry.foldedJoined.count - token.folded.count) <= 2
@@ -426,6 +434,24 @@ public enum DictationVocabularyNormalizer {
 }
 
 extension DictationVocabularyNormalizer {
+    private static let kebabTokenExpression = try? NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{N}_-])[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+(?![\p{L}\p{N}_-])"#)
+
+    /// Hyphenated tokens stay verbatim unless they spell a vocabulary term, or part of a longer one.
+    private static func kebabTokenRanges(in text: String, entries: [Entry]) -> [Range<String.Index>] {
+        guard let kebabTokenExpression else { return [] }
+        let compounds = Set(entries.filter { $0.parts.count == 1 }.map(\.foldedJoined))
+        let spelled = entries.filter { $0.spelling.contains("-") }.flatMap { entry in
+            text.ranges(ofFolded: entry.spelling)
+        }
+        return kebabTokenExpression.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text) }
+            .filter { range in
+                !compounds.contains(fold(text[range].replacingOccurrences(of: "-", with: "")))
+                    && !spelled.contains { $0.lowerBound <= range.lowerBound && range.upperBound <= $0.upperBound }
+            }
+    }
+
     private static func matchSpokenDotTerm(
         at start: Int, tokens: [Token], in text: String, entries: [Entry], claimed: (String) -> Bool
     ) -> String? {
@@ -556,5 +582,18 @@ extension DictationVocabularyNormalizer {
         guard second.count >= 2, second == second.uppercased(), second.allSatisfy(\.isLetter) else { return false }
         let suffix = String(spelling.reversed().prefix(while: \.isUppercase).reversed())
         return suffix.count >= 2 && suffix == second
+    }
+}
+
+private extension String {
+    func ranges(ofFolded term: String) -> [Range<String.Index>] {
+        var found: [Range<String.Index>] = []
+        var start = startIndex
+        while let range = range(
+            of: term, options: [.caseInsensitive, .diacriticInsensitive], range: start..<endIndex) {
+            found.append(range)
+            start = range.upperBound
+        }
+        return found
     }
 }
