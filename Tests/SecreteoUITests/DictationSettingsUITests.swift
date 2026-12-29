@@ -382,10 +382,9 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(language.waitForHittable(timeout: 5))
         language.click()
         let spanish = UITestLocale.environmentLocale == "es"
-        // Picker options cannot carry identifiers: the selected one would replace the popup's.
-        XCTAssertTrue(language.menuItems[spanish ? "Inglés" : "English"].waitForExistenceFast(timeout: 5))
-        XCTAssertTrue(language.menuItems[spanish ? "Español" : "Spanish"].exists)
-        XCTAssertFalse(language.menuItems[spanish ? "Automático" : "Automatic"].exists)
+        XCTAssertTrue(app.menuItems[spanish ? "Inglés" : "English"].waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(app.menuItems[spanish ? "Español" : "Spanish"].exists)
+        XCTAssertFalse(app.menuItems[spanish ? "Automático" : "Automatic"].exists)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-language").exists)
     }
@@ -615,16 +614,20 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         XCTAssertTrue(app.revealInSettings(picker))
         picker.click()
-        let offItem = picker.menuItems[spanish ? "Apagado" : "Off"]
+        let offItem = app.menuItems[spanish ? "Apagado" : "Off"]
         XCTAssertTrue(offItem.waitForExistenceFast(timeout: 5))
+        attachScreenshot(named: "pr-settings-menu-open")
         offItem.click()
         XCTAssertTrue(doubleTap.waitForDisappearance(timeout: 5), "Hidden instead of disabled when key is Off")
         XCTAssertFalse(doubleTap.exists)
 
         picker.click()
-        let rightOptionItem = picker.menuItems[spanish ? "Option derecha" : "Right Option"]
+        let rightOptionItem = app.menuItems[spanish ? "Option derecha" : "Right Option"]
         XCTAssertTrue(rightOptionItem.waitForExistenceFast(timeout: 5))
         rightOptionItem.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            (picker.value as? String) == (spanish ? "Option derecha" : "Right Option")
+        }, "The closed menu shows the choice")
         let restored = app.control(withIdentifier: "settings-dictation-modifier-double-tap")
         XCTAssertTrue(restored.waitForExistence(timeout: 5))
         XCTAssertTrue(switchIsOn(restored), "Selecting a key again restores the saved double-tap preference")
@@ -654,7 +657,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { !self.switchIsOn(doubleTap) })
         XCTAssertTrue(app.revealInSettings(picker))
         picker.click()
-        let rightCommandItem = picker.menuItems[spanish ? "Command derecha" : "Right Command"]
+        let rightCommandItem = app.menuItems[spanish ? "Command derecha" : "Right Command"]
         XCTAssertTrue(rightCommandItem.waitForExistenceFast(timeout: 5))
         rightCommandItem.click()
         XCTAssertFalse(conflict.exists)
@@ -672,13 +675,13 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(conflict.waitForExistence(timeout: 5))
 
         picker.click()
-        let rightOptionItem = picker.menuItems[spanish ? "Option derecha" : "Right Option"]
+        let rightOptionItem = app.menuItems[spanish ? "Option derecha" : "Right Option"]
         XCTAssertTrue(rightOptionItem.waitForExistenceFast(timeout: 5))
         rightOptionItem.click()
         XCTAssertTrue(conflict.waitForDisappearance(timeout: 5))
 
         picker.click()
-        let offItem = picker.menuItems[spanish ? "Apagado" : "Off"]
+        let offItem = app.menuItems[spanish ? "Apagado" : "Off"]
         XCTAssertTrue(offItem.waitForExistenceFast(timeout: 5))
         offItem.click()
         XCTAssertFalse(conflict.exists)

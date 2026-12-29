@@ -492,9 +492,12 @@ private struct DictationCapsuleMenu: ViewModifier {
 /// Hugs its content up to a width, then lets it truncate.
 struct DictationCappedWidth: Layout {
     let limit: CGFloat
+    /// Truncates earlier when its row has less room than the limit.
+    var yieldsToRow = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let view = subviews.first else { return .zero }
+        let limit = yieldsToRow ? min(limit, proposal.width ?? limit) : limit
         let size = view.sizeThatFits(ProposedViewSize(width: limit, height: proposal.height))
         return CGSize(width: min(size.width, limit), height: size.height)
     }

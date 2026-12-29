@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import OSLog
 import SQLite3
 import SpeechCore
 import Synchronization
@@ -21,8 +22,14 @@ public enum DictationStoreError: Error, Equatable {
 /// Secreteo's own database for dictation history, search and statistics.
 public final class DictationStore: Sendable {
     public static let fileName = "Dictations.sqlite"
+    static let defaultCheckpointRetryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(60)]
+    private static let logger = Logger(subsystem: "com.johnny4young.secreteo", category: "dictation-store")
 
     let database: any DatabaseWriter
+    private let checkpointsOnDisk: Bool
+    private let checkpointRetryDelays: [Duration]
+    /// Set while a truncation is owed. It stays set after the retries run out.
+    private let checkpointRetry = Mutex<Task<Void, Never>?>(nil)
     /// Dictations deleted one by one in this run, so a retry still on screen cannot save them again.
     /// Changed only when a write commits; never on disk.
     let deletedRecordIDs = Mutex<Set<DictationRecordID>>([])
@@ -39,7 +46,12 @@ public final class DictationStore: Sendable {
         try self.init(databaseURL: databaseURL, migrator: DictationSchema.migrator())
     }
 
-    convenience init(databaseURL: URL, migrator: DatabaseMigrator) throws {
+    convenience init(
+        databaseURL: URL,
+        migrator: DatabaseMigrator = DictationSchema.migrator(),
+        busyTimeout: TimeInterval = 2,
+        checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays
+    ) throws {
         try Self.createPrivateFile(at: databaseURL)
         // Read-only first: opening a writer would already change a newer database.
         if try Self.hasBeenSuperseded(at: databaseURL, migrator: migrator) {
@@ -47,8 +59,12 @@ public final class DictationStore: Sendable {
         }
         let pool = try DatabasePool(
             path: databaseURL.path,
-            configuration: Self.configuration(readonly: false, persistWAL: true))
-        try self.init(writer: pool, migrator: migrator)
+            configuration: Self.configuration(readonly: false, persistWAL: true, busyTimeout: busyTimeout))
+        try self.init(
+            writer: pool,
+            migrator: migrator,
+            checkpointsOnDisk: true,
+            checkpointRetryDelays: checkpointRetryDelays)
     }
 
     /// Opens an existing database without migrating it, for another process such as the MCP server.
@@ -81,30 +97,93 @@ public final class DictationStore: Sendable {
         try DictationStore(writer: DatabaseQueue(configuration: configuration(readonly: false)))
     }
 
-    init(writer: any DatabaseWriter, migrator: DatabaseMigrator = DictationSchema.migrator()) throws {
+    init(
+        writer: any DatabaseWriter,
+        migrator: DatabaseMigrator = DictationSchema.migrator(),
+        checkpointsOnDisk: Bool = false,
+        checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays
+    ) throws {
         if try writer.read({ try migrator.hasBeenSuperseded($0) }) { throw DictationStoreError.newerSchema }
         try migrator.migrate(writer)
         database = writer
+        self.checkpointsOnDisk = checkpointsOnDisk
+        self.checkpointRetryDelays = checkpointRetryDelays
     }
 
     private init(reader: DatabasePool) {
         database = reader
+        checkpointsOnDisk = false
+        checkpointRetryDelays = []
+    }
+
+    deinit {
+        checkpointRetry.withLock { $0?.cancel() }
+    }
+
+    var hasPendingCheckpoint: Bool {
+        checkpointRetry.withLock { $0 != nil }
     }
 
     /// Moves the write-ahead log into the database and truncates it, so erased text no longer
-    /// sits in the log. Waits for readers up to the busy timeout and says whether it finished.
+    /// sits on disk. Waits for readers up to the busy timeout and says whether it finished.
+    /// On disk, a blocked attempt starts a fresh round of background retries.
     @discardableResult
     public func checkpoint() async -> Bool {
-        let result = try? await database.writeWithoutTransaction { try $0.checkpoint(.truncate) }
-        return result?.walFrameCount == 0
+        guard !database.configuration.readonly else { return false }
+        return await checkpoint(waitingForReaders: true)
     }
 
-    static func configuration(readonly: Bool, persistWAL: Bool = false) -> Configuration {
+    /// Opportunistically retries a previously blocked checkpoint after subsequent store writes.
+    func retryPendingCheckpointIfNeeded() async {
+        if hasPendingCheckpoint { _ = await checkpoint(waitingForReaders: false) }
+    }
+
+    private func checkpoint(waitingForReaders: Bool) async -> Bool {
+        let truncated = await truncateLog(waitingForReaders: waitingForReaders)
+        if !truncated, checkpointsOnDisk { restartCheckpointRetry() }
+        return truncated
+    }
+
+    /// A retry passes `false`, so it never holds the only writer while a reader is there.
+    private func truncateLog(waitingForReaders: Bool) async -> Bool {
+        let result = try? await database.writeWithoutTransaction { database -> (Bool, Task<Void, Never>?) in
+            let timeout: CInt =
+                if case .timeout(let seconds) = database.configuration.busyMode { CInt(seconds * 1_000) } else { 0 }
+            if !waitingForReaders { sqlite3_busy_timeout(database.sqliteConnection, 0) }
+            // Not a PRAGMA: GRDB refuses statements once the task is cancelled.
+            defer { sqlite3_busy_timeout(database.sqliteConnection, timeout) }
+            guard try database.checkpoint(.truncate).walFrameCount == 0 else { return (false, nil) }
+            // Taken while the writer is held, so it cannot be the retry of a later delete.
+            return (true, self.checkpointRetry.withLock { $0.take() })
+        }
+        result?.1?.cancel()
+        guard result?.0 == true else {
+            Self.logger.warning("Truncating WAL checkpoint did not complete.")
+            return false
+        }
+        return true
+    }
+
+    private func restartCheckpointRetry() {
+        checkpointRetry.withLock { retry in
+            retry?.cancel()
+            retry = Task.detached(priority: .utility) { [weak self, delays = checkpointRetryDelays] in
+                for delay in delays {
+                    guard (try? await Task.sleep(for: delay)) != nil, let self else { return }
+                    if await self.truncateLog(waitingForReaders: false) { return }
+                }
+            }
+        }
+    }
+
+    static func configuration(
+        readonly: Bool, persistWAL: Bool = false, busyTimeout: TimeInterval = 2
+    ) -> Configuration {
         var configuration = Configuration()
         configuration.readonly = readonly
         configuration.label = "DictationStore"
         // Another process may be reading; wait for it instead of failing at once.
-        configuration.busyMode = .timeout(2)
+        configuration.busyMode = .timeout(busyTimeout)
         configuration.prepareDatabase { database in
             // Deleted text is overwritten with zeros instead of left in free pages.
             try database.execute(sql: "PRAGMA secure_delete = ON")

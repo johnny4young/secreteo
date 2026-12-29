@@ -49,10 +49,6 @@ extension DictationFeature {
         }
     }
 
-    func cancelPracticeHold() {
-        if ownsPracticeHold { controller.cancel() }
-    }
-
     func cancelPracticeSession() {
         if ownsPracticeHold || ownsPracticeLatch { controller.cancel() }
     }
