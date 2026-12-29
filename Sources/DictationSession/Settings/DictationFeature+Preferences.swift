@@ -71,6 +71,11 @@ extension DictationFeature {
     }
 
     func resetReplacements() {
+        // A list repaired while the notice was showing is readable again, so show it instead of erasing it.
+        guard storedReplacements == nil else {
+            preferenceRevision += 1
+            return
+        }
         store([DictationController.replacementsKey: "[]"])
     }
 

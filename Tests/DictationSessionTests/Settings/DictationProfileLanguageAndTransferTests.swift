@@ -354,6 +354,24 @@ struct DictationProfileLanguageAndTransferTests {
     }
 
     @Test
+    func resetKeepsAListRepairedWhileTheNoticeWasOpen() throws {
+        let suite = ScratchDefaults("DictationResetRepairedListTests")
+        defer { suite.remove() }
+        suite.defaults.set("not json", forKey: DictationController.replacementsKey)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+        #expect(feature.storedReplacements == nil)
+
+        let repaired = DictationReplacement(trigger: "sig", replacement: "Signature")
+        suite.defaults.set(DictationTextRules.encode([repaired]), forKey: DictationController.replacementsKey)
+        let revision = feature.preferenceRevision
+        feature.resetReplacements()
+
+        #expect(feature.storedReplacements == [repaired])
+        #expect(feature.preferenceRevision == revision + 1, "Settings must show the repaired list")
+    }
+
+    @Test
     func settingsRereadsReplacementsOnRefocusAndAfterARefusedWrite() throws {
         let suite = ScratchDefaults("DictationUnreadableInvalidationTests")
         defer { suite.remove() }
