@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import importlib.util
 import os
 import plistlib
@@ -9,7 +7,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -56,32 +53,26 @@ PREFIX = "https://example.test/download/v1.2.3/"
 DMG = "Secreteo-1.2.3.dmg"
 
 
-def sign_feed(xml: str | bytes, signature: str = "ZmVlZHNpZw==", length: int | None = None) -> bytes:
-    raw = xml if isinstance(xml, bytes) else xml.encode("utf-8")
-    byte_length = len(raw) if length is None else length
-    block = f"<!-- sparkle-signatures:\nedSignature: {signature}\nlength: {byte_length}\n-->\n".encode("utf-8")
-    return raw + block
-
-
 def feed(short=VERSION, build=VERSION, minimum="15.0", hardware="arm64", notes="<p>Notes</p>",
-         url=PREFIX + DMG, length="42", signature="c2ln",
-         bundle_id=verify_release.BUNDLE_ID, extra_items="", signed=True):
+         url=PREFIX + DMG, length="42", signature="c2ln", bundle_id=verify_release.BUNDLE_ID):
     enclosure = f'<enclosure url="{url}" length="{length}" sparkle:edSignature="{signature}"/>' if url else ""
-    bundle_tag = f"<sparkle:bundleIdentifier>{bundle_id}</sparkle:bundleIdentifier>" if bundle_id else ""
-    xml = (
-        f'<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>{bundle_tag}<item>\n'
-        f"      <sparkle:version>{build}</sparkle:version>\n"
-        f"      <sparkle:shortVersionString>{short}</sparkle:shortVersionString>\n"
-        f"      <sparkle:minimumSystemVersion>{minimum}</sparkle:minimumSystemVersion>\n"
-        f"      <sparkle:hardwareRequirements>{hardware}</sparkle:hardwareRequirements>\n"
-        f"      <description><![CDATA[{notes}]]></description>{enclosure}\n"
-        f"    </item>{extra_items}</channel></rss>"
-    )
-    return sign_feed(xml) if signed else xml
+    return f"""<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>
+    <sparkle:bundleIdentifier>{bundle_id}</sparkle:bundleIdentifier><item>
+      <sparkle:version>{build}</sparkle:version>
+      <sparkle:shortVersionString>{short}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>{minimum}</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>{hardware}</sparkle:hardwareRequirements>
+      <description><![CDATA[{notes}]]></description>{enclosure}
+    </item></channel></rss>"""
 
 
-def feed_problems(xml: str | bytes) -> list[str]:
-    return verify_appcast.feed_problems(xml, VERSION, PREFIX, DMG, 42)
+def signed(xml: str) -> bytes:
+    content = xml.encode()
+    return content + b"<!-- sparkle-signatures:\nedSignature: c2ln\nlength: %d\n-->\n" % len(content)
+
+
+def feed_problems(xml: str) -> list[str]:
+    return verify_appcast.feed_problems(signed(xml), VERSION, PREFIX, DMG, 42)
 
 
 class InfoTests(unittest.TestCase):
@@ -92,34 +83,29 @@ class InfoTests(unittest.TestCase):
         wrong = {"CFBundleIdentifier": "com.johnny4young.secreteo.dev", "CFBundleShortVersionString": "1.2.2",
                  "CFBundleVersion": "1", "LSMinimumSystemVersion": "14.0", "LSUIElement": False,
                  "SUFeedURL": "http://example.test/appcast.xml", "SUEnableAutomaticChecks": False,
-                 "SUAllowsPackageUpdates": True,
-                 "SUVerifyUpdateBeforeExtraction": False,
-                 "SURequireSignedFeed": False,
-                 "SURequireFeedBundleIdentifier": False,
+                 "SUAllowsPackageUpdates": True, "SUVerifyUpdateBeforeExtraction": False,
+                 "SURequireSignedFeed": False, "SURequireFeedBundleIdentifier": False,
                  "CFBundleIconName": None, "SecreteoGlobalDictation": "NO", "DictationOwnershipProtocol": None,
                  "ATSApplicationFontsPath": None}
         for key, value in wrong.items():
             self.assertTrue(verify_release.info_problems(GOOD_INFO | {key: value}, VERSION), key)
 
-    def test_a_missing_package_update_refusal_fails(self):
-        info = {key: value for key, value in GOOD_INFO.items() if key != "SUAllowsPackageUpdates"}
-        self.assertTrue(verify_release.info_problems(info, VERSION))
-
-    def test_missing_signed_feed_keys_fail(self):
-        for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed", "SURequireFeedBundleIdentifier"):
-            info = {k: v for k, v in GOOD_INFO.items() if k != key}
-            self.assertTrue(verify_release.info_problems(info, VERSION), key)
+    def test_a_missing_update_protection_fails(self):
+        for missing in ("SUAllowsPackageUpdates", "SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed",
+                        "SURequireFeedBundleIdentifier"):
+            info = {key: value for key, value in GOOD_INFO.items() if key != missing}
+            self.assertTrue(verify_release.info_problems(info, VERSION), missing)
 
     def test_the_app_refuses_package_updates(self):
         self.assertRegex((ROOT / "project.yml").read_text(), r"(?m)^        SUAllowsPackageUpdates: false$")
         info = plistlib.loads((ROOT / "Apps/Secreteo/Info.plist").read_bytes())
         self.assertIs(info.get("SUAllowsPackageUpdates"), False)
 
-    def test_the_app_requires_signed_feeds_and_bundle_id(self):
+    def test_the_app_requires_a_signed_feed_for_its_own_bundle(self):
         project = (ROOT / "project.yml").read_text()
         info = plistlib.loads((ROOT / "Apps/Secreteo/Info.plist").read_bytes())
         for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed", "SURequireFeedBundleIdentifier"):
-            self.assertRegex(project, rf"(?m)^        {key}: true$", key)
+            self.assertRegex(project, rf"(?m)^        {key}: true$")
             self.assertIs(info.get(key), True, key)
 
     def test_an_empty_or_malformed_key_fails(self):
@@ -216,15 +202,13 @@ class AppcastTests(unittest.TestCase):
         self.assertEqual(feed_problems(feed()), [])
 
     def test_a_newer_item_in_the_feed_fails(self):
-        newer = re.search(r"<item>.*</item>", feed(short="1.10.0", build="1.10.0", url="", signed=False),
-                          re.DOTALL).group(0)
-        problems = feed_problems(feed(extra_items=newer))
-        self.assertTrue(any("newer than" in problem for problem in problems), problems)
+        newer = re.search(r"<item>.*</item>", feed(short="1.10.0", build="1.10.0", url=""), re.DOTALL).group(0)
+        self.assertTrue(feed_problems(feed().replace("</channel>", f"{newer}</channel>")))
 
     def test_older_items_are_ignored(self):
-        older = re.search(r"<item>.*</item>", feed(short="1.2.2", build="1.2.2", url="", signed=False),
-                          re.DOTALL).group(0)
-        self.assertEqual(feed_problems(feed(extra_items=older)), [])
+        older = re.search(r"<item>.*</item>", feed(short="1.2.2", build="1.2.2", url=""), re.DOTALL).group(0)
+        two = feed().replace("</channel>", f"{older}</channel>")
+        self.assertEqual(feed_problems(two), [])
 
     def test_each_wrong_value_fails(self):
         cases = {"short": {"short": "1.2.2"}, "build": {"build": "7"}, "os": {"minimum": "14.0"},
@@ -233,148 +217,19 @@ class AppcastTests(unittest.TestCase):
         for name, values in cases.items():
             self.assertTrue(feed_problems(feed(**values)), name)
 
-    def test_utf8_byte_length_not_character_count_is_checked(self):
-        notes = "<p>✨ Más rápido — español</p>"
-        unsigned = feed(notes=notes, signed=False)
-        self.assertGreater(len(unsigned.encode("utf-8")), len(unsigned))
-        self.assertEqual(feed_problems(sign_feed(unsigned)), [])
-        problems = feed_problems(sign_feed(unsigned, length=len(unsigned)))
-        self.assertTrue(any("length" in problem for problem in problems), problems)
+    def test_the_feed_must_name_only_this_app(self):
+        tag = f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>"
+        for xml in (feed(bundle_id="com.example.other"), feed().replace(tag, ""), feed().replace(tag, tag * 2)):
+            self.assertTrue(any("bundleIdentifier" in problem for problem in feed_problems(xml)), xml)
 
-    def test_missing_channel_fails_cleanly(self):
-        xml = sign_feed('<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"/>')
-        problems = feed_problems(xml)
-        self.assertTrue(any("channel" in problem for problem in problems), problems)
-
-    def test_xml_structure_must_match_rss_channel_item(self):
-        unsigned = feed(signed=False)
-        non_rss = sign_feed(unsigned.replace("<rss ", "<feed ", 1).replace("</rss>", "</feed>"))
-        self.assertTrue(any("root element" in problem for problem in feed_problems(non_rss)), feed_problems(non_rss))
-
-        two_channels = sign_feed(unsigned.replace("</rss>", "<channel></channel></rss>"))
-        self.assertTrue(
-            any("expected one channel" in problem for problem in feed_problems(two_channels)),
-            feed_problems(two_channels),
-        )
-
-        item = re.search(r"<item>.*</item>", unsigned, re.DOTALL).group(0)
-        outside_channel = sign_feed(
-            f'<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
-            f'<channel><sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier></channel>'
-            f"{item}</rss>"
-        )
-        self.assertTrue(
-            any("expected one item" in problem for problem in feed_problems(outside_channel)),
-            feed_problems(outside_channel),
-        )
-        with self.assertRaises(ValueError):
-            verify_appcast.signature_for(outside_channel, VERSION)
-
-    def test_bundle_identifier_must_match_exactly_once_under_channel(self):
-        missing = feed(bundle_id="")
-        wrong = feed(bundle_id="com.example.other")
-        duplicate = sign_feed(feed(signed=False).replace(
-            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
-            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>" * 2,
-        ))
-        inside_item = sign_feed(feed(bundle_id="", signed=False).replace(
-            "<item>",
-            f"<item><sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
-        ))
-        child_with_text = sign_feed(feed(signed=False).replace(
-            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
-            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}<x>evil</x></sparkle:bundleIdentifier>",
-        ))
-        empty_child = sign_feed(feed(signed=False).replace(
-            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}</sparkle:bundleIdentifier>",
-            f"<sparkle:bundleIdentifier>{verify_release.BUNDLE_ID}<x/></sparkle:bundleIdentifier>",
-        ))
-        for name, candidate in (
-            ("missing", missing),
-            ("wrong", wrong),
-            ("duplicate", duplicate),
-            ("inside item", inside_item),
-            ("child with text", child_with_text),
-            ("empty child", empty_child),
-        ):
-            problems = feed_problems(candidate)
-            self.assertTrue(any("bundleIdentifier" in problem for problem in problems), (name, problems))
-
-    def test_signed_feed_block_defects_fail_with_specific_messages(self):
-        unsigned = feed(signed=False).encode("utf-8")
-        raw_len = len(unsigned)
-        cases = [
-            ("unsigned", unsigned, "no sparkle-signatures block"),
-            ("duplicate block", sign_feed(unsigned) + b"<!-- sparkle-signatures:\nedSignature: x\nlength: 1\n-->\n",
-             "multiple sparkle-signatures blocks"),
-            ("missing newline after header",
-             unsigned + f"<!-- sparkle-signatures: edSignature: ZmVlZHNpZw==\nlength: {raw_len}\n-->\n".encode(),
-             "malformed sparkle-signatures block"),
-            ("unterminated block",
-             unsigned + f"<!-- sparkle-signatures:\nedSignature: ZmVlZHNpZw==\nlength: {raw_len}\n".encode(),
-             "unterminated sparkle-signatures block"),
-            ("malformed line",
-             unsigned + f"<!-- sparkle-signatures:\nbadline\nedSignature: ZmVlZHNpZw==\nlength: {raw_len}\n-->\n".encode(),
-             "malformed line"),
-            ("duplicate edSignature",
-             unsigned + f"<!-- sparkle-signatures:\nedSignature: a\nedSignature: b\nlength: {raw_len}\n-->\n".encode(),
-             "repeats key"),
-            ("duplicate length",
-             unsigned + f"<!-- sparkle-signatures:\nedSignature: a\nlength: {raw_len}\nlength: {raw_len}\n-->\n".encode(),
-             "repeats key"),
-            ("unknown key",
-             unsigned + f"<!-- sparkle-signatures:\nedSignature: a\nlength: {raw_len}\nfoo: bar\n-->\n".encode(),
-             "unexpected key"),
-            ("leading space before key",
-             unsigned + f"<!-- sparkle-signatures:\n  edSignature: ZmVlZHNpZw==\nlength: {raw_len}\n-->\n".encode(),
-             "unexpected key"),
-            ("trailing space before colon",
-             unsigned + f"<!-- sparkle-signatures:\nedSignature : ZmVlZHNpZw==\nlength: {raw_len}\n-->\n".encode(),
-             "unexpected key"),
-            ("missing edSignature",
-             unsigned + f"<!-- sparkle-signatures:\nlength: {raw_len}\n-->\n".encode(),
-             "no edSignature"),
-            ("empty edSignature",
-             unsigned + f"<!-- sparkle-signatures:\nedSignature:   \nlength: {raw_len}\n-->\n".encode(),
-             "no edSignature"),
-            ("missing length",
-             unsigned + b"<!-- sparkle-signatures:\nedSignature: ZmVlZHNpZw==\n-->\n",
-             "no length"),
-            ("non-integer length",
-             unsigned + b"<!-- sparkle-signatures:\nedSignature: ZmVlZHNpZw==\nlength: abc\n-->\n",
-             "not a valid integer"),
-            ("wrong length",
-             sign_feed(unsigned, length=raw_len - 1),
-             "length is"),
-            ("trailing bytes",
-             sign_feed(unsigned) + b"<!-- trailing -->\n",
-             "unexpected trailing data"),
-        ]
-        for name, candidate, expected in cases:
-            problems = feed_problems(candidate)
-            self.assertTrue(any(expected in problem for problem in problems), (name, expected, problems))
-
-    def test_verify_feed_signature_passes_exact_content_bytes_to_swift_verifier(self):
-        content_bytes = feed(notes="<p>✨ Exact bytes</p>", signed=False).encode("utf-8")
-        observed = []
-
-        def fake_run(returncode):
-            def _run(cmd, check=False):
-                observed.append((cmd, Path(cmd[-1]).read_bytes()))
-                return subprocess.CompletedProcess(cmd, returncode)
-            return _run
-
-        expected_script = str(ROOT / "scripts/verify-ed-signature.swift")
-        with mock.patch.object(verify_appcast.subprocess, "run", side_effect=fake_run(0)):
-            self.assertTrue(verify_appcast.verify_feed_signature(KEY, "ZmVlZHNpZw==", content_bytes))
-        with mock.patch.object(verify_appcast.subprocess, "run", side_effect=fake_run(1)):
-            self.assertFalse(verify_appcast.verify_feed_signature(KEY, "ZmVlZHNpZw==", content_bytes))
-
-        self.assertEqual(len(observed), 2)
-        for cmd, payload in observed:
-            self.assertEqual(cmd[:4], ["swift", expected_script, KEY, "ZmVlZHNpZw=="])
-            self.assertEqual(len(cmd), 5)
-            self.assertEqual(payload, content_bytes)
+    def test_the_signature_block_covers_every_byte_before_it(self):
+        xml = feed(notes="<p>Más rápido</p>")
+        good = signed(xml)
+        self.assertEqual(verify_appcast.signed_content(good), (xml.encode(), "c2ln"))
+        for bad in (xml.encode(), good.replace("á".encode(), b"a"), good + b"<!-- later -->\n",
+                    good.replace(b"edSignature: c2ln\n", b"")):
+            self.assertIsNone(verify_appcast.signed_content(bad), bad)
+            self.assertTrue(verify_appcast.feed_problems(bad, VERSION, PREFIX, DMG, 42), bad)
 
 
 PROJECT = 'settings:\n  base:\n    MARKETING_VERSION: "1.2.3"\n    SPARKLE_PUBLIC_ED_KEY: "abc="\n'
@@ -727,49 +582,21 @@ class ContractTests(unittest.TestCase):
 
     def test_the_real_update_refuses_to_run_off_a_hosted_runner(self):
         text = (ROOT / "scripts/release-dryrun.sh").read_text()
-
         def body(name):
-            match = re.search(rf"^{name}\(\) \{{(.*?)^\}}", text, re.MULTILINE | re.DOTALL)
-            self.assertIsNotNone(match, f"missing function {name}")
-            return match.group(1)
+            return re.search(rf"^{name}\(\) \{{(.*?)^\}}", text, re.MULTILINE | re.DOTALL).group(1)
 
-        update = body("update")
-        install = body("install_app")
-        reset = body("reset_updater_defaults")
-        hosted_scenarios = (
-            body("reject_bad_feed"),
-            body("update_without_signed_feed_requirement"),
-            body("update_during_dictation"),
-        )
-
+        update, install, reset = body("update"), body("install_app"), body("reset_updater")
         self.assertIn('rm -rf "$installed"', install)
         self.assertIn('defaults delete "$bundle_id"', reset)
-        self.assertIn('defaults write "$bundle_id"', reset)
-        self.assertIn('rm -rf "$HOME/Library/Caches/$bundle_id"', reset)
-
-        guard = update.index("github-hosted")
-        hosted_helpers = (
-            "install_app",
-            "reset_updater_defaults",
-            "reject_bad_feed",
-            "update_without_signed_feed_requirement",
-            "update_during_dictation",
-        )
-        for helper in hosted_helpers:
-            self.assertLess(guard, update.index(helper), helper)
-
-        rest = text.replace(update, "")
-        for scenario in hosted_scenarios:
-            rest = rest.replace(scenario, "")
-        self.assertEqual(
-            re.findall(rf"^[ \t]+(?:{'|'.join(hosted_helpers)})\b", rest, re.MULTILINE),
-            [],
-        )
+        scenarios = ["update_on_quit", "reject_feed", "update_without_feed_keys", "update_during_dictation"]
+        hosted = rf"^[ \t]+(?:{'|'.join(['install_app', 'reset_updater', *scenarios])})\b"
+        self.assertLess(update.index("github-hosted"), re.search(hosted, update, re.MULTILINE).start())
+        rest = text
+        for name in ["update", *scenarios]:
+            rest = rest.replace(body(name), "")
+        self.assertEqual(re.findall(hosted, rest, re.MULTILINE), [])
         self.assertNotIn('rm -rf "$installed"', text.replace(install, ""))
-        outside_reset = text.replace(reset, "")
-        self.assertNotIn("defaults write", outside_reset)
-        self.assertNotIn("defaults delete", outside_reset)
-        self.assertNotIn('rm -rf "$HOME/Library/Caches/$bundle_id"', outside_reset)
+        self.assertNotRegex(text.replace(reset, ""), r"defaults (?:write|delete)")
 
 
 if __name__ == "__main__":

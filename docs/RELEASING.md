@@ -102,9 +102,9 @@ The feed stays at `releases/latest/download/appcast.xml`. Enclosures are version
 On a hosted runner the update stage runs five scenarios against the same local feed directory:
 
 1. It installs the exact 9.0.0 and waits for the real updater to replace it with 9.0.1 from the signed `appcast.xml` when the app quits.
-2. It points 9.0.0 at an unsigned copy of the feed (`appcast-unsigned.xml`) and verifies that Sparkle logs the rejection, never downloads the DMG or starts `Autoupdate`, and leaves 9.0.0 installed.
+2. It points 9.0.0 at an unsigned copy of the feed (`appcast-unsigned.xml`) and verifies that Sparkle logs the rejection and never downloads the DMG.
 3. It points 9.0.0 at a same-length tampered copy of the feed (`appcast-tampered.xml`) and verifies the same refusal.
-4. It strips `SURequireSignedFeed`, `SUVerifyUpdateBeforeExtraction`, and `SURequireFeedBundleIdentifier` from 9.0.0, re-signs it ad-hoc, and verifies that it still updates from the signed feed to 9.0.1 with all three keys enabled.
+4. It strips `SURequireSignedFeed`, `SUVerifyUpdateBeforeExtraction`, and `SURequireFeedBundleIdentifier` from 9.0.0, re-signs it ad-hoc, and verifies that it still updates from the signed feed to 9.0.1. Copies released before the feed was signed behave this way.
 5. It installs the instrumented 9.0.0 with the lease held. Sparkle must log a postponed relaunch, and the old process must stay up with 9.0.0 installed for 20 seconds. Once the file is deleted, Sparkle must install 9.0.1 and relaunch it with no `open` from the script.
 
 `nightly.yml` runs it on manual `workflow_dispatch` (no daily cron). The instrumented build compiles cold and reuses the packages the exact pair already cloned. The `unit` job compiles the update seam on every Swift PR. `make release-dryrun` runs the exact packaging on any Mac, and `scripts/release-dryrun.sh instrumented` adds the third DMG after it.
