@@ -194,6 +194,19 @@ struct DictationPolishDeliveryTests {
         #expect(protected == ["new line"])
     }
 
+    @Test
+    func aLanguageViolationNamesTheLanguageInsteadOfFacts() async throws {
+        let harness = DictationControllerHarness(text: "please send the quarterly plan to the team")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let recorder = Recorder()
+        try await dictate(harness, dependencies(harness, recorder: recorder) { _ in
+            .kept(.changedMeaning(.language))
+        })
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.controller.polishNotice == "Pasted without polish: the rewrite changed the language.")
+    }
+
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
         _ = await TestPolling.until(condition)
         try #require(condition(), "The real controller must reach the asserted lifecycle boundary")

@@ -58,26 +58,25 @@ public enum DictationPolishFidelity {
     ) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
-        if allowsRestructuring { candidate = strippingListMarkers(candidate) }
-        if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
-            return .numbers
-        }
-        if identifiers(in: original) != identifiers(in: candidate) { return .identifiers }
-        let proseOriginal = strippingIdentifiers(from: original)
-        let proseCandidate = strippingIdentifiers(from: candidate)
-        for term in protectedTerms where containsWord(term, in: proseOriginal, caseSensitive: true) {
-            if !containsWord(term, in: proseCandidate, caseSensitive: true) { return .protectedTerm }
-        }
-        if !negationsMatch(
-            proseOriginal: proseOriginal, proseCandidate: proseCandidate, protectedTerms: protectedTerms) {
-            return .negation
-        }
-        if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }
-        if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
         if let before = dominantLanguage(of: original), let after = dominantLanguage(of: candidate),
            before != after {
             return .language
         }
+        if allowsRestructuring { candidate = strippingListMarkers(candidate) }
+        if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
+            return .numbers
+        }
+        if let violation = identifierViolation(
+            original: original, candidate: candidate, protectedTerms: protectedTerms) {
+            return violation
+        }
+        if !negationsMatch(
+            proseOriginal: strippingIdentifiers(from: original),
+            proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
+            return .negation
+        }
+        if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }
+        if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
         return nil
     }
 
@@ -323,16 +322,17 @@ public enum DictationPolishFidelity {
     }
 
     private static let identifierPattern = #"(?:https?://|www\.)[^\s]+[^\s.,;:!?)\]]"#
-        + #"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#
+        + #"|(?:(?<![\w.+-])|\G)[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#
         + #"|(?<![\w@])[@#]\.?[\p{L}\p{N}_]+(?:(?:/\.?|[.+-])[\p{L}\p{N}_]+)*"#
 
-    private static let pathPattern = #"(?:~|\.\.?|[\p{L}\p{N}_-]+)?(?:/[\p{L}\p{N}_.-]+){2,}"#
+    /// Names start only where a word does, so a long run without spaces is read once.
+    private static let pathPattern = #"(?:~|\.\.?|(?:(?<![\p{L}\p{N}_-])|\G)[\p{L}\p{N}_-]+)?(?:/[\p{L}\p{N}_.-]+){2,}"#
         + #"|(?:~|\.\.?)/[\p{L}\p{N}_.-]+"#
         + #"|/[\p{L}\p{N}_.-]+"#
 
     /// Masks identifiers and file paths before checking protected spellings so
     /// a lowercase token inside a URL or path never conflicts with exact-case terms.
-    private static func strippingIdentifiers(from text: String) -> String {
+    static func strippingIdentifiers(from text: String) -> String {
         let pattern = identifierPattern + "|" + pathPattern
         return text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
     }
@@ -363,7 +363,7 @@ public enum DictationPolishFidelity {
             .map(String.init)
     }
 
-    private static func containsWord(_ term: String, in text: String, caseSensitive: Bool) -> Bool {
+    static func containsWord(_ term: String, in text: String, caseSensitive: Bool) -> Bool {
         wordMatchCount(term, in: text, caseSensitive: caseSensitive) > 0
     }
 
@@ -392,7 +392,7 @@ public enum DictationPolishFidelity {
         return language
     }
 
-    private static func matches(of pattern: String, in text: String) -> [String] {
+    static func matches(of pattern: String, in text: String) -> [String] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text).map { String(text[$0]) } }

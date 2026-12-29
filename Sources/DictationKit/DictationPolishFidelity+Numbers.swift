@@ -236,6 +236,22 @@ enum NumberWords {
         return total + current
     }
 
+    /// The amounts a run holds: one for "two hundred" or "fifteen hundred", two for "one or two", three for a
+    /// "two three five" read out digit by digit.
+    static func parts(of run: [String]) -> [Decimal] {
+        if isOneNumber(run) { return [value(of: run)] }
+        for separators in [["or", "o", "u", "to", "a"], ["and", "y"]] where run.contains(where: separators.contains) {
+            return run.split(whereSeparator: separators.contains).flatMap { parts(of: Array($0)) }
+        }
+        return run.map { value(of: [$0]) }
+    }
+
+    /// Whether the words spell exactly one number: "dos mil quinientos" does, "two three five" does not.
+    static func isOneNumber(_ run: [String]) -> Bool {
+        let whole = NSDecimalNumber(decimal: value(of: run)).intValue
+        return formatters.contains { spelling(whole, with: $0) == run } || (run.count == 2 && run[1] == "hundred")
+    }
+
     static func language(of word: String) -> Int? {
         vocabularies.firstIndex { $0.contains(canonical(word)) }
     }

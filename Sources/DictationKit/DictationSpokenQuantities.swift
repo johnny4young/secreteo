@@ -258,16 +258,12 @@ enum DictationSpokenQuantities {
     }
 }
 
-extension NumberWords {
-    /// What a run is worth when its words spell exactly one number: "dos mil quinientos", but not "two three five".
+private extension NumberWords {
+    /// What a run is worth when it is one whole number.
     static func exactValue(of run: [String]) -> Decimal? {
-        // A Spanish billón is a million millions, so its value depends on the listener.
-        guard !run.isEmpty, run.count <= 24, run.allSatisfy({ !["billon", "trillon", "trillion"].contains($0) })
+        // "Billón" is a million millions in Spanish and is often said for the English billion.
+        guard !run.isEmpty, !run.contains(where: ["billon", "trillon", "trillion"].contains), isOneNumber(run)
         else { return nil }
-        let value = value(of: run)
-        guard value < 1_000_000_000_000, let whole = Int("\(value)"),
-              formatters.contains(where: { spelling(whole, with: $0) == run })
-                || (run.count == 2 && run[1] == "hundred") else { return nil }
-        return value
+        return value(of: run)
     }
 }

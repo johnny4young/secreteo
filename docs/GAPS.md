@@ -123,3 +123,13 @@ When a field does not expose its selection through Accessibility, Rewrite Select
 ## G25. The release-updates service is not checked here
 
 The service behind `updates.johnny4young.dev` is not in this repository. Its Turnstile verification, rate limits, email confirmation, unsubscribe link, storage, retention and deletion are not verified here, and the website's privacy pages do not describe them.
+
+## G26. The translation check has limits
+
+Before Rewrite Selection offers a translation, `DictationPolishFidelity.translationViolation` compares what each side says about amounts, times, month days, minus signs, percent, the most common currencies, links with a scheme, mentions, paths that start at the root or home folder, protected terms, and whether anything is negated. It is a partial guard, so the preview still has to be read.
+
+- **It compares what is present, not where.** Two amounts, signs, symbols or paths that trade places pass, and so does one negation lost among several.
+- **It does not know every word.** Changed months, weekdays, AM or PM, and names the user has not taught the app pass. So do ordinals outside a date, signs said as words, less common currencies, fractions and multiples such as a third, a dozen or twice, negations written as a prefix or without their apostrophe, and links or paths in a shorter form.
+- **It refuses some correct translations.** That happens when one language counts or negates and the other does not, and when a Spanish number in the user's own text can be read two ways, as in "2,500 millones".
+
+"Say how" translates only a request it recognizes in full, for the whole selection. Any other wording goes to Polish, which never translates.
