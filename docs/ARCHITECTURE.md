@@ -114,7 +114,7 @@ With the small indicator chosen, the same panel shows `DictationAsideView` inste
 - Like the capsule, the indicator animates nothing between Stop and the outcome (`DictationCapsuleMotion.indicatorChange`). Once the outcome is settled its card, hidden until its content is measured, grows over 320 ms (`settledChange`).
 - Its time stops at Stop, and a result with a notice or an offered correction opens `DictationResultPill`, with the pill's own hold and fade.
 
-Rewrite Selection is a card in the same language: `SelectionRewriteView` draws on the same `DictationLacquer`, `DictationRimStroke`, card buttons and transcript, and `SelectionRewriteLayout` sizes its panel from the quoted lines, the notice and the preview.
+Rewrite Selection is a card in the same language: `SelectionRewriteView` draws on the same `DictationLacquer`, `DictationRimStroke`, card buttons and transcript, and `SelectionRewriteLayout` sizes its panel from the quoted lines, the notice and the preview. It also translates between English and Spanish on macOS 26 and later, through the dictation translator and a check with known limits ([G26](GAPS.md#g26-the-translation-check-has-limits)).
 
 ## Ownership
 

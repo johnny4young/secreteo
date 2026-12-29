@@ -90,6 +90,12 @@ extension XCUIApplication {
     @MainActor
     func revealInSettings(_ element: XCUIElement) -> Bool {
         guard state == .runningForeground else { return false }
+        return scrollSettings(to: element)
+    }
+
+    /// Without the foreground check, for the packaged agent app, which may not report itself in front.
+    @MainActor
+    func scrollSettings(to element: XCUIElement) -> Bool {
         let form = control(withIdentifier: "settings-root")
         // A row still in the tree says which way it is.
         if element.exists, !element.isHittable, element.frame.midY < form.frame.minY {

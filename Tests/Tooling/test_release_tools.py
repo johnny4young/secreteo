@@ -146,6 +146,57 @@ class PayloadTests(unittest.TestCase):
         self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.10.1"))
 
 
+class LinkageTests(unittest.TestCase):
+    MAIN = "Contents/MacOS/Secreteo"
+    WEAK = ("LC_LOAD_WEAK_DYLIB", "name /System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels")
+    GOOD = (("LC_BUILD_VERSION", "minos 15.0"), WEAK, ("LC_LOAD_DYLIB", "name /usr/lib/libSystem.B.dylib"),
+            ("LC_LOAD_DYLIB", "name @rpath/Sparkle.framework/Versions/B/Sparkle"),
+            ("LC_RPATH", "path /usr/lib/swift"), ("LC_RPATH", "path @executable_path/../Frameworks"))
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.app = Path(scratch.name)
+        library = self.app / "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+        library.parent.mkdir(parents=True)
+        library.touch()
+
+    def problems(self, commands):
+        blocks = (f"Load command {index}\n      cmd {command}\n  cmdsize 56\n    {field} (offset 24)\n"
+                  if not field.startswith("minos") else
+                  f"Load command {index}\n      cmd {command}\n  cmdsize 32\n platform 1\n    {field}\n      sdk 26.2\n"
+                  for index, (command, field) in enumerate(commands))
+        return verify_release.linkage_problems(self.app, self.MAIN, f"{self.MAIN}:\n" + "".join(blocks))
+
+    def test_a_weak_link_and_an_embedded_library_pass(self):
+        self.assertEqual(self.problems(self.GOOD), [])
+
+    def test_a_strong_link_to_a_newer_framework_fails(self):
+        for command in ("LC_LOAD_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"):
+            for library in ("Frameworks/FoundationModels", "Frameworks/_FoundationModels_SwiftUI",
+                            "Frameworks/_Vision_FoundationModels", "PrivateFrameworks/FoundationModelsCore",
+                            "Frameworks/CoreAI", "SubFrameworks/CoreAIRuntime"):
+                path = f"name /System/Library/{library}.framework/Versions/A/{library.split('/')[1]}"
+                self.assertEqual(len(self.problems((*self.GOOD, (command, path)))), 1, (command, library))
+            overlay = (command, "name /usr/lib/swift/libswiftFoundationModels.dylib")
+            self.assertEqual(len(self.problems((*self.GOOD, overlay))), 1, command)
+
+    def test_a_library_the_app_does_not_carry_fails(self):
+        for library in ("@rpath/libswiftCompatibilitySpan.dylib", "@loader_path/libother.dylib",
+                        "/opt/homebrew/lib/libother.dylib"):
+            self.assertEqual(len(self.problems((*self.GOOD, ("LC_LOAD_DYLIB", f"name {library}")))), 1, library)
+        self.assertTrue(self.problems(self.GOOD[:-1]), "no rpath into the app")
+        self.assertTrue(self.problems((*self.GOOD, ("LC_RPATH", "path /Applications/Xcode.app/usr/lib"))))
+
+    def test_a_newer_or_missing_deployment_target_fails(self):
+        for version in ("15.1", "15.0.1", "26.0"):
+            self.assertEqual(len(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:]))), 1, version)
+        self.assertEqual(len(verify_release.linkage_problems(self.app, self.MAIN, "")), 1)
+
+    def test_an_app_without_its_binaries_fails(self):
+        self.assertEqual(len(verify_release.bundle_linkage_problems(self.app)), 2)
+
+
 class SignatureTests(unittest.TestCase):
     def test_production_needs_runtime_developer_id_and_timestamp(self):
         check = verify_release.signature_problems
@@ -335,7 +386,7 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_only_the_package_job_reads_signing_secrets(self):
         text = self.workflow("release.yml")
-        package = re.search(r"^  package:\n(.*?)^  publish:", text, re.MULTILINE | re.DOTALL).group(1)
+        package = re.search(r"^  package:\n(.*?)^  verify-macos-15:", text, re.MULTILINE | re.DOTALL).group(1)
         outside = text.replace(package, "")
         self.assertIn("environment: release", package)
         self.assertNotIn("contents: write", package)
@@ -369,7 +420,15 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('scripts/run-ui-tests.sh full build/pr-screenshots "$UI_SHARD/2"', verify_ui)
         self.assertNotRegex(verify_ui, r"(?m)^    (?:if|continue-on-error):")
         publish = text.split("\n  publish:\n", 1)[1]
-        self.assertRegex(publish, r"^    needs: package\n")
+        self.assertRegex(publish, r"^    needs: \[package, verify-macos-15\]\n")
+        macos_15 = re.search(r"^  verify-macos-15:\n(.*?)^  publish:", text, re.MULTILINE | re.DOTALL).group(1)
+        self.assertRegex(macos_15, r"^    needs: package\n    runs-on: macos-15\n    timeout-minutes: \d+\n")
+        self.assertNotRegex(macos_15, r"(?m)^    (?:if|continue-on-error):")
+        self.assertIn('scripts/verify-macos-15.sh "artifact/Secreteo-${GITHUB_REF_NAME#v}.dmg"', macos_15)
+        # A timeout cancels the job, and a hang is when the results matter most.
+        nightly = self.workflow("nightly.yml").split("\n  verify-macos-15:\n", 1)[1].split("\n  signed-handoff:\n")[0]
+        for job in (macos_15, nightly):
+            self.assertIn("- if: failure() || cancelled()\n        uses: actions/upload-artifact@", job)
         self.assertEqual(text.count("gh release create"), 1)
         self.assertIn("--verify-tag", publish)
         self.assertNotIn("--draft ", publish)
@@ -396,6 +455,18 @@ class WorkflowContractTests(unittest.TestCase):
                                     env={"PATH": "/usr/bin:/bin"})
             self.assertEqual(result.returncode, code, arguments)
             self.assertEqual(result.stdout, "", arguments)
+
+    def test_macos_15_verification_needs_a_hosted_runner_and_a_dmg(self):
+        script = ROOT / "scripts/verify-macos-15.sh"
+        with tempfile.TemporaryDirectory() as scratch:
+            missing = str(Path(scratch) / "Secreteo-9.0.1.dmg")
+            hosted = {"RUNNER_ENVIRONMENT": "github-hosted"}
+            for arguments, extra, message in (([], {}, "Usage"), ([missing], {}, "hosted runners only"),
+                                              ([missing], hosted, "no such DMG")):
+                result = subprocess.run([str(script), *arguments], capture_output=True, text=True, check=False,
+                                        env={"PATH": "/usr/bin:/bin"} | extra)
+                self.assertNotEqual(result.returncode, 0, arguments)
+                self.assertIn(message, result.stderr)
 
     def test_the_default_token_is_read_only(self):
         for name in self.workflow_names():

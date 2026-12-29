@@ -421,6 +421,8 @@ extension DictationController {
             L10n.text("Pasted without translation: on-device translation requires macOS 26 or later.")
         case .timedOut, .failed:
             L10n.text("Pasted without translation: the translator could not finish.")
+        case .changedMeaning:
+            L10n.text("Pasted without translation: the translation changed a fact, name or number.")
         }
     }
 
@@ -446,6 +448,8 @@ extension DictationController {
             L10n.text("Pasted without polish: the rewrite took too long.")
         case .failed:
             L10n.text("Pasted without polish: the model could not rewrite it.")
+        case .changedMeaning(.language):
+            L10n.text("Pasted without polish: the rewrite changed the language.")
         case .changedMeaning:
             L10n.text("Pasted without polish: the rewrite changed a fact, name or number.")
         }

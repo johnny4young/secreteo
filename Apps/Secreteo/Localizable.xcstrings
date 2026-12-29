@@ -530,6 +530,22 @@
         }
       }
     },
+    "Added: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido: %@"
+          }
+        }
+      }
+    },
     "Adds “%@” → “%@” to your text replacements." : {
       "localizations" : {
         "en" : {
@@ -2613,6 +2629,22 @@
         }
       }
     },
+    "Download English and Spanish in System Settings › Language & Region to translate on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download English and Spanish in System Settings › Language & Region to translate on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarga inglés y español en Ajustes del Sistema › Idioma y región para traducir en este Mac."
+          }
+        }
+      }
+    },
     "Download Parakeet Ultra" : {
       "localizations" : {
         "en" : {
@@ -4328,6 +4360,22 @@
         }
       }
     },
+    "On-device translation only supports English and Spanish." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device translation only supports English and Spanish."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La traducción en el dispositivo solo admite inglés y español."
+          }
+        }
+      }
+    },
     "On-device translation requires macOS 26 or later." : {
       "localizations" : {
         "en" : {
@@ -4824,6 +4872,22 @@
         }
       }
     },
+    "Pasted without polish: the rewrite changed the language." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasted without polish: the rewrite changed the language."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pegado sin pulir: la reescritura cambió el idioma."
+          }
+        }
+      }
+    },
     "Pasted without polish: the rewrite took too long." : {
       "localizations" : {
         "en" : {
@@ -4900,6 +4964,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pegado sin traducir: no estaba claro el idioma del dictado."
+          }
+        }
+      }
+    },
+    "Pasted without translation: the translation changed a fact, name or number." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasted without translation: the translation changed a fact, name or number."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pegado sin traducir: la traducción cambió un dato, un nombre o un número."
           }
         }
       }
@@ -5624,6 +5704,22 @@
         }
       }
     },
+    "Removed: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitado: %@"
+          }
+        }
+      }
+    },
     "Replace" : {
       "localizations" : {
         "en" : {
@@ -5668,6 +5764,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reemplazado."
+          }
+        }
+      }
+    },
+    "Replaced: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazado: %@"
           }
         }
       }
@@ -6792,6 +6904,22 @@
         }
       }
     },
+    "Teach replacement: %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teach replacement: %@ to %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enseñar reemplazo: %@ por %@"
+          }
+        }
+      }
+    },
     "Text" : {
       "localizations" : {
         "en" : {
@@ -7179,6 +7307,22 @@
         }
       }
     },
+    "The rewrite changed the language, so it is not offered." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The rewrite changed the language, so it is not offered."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La reescritura cambió el idioma, así que no se ofrece."
+          }
+        }
+      }
+    },
     "The rewrite took too long. Try again." : {
       "localizations" : {
         "en" : {
@@ -7223,6 +7367,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La selección cambió, así que no se reemplazó nada. Copia la reescritura."
+          }
+        }
+      }
+    },
+    "The selection is already in that language." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selection is already in that language."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La selección ya está en ese idioma."
+          }
+        }
+      }
+    },
+    "The selection's language was not clear, so it was not translated." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selection's language was not clear, so it was not translated."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No quedó claro el idioma de la selección, así que no se tradujo."
           }
         }
       }
@@ -7291,6 +7467,54 @@
         }
       }
     },
+    "The translation changed a fact, name or number, so it is not offered." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The translation changed a fact, name or number, so it is not offered."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La traducción cambió un dato, un nombre o un número, así que no se ofrece."
+          }
+        }
+      }
+    },
+    "The translation took too long. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The translation took too long. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La traducción tardó demasiado. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "The translator could not translate it. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The translator could not translate it. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El traductor no pudo traducirlo. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
     "There's no recent dictation to paste." : {
       "localizations" : {
         "en" : {
@@ -7351,6 +7575,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este campo no aceptó la corrección. No cambió nada."
+          }
+        }
+      }
+    },
+    "This language pair is not available on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This language pair is not available on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este par de idiomas no está disponible en este Mac."
           }
         }
       }
@@ -7420,6 +7660,22 @@
         }
       }
     },
+    "Translate and replace first, then select the result to rewrite its tone or style." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate and replace first, then select the result to rewrite its tone or style."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduce y reemplaza primero, luego selecciona el resultado para reescribir su tono o estilo."
+          }
+        }
+      }
+    },
     "Translate Dictation Into" : {
       "localizations" : {
         "en" : {
@@ -7480,6 +7736,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Traducir a"
+          }
+        }
+      }
+    },
+    "Translate to English" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate to English"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir al inglés"
+          }
+        }
+      }
+    },
+    "Translate to Spanish" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate to Spanish"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traducir al español"
           }
         }
       }

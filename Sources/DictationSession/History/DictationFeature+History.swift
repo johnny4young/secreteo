@@ -25,25 +25,34 @@ extension DictationFeature {
         }
     }
 
-    /// Disposable launches can start with history on, optionally with two saved rows.
+    /// Disposable launches can start with history on, optionally with a few saved rows.
     func loadDictationHistory() async {
         await history.load()
         // A quit leaves the log as it was, erased text included. Emptied only once loaded and not
         // awaited: a reader can hold the writer for the busy timeout.
         if let store = dictationStore as? DictationStore { Task { await store.checkpoint() } }
         guard usesTemporaryMeetingStore, launchArguments.contains("-seed-dictation-history") else { return }
-        let seedsRecords = launchArguments.contains("-seed-dictation-history-records")
+        let seedsDiff = launchArguments.contains("-seed-dictation-history-diff")
+        let seedsRecords = seedsDiff || launchArguments.contains("-seed-dictation-history-records")
         await history.update(isEnabled: true, keepsOriginal: seedsRecords)
         guard seedsRecords, let write = history.admit() else { return }
         let now = Date()
-        for (offset, sample) in [
-            ("Send the report on Friday.", nil, "Slack", DictationRecordDelivery.notDelivered),
-            ("No borres estas notas.", "eh no borres estas notas", "Notes", .verified)
-        ].enumerated() {
+        let samples: [(String, String?, String)] = seedsDiff ? [
+            ("Deploy FastAPI today.", "eh deploy fase api today", "Mail"),
+            ("Ship the patch.", "  Ship the patch.  ", "Notes"),
+            ("Check the Kubernetes cluster at Cognosos and AntigravityWorkspace?",
+             "um, check the cubernetis cluster at con osos and anti gravity work space", "Slack")
+        ] : [
+            ("Send the report on Friday.", nil, "Slack"),
+            ("No borres estas notas.", "eh no borres estas notas", "Notes")
+        ]
+        for (offset, sample) in samples.enumerated() {
+            let age = Double(offset - samples.count) * 60
             _ = await write(DictationRecord(
-                id: DictationRecordID(), createdAt: now.addingTimeInterval(Double(offset - 2) * 60), duration: 3,
+                id: DictationRecordID(), createdAt: now.addingTimeInterval(age), duration: 3,
                 text: sample.0, originalText: sample.1, mode: sample.1 == nil ? .literal : .polish, language: nil,
-                engine: "parakeet", applicationName: sample.2, applicationBundleID: nil, delivery: sample.3))
+                engine: "parakeet", applicationName: sample.2, applicationBundleID: nil,
+                delivery: offset == 0 ? .notDelivered : .verified))
         }
     }
 }

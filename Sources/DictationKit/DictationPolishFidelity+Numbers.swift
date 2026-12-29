@@ -184,7 +184,7 @@ extension DictationPolishFidelity {
     }
 }
 
-private enum NumberWords {
+enum NumberWords {
     static let formatters = ["en_US", "es_MX"].map { identifier in
         let formatter = NumberFormatter()
         formatter.numberStyle = .spellOut
@@ -194,11 +194,52 @@ private enum NumberWords {
     static let connectors: Set<String> = ["and", "y", "or", "o", "u", "to", "a"]
     static let scales = [
         "hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000,
-        "mil": 1_000, "millon": 1_000_000
+        "trillion": 1_000_000_000_000, "mil": 1_000, "millon": 1_000_000, "billon": 1_000_000_000_000,
+        "trillon": 1_000_000_000_000_000_000
     ]
     private static let vocabularies = formatters.map { formatter in
         let numbers = Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) + [101] + Array(scales.values)
         return Set(numbers.flatMap { spelling($0, with: formatter) }).subtracting(connectors)
+    }
+
+    /// What each word is worth on its own: "seven", "treinta", "mil".
+    static let values = formatters.reduce(into: scales.merging(["ciento": 100]) { $1 }) { values, formatter in
+        for number in Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) {
+            let words = spelling(number, with: formatter)
+            if words.count == 1 { values[words[0]] = number }
+        }
+    }
+
+    /// What the words add up to: "dos mil quinientos" is 2500 and "cinco mil millones" is 5000000000.
+    static func value(of run: [String]) -> Decimal {
+        var total: Decimal = 0
+        var current: Decimal = 0
+        for word in run {
+            if word == "hundred" {
+                current = max(current, 1) * 100
+            } else if let scale = scales[word].map({ Decimal($0) }) {
+                let scaled = total < scale ? total : 0
+                total += max(scaled + current, 1) * scale - scaled
+                current = 0
+            } else {
+                current += Decimal(values[word] ?? 0)
+            }
+        }
+        return total + current
+    }
+
+    /// The amounts a run holds: one for "two hundred" or "fifteen hundred", two for "one or two", three for a
+    /// "two three five" read out digit by digit.
+    static func parts(of run: [String]) -> [Decimal] {
+        let total = value(of: run)
+        let whole = NSDecimalNumber(decimal: total).intValue
+        if formatters.contains(where: { spelling(whole, with: $0) == run }) || (run.count == 2 && run[1] == "hundred") {
+            return [total]
+        }
+        for separators in [["or", "o", "u", "to", "a"], ["and", "y"]] where run.contains(where: separators.contains) {
+            return run.split(whereSeparator: separators.contains).flatMap { parts(of: Array($0)) }
+        }
+        return run.map { value(of: [$0]) }
     }
 
     static func language(of word: String) -> Int? {
@@ -217,7 +258,7 @@ private enum NumberWords {
 
     /// One form for gender and number: "quinientas", "veintiún" and "millones".
     static func canonical(_ word: String) -> String {
-        if word == "millones" { return "millon" }
+        if word.hasSuffix("llones") { return String(word.dropLast(2)) }
         if ["un", "una", "veintiun", "veintiuna"].contains(word) { return word.hasPrefix("v") ? "veintiuno" : "uno" }
         return word.hasSuffix("ientas") ? word.dropLast(2) + "os" : word
     }

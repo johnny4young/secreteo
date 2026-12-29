@@ -220,6 +220,16 @@ struct SelectionRewriteControllerTests {
         try await eventually { controller.phase == .confirmWholeLine }
         #expect(recorder.keys.count == 2)
     }
+
+    @Test
+    func aLanguageViolationInRewriteNamesTheLanguage() {
+        #expect(
+            SelectionRewriteController.message(for: .changedMeaning(.language))
+                == "The rewrite changed the language, so it is not offered.")
+        #expect(
+            SelectionRewriteController.message(for: .changedMeaning(.numbers))
+                == "The rewrite changed a fact, name or number, so it is not offered. Try another recipe.")
+    }
 }
 
 @MainActor
@@ -553,5 +563,359 @@ struct SelectionRewriteSayHowTests {
         try await eventually { rewrite.phase == .choosing }
         #expect(recorder.recipes.isEmpty)
         #expect(rewrite.notice == "Nothing was heard. Say how again, or choose a recipe.")
+    }
+}
+
+@Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
+@MainActor
+struct SelectionRewriteTranslationTests {
+    private final class Recorder {
+        var insertions: [String] = []
+        var copies: [String] = []
+        var polishCalls: [(String, String?)] = []
+        var translateCalls: [(String, String?, String)] = []
+        var keys: [UInt32: () -> Void] = [:]
+        var changed = false
+    }
+
+    private final class Registration: GlobalHotkeyRegistration {
+        let onUnregister: () -> Void
+        init(onUnregister: @escaping () -> Void) { self.onUnregister = onUnregister }
+        func unregister() { onUnregister() }
+    }
+
+    private struct StaticTranslator: DictationTextTranslating {
+        let reply: @Sendable (String, String, String) async throws -> String
+
+        func translate(_ text: String, from source: String, to target: String) async throws -> String {
+            try await reply(text, source, target)
+        }
+    }
+
+    private func dependencies(
+        _ recorder: Recorder,
+        text: String = "Don't delete these notes.",
+        requiresWholeLineConfirmation: Bool = false,
+        translationIsSupportedOS: Bool = true,
+        translate: @escaping (String, String?, String) async -> DictationTranslationOutcome
+            = { _, _, target in .translated(target == "es" ? "No borres estas notas." : "Don't delete these notes.") }
+    ) -> SelectionRewriteController.Dependencies {
+        SelectionRewriteController.Dependencies(
+            admission: DictationAdmission.open,
+            capture: {
+                .success(CapturedSelection(
+                    text: text, applicationName: "Receiver",
+                    revalidate: { recorder.changed ? .selectionChanged : nil },
+                    destination: CapturedDictationDestination(name: "Receiver", canRetry: false) { text in
+                        recorder.insertions.append(text)
+                        return .verified
+                    },
+                    requiresWholeLineConfirmation: requiresWholeLineConfirmation))
+            },
+            polish: { text, _, recipe in
+                recorder.polishCalls.append((text, recipe))
+                return .polished("POLISHED: \(text)")
+            },
+            recipes: { DictationRecipe.builtIns },
+            protectedTerms: { [] },
+            copyText: { recorder.copies.append($0); return true },
+            registerKey: { keyCode, onPress in
+                recorder.keys[keyCode] = onPress
+                return Registration { recorder.keys[keyCode] = nil }
+            },
+            wait: { _ in try await Task.sleep(for: .seconds(3_600)) },
+            translate: { text, source, target in
+                recorder.translateCalls.append((text, source, target))
+                return await translate(text, source, target)
+            },
+            translationIsSupportedOS: translationIsSupportedOS)
+    }
+
+    private func eventually(_ condition: @MainActor () -> Bool) async throws {
+        _ = await TestPolling.until(condition)
+        try #require(condition())
+    }
+
+    @Test
+    func translatingEnglishSelectionPreviewsAndReplaces() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder))
+        try await eventually { controller.phase == .choosing }
+        #expect(controller.detectedLanguage == "en")
+        #expect(controller.translationTarget == .spanish)
+
+        controller.translate(to: .spanish)
+        try await eventually { controller.phase == .preview("No borres estas notas.") }
+        #expect(controller.choseTranslation)
+        #expect(recorder.polishCalls.isEmpty)
+        #expect(recorder.translateCalls.count == 1)
+        #expect(recorder.translateCalls[0].1 == "en" && recorder.translateCalls[0].2 == "es")
+
+        let enter = try #require(recorder.keys[UInt32(kVK_Return)])
+        enter()
+        try await eventually { controller.phase == .replaced }
+        #expect(recorder.insertions == ["No borres estas notas."])
+    }
+
+    @Test
+    func replacingKeepsTheSpacesAndLineBreaksAroundTheSelection() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, text: " Don't delete these notes.\n\n"))
+        try await eventually { controller.phase == .choosing }
+        controller.translate(to: .spanish)
+        try await eventually { controller.phase == .preview("No borres estas notas.") }
+        controller.replace()
+        try await eventually { controller.phase == .replaced }
+        #expect(recorder.insertions == [" No borres estas notas.\n\n"])
+    }
+
+    @Test
+    func theSpokenSourceSettlesASelectionTooShortToDetect() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, text: "Gracias.") { _, _, _ in .translated("Thanks.") })
+        try await eventually { controller.phase == .choosing }
+        #expect(controller.detectedLanguage == nil)
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Translate from Spanish to English.")
+
+        try await eventually { controller.phase == .preview("Thanks.") }
+        #expect(recorder.translateCalls.first?.1 == "es")
+        #expect(recorder.translateCalls.first?.2 == "en")
+    }
+
+    @Test(arguments: [
+        "Change the text in English to uppercase.", "Rewrite this in English without slang."
+    ], [true, false])
+    func anInstructionThatOnlyMentionsALanguageGoesToPolish(
+        instruction: String, translationIsSupportedOS: Bool
+    ) async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, translationIsSupportedOS: translationIsSupportedOS))
+        try await eventually { controller.phase == .choosing }
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert(instruction)
+
+        try await eventually { controller.phase == .preview("POLISHED: Don't delete these notes.") }
+        #expect(recorder.translateCalls.isEmpty)
+    }
+
+    @Test
+    func translatingSpanishSelectionOffersEnglishAndRespectsWholeLineCopyOnly() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(
+            recorder, text: "No borres estas notas.\n", requiresWholeLineConfirmation: true))
+        try await eventually { controller.phase == .confirmWholeLine }
+        #expect(controller.detectedLanguage == "es")
+        #expect(controller.translationTarget == .english)
+
+        controller.confirmWholeLine()
+        controller.translate(to: .english)
+        try await eventually { controller.phase == .preview("Don't delete these notes.") }
+        #expect(!controller.canReplace)
+        let copy = try #require(recorder.keys[UInt32(kVK_Return)])
+        copy()
+        try await eventually { controller.copied }
+        #expect(recorder.copies == ["Don't delete these notes."])
+        #expect(recorder.insertions.isEmpty)
+    }
+
+    @Test
+    func escapeCancelsAnInFlightTranslationAndChangedSelectionNeverReplaces() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder) { _, _, _ in
+            try? await Task.sleep(for: .milliseconds(200))
+            return .translated("Late.")
+        })
+        try await eventually { controller.phase == .choosing }
+        controller.translate(to: .spanish)
+        let escape = try #require(recorder.keys[UInt32(kVK_Escape)])
+        escape()
+        try await eventually { controller.phase == .idle }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(controller.result == nil)
+
+        controller.start(using: dependencies(recorder))
+        try await eventually { controller.phase == .choosing }
+        controller.translate(to: .spanish)
+        try await eventually { controller.phase == .preview("No borres estas notas.") }
+        recorder.changed = true
+        controller.replace()
+        try await eventually {
+            controller.phase == .failed(SelectionRewriteController.message(for: .selectionChanged))
+        }
+        #expect(recorder.insertions.isEmpty)
+    }
+
+    @Test
+    func spokenTranslationInstructionsRouteToTranslatorInsteadOfPolish() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder))
+        try await eventually { controller.phase == .choosing }
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        #expect(controller.phase == .listening)
+        _ = await session.captureDestination().insert("Translate this to Spanish.")
+
+        try await eventually { controller.phase == .preview("No borres estas notas.") }
+        #expect(recorder.polishCalls.isEmpty)
+        #expect(recorder.translateCalls.count == 1)
+        #expect(recorder.translateCalls[0].1 == "en" && recorder.translateCalls[0].2 == "es")
+    }
+
+    @Test
+    func translateInSelectedTextStillRoutesNonTranslationInstructionToPolish() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, text: "Please translate this message tomorrow."))
+        try await eventually { controller.phase == .choosing }
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Make it formal.")
+
+        try await eventually { controller.phase == .preview("POLISHED: Please translate this message tomorrow.") }
+        #expect(recorder.translateCalls.isEmpty)
+        #expect(recorder.polishCalls.count == 1)
+        #expect(recorder.polishCalls[0].1 == "Make it formal.")
+    }
+
+    @Test
+    func thirdLanguageSelectionHidesButtonAndReportsUnknownLanguageOnSpokenRequest() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(
+            recorder, text: "Bonjour, merci beaucoup pour votre aide aujourd'hui."))
+        try await eventually { controller.phase == .choosing }
+        #expect(controller.detectedLanguage == nil)
+        #expect(controller.translationTarget == nil)
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Translate this to Spanish.")
+
+        #expect(controller.phase == .choosing)
+        #expect(controller.notice == SelectionRewriteController.translationMessage(for: .unknownLanguage))
+        #expect(recorder.translateCalls.isEmpty)
+        #expect(recorder.polishCalls.isEmpty)
+    }
+
+    @Test
+    func missingLanguagePackShowsSettingsNoticeAndKeepsChoicesOpen() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder) { _, _, _ in .kept(.notInstalled) })
+        try await eventually { controller.phase == .choosing }
+
+        controller.translate(to: .spanish)
+        try await eventually { controller.phase == .choosing && controller.notice != nil }
+        #expect(controller.notice == SelectionRewriteController.translationMessage(for: .notInstalled))
+        #expect(controller.notice?.contains("System Settings") == true)
+    }
+
+    @Test(arguments: [
+        "Translate this to Spanish.",
+        "Translate to French.",
+        "Translate it and make it formal."
+    ])
+    func beforeMacOS26HidesButtonAndExplainsOSRequirementForSpokenRequests(instruction: String) async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, translationIsSupportedOS: false))
+        try await eventually { controller.phase == .choosing }
+        #expect(controller.translationTarget == nil)
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert(instruction)
+
+        #expect(controller.phase == .choosing)
+        #expect(controller.notice == "On-device translation requires macOS 26 or later.")
+        #expect(recorder.translateCalls.isEmpty)
+        #expect(recorder.polishCalls.isEmpty)
+    }
+
+    @Test
+    func spokenSameLanguageUnsupportedLanguageAndMixedRequestsExplainWhy() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, text: "Don't delete these notes."))
+        try await eventually { controller.phase == .choosing }
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Translate this to English.")
+        #expect(controller.phase == .choosing)
+        #expect(controller.notice == SelectionRewriteController.translationMessage(for: .sameLanguage))
+
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Translate to French.")
+        #expect(controller.phase == .choosing)
+        #expect(controller.notice == SelectionRewriteController.unsupportedLanguageMessage)
+
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Translate it and make it formal.")
+        #expect(controller.phase == .choosing)
+        #expect(controller.notice == SelectionRewriteController.unsupportedCombinationMessage)
+        #expect(recorder.translateCalls.isEmpty)
+        #expect(recorder.polishCalls.isEmpty)
+    }
+
+    @Test
+    func selectionRewriteTranslateProtectsVocabularyAndNameLikeReplacementsOnly() async {
+        let replacements = [
+            DictationReplacement(trigger: "omw", replacement: "on my way"),
+            DictationReplacement(trigger: "pv", replacement: "PortaVoz")
+        ]
+        let translate = DictationFeature.selectionRewriteTranslate(
+            translator: StaticTranslator { text, _, _ in
+                text.contains("on my way") ? "Voy en camino a PortaVoz." : "Envíalo a Portavoz."
+            },
+            replacements: { replacements },
+            vocabulary: { ["Secreteo"] })
+
+        let proseAllowed = await translate("I am on my way to PortaVoz.", "en", "es")
+        #expect(proseAllowed == .translated("Voy en camino a PortaVoz."))
+
+        let brandProtected = await translate("Send it to PortaVoz.", "en", "es")
+        #expect(brandProtected == .kept(.changedMeaning(.protectedTerm)))
     }
 }

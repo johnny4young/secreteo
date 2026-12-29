@@ -196,6 +196,8 @@ public enum SecreteoDesign {
     public static let controlBorder = SecreteoPalette.text.color(alpha: 0.18, highContrastAlpha: 0.55)
     public static let selectedBorder = SecreteoPalette.accent.color(alpha: 0.28, highContrastAlpha: 0.85)
     public static let accentWash = SecreteoPalette.accent.color(alpha: 0.12, highContrastAlpha: 0.20)
+    public static let diffAddedWash = SecreteoPalette.verified.color(alpha: 0.14, highContrastAlpha: 0.20)
+    public static let diffRemovedWash = SecreteoPalette.notSent.color(alpha: 0.12, highContrastAlpha: 0.18)
     public static let notSentBorder = SecreteoPalette.notSent.color(alpha: 0.5, highContrastAlpha: 0.9)
     public static let onAccent = SecreteoPalette.onAccent.color
 
