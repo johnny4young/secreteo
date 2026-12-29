@@ -4,6 +4,8 @@ import SwiftUI
 /// Every change also differs without colour: weight for what was added, a strike for what was removed and dots under
 /// what was replaced.
 enum DictationHistoryDiffStyle {
+    static let maximumChips = 6
+
     static func delivered(_ runs: [DictationTextDiff.Run]) -> AttributedString {
         styled(runs) { segment, kind in
             guard kind == .added else { return }
@@ -38,6 +40,16 @@ enum DictationHistoryDiffStyle {
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
 
+    /// The first corrections that can still be saved, so known ones never hide a new one.
+    @MainActor
+    static func teachable(
+        _ rules: [DictationReplacement], canTeach: @MainActor (String, String) -> Bool
+    ) -> [DictationReplacement] {
+        rules.reduce(into: []) { found, rule in
+            if found.count < maximumChips, canTeach(rule.trigger, rule.replacement) { found.append(rule) }
+        }
+    }
+
     private static func changes(_ kind: DictationTextDiff.Kind, in runs: [DictationTextDiff.Run]) -> String? {
         let texts = runs.filter { $0.kind == kind }.reduce(into: [String]()) { texts, run in
             if !texts.contains(run.text) { texts.append(run.text) }
@@ -53,6 +65,33 @@ enum DictationHistoryDiffStyle {
             style(&segment, run.kind)
             text += segment
         }
+    }
+}
+
+/// The comparison behind one open row, worked out off the main thread and dropped when the row closes.
+@MainActor @Observable
+final class DictationHistoryComparison {
+    private(set) var diff: DictationTextDiff?
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
+
+    func toggle(original: String, delivered: String) {
+        guard task == nil else { return close() }
+        task = Task {
+            let diff = await Self.compare(original, delivered)
+            // Closed meanwhile: a late answer must not open the row again.
+            if !Task.isCancelled { self.diff = diff }
+        }
+    }
+
+    private func close() {
+        task?.cancel()
+        task = nil
+        diff = nil
+    }
+
+    @concurrent
+    nonisolated private static func compare(_ original: String, _ delivered: String) async -> DictationTextDiff {
+        DictationTextDiff(original: original, delivered: delivered)
     }
 }
 

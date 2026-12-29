@@ -100,7 +100,7 @@ struct DictationTextDiffTests {
     }
 
     @Test
-    func midSentenceAndAcronymCasingHighlightAndSuggestReplacements() {
+    func caseChangesInsideASentenceAreMarkedButNotTaught() {
         let acronym = DictationTextDiff(original: "abrir el pr", delivered: "abrir el PR")
         #expect(acronym.originalRuns == [
             .init(text: "abrir el ", kind: .unchanged),
@@ -110,21 +110,86 @@ struct DictationTextDiffTests {
             .init(text: "abrir el ", kind: .unchanged),
             .init(text: "PR", kind: .added)
         ])
-        #expect(acronym.replacements == [.init(trigger: "pr", replacement: "PR")])
+        #expect(acronym.replacements.isEmpty)
+    }
 
-        let closed = DictationTextDiff(original: "abrir el pr", delivered: "Abrir el PR.")
-        #expect(closed.replacements == [.init(trigger: "pr", replacement: "PR")], "a closing mark is not a mishearing")
+    @Test(arguments: [
+        ("I went home. Then I slept", "I went home, then I slept", "Then"),
+        ("buy milk\ncall mom", "- Buy milk\n- Call mom", "call"),
+        ("buy milk call mom", "1) Buy milk\n2) Call mom", "buy"),
+        ("remember check the logs", "Remember: Check the logs", "check"),
+        ("she said hello there", "She said \"Hello there\"", "hello")
+    ])
+    func capitalsOwedToThePositionAreNotChanges(original: String, delivered: String, word: String) {
+        let diff = DictationTextDiff(original: original, delivered: delivered)
+        #expect(!diff.originalRuns.contains { $0.kind == .replaced && $0.text.contains(word) })
+        #expect(diff.replacements.isEmpty)
+    }
 
-        let camel = DictationTextDiff(original: "use fastapi", delivered: "use FastAPI")
-        #expect(camel.originalRuns == [
-            .init(text: "use ", kind: .unchanged),
-            .init(text: "fastapi", kind: .replaced)
-        ])
-        #expect(camel.deliveredRuns == [
-            .init(text: "use ", kind: .unchanged),
-            .init(text: "FastAPI", kind: .added)
-        ])
-        #expect(camel.replacements == [.init(trigger: "fastapi", replacement: "FastAPI")])
+    @Test(arguments: [
+        // Said in another language.
+        ("hola Ana, gracias por el informe", "Hello Ana, thanks for the report"),
+        ("voy a londres con Ana", "I am going to London with Ana"),
+        // Only the case or the accents.
+        ("i love new york", "I love New York"),
+        ("visual studio code and react native", "Visual Studio Code and React Native"),
+        ("la casa esta lejos", "la casa está lejos"),
+        // The capital of a sentence over an ordinary word.
+        ("wich one is it", "Which one is it?"),
+        // Spoken commands.
+        ("deploy cubernetis period", "Deploy Kubernetes."),
+        ("hay que revisar cubernetis punto", "Hay que revisar Kubernetes."),
+        ("deploy the cubernetis new line", "Deploy the Kubernetes\n"),
+        // Formatting marks.
+        ("ship it tomorow", "Ship it \u{2014} tomorrow"),
+        ("run comit now", "Run `commit` now"),
+        ("deploy cubernetis and test it", "Deploy **Kubernetes** and test it"),
+        ("we need cubernetis today", "We need\n- Kubernetes today"),
+        // Grammar.
+        ("they was here", "They were here"), ("we are here", "We am here"),
+        ("a dash b", "a \u{2014} b"), ("see you on monday then", "See you on Mondays then"),
+        ("we're ready", "we've ready")
+    ])
+    func doubtfulCorrectionsAreNotTaught(original: String, delivered: String) {
+        let diff = DictationTextDiff(original: original, delivered: delivered)
+        #expect(diff.replacements.isEmpty, "\(diff.replacements)")
+    }
+
+    @Test
+    func aTextMostlyInOtherWordsTeachesNothing() {
+        let unknown = DictationLexicon { _, _ in false }
+        let translated = DictationTextDiff(
+            original: "hoy, londres, gracias", delivered: "Today, London, thanks", lexicon: unknown)
+        #expect(translated.replacements.isEmpty)
+        let corrected = DictationTextDiff(
+            original: "today, lundon, thanks", delivered: "Today, London, thanks", lexicon: unknown)
+        #expect(corrected.replacements == [.init(trigger: "lundon", replacement: "London")])
+    }
+
+    @Test
+    func anEverydayWordIsNotTaughtAlone() {
+        let lexicon = DictationLexicon { word, spanish in !spanish && ["June", "cloud", "code"].contains(word) }
+        let taught = { (original: String, delivered: String) in
+            DictationTextDiff(original: original, delivered: delivered, lexicon: lexicon).replacements.map(\.trigger)
+        }
+        #expect(taught("we meet in june with the team", "We meet in July with the team").isEmpty)
+        #expect(taught("ask cloud about the plan", "Ask Claude about the plan").isEmpty)
+        #expect(taught("check the cubernetis cluster", "Check the Kubernetes cluster") == ["cubernetis"])
+        #expect(taught("we meet in con osos today", "We meet in Cognosos today") == ["con osos"])
+    }
+
+    @Test(arguments: [
+        ("check the cubernetis cluster", "Check the Kubernetes cluster.", "cubernetis", "Kubernetes"),
+        ("I use Cubernetis daily", "I use Kubernetes daily", "Cubernetis", "Kubernetes"),
+        ("deploy fase api today", "Deploy FastAPI today.", "fase api", "FastAPI"),
+        ("open fase eh api now", "Open FastAPI now.", "fase api", "FastAPI"),
+        ("fase api is ready now", "FastAPI is ready now", "fase api", "FastAPI"),
+        ("antes de ir a con osos", "Antes de ir a Cognosos.", "con osos", "Cognosos"),
+        ("use node-js here", "Use Node.js here", "node-js", "Node.js")
+    ])
+    func misheardTermsAreTaught(original: String, delivered: String, trigger: String, replacement: String) {
+        let diff = DictationTextDiff(original: original, delivered: delivered)
+        #expect(diff.replacements == [.init(trigger: trigger, replacement: replacement)])
     }
 
     @Test
@@ -156,7 +221,6 @@ struct DictationTextDiffTests {
             .init(text: "cubernetis", kind: .replaced)
         ])
         #expect(fillers.deliveredRuns == [.init(text: "Kubernetes", kind: .added)])
-        #expect(fillers.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
 
         let trailing = DictationTextDiff(
             original: "cubernetis, uh",
@@ -165,7 +229,6 @@ struct DictationTextDiffTests {
             .init(text: "cubernetis", kind: .replaced),
             .init(text: ", uh", kind: .removed)
         ])
-        #expect(trailing.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
 
         let domainWithTrailingFiller = DictationTextDiff(
             original: "open google.con, uh now",
@@ -177,16 +240,12 @@ struct DictationTextDiffTests {
             delivered: "emergency room")
         #expect(allCapsER.originalRuns == [.init(text: "ER", kind: .replaced)])
         #expect(allCapsER.deliveredRuns == [.init(text: "emergency room", kind: .added)])
-        #expect(allCapsER.replacements == [.init(trigger: "ER", replacement: "emergency room")])
     }
 
     @Test
     func symmetricFullWordBoundaryExpansionExpandsCompoundsAndDropsAsymmetricPunctuation() {
         let domain = DictationTextDiff(original: "open google.con now", delivered: "open google.com now")
         #expect(domain.replacements == [.init(trigger: "google.con", replacement: "google.com")])
-
-        let contraction = DictationTextDiff(original: "we're ready", delivered: "we've ready")
-        #expect(contraction.replacements == [.init(trigger: "we're", replacement: "we've")])
 
         let hyphen = DictationTextDiff(original: "use node-js here", delivered: "use Node.js here")
         #expect(hyphen.replacements == [.init(trigger: "node-js", replacement: "Node.js")])
@@ -242,17 +301,20 @@ struct DictationTextDiffTests {
     }
 
     @Test
-    func replacementsDeduplicateCaseInsensitivelyAndRespectCap() {
-        let duplicate = DictationTextDiff(
-            original: "cubernetis and Cubernetis",
-            delivered: "Kubernetes and Kubernetes")
-        #expect(duplicate.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
+    func everyDistinctCorrectionIsReportedOnce() {
+        let repeated = DictationTextDiff(
+            original: "check cubernetis and then Cubernetis again",
+            delivered: "check Kubernetes and then Kubernetes again")
+        #expect(repeated.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
 
-        let pairs = (1...8).map { ("heard\($0)", "Fixed\($0)") }
-        let original = pairs.map(\.0).joined(separator: " keep ")
-        let delivered = pairs.map(\.1).joined(separator: " keep ")
-        let capped = DictationTextDiff(original: original, delivered: delivered)
-        #expect(capped.replacements.count == DictationTextDiff.maximumReplacements)
+        let pairs = [
+            ("cubernetis", "Kubernetes"), ("fase api", "FastAPI"), ("con osos", "Cognosos"), ("node-js", "Node.js"),
+            ("grafanna", "Grafana"), ("terrafrom", "Terraform"), ("ansibel", "Ansible"), ("yubikei", "YubiKey")
+        ]
+        let many = DictationTextDiff(
+            original: pairs.map { "and then \($0.0)" }.joined(separator: " "),
+            delivered: pairs.map { "and then \($0.1)" }.joined(separator: " "))
+        #expect(many.replacements.map(\.replacement) == pairs.map(\.1))
     }
 
     @Test
@@ -307,5 +369,19 @@ struct DictationTextDiffTests {
         #expect(diff.originalRuns.map(\.text).joined() == original)
         #expect(diff.deliveredRuns.map(\.text).joined() == delivered)
         #expect(diff.replacements.isEmpty)
+    }
+
+    @Test
+    func unspacedMarksCostNoMoreThanQuadraticTime() {
+        // Four times the size is about sixteen times the work; it was over fifty.
+        func fastest(_ count: Int) -> Duration {
+            let original = String(repeating: ",.", count: count / 2)
+            let delivered = String(repeating: ";.!", count: count / 3)
+            return (0..<3).map { _ in
+                ContinuousClock().measure { _ = DictationTextDiff(original: original, delivered: delivered) }
+            }.min() ?? .zero
+        }
+        let ratio = fastest(1_024) / fastest(256)
+        #expect(ratio < 32, "\(ratio)")
     }
 }

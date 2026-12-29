@@ -78,8 +78,7 @@ struct DictationHistoryRow: View {
     var onTeach: @MainActor (String, String) -> Bool = { _, _ in false }
     let onDelete: () -> Void
     @State private var copied = false
-    /// Worked out when Original opens, off the main thread, and dropped when it closes.
-    @State private var diff: DictationTextDiff?
+    @State private var comparison = DictationHistoryComparison()
     @State private var showsTeach = false
     @State private var learned = false
     @State private var justLearned = false
@@ -98,6 +97,7 @@ struct DictationHistoryRow: View {
         }
     }
 
+    private var diff: DictationTextDiff? { comparison.diff }
     private var showsOriginal: Bool { diff != nil && original != nil }
 
     /// A quiet row keeps its actions out of the way until the pointer or the keyboard reaches it.
@@ -182,7 +182,7 @@ struct DictationHistoryRow: View {
                 summary: DictationHistoryDiffStyle.heardSummary(diff.originalRuns),
                 identifier: "dictation-history-diff-heard-\(index)"))
             .transition(.opacity)
-        let teachable = diff.replacements.filter { canTeach($0.trigger, $0.replacement) }
+        let teachable = DictationHistoryDiffStyle.teachable(diff.replacements, canTeach: canTeach)
         if !teachable.isEmpty {
             SettingsFlow(spacing: 6, lineSpacing: 6) {
                 ForEach(Array(teachable.enumerated()), id: \.element.trigger) { chip, rule in
@@ -193,20 +193,6 @@ struct DictationHistoryRow: View {
             }
             .transition(.opacity)
         }
-    }
-
-    private func toggleOriginal() {
-        guard diff == nil, let original else {
-            diff = nil
-            return
-        }
-        let delivered = record.text
-        Task { diff = await Self.diff(original: original, delivered: delivered) }
-    }
-
-    @concurrent
-    nonisolated private static func diff(original: String, delivered: String) async -> DictationTextDiff {
-        DictationTextDiff(original: original, delivered: delivered)
     }
 
     private func teachPopover(_ rule: DictationReplacement?, isShown: Binding<Bool>) -> DictationHistoryTeachPopover {
@@ -227,7 +213,9 @@ struct DictationHistoryRow: View {
     }
 
     private var originalToggle: some View {
-        Button(action: toggleOriginal) {
+        Button {
+            if let original { comparison.toggle(original: original, delivered: record.text) }
+        } label: {
             HStack(spacing: 4) {
                 Text(verbatim: "·").accessibilityHidden(true)
                 Text("Original")

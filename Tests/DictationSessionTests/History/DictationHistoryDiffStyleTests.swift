@@ -88,4 +88,28 @@ struct DictationHistoryDiffStyleTests {
         let size = NSHostingController(rootView: chips).sizeThatFits(in: CGSize(width: 240, height: 1_000))
         #expect(size.width <= 240)
     }
+
+    @Test @MainActor
+    func knownCorrectionsNeverHideANewOne() {
+        let rules = (1...8).map { DictationReplacement(trigger: "heard \($0)", replacement: "Term\($0)") }
+        let known = Set(rules.prefix(6).map(\.trigger))
+        #expect(DictationHistoryDiffStyle.teachable(rules) { heard, _ in !known.contains(heard) } == rules.suffix(2))
+        #expect(DictationHistoryDiffStyle.teachable(rules) { _, _ in true } == Array(rules.prefix(6)))
+    }
+
+    @Test @MainActor
+    func closingBeforeTheComparisonEndsKeepsTheRowClosed() async {
+        let comparison = DictationHistoryComparison()
+        comparison.toggle(original: "eh ship it", delivered: "Ship it")
+        let first = comparison.task
+        comparison.toggle(original: "eh ship it", delivered: "Ship it")
+        await first?.value
+        #expect(comparison.diff == nil)
+
+        comparison.toggle(original: "eh ship it", delivered: "Ship it")
+        await comparison.task?.value
+        #expect(comparison.diff != nil)
+        comparison.toggle(original: "eh ship it", delivered: "Ship it")
+        #expect(comparison.diff == nil)
+    }
 }

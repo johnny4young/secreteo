@@ -18,22 +18,22 @@ public struct DictationTextDiff: Equatable, Sendable {
 
     public static let maximumUTF8Bytes = 24_000
     public static let maximumTokens = 2_048
-    public static let maximumReplacements = 6
 
     public let originalRuns: [Run]
     public let deliveredRuns: [Run]
+    /// Misheard names and terms, in order. One saved acts on every later dictation, so a doubtful one is left out.
     public let replacements: [DictationReplacement]
 
-    /// Texts over the limits come back whole and unchanged. Near them this takes milliseconds: keep it off the
-    /// main thread.
-    public init(original: String, delivered: String) {
+    /// Texts over the limits come back whole and unchanged. The cost grows with the size times the number of
+    /// changes, up to tenths of a second at the limits: keep it off the main thread.
+    public init(original: String, delivered: String, lexicon: DictationLexicon = .system) {
         guard let heard = DiffText(original), let typed = DiffText(delivered) else {
             originalRuns = original.isEmpty ? [] : [Run(text: original, kind: .unchanged)]
             deliveredRuns = delivered.isEmpty ? [] : [Run(text: delivered, kind: .unchanged)]
             replacements = []
             return
         }
-        var alignment = DiffAlignment(heard: heard, typed: typed)
+        var alignment = DiffAlignment(heard: heard, typed: typed, lexicon: lexicon)
         alignment.walk()
         originalRuns = alignment.heard.runs
         deliveredRuns = alignment.typed.runs
@@ -61,8 +61,19 @@ private struct DiffText {
         }
     }
 
-    private static let sentenceOpeners: Set<String> = ["¿", "¡", "\"", "'", "(", "«", "“", "‘"]
-    private static let sentenceEnders: Set<String> = [".", "!", "?"]
+    struct Written {
+        let before: String
+        let span: String
+        let after: String
+        let start: Int
+
+        var text: String { before + span + after }
+    }
+
+    private static let openers: Set<String> = ["¿", "¡", "\"", "(", "«", "“", "‘"]
+    private static let sentenceEnders: Set<String> = [".", "!", "?", "…", ":"]
+    /// Longer than any term worth teaching, marks included.
+    private static let maximumWrittenTokens = 32
 
     private(set) var tokens: [Token] = []
     /// Where each word or mark sits in `tokens`. Spans below count these, never the spaces.
@@ -102,59 +113,99 @@ private struct DiffText {
         return first..<last + 1
     }
 
-    func startsSentence(_ position: Int) -> Bool {
-        let previous = tokens[..<content[position]].last { token in
-            token.breaksLine || !token.isSpace && !Self.sentenceOpeners.contains(token.text)
-        }
-        guard let previous else { return true }
-        return previous.breaksLine || Self.sentenceEnders.contains(previous.text)
+    func hasLetters(_ span: Range<Int>) -> Bool {
+        span.contains { self[$0].text.contains(where: \.isLetter) }
     }
 
-    /// The span grown to whole written words, so `con` in `google.con` is never taught alone.
-    func written(_ span: Range<Int>) -> (before: String, span: String, after: String) {
+    /// Where a capital comes from the position: a sentence, a line, a list item or a quotation starts here.
+    func startsSentence(_ position: Int) -> Bool {
+        let index = content[position]
+        if index > 0, Self.openers.contains(tokens[index - 1].text) { return true }
+        let previous = tokens[..<index].last { token in
+            token.breaksLine || Self.sentenceEnders.contains(token.text) || token.text.contains(where: \.isLetter)
+        }
+        return previous.map { !$0.text.contains(where: \.isLetter) } ?? true
+    }
+
+    /// The span grown to whole written words, so `con` in `google.con` is never taught alone; nil past the limit.
+    /// Removed hesitations are left out, as they are from every dictation before its rules run.
+    func written(_ span: Range<Int>) -> Written? {
         let joins = { (token: Token) in !token.isSpace && token.kind != .removed }
         let first = content[span.lowerBound], last = content[span.upperBound - 1]
-        let before = tokens[..<first].reversed().prefix(while: joins).reversed()
-        let after = tokens[(last + 1)...].prefix(while: joins)
-        return (before.map(\.text).joined(), tokens[first...last].map(\.text).joined(), after.map(\.text).joined())
+        var lower = first, upper = last + 1
+        while lower > 0, joins(tokens[lower - 1]) {
+            lower -= 1
+            guard upper - lower <= Self.maximumWrittenTokens else { return nil }
+        }
+        while upper < tokens.count, joins(tokens[upper]) {
+            upper += 1
+            guard upper - lower <= Self.maximumWrittenTokens else { return nil }
+        }
+        let text = { (tokens: ArraySlice<Token>) in tokens.filter { $0.kind != .removed }.map(\.text).joined() }
+        return Written(
+            before: text(tokens[lower..<first]), span: text(tokens[first...last]),
+            after: text(tokens[(last + 1)..<upper]), start: span.lowerBound - (first - lower))
     }
 
     /// A space between two alike changes joins them; a line break never does.
     var runs: [DictationTextDiff.Run] {
+        guard let first = tokens.first else { return [] }
         var runs: [DictationTextDiff.Run] = []
+        var text = "", current = first.kind
         for (index, token) in tokens.enumerated() {
             var kind = token.kind
             if token.isSpace, !token.breaksLine, index > 0, index + 1 < tokens.count,
                tokens[index - 1].kind == tokens[index + 1].kind {
                 kind = tokens[index - 1].kind
             }
-            if let last = runs.last, last.kind == kind {
-                runs[runs.count - 1] = .init(text: last.text + token.text, kind: kind)
-            } else {
-                runs.append(.init(text: token.text, kind: kind))
+            if kind != current {
+                runs.append(.init(text: text, kind: current))
+                (text, current) = ("", kind)
             }
+            text += token.text
         }
-        return runs
+        return runs + [.init(text: text, kind: current)]
     }
 }
 
 private struct DiffAlignment {
     var heard: DiffText
     var typed: DiffText
-    var replacements: [DictationReplacement] = []
+    private let lexicon: DictationLexicon
+    private(set) var replacements: [DictationReplacement] = []
+    private var triggers: Set<String> = []
 
-    mutating func walk() {
+    init(heard: DiffText, typed: DiffText, lexicon: DictationLexicon) {
+        self.heard = heard
+        self.typed = typed
+        self.lexicon = lexicon
+    }
+
+    /// The positions missing from the other text. Numbers stand in for words, since they compare much faster.
+    private func differences() -> (removed: IndexSet, inserted: IndexSet) {
+        var ids: [String: Int] = [:]
+        let numbers = [heard, typed].map { text in
+            text.content.map { index in
+                let key = text.tokens[index].key, id = ids[key] ?? ids.count
+                ids[key] = id
+                return id
+            }
+        }
         var removed = IndexSet(), inserted = IndexSet()
-        let heardKeys = heard.content.map { heard.tokens[$0].key }
-        for change in typed.content.map({ typed.tokens[$0].key }).difference(from: heardKeys) {
+        for change in numbers[1].difference(from: numbers[0]) {
             switch change {
             case let .remove(offset, _, _): removed.insert(offset)
             case let .insert(offset, _, _): inserted.insert(offset)
             }
         }
+        return (removed, inserted)
+    }
 
+    mutating func walk() {
+        let (removed, inserted) = differences()
         var sentenceCase: [(heard: Int, typed: Int)] = []
         var hasChange = false
+        var kept = 0
         var left = 0, right = 0
         while left < heard.content.count || right < typed.content.count {
             let heardStart = left, typedStart = right
@@ -167,16 +218,20 @@ private struct DiffAlignment {
             }
             let old = heard[left].text, new = typed[right].text
             if old != new {
-                if old.dropFirst() == new.dropFirst(), typed.startsSentence(right) {
+                if old.dropFirst() == new.dropFirst(), heard.startsSentence(left) || typed.startsSentence(right) {
                     sentenceCase.append((left, right))
                 } else {
                     hasChange = true
                     change(left..<left + 1, to: right..<right + 1)
                 }
             }
+            if typed.hasLetters(right..<right + 1) { kept += 1 }
             left += 1
             right += 1
         }
+        // A text mostly in other words was translated or rewritten, not misheard.
+        let words = typed.content.indices.count { typed.hasLetters($0..<$0 + 1) }
+        if kept * 2 < words { replacements = [] }
         // A capital at the start of a sentence is noise, unless nothing else changed.
         guard !hasChange else { return }
         for pair in sentenceCase {
@@ -195,18 +250,22 @@ private struct DiffAlignment {
     }
 
     private mutating func teach(_ old: Range<Int>, as new: Range<Int>) {
-        guard replacements.count < DictationTextDiff.maximumReplacements else { return }
-        let from = heard.written(old), to = typed.written(new)
+        guard let from = heard.written(old), let to = typed.written(new) else { return }
         let isSame = { (one: String, other: String) in
             DictationEditLearner.outerTrimmed(one).lowercased() == DictationEditLearner.outerTrimmed(other).lowercased()
         }
         // Text joined on one side only means words were spoken as marks ("punto com"), not misheard.
         guard isSame(from.before, to.before), isSame(from.after, to.after),
-              let rule = DictationEditLearner.rule(
-                heard: from.before + from.span + from.after, replacement: to.before + to.span + to.after),
-              rule.replacement.split(whereSeparator: \.isWhitespace).count <= DictationTextRules.learnableHeardWords,
-              !replacements.contains(where: { $0.trigger.lowercased() == rule.trigger.lowercased() })
+              let rule = DictationEditLearner.rule(heard: from.text, replacement: to.text)
         else { return }
+        // A capital owed to the position says nothing about the word.
+        let term = rule.replacement
+        let spelling = typed.startsSentence(to.start) ? term.prefix(1).lowercased() + term.dropFirst() : term
+        let trigger = rule.trigger.lowercased()
+        guard !triggers.contains(trigger),
+              DictationVocabularyNormalizer.isMisheardTerm(trigger: trigger, term: spelling, lexicon: lexicon)
+        else { return }
+        triggers.insert(trigger)
         replacements.append(rule)
     }
 }
