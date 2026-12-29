@@ -50,7 +50,6 @@ Delivery logic has only run against scratch pasteboards and injected events. The
 - Terminal delivery strips trailing newlines (and any trailing whitespace after them) so pasted dictations cannot submit a shell command. Internal newlines stay intact for bracketed paste, which means multiline pastes can still execute individual lines in non-bracketed-paste receivers (`ssh`, `docker exec`, or raw REPLs).
 - One unreadable clipboard type refuses the paste and sends the text to recovery. How often real clipboards do this is unmeasured.
 - A correction whose replacement fails leaves the caret where the selection moved it.
-- Where the paste cannot be verified, a correction that names a spoken amount (`change twenty to thirty` after `$20`) is pasted as text instead of refused, because the words as spoken are kept only with a verified insertion.
 - The Fn and modifier tap never consumes an event and runs on a dedicated background run loop so main-thread stalls cannot delay typing. A listen-only tap may still need the Input Monitoring permission, so it remains an active session tap.
 - A synthetic copy can arrive after its one second late window and stay on the clipboard, and a real copy inside that window is replaced by the old contents. The pasteboard does not say who wrote.
 

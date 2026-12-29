@@ -51,7 +51,6 @@ public enum DictationTextRules {
         spokenCommands: Bool = false,
         vocabulary: [String] = [],
         preservesCodeTokens: Bool = false,
-        writesAmounts: Bool = true,
         lexicon: DictationLexicon = .system
     ) -> String {
         let ordered = canonical(replacements)
@@ -81,9 +80,7 @@ public enum DictationTextRules {
                 claimed: claimed,
                 excludedRanges: { replacementRanges(for: ordered, in: $0) },
                 lexicon: lexicon)
-            if writesAmounts {
-                result = DictationSpokenQuantities.applying(to: result) { replacementRanges(for: ordered, in: $0) }
-            }
+            result = DictationSpokenQuantities.applying(to: result) { replacementRanges(for: ordered, in: $0) }
             let questionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingImplicitQuestions(
                 to: result, claimed: claimed, excludedRanges: questionExcluded,
@@ -95,7 +92,7 @@ public enum DictationTextRules {
                 vocabulary, to: result, claimed: claimed, excludedRanges: excluded,
                 preservesCodeTokens: preservesCodeTokens, lexicon: lexicon)
         }
-        if spokenCommands, writesAmounts, preservesCodeTokens {
+        if spokenCommands, preservesCodeTokens {
             // After the vocabulary, so a mention gets the user's own spellings.
             result = DictationCodeMentions.applying(to: result, lexicon: lexicon) {
                 replacementRanges(for: ordered, in: $0)
@@ -117,7 +114,7 @@ public enum DictationTextRules {
         ).phrases
     }
 
-    /// Text from `apply` without `writesAmounts`, with its amounts and mentions written.
+    /// A phrase as the amount and mention rules write it, to find it again in clean text.
     public static func writtenForm(
         of phrase: String, preservesCodeTokens: Bool, lexicon: DictationLexicon = .system
     ) -> String {

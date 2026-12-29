@@ -119,14 +119,12 @@ extension DictationController {
 
     func presentDelivery(
         _ result: DictationDeliveryOutcome, text: String, alternate: DictationDeliveryText? = nil,
-        id: UUID, canLearnEdits: Bool = false, replays: Bool = false, spoken: DictationSpokenText? = nil
+        id: UUID, canLearnEdits: Bool = false, replays: Bool = false
     ) {
         // Words kept from a handoff stay on screen even for a session that delivers internally.
         guard deliveryID == id, let dependencies,
               result == .refused(.ownershipChanged) || !closesInternalDelivery() else { return }
-        let heard = spoken ?? lastInsertion?.spoken
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
-        if let inserted = lastInsertion?.text { lastInsertion?.spoken = heard?.matching(inserted) }
         cancelFeedbackDismissal()
         copyStatus = .idle
         if renewsPasteLast(id), replays {
@@ -377,12 +375,10 @@ extension DictationController {
         let result = stillOwner ? await destination.insert(delivered) : .refused(.ownershipChanged)
         measurement?.finishDelivery(result)
         guard activeSessionID == sessionID else { return }
-        let spoken = result == .verified && DictationCorrections.isEnabled(in: dependencies.defaults)
-            ? spokenText() : nil
         completeSession(id: sessionID)
         deliveryID = sessionID
         presentDelivery(
-            result, text: delivered, alternate: delivery, id: sessionID, canLearnEdits: learnsEdits, spoken: spoken)
+            result, text: delivered, alternate: delivery, id: sessionID, canLearnEdits: learnsEdits)
     }
 
     private func finishEmptyDelivery(

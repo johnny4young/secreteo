@@ -32,12 +32,12 @@ struct DictationTextPreferenceSnapshot: Sendable {
         DictationScreenVocabulary.merge(personal: vocabulary, screen: ephemeralVocabulary)
     }
 
-    func applying(to text: String, writesAmounts: Bool = true) -> String {
+    func applying(to text: String) -> String {
         DictationTextRules.apply(
             text, replacements: mode.appliesCleanRules ? replacements : [],
             removeFillers: mode.appliesCleanRules && removeFillers, spokenCommands: mode.appliesCleanRules,
             vocabulary: mode.appliesCleanRules ? effectiveVocabulary : [],
-            preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens, writesAmounts: writesAmounts)
+            preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens)
     }
 
     func literalPhrases(in text: String) -> [String] {

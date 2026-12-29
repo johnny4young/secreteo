@@ -17,8 +17,6 @@ struct DictationInsertion {
     /// Reads back ONLY the pinned span: the inserted text while untouched, the edit when the
     /// user edited strictly inside it, nil when it cannot be read or verified.
     var readEditedSpan: () -> String? = { nil }
-    /// What a correction matches first; kept only while writing it again gives exactly `text`.
-    var spoken: DictationSpokenText?
 
     func isFresh(at now: Date) -> Bool { now.timeIntervalSince(insertedAt) < Self.lifetime }
 
@@ -212,44 +210,6 @@ extension DictationInsertion {
         guard range.location >= 0, range.length >= 0, range.location <= length,
               range.length <= length - range.location else { return nil }
         return (text as NSString).replacingCharacters(in: range, with: replacement)
-    }
-}
-
-/// The words of an insertion as spoken, before their amounts and mentions were written. Never logged or stored.
-struct DictationSpokenText {
-    var text: String
-    let preservesCodeTokens: Bool
-
-    var written: String { DictationTextRules.writtenForm(of: text, preservesCodeTokens: preservesCodeTokens) }
-
-    /// With the spaces and first letter the caret gave `inserted`; nil when these are not its words.
-    func matching(_ inserted: String) -> Self? {
-        var words = text.trimmingCharacters(in: CharacterSet(charactersIn: " "))
-        if let first = words.firstIndex(where: \.isLetter), let shown = inserted.first(where: \.isLetter),
-           words[first].lowercased() == shown.lowercased() {
-            words.replaceSubrange(first...first, with: String(shown))
-        }
-        let isSpace = { (character: Character) in character == " " }
-        let trailing = inserted.reversed().prefix(while: isSpace).count
-        let spoken = Self(
-            text: inserted.prefix(while: isSpace) + words + String(repeating: " ", count: trailing),
-            preservesCodeTokens: preservesCodeTokens)
-        return spoken.written == inserted ? spoken : nil
-    }
-
-    /// The whole words that turn `old` into `new`, so the caret never ends inside an amount.
-    static func difference(from old: String, to new: String) -> (range: NSRange, replacement: String) {
-        let old = Array(old), new = Array(new)
-        let isEdge = { (text: [Character], index: Int) in
-            index == 0 || index == text.count || text[index].isWhitespace || text[index - 1].isWhitespace
-        }
-        var start = zip(old, new).prefix { $0 == $1 }.count
-        while !isEdge(old, start) || !isEdge(new, start) { start -= 1 }
-        var kept = zip(old[start...].reversed(), new[start...].reversed()).prefix { $0 == $1 }.count
-        while !isEdge(old, old.count - kept) || !isEdge(new, new.count - kept) { kept -= 1 }
-        let removed = String(old[start..<(old.count - kept)])
-        return (NSRange(location: String(old[..<start]).utf16.count, length: removed.utf16.count),
-                String(new[start..<(new.count - kept)]))
     }
 }
 
