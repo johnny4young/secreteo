@@ -421,28 +421,31 @@ struct SettingsFlow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, point) in zip(subviews, place(subviews, width: bounds.width).points) {
+        for (subview, frame) in zip(subviews, place(subviews, width: bounds.width).frames) {
             subview.place(
-                at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size))
         }
     }
 
-    private func place(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], size: CGSize) {
-        var points: [CGPoint] = []
+    private func place(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
         var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            var size = subview.sizeThatFits(.unspecified)
+            // Wider than a whole line: it shrinks to fit instead of pushing its container out.
+            if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
             if x > 0, x + size.width > width {
                 x = 0
                 y += lineHeight + lineSpacing
                 lineHeight = 0
             }
-            points.append(CGPoint(x: x, y: y))
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
             x += size.width + spacing
             lineHeight = max(lineHeight, size.height)
             widest = max(widest, x - spacing)
         }
-        return (points, CGSize(width: widest, height: y + lineHeight))
+        return (frames, CGSize(width: widest, height: y + lineHeight))
     }
 }
 
