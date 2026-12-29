@@ -66,14 +66,13 @@ public enum DictationPolishFidelity {
         if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
             return .numbers
         }
-        if identifiers(in: original) != identifiers(in: candidate) { return .identifiers }
-        let proseOriginal = strippingIdentifiers(from: original)
-        let proseCandidate = strippingIdentifiers(from: candidate)
-        for term in protectedTerms where containsWord(term, in: proseOriginal, caseSensitive: true) {
-            if !containsWord(term, in: proseCandidate, caseSensitive: true) { return .protectedTerm }
+        if let violation = identifierViolation(
+            original: original, candidate: candidate, protectedTerms: protectedTerms) {
+            return violation
         }
         if !negationsMatch(
-            proseOriginal: proseOriginal, proseCandidate: proseCandidate, protectedTerms: protectedTerms) {
+            proseOriginal: strippingIdentifiers(from: original),
+            proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
             return .negation
         }
         if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }

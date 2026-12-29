@@ -12,10 +12,6 @@ extension DictationPolishFidelity {
         /// False when the words may not be the whole amount: after "between", or next to a sign or symbol.
         var isExact = true
         var neighbors: [String?] = []
-        /// True when the token after this amount follows with only spaces or a hyphen.
-        var nextContinues = false
-        /// True when Spanish "un"/"una" + range connector ("o"/"u"/"a"/"al") immediately precedes this number.
-        var hasLeadingSpanishRangeOne = false
         /// "1.500" is a grouped number or a decimal, so once said it is not written out in words.
         var mayBeDecimal = false
         /// The value in words, one per language.
@@ -68,12 +64,6 @@ extension DictationPolishFidelity {
             }
             let previous = start > 0 ? tokens[start - 1].word : nil
             amount.neighbors = [previous, index < tokens.count ? tokens[index].word : nil]
-            amount.nextContinues = index < tokens.count && tokens[index].continues
-            amount.hasLeadingSpanishRangeOne = amount.digits == nil && start >= 2
-                && tokens[start].continues && tokens[start - 1].continues
-                && ["un", "una"].contains(tokens[start - 2].word)
-                && ["o", "u", "a", "al"].contains(tokens[start - 1].word)
-                && amount.run.first.flatMap(NumberWords.language(of:)) == NumberWords.language(of: "uno")
             // Up to two words may come between, as in "between about one hundred and two thousand".
             let opensRange = tokens[..<start].suffix(3).contains {
                 ["between", "from", "entre", "desde"].contains($0.word)
@@ -199,7 +189,7 @@ extension DictationPolishFidelity {
     }
 }
 
-private enum NumberWords {
+enum NumberWords {
     static let formatters = ["en_US", "es_MX"].map { identifier in
         let formatter = NumberFormatter()
         formatter.numberStyle = .spellOut
@@ -214,6 +204,38 @@ private enum NumberWords {
     private static let vocabularies = formatters.map { formatter in
         let numbers = Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) + [101] + Array(scales.values)
         return Set(numbers.flatMap { spelling($0, with: formatter) }).subtracting(connectors)
+    }
+
+    /// What each word is worth on its own: "seven", "treinta", "mil".
+    static let values = formatters.reduce(into: scales.merging(["ciento": 100]) { $1 }) { values, formatter in
+        for number in Array(0...99) + Array(stride(from: 100, through: 900, by: 100)) {
+            let words = spelling(number, with: formatter)
+            if words.count == 1 { values[words[0]] = number }
+        }
+    }
+
+    /// What the words add up to: "dos mil quinientos" is 2500 and "cinco mil millones" is 5000000000.
+    static func value(of run: [String]) -> Decimal {
+        var total: Decimal = 0
+        var current: Decimal = 0
+        for word in run {
+            if word == "hundred" {
+                current = max(current, 1) * 100
+            } else if let scale = scales[word].map({ Decimal($0) }) {
+                let scaled = total < scale ? total : 0
+                total += max(scaled + current, 1) * scale - scaled
+                current = 0
+            } else {
+                current += Decimal(values[word] ?? 0)
+            }
+        }
+        return total + current
+    }
+
+    /// "two hundred" is a whole amount; "two three" and a bare "hundred" are not.
+    static func isSpelledOut(_ run: [String]) -> Bool {
+        let value = NSDecimalNumber(decimal: value(of: run)).intValue
+        return formatters.contains { spelling(value, with: $0) == run }
     }
 
     static func language(of word: String) -> Int? {

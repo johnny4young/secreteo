@@ -218,23 +218,38 @@ final class SelectionRewriteController {
     private func rewrite(recipeID: String?, instruction: String?) {
         guard let dependencies else { return }
         chosenRecipeID = recipeID
+        let text = original
+        offerPreview {
+            switch await dependencies.polish(text, dependencies.protectedTerms(), instruction) {
+            case .polished(let rewritten): .text(rewritten)
+            case .kept(let skip): .refused(Self.message(for: skip))
+            }
+        }
+    }
+
+    private enum Attempt {
+        case text(String)
+        case refused(String)
+    }
+
+    /// A finished attempt opens the preview; a refused one says why and keeps the choices open.
+    private func offerPreview(of attempt: @escaping () async -> Attempt) {
         notice = nil
         phase = .rewriting
         armKeys()
         show()
         let id = generation
-        let text = original
         task = Task { [weak self] in
-            let outcome = await dependencies.polish(text, dependencies.protectedTerms(), instruction)
+            let outcome = await attempt()
             guard let self, self.generation == id else { return }
             switch outcome {
-            case .polished(let rewritten):
-                self.result = rewritten
+            case .text(let text):
+                self.result = text
                 self.copied = false
-                self.phase = .preview(rewritten)
+                self.phase = .preview(text)
                 self.armKeys { $0.canReplace ? $0.replace() : $0.copyResult() }
-            case .kept(let skip):
-                self.notice = Self.message(for: skip)
+            case .refused(let reason):
+                self.notice = reason
                 self.phase = .choosing
             }
             self.show()
@@ -480,26 +495,12 @@ extension SelectionRewriteController {
             rejectTranslation(with: Self.translationMessage(for: .sameLanguage))
             return
         }
-        notice = nil
-        phase = .rewriting
-        armKeys()
-        show()
-        let id = generation
         let text = original
-        task = Task { [weak self] in
-            let outcome = await dependencies.translate(text, source, targetCode)
-            guard let self, self.generation == id else { return }
-            switch outcome {
-            case .translated(let translated):
-                self.result = translated
-                self.copied = false
-                self.phase = .preview(translated)
-                self.armKeys { $0.canReplace ? $0.replace() : $0.copyResult() }
-            case .kept(let skip):
-                self.notice = Self.translationMessage(for: skip)
-                self.phase = .choosing
+        offerPreview {
+            switch await dependencies.translate(text, source, targetCode) {
+            case .translated(let translated): .text(translated)
+            case .kept(let skip): .refused(Self.translationMessage(for: skip))
             }
-            self.show()
         }
     }
 

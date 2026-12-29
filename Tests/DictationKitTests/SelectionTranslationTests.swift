@@ -144,7 +144,17 @@ struct SelectionTranslationTests {
         FidelityCase(original: "It takes one to three weeks.", candidate: "Toma una a tres semanas.", expected: nil),
         FidelityCase(original: "Toma una a tres semanas.", candidate: "It takes one to three weeks.", expected: nil),
         FidelityCase(original: "Wait one or eight hours.", candidate: "Espera una u ocho horas.", expected: nil),
-        FidelityCase(original: "Wait one or two days.", candidate: "Espera un o dos días.", expected: nil)
+        FidelityCase(original: "Wait one or two days.", candidate: "Espera un o dos días.", expected: nil),
+        FidelityCase(original: "Wait 1 or 2 hours.", candidate: "Espera una o dos horas.", expected: nil),
+        FidelityCase(original: "Cuesta dos mil trescientos millones.",
+                     candidate: "It costs two billion three hundred million.", expected: nil),
+        FidelityCase(original: "Agrega dos y media tazas.", candidate: "Add two and a half cups.", expected: nil),
+        FidelityCase(original: "Set a twenty-second timer.", candidate: "Pon un temporizador de veinte segundos.",
+                     expected: nil),
+        FidelityCase(original: "You may first send 1 box.", candidate: "Primero puedes enviar 1 caja.", expected: nil),
+        FidelityCase(original: "Mil gracias. Nos vemos el primero de mayo a las tres y media con dos invitados.",
+                     candidate: "Thank you so much. See you on May 1 at 3:30 with two guests.", expected: nil),
+        FidelityCase(original: "Pay $5 at 3:30.", candidate: "Paga 5 dólares a las tres y media.", expected: nil)
     ]
 
     static let rejectedTranslations: [FidelityCase] = [
@@ -190,6 +200,8 @@ struct SelectionTranslationTests {
         FidelityCase(original: "It takes one to three weeks.", candidate: "Toma tres semanas.", expected: .numbers),
         FidelityCase(original: "Wait one or two hours.", candidate: "Espera dos horas.", expected: .numbers),
         FidelityCase(original: "Espera dos horas.", candidate: "Wait one or two hours.", expected: .numbers),
+        FidelityCase(original: "Nos vemos a las tres y media.", candidate: "See you at 3:15.", expected: .numbers),
+        FidelityCase(original: "Call two three five.", candidate: "Llama al 10.", expected: .numbers),
         FidelityCase(original: "Open https://secreteo.app/docs now.", candidate: "Abre https://secreteo.app ahora.",
                      expected: .identifiers),
         FidelityCase(original: "Write to ana@example.com today.", candidate: "Escribe a Ana@example.com hoy.",
