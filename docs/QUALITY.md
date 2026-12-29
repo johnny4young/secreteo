@@ -136,7 +136,7 @@ A release needs every row that blocks one, even if smoke is green. The rows mark
 | Requirement | Where it is checked | Blocks a release |
 |---|---|---|
 | Strict unit tests in full | `unit` on every PR that touches Swift | Yes |
-| Full UI plan in English, Spanish catalogs complete | `verify` in `release.yml`, the two `ui-full` halves of `nightly.yml`, and `Tests/Tooling/test_ui_contract.py` in `legacy-tooling` | Yes |
+| Full UI plan in English with targeted Spanish UI tests, Spanish catalogs complete | `verify` in `release.yml`, the two `ui-full` halves of `nightly.yml`, and `Tests/Tooling/test_ui_contract.py` in `legacy-tooling` | Yes |
 | Signed delivery handoff | `scripts/run-signed-handoff.sh` in `signed-handoff` on every PR that touches delivery | Yes |
 | Physical delivery and TCC | The [manual gates](RELEASING.md#manual-gates-on-the-release-mac) | No |
 | Total memory within budget | [D26](DECISIONS.md#d26-total-memory-has-a-budget-written-before-it-was-measured), in the `memory` lane of `make test-model-gated` on the release Mac | No |

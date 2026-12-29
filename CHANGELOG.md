@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 📖 **Choose which Portavoz dictionary entries to import**: when Vocabulary or Text Replacements has no room for all of them, the import lists the new entries and you pick which ones take the free slots, so an entry you removed no longer takes the slot by itself.
 - 🔍 **See what changed in Dictation History**: opening **Original** marks the words that were removed, replaced or added, and offers misheard names and terms as a ready **Teach Replacement**. **Original** no longer appears when only the spaces around the text differ.
 - 🌐 **Translate in Rewrite Selection**: on macOS 26 and later, translate a selection between English and Spanish on your Mac, from the card or with **Say how**, and check it before replacing. When a rewrite changes the language, Polish and Rewrite now say so instead of blaming a fact, name or number.
 - 💻 **More reliable dictation in terminals**: the Code / Terminal preset adds WezTerm, Kitty, Alacritty and Herdr. In terminals, a live redraw no longer refuses the paste and a trailing line break is removed so it cannot submit a command; spoken correction and edit learning stay off there. Code mode leaves branch names, paths and flags alone, and vocabulary catches near misses of five-letter terms such as `Codex`.

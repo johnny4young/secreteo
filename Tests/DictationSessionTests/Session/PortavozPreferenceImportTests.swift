@@ -392,6 +392,35 @@ struct PortavozImportIntoOpenSettingsTests {
         #expect(feature.textSettings.globalTranslationTarget == .off)
     }
 
+    @Test
+    func importWritesTheEntriesTheSheetListedWhenPortavozChangesThem() throws {
+        let suite = ScratchDefaults("PortavozImportChangedEntriesTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let shown = DictationReplacement(trigger: "kog", replacement: "Cognosos")
+        let portavoz = Mutex<[String: Any]>([
+            DictationController.vocabularyKey: "herdr",
+            DictationController.replacementsKey: DictationTextRules.encode([shown])
+        ])
+        var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
+        environment.portavozPreferences = { portavoz.withLock { $0 } }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: [], defaults: defaults, environment: environment)
+        feature.refreshPortavozImport()
+
+        portavoz.withLock {
+            $0[DictationController.vocabularyKey] = "Herdr, Unseen"
+            $0[DictationController.replacementsKey] = DictationTextRules.encode([
+                DictationReplacement(trigger: "kog", replacement: "CHANGED")
+            ])
+        }
+        feature.importPortavozPreferences(entries: .init(vocabulary: ["herdr"], replacements: [shown]))
+
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == "herdr")
+        #expect(DictationTextRules.decode(
+            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "") == [shown])
+    }
+
     private func feature(
         _ defaults: UserDefaults, isEnabled: Bool = true, portavoz: [String: any Sendable]
     ) throws -> DictationFeature {
@@ -481,5 +510,124 @@ struct PortavozImportIntoOpenSettingsTests {
         let feature = try feature(suite.defaults, portavoz: [DictationController.vocabularyKey: long])
         #expect(feature.portavozImport == nil)
         #expect(!feature.offersPortavozImport)
+    }
+
+    @Test
+    func aPickedEntryTakesTheSlotOfARemovedOne() throws {
+        let suite = ScratchDefaults("PortavozImportPickTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let terms = (1...DictationDictionaryBackup.maximumVocabularyTerms + 1).map { "P\($0)" }
+        let rules = (1...DictationDictionaryBackup.maximumReplacements + 1).map {
+            DictationReplacement(trigger: "r\($0)", replacement: "R\($0)")
+        }
+        let feature = try feature(defaults, portavoz: [
+            DictationController.vocabularyKey: terms.joined(separator: ", "),
+            DictationController.replacementsKey: DictationTextRules.encode(rules)
+        ])
+        feature.importPortavozPreferences()
+        let keptTerms = terms.dropLast().filter { $0 != "P10" }
+        let keptRules = rules.dropLast().filter { $0.trigger != "r10" }
+        feature.store([
+            DictationController.vocabularyKey: keptTerms.joined(separator: ", "),
+            DictationController.replacementsKey: DictationTextRules.encode(keptRules)
+        ])
+        feature.refreshPortavozImport()
+        let dictionary = try #require(feature.portavozImport?.dictionary)
+        #expect(dictionary.newVocabulary == ["P10", "P101"])
+        #expect(dictionary.newReplacements.map(\.trigger) == ["r10", "r501"])
+
+        feature.importPortavozPreferences(entries: .init(vocabulary: ["P101"], replacements: [rules[500]]))
+
+        #expect(defaults.string(forKey: DictationController.vocabularyKey)
+            == (keptTerms + ["P101"]).joined(separator: ", "))
+        #expect(DictationTextRules.decode(
+            replacements: defaults.string(forKey: DictationController.replacementsKey) ?? "")
+            == keptRules + [rules[500]])
+    }
+
+    @Test
+    func emptyDictionarySelectionStillImportsOtherSettings() throws {
+        let suite = ScratchDefaults("PortavozImportEmptySelectionOtherSettingsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let stored = (1...(DictationDictionaryBackup.maximumVocabularyTerms - 1))
+            .map { "Term\($0)" }.joined(separator: ", ")
+        defaults.set(stored, forKey: DictationController.vocabularyKey)
+        let feature = try feature(
+            defaults,
+            portavoz: [
+                DictationController.vocabularyKey: "Secreteo, Portavoz",
+                DictationSoundCue.defaultsKey: true
+            ])
+
+        feature.importPortavozPreferences(entries: .init())
+
+        #expect(defaults.bool(forKey: DictationSoundCue.defaultsKey))
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == stored)
+    }
+
+    @Test
+    func concurrentFillWhileSheetIsOpenCapsSelectedImportAtLiveLimit() throws {
+        let suite = ScratchDefaults("PortavozImportConcurrentFillTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let limit = DictationDictionaryBackup.maximumVocabularyTerms
+        let initial = (1...(limit - 2)).map { "Term\($0)" }.joined(separator: ", ")
+        defaults.set(initial, forKey: DictationController.vocabularyKey)
+        let feature = try feature(
+            defaults, portavoz: [DictationController.vocabularyKey: "Alpha, Beta, Gamma"])
+
+        // One slot fills while the sheet is open, leaving room for only one of the two selected terms.
+        feature.store([DictationController.vocabularyKey: "\(initial), AddedWhileOpen"])
+        feature.importPortavozPreferences(entries: .init(vocabulary: ["Beta", "Gamma"]))
+
+        let finalTerms = DictationVocabularyNormalizer.parse(
+            defaults.string(forKey: DictationController.vocabularyKey) ?? "")
+        #expect(finalTerms.count == limit)
+        #expect(finalTerms.contains("AddedWhileOpen"))
+        #expect(finalTerms.contains("Beta"))
+        #expect(!finalTerms.contains("Gamma"))
+        #expect(!finalTerms.contains("Alpha"))
+    }
+}
+
+struct PortavozImportListTests {
+    private func list(_ ids: [String], slots: Int, picked: Set<String>? = nil) -> PortavozImportList {
+        PortavozImportList(entries: ids.map { .init(id: $0) }, slots: slots, picked: picked)
+    }
+
+    @Test
+    func aListThatFitsIsTakenWhole() {
+        let list = list(["a", "b"], slots: 2)
+        #expect(!list.isChoosing)
+        #expect(list.chosen == ["a", "b"])
+        #expect(list.leftOut == 0)
+    }
+
+    @Test
+    func anOverflowingListStartsWithNothingChosen() {
+        let list = list(["a", "b", "c"], slots: 2)
+        #expect(list.isChoosing)
+        #expect(list.chosen.isEmpty)
+        #expect(list.entries.allSatisfy(list.canToggle))
+    }
+
+    @Test
+    func entriesAreLeftOutOnlyOnceTheSlotsAreTaken() {
+        #expect(list(["a", "b", "c"], slots: 2, picked: ["b"]).leftOut == 0)
+        let full = list(["a", "b", "c"], slots: 2, picked: ["b", "c"])
+        #expect(full.leftOut == 1)
+        #expect(full.entries.map(full.canToggle) == [false, true, true])
+        #expect(list(["a", "b"], slots: 0).leftOut == 2)
+    }
+
+    @Test
+    func choicesSurviveAListThatChangesWhileTheSheetIsOpen() {
+        #expect(list(["b", "c", "d"], slots: 1, picked: ["a", "b", "c"]).chosen == ["b"])
+        let fitting = list(["b", "c"], slots: 2, picked: ["c"])
+        #expect(fitting.isChoosing, "An unticked entry stays in view")
+        #expect(fitting.chosen == ["c"])
+        #expect(!list([], slots: 0, picked: ["c"]).isChoosing)
     }
 }

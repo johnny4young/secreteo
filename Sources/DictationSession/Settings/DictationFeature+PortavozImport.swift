@@ -1,3 +1,4 @@
+import DictationKit
 import Foundation
 
 extension DictationFeature {
@@ -12,11 +13,17 @@ extension DictationFeature {
         portavozImport = found.changes.isEmpty && !found.skipped.hitsLimit ? nil : found
     }
 
-    func importPortavozPreferences() {
+    /// Without `entries`, takes every new dictionary entry of the offer that fits.
+    func importPortavozPreferences(entries: PortavozPreferenceImport.DictionaryEntries? = nil) {
         guard let previewed = portavozImport else { return }
         // Re-evaluate against live defaults so edits made while the sheet was open are not overwritten,
-        // and write only the settings the sheet listed.
-        let latest = PortavozPreferenceImport(portavoz: environment.portavozPreferences(), current: defaults)
+        // and write only the settings the sheet listed. Portavoz may have changed its dictionary since.
+        let entries = entries ?? .init(
+            vocabulary: previewed.dictionary.newVocabulary, replacements: previewed.dictionary.newReplacements)
+        var portavoz = environment.portavozPreferences()
+        portavoz[DictationController.vocabularyKey] = entries.vocabulary.joined(separator: ", ")
+        portavoz[DictationController.replacementsKey] = DictationTextRules.encode(entries.replacements)
+        let latest = PortavozPreferenceImport(portavoz: portavoz, current: defaults)
         var values = latest.values.filter { previewed.values[$0.key] != nil }
         guard !values.isEmpty else {
             refreshPortavozImport()

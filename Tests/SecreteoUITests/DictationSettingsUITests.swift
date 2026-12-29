@@ -12,8 +12,10 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         return app
     }
 
-    private func launchEnabled(defaults: String = "", arguments: [String] = []) throws -> XCUIApplication {
-        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+    private func launchEnabled(
+        defaults: String = "", arguments: [String] = [], language: String = "en"
+    ) throws -> XCUIApplication {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true, language: language)
         app.launchArguments += arguments
         let extra = defaults.isEmpty ? "" : ",\(defaults)"
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = "{\"globalDictationEnabled\":true\(extra)}"
@@ -22,6 +24,11 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         app.buttons["menu-settings"].click()
         XCTAssertTrue(app.control(withIdentifier: "settings-root").waitForExistence(timeout: 5))
         return app
+    }
+
+    private func importCheckBox(in app: XCUIApplication, identifier: String, matching text: String) -> XCUIElement {
+        let boxes = app.checkBoxes.matching(identifier: identifier).allElementsBoundByIndex
+        return boxes.first { $0.label == text || $0.title == text } ?? app.checkBoxes[text]
     }
 
     /// Synthesized input is global, so it must never reach another app.
@@ -279,10 +286,26 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
         let items = app.staticTexts.matching(identifier: "settings-portavoz-import-item")
-        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.count, 1)
+        let vocabCount = app.control(withIdentifier: "settings-portavoz-import-vocabulary-count")
+        XCTAssertTrue(vocabCount.waitForExistence(timeout: 5))
+        XCTAssertEqual(renderedText(of: vocabCount), "0 of 1")
         let skipped = app.control(withIdentifier: "settings-portavoz-import-skipped")
+        XCTAssertFalse(skipped.exists, "A slot is free")
+        let vocabBoxes = app.checkBoxes.matching(identifier: "settings-portavoz-import-vocabulary-entry")
+        XCTAssertEqual(vocabBoxes.count, 4)
+        let secreteoBox = importCheckBox(in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Secreteo")
+        let herdrBox = importCheckBox(in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Herdr")
+        XCTAssertTrue(herdrBox.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(secreteoBox.value as? Int, 0)
+        XCTAssertEqual(herdrBox.value as? Int, 0)
+        XCTAssertTrue(confirm.isEnabled, "The replacements still import")
+
+        herdrBox.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: vocabCount) == "1 of 1" })
         XCTAssertTrue(skipped.waitForExistence(timeout: 5))
         XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
+        XCTAssertFalse(secreteoBox.isEnabled)
         attachScreenshot(named: "pr-settings-portavoz-import-merge")
 
         confirm.click()
@@ -296,12 +319,76 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
         XCTAssertEqual(items.count, 0)
         XCTAssertFalse(confirm.exists, "There is nothing to import")
+        let waiting = app.descendants(matching: .any).matching(identifier: "settings-portavoz-import-vocabulary-entry")
+        XCTAssertEqual(waiting.count, 3)
+        let waitingLabels = waiting.allElementsBoundByIndex.map { renderedText(of: $0) }
+        XCTAssertTrue(waitingLabels.contains("Secreteo"))
+        XCTAssertFalse(waitingLabels.contains("Herdr"))
         attachScreenshot(named: "pr-settings-portavoz-import-full")
 
         editDictionary.click()
 
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { !editDictionary.exists })
-        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-vocabulary-remove").waitForExistence(timeout: 5))
+        let removeButtons = app.buttons.matching(identifier: "settings-dictation-vocabulary-remove")
+        XCTAssertTrue(removeButtons.firstMatch.waitForExistence(timeout: 5))
+        let removeLabels = removeButtons.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(removeLabels.contains { $0.contains("Herdr") })
+        XCTAssertFalse(removeLabels.contains { $0.contains("Secreteo") })
+    }
+
+    func testPortavozImportPickerInSpanish() throws {
+        let existingTerms = (1...99).map { "Existing\($0)" }.joined(separator: ", ")
+        let existingRules = (1...499).map { ["trigger": "r\($0)", "replacement": "R\($0)"] }
+        let rulesJSON = String(decoding: try JSONSerialization.data(withJSONObject: existingRules), as: UTF8.self)
+        let escapedRules = String(decoding: try JSONEncoder().encode(rulesJSON), as: UTF8.self)
+        let app = try launchEnabled(
+            defaults: #""customVocabulary":"\#(existingTerms)","dictationReplacements":\#(escapedRules)"#,
+            arguments: ["-seed-portavoz-vocabulary"],
+            language: "es")
+        defer { finishUITestApplication(app) }
+        let importRow = app.control(withIdentifier: "settings-portavoz-import")
+        let confirm = app.control(withIdentifier: "settings-portavoz-import-confirm")
+        XCTAssertTrue(app.revealInSettings(importRow, tab: .general))
+
+        importRow.click()
+
+        let vocabCount = app.control(withIdentifier: "settings-portavoz-import-vocabulary-count")
+        let rulesCount = app.control(withIdentifier: "settings-portavoz-import-replacements-count")
+        XCTAssertTrue(vocabCount.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(renderedText(of: vocabCount), "0 de 1")
+        XCTAssertEqual(renderedText(of: rulesCount), "0 de 1")
+        XCTAssertFalse(confirm.isEnabled, "Nothing is chosen")
+
+        let ganchoBox = importCheckBox(
+            in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Gancho")
+        let portavosBox = importCheckBox(
+            in: app, identifier: "settings-portavoz-import-replacements-entry", matching: "portavos → Portavoz")
+        ganchoBox.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: vocabCount) == "1 de 1" })
+        portavosBox.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: rulesCount) == "1 de 1" })
+        let skippedTexts = app.staticTexts.matching(identifier: "settings-portavoz-import-skipped")
+            .allElementsBoundByIndex.map { renderedText(of: $0) }
+        XCTAssertEqual(
+            skippedTexts, ["Vocabulario lleno: 3 sin agregar.", "Reemplazos de texto llenos: 2 sin agregar."])
+        attachScreenshot(named: "pr-settings-portavoz-import-picker-es")
+
+        confirm.click()
+
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !confirm.exists })
+        XCTAssertTrue(importRow.waitForStableFrame(timeout: 5))
+        importRow.click()
+
+        let editDictionary = app.control(withIdentifier: "settings-portavoz-import-edit-dictionary")
+        XCTAssertTrue(editDictionary.waitForStableFrame(timeout: 5))
+        let waitingLabels = ["vocabulary", "replacements"].flatMap { list in
+            app.descendants(matching: .any).matching(identifier: "settings-portavoz-import-\(list)-entry")
+                .allElementsBoundByIndex.map { renderedText(of: $0) }
+        }
+        XCTAssertTrue(waitingLabels.contains("Secreteo"))
+        XCTAssertFalse(waitingLabels.contains("Gancho"))
+        XCTAssertTrue(waitingLabels.contains("kognosus → Cognosos"))
+        XCTAssertFalse(waitingLabels.contains("portavos → Portavoz"))
     }
 
     func testADownloadShowsHowFarItGot() throws {
