@@ -612,7 +612,7 @@ struct DictationCorrectionDeliveryTests {
             (heard: "costs twenty dollars", command: "change twenty dollars to thirty dollars", result: "costs $30"),
             (heard: "costs twenty dollars today", command: "delete twenty dollars", result: "costs today"),
             (heard: "costs twenty dollars today and twenty dollars and fifty cents later",
-             command: "change twenty dollars to thirty dollars", result: "costs $30 today and $20.50 later")
+             command: "change twenty dollars to thirty dollars", result: "costs $20 today and $30.50 later")
         ]
         for item in cases {
             let receiver = DictationFixtureReceiver()
@@ -628,11 +628,81 @@ struct DictationCorrectionDeliveryTests {
         }
     }
 
+    /// One dictation and the corrections after it, each through the controller; `lead` is what the field adds in front.
+    private func correct(
+        _ heard: String, _ commands: [String], lead: String = "", mode: DictationTextMode = .clean,
+        polished: String? = nil
+    ) async throws -> (text: String, controller: DictationController) {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: heard)
+        for (index, text) in ([heard] + commands).enumerated() {
+            let harness = index == 0 ? first : DictationControllerHarness(text: text, controller: first.controller)
+            harness.defaults.set(mode.rawValue, forKey: DictationTextPreferences.modeKey)
+            var dependencies = dependencies(harness, receiver: receiver)
+            dependencies.polishDictation = { text, _, _, _, _ in .polished(polished ?? text) }
+            dependencies.captureDestination = {
+                var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) {
+                    receiver.insert(lead + $0)
+                }
+                destination.lastInsertion = { receiver.last }
+                return destination
+            }
+            try await dictate(harness, dependencies)
+        }
+        return (receiver.text, first.controller)
+    }
+
+    @Test(arguments: [
+        ("it costs twenty dollars", ["change twenty to thirty"], "it costs $30"),
+        ("cuesta veinte dólares", ["cambia dólares por euros"], "cuesta €20"),
+        ("twenty people came and it costs twenty dollars", ["change twenty to thirty"],
+         "twenty people came and it costs $30"),
+        ("it costs twenty dollars", ["change twenty dollars to thirty dollars"], "it costs $30"),
+        ("seven billion parameters", ["change seven to eight"], "8B parameters"),
+        ("twenty dollars and fifty cents", ["change fifty cents to sixty cents"], "$20.60"),
+        ("costs twenty dollars and fifty cents", ["change twenty dollars to thirty dollars"], "costs $30.50"),
+        ("costs twenty dollars today", ["delete twenty dollars"], "costs today"),
+        ("it costs twenty dollars", ["change twenty to thirty", "change thirty to forty"], "it costs $40"),
+        ("it costs twenty dollars and ten euros", ["change twenty to thirty", "change ten to eleven"],
+         "it costs $30 and €11"),
+        ("it costs twenty dollars", ["change $20 to $30"], "it costs $30"),
+        ("it costs twenty dollars", ["change $20 to $30", "change $30 to $40"], "it costs $40"),
+        ("it costs twenty dollars", ["delete costs"], "it $20")
+    ])
+    func aCorrectionEditsTheWordsAsSpoken(_ heard: String, _ commands: [String], _ result: String) async throws {
+        for lead in ["", " "] {
+            let corrected = try await correct(heard, commands, lead: lead)
+            #expect(corrected.text == lead + result)
+            #expect(corrected.controller.lastText.current == lead + result)
+            corrected.controller.cancel()
+        }
+    }
+
+    @Test
+    func aPolishedTextIsCorrectedAsWritten() async throws {
+        let written = try await correct(
+            "it costs twenty dollars", ["change price to cost"], mode: .polish, polished: "The price is $20.")
+        #expect(written.text == "The cost is $20.")
+        #expect(written.controller.lastInsertion?.spoken == nil)
+        written.controller.cancel()
+    }
+
+    @Test
+    func anAmountCorrectionIsNeverOfferedAsARule() async throws {
+        let amount = try await correct("it costs twenty dollars", ["change twenty to thirty"])
+        #expect(amount.controller.correctionSummary == "Changed “twenty” to “thirty”.")
+        #expect(amount.controller.learnableCorrection == nil)
+        amount.controller.cancel()
+        let word = try await correct("Jon owes twenty dollars", ["change Jon to John"])
+        #expect(word.text == "John owes $20")
+        #expect(word.controller.correctionSummary == "Changed “Jon” to “John”.")
+        #expect(word.controller.learnableCorrection?.rule == DictationReplacement(trigger: "Jon", replacement: "John"))
+        word.controller.cancel()
+    }
+
     @Test
     func aCorrectionNeverEditsPartOfAnAmount() async throws {
         let cases = [
-            (heard: "costs twenty dollars and fifty cents", command: "change twenty dollars to thirty dollars",
-             kept: "costs $20.50"),
             (heard: "growth was 3.5% this year", command: "change five percent to six percent",
              kept: "growth was 3.5% this year"),
             (heard: "growth was 1,500% this year", command: "change five hundred percent to six percent",

@@ -42,6 +42,15 @@ struct DictationLearnableCorrection {
     }
 }
 
+/// What a correction changes in the field, and the spoken words after it.
+private struct FoundCorrection {
+    let range: NSRange
+    let replacement: String
+    let spoken: DictationSpokenText?
+    let summary: String
+    let learnable: DictationLearnableCorrection?
+}
+
 // Spoken corrections and opt-in post-paste edit learning.
 extension DictationController {
     /// True when this dictation was a correction command, applied or refused; it is never pasted.
@@ -57,13 +66,7 @@ extension DictationController {
               let pasted = lastText.current else { return false }
         // Sleep, lock or 15 minutes end Paste last, and with it the right to edit that text.
         let reference = lastInsertion?.text ?? pasted
-        var command = normalizedCorrectionCommand(parsed)
-        var found = command.edit(in: reference)
-        if found == nil, let written = writtenCorrectionCommand(parsed) {
-            command = written
-            found = written.edit(in: reference, wholeAmounts: true)
-        }
-        guard let edit = found else { return false }
+        guard let correction = correction(parsed, of: reference, dependencies: dependencies) else { return false }
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
@@ -72,7 +75,7 @@ extension DictationController {
             return true
         }
         dispatched = (sessionID, false)
-        guard let updated = await last.edit(edit.range, edit.replacement) else {
+        guard let updated = await last.edit(correction.range, correction.replacement) else {
             guard activeSessionID == sessionID else { return true }
             measurement?.finish(.deliveryRejected)
             failSession(id: sessionID, message: L10n.text("This field did not accept the correction. Nothing changed."))
@@ -84,11 +87,11 @@ extension DictationController {
             lastText.clear()
         } else {
             lastInsertion = updated
+            lastInsertion?.spoken = correction.spoken
             if renewsPasteLast(sessionID) { lastText.remember(updated.text, app: destination?.name) }
         }
-        correctionSummary = Self.correctionSummary(for: command, edit: edit, in: reference)
-        learnableCorrection = DictationLearnableCorrection(
-            command, edit: edit, in: reference, dependencies: dependencies)
+        correctionSummary = correction.summary
+        learnableCorrection = correction.learnable
         measurement?.finishDelivery(.dispatched)
         completeSession(id: sessionID)
         destination = nil
@@ -101,7 +104,45 @@ extension DictationController {
         return true
     }
 
-    private func normalizedCorrectionCommand(_ command: DictationCorrectionCommand) -> DictationCorrectionCommand {
+    /// The delivered words before their amounts and mentions were written, while the session's rules still apply.
+    func spokenText() -> DictationSpokenText {
+        let original = DictationAssembler.text(confirmed: confirmedText, partial: partialText)
+        return DictationSpokenText(
+            text: textPolicy.applying(to: original, writesAmounts: false),
+            preservesCodeTokens: textPolicy.mode.appliesCleanRules && textPolicy.preservesCodeTokens)
+    }
+
+    /// Edits the words as spoken and writes them again; words found only in the inserted text are edited there.
+    private func correction(
+        _ parsed: DictationCorrectionCommand, of inserted: String, dependencies: DictationSessionDependencies
+    ) -> FoundCorrection? {
+        let kept = lastInsertion?.spoken
+        for var spoken in [kept, nil] {
+            let source = spoken?.text ?? inserted
+            let command = normalizedCorrectionCommand(parsed, writesAmounts: spoken == nil)
+            guard let edit = command.edit(in: source) else { continue }
+            let edited = (source as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+            spoken?.text = edited
+            let written = spoken?.written ?? edited
+            // The same edit of the inserted text means no amount changed; an amount is never offered as a rule.
+            let plain = command.edit(in: inserted).flatMap {
+                DictationInsertion.editedText(inserted, replacing: $0.range, with: $0.replacement) == written ? $0 : nil
+            }
+            let change = plain.map { ($0.range, $0.replacement) }
+                ?? DictationSpokenText.difference(from: inserted, to: written)
+            return FoundCorrection(
+                range: change.0, replacement: change.1, spoken: spoken,
+                summary: Self.correctionSummary(for: command, edit: edit, in: source),
+                learnable: (spoken == nil) == (kept == nil) ? plain.flatMap {
+                    DictationLearnableCorrection(command, edit: $0, in: inserted, dependencies: dependencies)
+                } : nil)
+        }
+        return nil
+    }
+
+    private func normalizedCorrectionCommand(
+        _ command: DictationCorrectionCommand, writesAmounts: Bool = true
+    ) -> DictationCorrectionCommand {
         guard textPolicy.mode.appliesCleanRules, case .replace(let target, with: let replacement) = command else {
             return command
         }
@@ -111,28 +152,13 @@ extension DictationController {
             removeFillers: false,
             spokenCommands: true,
             vocabulary: textPolicy.effectiveVocabulary,
-            preservesCodeTokens: textPolicy.preservesCodeTokens)
+            preservesCodeTokens: textPolicy.preservesCodeTokens,
+            writesAmounts: writesAmounts)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
         else { return command }
         return .replace(target, with: normalized)
-    }
-
-    /// The command with its target as Clean wrote it, so "change twenty dollars" finds "$20".
-    private func writtenCorrectionCommand(_ command: DictationCorrectionCommand) -> DictationCorrectionCommand? {
-        guard textPolicy.mode.appliesCleanRules else { return nil }
-        let written = { [textPolicy] in
-            DictationTextRules.writtenForm(of: $0, preservesCodeTokens: textPolicy.preservesCodeTokens)
-        }
-        switch command {
-        case .replace(let spoken, with: let replacement):
-            return normalizedCorrectionCommand(.replace(written(spoken), with: replacement))
-        case .delete(let spoken):
-            return .delete(written(spoken))
-        case .deleteLast:
-            return nil
-        }
     }
 
     private static func correctionSummary(

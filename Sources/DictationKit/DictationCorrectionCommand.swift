@@ -44,16 +44,15 @@ public enum DictationCorrectionCommand: Equatable, Sendable {
     }
 
     /// The last whole-word occurrence wins: the user usually corrects what they just said.
-    /// With `wholeAmounts`, "$20" never matches inside "$20.50" or "-$20", nor "5%" inside "3.5%".
-    public func edit(in inserted: String, wholeAmounts: Bool = false) -> Edit? {
+    public func edit(in inserted: String) -> Edit? {
         switch self {
         case .deleteLast:
             return Edit(range: NSRange(location: 0, length: inserted.utf16.count), replacement: "")
         case .replace(let target, let replacement):
-            guard let range = Self.lastWholeWord(target, in: inserted, wholeAmounts: wholeAmounts) else { return nil }
+            guard let range = Self.lastWholeWord(target, in: inserted) else { return nil }
             return Edit(range: range, replacement: Self.matchingCase(of: inserted, at: range, for: replacement))
         case .delete(let target):
-            guard let range = Self.lastWholeWord(target, in: inserted, wholeAmounts: wholeAmounts) else { return nil }
+            guard let range = Self.lastWholeWord(target, in: inserted) else { return nil }
             return Edit(range: Self.includingOneSpace(range, in: inserted), replacement: "")
         }
     }
@@ -73,18 +72,13 @@ public enum DictationCorrectionCommand: Equatable, Sendable {
         return groups.allSatisfy { !$0.isEmpty } ? groups : nil
     }
 
-    private static func lastWholeWord(_ target: String, in text: String, wholeAmounts: Bool) -> NSRange? {
-        let before = wholeAmounts ? #"(?<![\p{L}\p{N}\p{M}_$€£%/+\x{2212}\x{2013}-]|[\p{N}][.,:])"#
-            : #"(?<![\p{L}\p{N}\p{M}])"#
-        let after = wholeAmounts
-            ? #"(?![.,:/+\x{2013}-]?[\p{L}\p{N}\p{M}_]|%|[ \t]+(?:hundred|thousand|mil|\p{L}*ill(?:ion|[oó]n|ones))\b)"#
-            : #"(?![\p{L}\p{N}\p{M}])"#
-        let pattern = before + "(?:" + pauseTolerantPattern(for: target) + ")" + after
+    private static func lastWholeWord(_ target: String, in text: String) -> NSRange? {
+        let pattern = "(?<![\\p{L}\\p{N}\\p{M}])(?:" + pauseTolerantPattern(for: target) + ")(?![\\p{L}\\p{N}\\p{M}])"
         if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
            let match = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last {
             return match.range
         }
-        return wholeAmounts ? nil : lastFoldedWholeWord(target, in: text)
+        return lastFoldedWholeWord(target, in: text)
     }
 
     private static func pauseTolerantPattern(for target: String) -> String {
