@@ -8,17 +8,24 @@ enum DictationCaretJoin {
     private static let attachesLeft: Set<Character> = [
         ".", ",", ";", ":", "!", "?", ")", "]", "}", "»", "”", "’", "…", "%"
     ]
+    // Excludes `:` so prose prompts like "fix this:" still get a leading space.
+    private static let shellOpensText: Set<Character> = ["=", ">", "$", "❯"]
 
     /// - Parameters:
     ///   - preceding: the text just before the selection; nil when it is unknown.
     ///   - following: the text just after the selection; nil when it is unknown.
-    static func join(_ text: String, after preceding: String?, before following: String? = nil) -> String {
-        leading(text, after: preceding) + text + trailing(text, before: following)
+    ///   - inTerminal: omits the leading space after shell symbols.
+    static func join(
+        _ text: String, after preceding: String?, before following: String? = nil, inTerminal: Bool = false
+    ) -> String {
+        leading(text, after: preceding, inTerminal: inTerminal) + text + trailing(text, before: following)
     }
 
-    private static func leading(_ text: String, after preceding: String?) -> String {
+    private static func leading(_ text: String, after preceding: String?, inTerminal: Bool) -> String {
         guard let preceding, let last = preceding.last, let first = text.first,
-              !last.isWhitespace, !opensText.contains(last), !opensStraightQuote(preceding),
+              !last.isWhitespace, !opensText.contains(last),
+              !(inTerminal && shellOpensText.contains(last)),
+              !opensStraightQuote(preceding),
               !first.isWhitespace, !attachesLeft.contains(first) else { return "" }
         return " "
     }

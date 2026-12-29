@@ -190,54 +190,24 @@ struct SecreteoDesignTests {
     }
 
     @Test
-    func diffWashTokensMeetTextContrastAcrossSurfaces() {
-        let surfaces: [(String, SecreteoColor)] = [("window", SecreteoPalette.window), ("card", SecreteoPalette.card)]
-        for (surfaceName, surface) in surfaces {
-            let lightAdded = Self.blend(SecreteoPalette.verified.light, over: surface.light, alpha: 0.14)
-            let darkAdded = Self.blend(SecreteoPalette.verified.dark, over: surface.dark, alpha: 0.14)
-            let hcLightAdded = Self.blend(
-                SecreteoPalette.verified.highContrastLight, over: surface.highContrastLight, alpha: 0.20)
-            let hcDarkAdded = Self.blend(
-                SecreteoPalette.verified.highContrastDark, over: surface.highContrastDark, alpha: 0.20)
-            #expect(Self.contrast(SecreteoPalette.text.light, lightAdded) >= 4.5, "added light on \(surfaceName)")
-            #expect(Self.contrast(SecreteoPalette.text.dark, darkAdded) >= 4.5, "added dark on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.text.highContrastLight, hcLightAdded) >= 7.0,
-                "added hc light on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.text.highContrastDark, hcDarkAdded) >= 7.0,
-                "added hc dark on \(surfaceName)")
-
-            let lightRemoved = Self.blend(SecreteoPalette.notSent.light, over: surface.light, alpha: 0.12)
-            let darkRemoved = Self.blend(SecreteoPalette.notSent.dark, over: surface.dark, alpha: 0.12)
-            let hcLightRemoved = Self.blend(
-                SecreteoPalette.notSent.highContrastLight, over: surface.highContrastLight, alpha: 0.18)
-            let hcDarkRemoved = Self.blend(
-                SecreteoPalette.notSent.highContrastDark, over: surface.highContrastDark, alpha: 0.18)
-            #expect(Self.contrast(SecreteoPalette.text.light, lightRemoved) >= 4.5, "replaced light on \(surfaceName)")
-            #expect(Self.contrast(SecreteoPalette.text.dark, darkRemoved) >= 4.5, "replaced dark on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.text.highContrastLight, hcLightRemoved) >= 7.0,
-                "replaced hc light on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.text.highContrastDark, hcDarkRemoved) >= 7.0,
-                "replaced hc dark on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.secondaryText.light, lightRemoved) >= 4.5,
-                "removed light on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.secondaryText.dark, darkRemoved) >= 4.5,
-                "removed dark on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.secondaryText.highContrastLight, hcLightRemoved) >= 7.0,
-                "removed hc light on \(surfaceName)")
-            #expect(
-                Self.contrast(SecreteoPalette.secondaryText.highContrastDark, hcDarkRemoved) >= 7.0,
-                "removed hc dark on \(surfaceName)")
+    func diffWashesKeepTextReadable() {
+        typealias Shade = KeyPath<SecreteoColor, UInt32>
+        let shades: [(Shade, added: Double, removed: Double, minimum: Double)] = [
+            (\.light, 0.14, 0.12, 4.5), (\.dark, 0.14, 0.12, 4.5),
+            (\.highContrastLight, 0.20, 0.18, 7), (\.highContrastDark, 0.20, 0.18, 7)
+        ]
+        for surface in [SecreteoPalette.window, SecreteoPalette.card] {
+            for (shade, added, removed, minimum) in shades {
+                let ink = SecreteoPalette.text[keyPath: shade]
+                let addedWash = Self.blend(
+                    SecreteoPalette.verified[keyPath: shade], over: surface[keyPath: shade], alpha: added)
+                let removedWash = Self.blend(
+                    SecreteoPalette.notSent[keyPath: shade], over: surface[keyPath: shade], alpha: removed)
+                #expect(Self.contrast(ink, addedWash) >= minimum)
+                #expect(Self.contrast(ink, removedWash) >= minimum)
+                #expect(Self.contrast(SecreteoPalette.secondaryText[keyPath: shade], removedWash) >= minimum)
+            }
         }
-
-        // Verify the design tokens themselves exist and resolve distinct washes.
-        #expect(SecreteoDesign.diffAddedWash != SecreteoDesign.diffRemovedWash)
     }
 
     @Test

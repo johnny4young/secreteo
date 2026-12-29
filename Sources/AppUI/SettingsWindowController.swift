@@ -8,6 +8,9 @@ import SwiftUI
 public final class SettingsWindowController {
     private let model: AppModel
     private var window: NSWindow?
+    private var height: CGFloat?
+    /// Where an animated resize ends: until then the window's own frame is somewhere on the way.
+    private var target: NSRect?
     private var observers: [any NSObjectProtocol] = []
     private var isKey = false
     private var showsPractice = true
@@ -17,33 +20,7 @@ public final class SettingsWindowController {
     }
 
     public func show(tab: SettingsTab? = nil) {
-        if let tab { model.selectedSettingsTab = tab }
-        if window == nil {
-            // After the layout pass that measured it, so the frame never changes inside one.
-            let view = SettingsView(
-                model: model,
-                heightChanged: { [weak self] height in
-                    DispatchQueue.main.async { self?.fit(height: height) }
-                },
-                practiceShown: { [weak self] shown in
-                    self?.practiceShown(shown)
-                })
-            let hosting = NSHostingController(rootView: view)
-            // The window follows the tab's height itself, so the top edge stays where it is.
-            hosting.sizingOptions = []
-            let created = NSWindow(contentViewController: hosting)
-            created.title = String(localized: "Settings")
-            created.styleMask = [.titled, .closable, .fullSizeContentView]
-            created.titleVisibility = .hidden
-            created.titlebarAppearsTransparent = true
-            created.backgroundColor = SecreteoPalette.window.nsColor
-            created.setContentSize(NSSize(width: SettingsMetrics.width, height: 560))
-            created.isReleasedWhenClosed = false
-            created.center()
-            observe(created)
-            window = created
-        }
-        window?.makeKeyAndOrderFront(nil)
+        prepared(tab: tab).makeKeyAndOrderFront(nil)
         // The first text field would take focus and scroll the form down to itself.
         window?.makeFirstResponder(nil)
         // An agent app needs both, or the window can open behind the active app.
@@ -51,11 +28,70 @@ public final class SettingsWindowController {
         NSRunningApplication.current.activate(options: [.activateAllWindows])
     }
 
-    private func fit(height: CGFloat) {
+    /// The window at the tab's height, measured before anyone sees it.
+    func prepared(tab: SettingsTab? = nil) -> NSWindow {
+        if let tab { model.selectedSettingsTab = tab }
+        let window = window ?? makeWindow()
+        if !window.isVisible {
+            window.contentView?.layoutSubtreeIfNeeded()
+            fitToContent()
+        }
+        return window
+    }
+
+    private func makeWindow() -> NSWindow {
+        // After the layout pass that measured it, so the frame never changes inside one.
+        let view = SettingsView(
+            model: model,
+            heightChanged: { [weak self] height in
+                self?.height = height
+                DispatchQueue.main.async { self?.fitToContent() }
+            },
+            practiceShown: { [weak self] shown in
+                self?.practiceShown(shown)
+            })
+        let hosting = NSHostingController(rootView: view)
+        // The window follows the tab's height itself, so the top edge stays where it is.
+        hosting.sizingOptions = []
+        let created = NSWindow(contentViewController: hosting)
+        created.title = String(localized: "Settings")
+        created.styleMask = [.titled, .closable, .fullSizeContentView]
+        created.titleVisibility = .hidden
+        created.titlebarAppearsTransparent = true
+        created.backgroundColor = SecreteoPalette.window.nsColor
+        created.setContentSize(NSSize(width: SettingsMetrics.width, height: 560))
+        created.isReleasedWhenClosed = false
+        created.center()
+        observe(created)
+        window = created
+        return created
+    }
+
+    /// The latest height, since showing the window may have used it ahead of the queue.
+    private func fitToContent() {
+        if let height { fit(height: height) }
+    }
+
+    func fit(height: CGFloat) {
         guard let window else { return }
-        let frame = Self.fitted(window.frame, height: height, in: window.screen?.visibleFrame)
-        guard frame != window.frame else { return }
-        window.setFrame(frame, display: true)
+        let current = target ?? window.frame
+        let frame = Self.fitted(current, height: height, in: window.screen?.visibleFrame)
+        guard frame != current else { return }
+        guard window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            target = nil
+            window.setFrame(frame, display: true)
+            return
+        }
+        target = frame
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = SecreteoMotion.standard.duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                if self?.target == frame { self?.target = nil }
+            }
+        }
     }
 
     /// The top edge stays put while the window fits on the screen. Otherwise it moves up, and a tab
@@ -84,6 +120,8 @@ public final class SettingsWindowController {
                 controller.isKey = false
                 controller.model.dictation?.settingsWindowChanged(isKey: false, showsPractice: controller.showsPractice)
             }),
+            // Posted for a drag, which makes the window's own place the one to resize from.
+            (NSWindow.willMoveNotification, { $0.target = nil }),
             (NSWindow.willCloseNotification, { controller in
                 controller.isKey = false
                 controller.model.dictation?.settingsWindowClosed()

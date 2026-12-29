@@ -54,18 +54,14 @@ struct DictationSettingsControls: View {
                 ultraRow
             }
             SettingsRow(Text("Language"), hidesTitleFromAccessibility: true) {
-                Picker(selection: dictation.dictationLanguageBinding) {
-                    if dictation.speechEngine != .appleSpeech {
-                        Text("Automatic").tag("auto")
-                    }
-                    Text("Spanish").tag("es")
-                    Text("English").tag("en")
-                } label: {
-                    Text("Language")
-                }
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("settings-dictation-language")
+                SettingsMenu(
+                    identifier: "settings-dictation-language", label: Text("Language"),
+                    selection: dictation.dictationLanguageBinding,
+                    options: (dictation.speechEngine == .appleSpeech
+                        ? [] : [.init(value: "auto", title: L10n.text("Automatic"))]) + [
+                            .init(value: "es", title: L10n.text("Spanish")),
+                            .init(value: "en", title: L10n.text("English"))
+                        ])
             }
             .task(id: "\(dictation.preferenceRevision)-\(dictation.settingsActivations)") {
                 await dictation.refreshAppleSpeechAssets()
@@ -220,22 +216,20 @@ struct DictationSettingsControls: View {
     @ViewBuilder private var modifierKeyControls: some View {
         let key = dictation.preference(ModifierKeySetting.defaultsKey, default: ModifierKeySetting.standard.rawValue)
         let resolved = ModifierKeySetting.stored(key.wrappedValue)
-        let picker = Picker(selection: Binding(
-            get: { resolved.rawValue },
-            set: {
-                key.wrappedValue = $0
-                dictation.triggersChanged(promptIfNeeded: true)
-            })) {
-            Text("Off").tag(ModifierKeySetting.off.rawValue)
-            Text("Fn (🌐)").tag(ModifierKeySetting.function.rawValue)
-            Text("Right Option").tag(ModifierKeySetting.rightOption.rawValue)
-            Text("Right Command").tag(ModifierKeySetting.rightCommand.rawValue)
-        } label: {
-            Text("Hold a Key to Dictate")
-        }
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityIdentifier("settings-dictation-modifier-key")
+        let picker = SettingsMenu(
+            identifier: "settings-dictation-modifier-key", label: Text("Hold a Key to Dictate"),
+            selection: Binding(
+                get: { resolved.rawValue },
+                set: {
+                    key.wrappedValue = $0
+                    dictation.triggersChanged(promptIfNeeded: true)
+                }),
+            options: [
+                .init(value: ModifierKeySetting.off.rawValue, title: L10n.text("Off")),
+                .init(value: ModifierKeySetting.function.rawValue, title: L10n.text("Fn (🌐)")),
+                .init(value: ModifierKeySetting.rightOption.rawValue, title: L10n.text("Right Option")),
+                .init(value: ModifierKeySetting.rightCommand.rawValue, title: L10n.text("Right Command"))
+            ])
         SettingsRow(Text("Hold a Key to Dictate"), hidesTitleFromAccessibility: true) {
             // The strip is the first thing to go when the label needs the room.
             ViewThatFits(in: .horizontal) {
@@ -319,21 +313,17 @@ struct DictationSettingsControls: View {
             DictationPauseDiagram()
             if autoStops.wrappedValue {
                 // An unknown value stops at the default, so the picker says so.
-                Picker(selection: Binding(
-                    get: {
-                        DictationAutoStop.pauses.contains(pause.wrappedValue)
-                            ? pause.wrappedValue : DictationAutoStop.defaultPause
-                    },
-                    set: { pause.wrappedValue = $0 })) {
-                    ForEach(DictationAutoStop.pauses, id: \.self) { seconds in
-                        Text(L10n.format("%.1f seconds", seconds)).tag(seconds)
-                    }
-                } label: {
-                    Text("Pause Length")
-                }
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("settings-dictation-auto-stop-pause")
+                SettingsMenu(
+                    identifier: "settings-dictation-auto-stop-pause", label: Text("Pause Length"),
+                    selection: Binding(
+                        get: {
+                            DictationAutoStop.pauses.contains(pause.wrappedValue)
+                                ? pause.wrappedValue : DictationAutoStop.defaultPause
+                        },
+                        set: { pause.wrappedValue = $0 }),
+                    options: DictationAutoStop.pauses.map {
+                        .init(value: $0, title: L10n.format("%.1f seconds", $0))
+                    })
             }
         }
     }
@@ -341,21 +331,15 @@ struct DictationSettingsControls: View {
     private var microphonePicker: some View {
         let selection = dictation.preference(
             MicrophoneInputSelection.preferenceKey, default: MicrophoneInputSelection.systemDefault)
-        return Picker(selection: selection) {
-            Text("System Default").tag(MicrophoneInputSelection.systemDefault)
-            ForEach(microphones) { device in
-                Text(device.name).tag(device.uid)
-            }
-            if selection.wrappedValue != MicrophoneInputSelection.systemDefault,
-               !microphones.contains(where: { $0.uid == selection.wrappedValue }) {
-                Text("Unavailable — Using System Default").tag(selection.wrappedValue)
-            }
-        } label: {
-            Text("Microphone")
-        }
-        .labelsHidden()
-        .frame(maxWidth: 250, alignment: .trailing)
-        .accessibilityIdentifier("settings-dictation-microphone-device")
+        let isGone = selection.wrappedValue != MicrophoneInputSelection.systemDefault
+            && !microphones.contains { $0.uid == selection.wrappedValue }
+        return SettingsMenu(
+            identifier: "settings-dictation-microphone-device", label: Text("Microphone"), selection: selection,
+            options: [.init(value: MicrophoneInputSelection.systemDefault, title: L10n.text("System Default"))]
+                + microphones.map { .init(value: $0.uid, title: $0.name) }
+                + (isGone
+                    ? [.init(value: selection.wrappedValue, title: L10n.text("Unavailable — Using System Default"))]
+                    : []))
         // The window is kept when closed, so a microphone plugged in since needs another look.
         .task(id: dictation.settingsActivations) { await refreshMicrophones() }
     }

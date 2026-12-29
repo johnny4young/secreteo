@@ -72,7 +72,11 @@ extension DictationStore {
             let purged = try Self.purgeExpiredDictations(in: database, retentionDays: policy.retentionDays, now: now)
             return (.saved, purged)
         }
-        if purged > 0 { await checkpoint() }
+        if purged > 0 {
+            await checkpoint()
+        } else {
+            await retryPendingCheckpointIfNeeded()
+        }
         return outcome
     }
 

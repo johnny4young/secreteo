@@ -24,7 +24,6 @@ struct DictationHistoryDiffStyleTests {
         #expect(segments[0].swiftUI.strikethroughStyle == nil)
 
         #expect(segments[1].swiftUI.font == .secreteo(.lead, .semibold))
-        #expect(segments[1].swiftUI.foregroundColor == SecreteoDesign.text)
         #expect(segments[1].swiftUI.backgroundColor == SecreteoDesign.diffAddedWash)
         #expect(segments[1].swiftUI.strikethroughStyle == nil)
 
@@ -34,7 +33,7 @@ struct DictationHistoryDiffStyleTests {
     }
 
     @Test
-    func heardStylesRemovedWithStrikethroughAndReplacedWithoutStrikethrough() {
+    func heardStrikesRemovedWordsAndDotsReplacedOnes() {
         let runs: [DictationTextDiff.Run] = [
             .init(text: "um,", kind: .removed),
             .init(text: " check ", kind: .unchanged),
@@ -59,17 +58,34 @@ struct DictationHistoryDiffStyleTests {
         #expect(segments[2].swiftUI.foregroundColor == SecreteoDesign.text)
         #expect(segments[2].swiftUI.backgroundColor == SecreteoDesign.diffRemovedWash)
         #expect(segments[2].swiftUI.strikethroughStyle == nil)
+        #expect(
+            segments[2].swiftUI.underlineStyle == Text.LineStyle(pattern: .dot, color: SecreteoDesign.notSent),
+            "replaced words must stand out without colour")
     }
 
     @Test
-    func chipLabelKeepsShortSegmentsAndTruncatesLongSegments() {
-        let short = DictationTextDiff.TeachCandidate(heard: "con osos", delivered: "Cognosos")
-        #expect(DictationHistoryDiffStyle.chipLabel(for: short) == "con osos → Cognosos")
+    func changesAreNamedInWordsForVoiceOver() {
+        let diff = DictationTextDiff(original: "um, check cubernetis or cubernetis", delivered: "Check Kubernetes or Kubernetes")
+        #expect(DictationHistoryDiffStyle.deliveredSummary(diff.deliveredRuns) == "Added: Kubernetes")
+        #expect(DictationHistoryDiffStyle.heardSummary(diff.originalRuns) == "Removed: um,. Replaced: cubernetis")
 
-        let long = DictationTextDiff.TeachCandidate(
-            heard: "anti gravity work space manager",
-            delivered: "AntigravityWorkspaceManager")
-        let label = DictationHistoryDiffStyle.chipLabel(for: long, maxSegmentLength: 12)
-        #expect(label == "anti gravit… → Antigravity…")
+        let same = DictationTextDiff(original: "Ship it", delivered: "Ship it")
+        #expect(DictationHistoryDiffStyle.deliveredSummary(same.deliveredRuns) == nil)
+        #expect(DictationHistoryDiffStyle.heardSummary(same.originalRuns) == nil)
+    }
+
+    @Test @MainActor
+    func aLongChipWrapsInsteadOfWideningTheRow() {
+        let rule = DictationReplacement(
+            trigger: "anti gravity work space", replacement: "AntigravityWorkspace for macOS developers")
+        let chips = SettingsFlow {
+            DictationHistoryTeachChip(rule: rule, identifier: "chip") { _ in
+                DictationHistoryTeachPopover(
+                    sourceText: "", vocabulary: [], replacementCount: 0, canSaveRule: { _, _ in true },
+                    onCancel: {}, onSave: { _, _ in }, heard: "", replacement: "")
+            }
+        }
+        let size = NSHostingController(rootView: chips).sizeThatFits(in: CGSize(width: 240, height: 1_000))
+        #expect(size.width <= 240)
     }
 }

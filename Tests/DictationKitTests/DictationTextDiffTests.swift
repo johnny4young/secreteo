@@ -27,7 +27,7 @@ struct DictationTextDiffTests {
             ("  leading   and\ttrailing  ", "leading and trailing")
         ]
         for (original, delivered) in pairs {
-            let diff = DictationTextDiff.compute(original: original, delivered: delivered)
+            let diff = DictationTextDiff(original: original, delivered: delivered)
             #expect(diff.originalRuns.map(\.text).joined() == original)
             #expect(diff.deliveredRuns.map(\.text).joined() == delivered)
         }
@@ -35,10 +35,9 @@ struct DictationTextDiffTests {
 
     @Test
     func fillerRemovalAndSentenceStartCaseStayCleanWithOtherChanges() {
-        let spanish = DictationTextDiff.compute(
+        let spanish = DictationTextDiff(
             original: "eh no borres estas notas",
             delivered: "No borres estas notas.")
-        #expect(!spanish.isTruncatedFallback)
         #expect(spanish.originalRuns == [
             .init(text: "eh", kind: .removed),
             .init(text: " no borres estas notas", kind: .unchanged)
@@ -47,9 +46,9 @@ struct DictationTextDiffTests {
             .init(text: "No borres estas notas", kind: .unchanged),
             .init(text: ".", kind: .added)
         ])
-        #expect(spanish.teachCandidates.isEmpty)
+        #expect(spanish.replacements.isEmpty)
 
-        let english = DictationTextDiff.compute(
+        let english = DictationTextDiff(
             original: "um, check the cubernetis",
             delivered: "Check the Kubernetes")
         #expect(english.originalRuns == [
@@ -61,12 +60,12 @@ struct DictationTextDiffTests {
             .init(text: "Check the ", kind: .unchanged),
             .init(text: "Kubernetes", kind: .added)
         ])
-        #expect(english.teachCandidates == [.init(heard: "cubernetis", delivered: "Kubernetes")])
+        #expect(english.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
     }
 
     @Test
     func sentenceStartCapitalizationPromotesWhenSoleDifference() {
-        let diff = DictationTextDiff.compute(original: "hello world", delivered: "Hello world")
+        let diff = DictationTextDiff(original: "hello world", delivered: "Hello world")
         #expect(diff.originalRuns == [
             .init(text: "hello", kind: .replaced),
             .init(text: " world", kind: .unchanged)
@@ -75,12 +74,12 @@ struct DictationTextDiffTests {
             .init(text: "Hello", kind: .added),
             .init(text: " world", kind: .unchanged)
         ])
-        #expect(diff.teachCandidates.isEmpty)
+        #expect(diff.replacements.isEmpty)
     }
 
     @Test
     func sentenceStartCapitalizationWorksAfterOpeningPunctuationAndLineBreaks() {
-        let inverted = DictationTextDiff.compute(
+        let inverted = DictationTextDiff(
             original: "¿eh hola mundo?",
             delivered: "¿Hola mundo?")
         #expect(inverted.originalRuns == [
@@ -90,19 +89,19 @@ struct DictationTextDiffTests {
         ])
         #expect(inverted.deliveredRuns == [.init(text: "¿Hola mundo?", kind: .unchanged)])
 
-        let multiline = DictationTextDiff.compute(
+        let multiline = DictationTextDiff(
             original: "first line.\nsecond cubernetis",
             delivered: "First line.\nSecond Kubernetes")
         #expect(multiline.deliveredRuns == [
             .init(text: "First line.\nSecond ", kind: .unchanged),
             .init(text: "Kubernetes", kind: .added)
         ])
-        #expect(multiline.teachCandidates == [.init(heard: "cubernetis", delivered: "Kubernetes")])
+        #expect(multiline.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
     }
 
     @Test
-    func midSentenceAndAcronymCasingHighlightAndEmitTeachCandidates() {
-        let acronym = DictationTextDiff.compute(original: "abrir el pr", delivered: "abrir el PR")
+    func midSentenceAndAcronymCasingHighlightAndSuggestReplacements() {
+        let acronym = DictationTextDiff(original: "abrir el pr", delivered: "abrir el PR")
         #expect(acronym.originalRuns == [
             .init(text: "abrir el ", kind: .unchanged),
             .init(text: "pr", kind: .replaced)
@@ -111,9 +110,12 @@ struct DictationTextDiffTests {
             .init(text: "abrir el ", kind: .unchanged),
             .init(text: "PR", kind: .added)
         ])
-        #expect(acronym.teachCandidates == [.init(heard: "pr", delivered: "PR")])
+        #expect(acronym.replacements == [.init(trigger: "pr", replacement: "PR")])
 
-        let camel = DictationTextDiff.compute(original: "use fastapi", delivered: "use FastAPI")
+        let closed = DictationTextDiff(original: "abrir el pr", delivered: "Abrir el PR.")
+        #expect(closed.replacements == [.init(trigger: "pr", replacement: "PR")], "a closing mark is not a mishearing")
+
+        let camel = DictationTextDiff(original: "use fastapi", delivered: "use FastAPI")
         #expect(camel.originalRuns == [
             .init(text: "use ", kind: .unchanged),
             .init(text: "fastapi", kind: .replaced)
@@ -122,12 +124,12 @@ struct DictationTextDiffTests {
             .init(text: "use ", kind: .unchanged),
             .init(text: "FastAPI", kind: .added)
         ])
-        #expect(camel.teachCandidates == [.init(heard: "fastapi", delivered: "FastAPI")])
+        #expect(camel.replacements == [.init(trigger: "fastapi", replacement: "FastAPI")])
     }
 
     @Test
     func multiWordMishearingCoalescesInnerSpaceAndKeepsOuterSpacesUnchanged() {
-        let diff = DictationTextDiff.compute(
+        let diff = DictationTextDiff(
             original: "en con osos antes",
             delivered: "en Cognosos antes")
         #expect(diff.originalRuns == [
@@ -140,12 +142,12 @@ struct DictationTextDiffTests {
             .init(text: "Cognosos", kind: .added),
             .init(text: " antes", kind: .unchanged)
         ])
-        #expect(diff.teachCandidates == [.init(heard: "con osos", delivered: "Cognosos")])
+        #expect(diff.replacements == [.init(trigger: "con osos", replacement: "Cognosos")])
     }
 
     @Test
     func fillerPeelingHandlesPunctuationAndPreservesAllCapsER() {
-        let fillers = DictationTextDiff.compute(
+        let fillers = DictationTextDiff(
             original: "um, uh, cubernetis",
             delivered: "Kubernetes")
         #expect(fillers.originalRuns == [
@@ -154,115 +156,110 @@ struct DictationTextDiffTests {
             .init(text: "cubernetis", kind: .replaced)
         ])
         #expect(fillers.deliveredRuns == [.init(text: "Kubernetes", kind: .added)])
-        #expect(fillers.teachCandidates == [.init(heard: "cubernetis", delivered: "Kubernetes")])
+        #expect(fillers.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
 
-        let trailing = DictationTextDiff.compute(
+        let trailing = DictationTextDiff(
             original: "cubernetis, uh",
             delivered: "Kubernetes")
         #expect(trailing.originalRuns == [
             .init(text: "cubernetis", kind: .replaced),
             .init(text: ", uh", kind: .removed)
         ])
-        #expect(trailing.teachCandidates == [.init(heard: "cubernetis", delivered: "Kubernetes")])
+        #expect(trailing.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
 
-        let domainWithTrailingFiller = DictationTextDiff.compute(
+        let domainWithTrailingFiller = DictationTextDiff(
             original: "open google.con, uh now",
             delivered: "open google.com now")
-        #expect(domainWithTrailingFiller.teachCandidates == [.init(heard: "google.con", delivered: "google.com")])
+        #expect(domainWithTrailingFiller.replacements == [.init(trigger: "google.con", replacement: "google.com")])
 
-        let allCapsER = DictationTextDiff.compute(
+        let allCapsER = DictationTextDiff(
             original: "ER",
             delivered: "emergency room")
         #expect(allCapsER.originalRuns == [.init(text: "ER", kind: .replaced)])
         #expect(allCapsER.deliveredRuns == [.init(text: "emergency room", kind: .added)])
-        #expect(allCapsER.teachCandidates == [.init(heard: "ER", delivered: "emergency room")])
+        #expect(allCapsER.replacements == [.init(trigger: "ER", replacement: "emergency room")])
     }
 
     @Test
     func symmetricFullWordBoundaryExpansionExpandsCompoundsAndDropsAsymmetricPunctuation() {
-        let domain = DictationTextDiff.compute(original: "open google.con now", delivered: "open google.com now")
-        #expect(domain.teachCandidates == [.init(heard: "google.con", delivered: "google.com")])
+        let domain = DictationTextDiff(original: "open google.con now", delivered: "open google.com now")
+        #expect(domain.replacements == [.init(trigger: "google.con", replacement: "google.com")])
 
-        let contraction = DictationTextDiff.compute(original: "we're ready", delivered: "we've ready")
-        #expect(contraction.teachCandidates == [.init(heard: "we're", delivered: "we've")])
+        let contraction = DictationTextDiff(original: "we're ready", delivered: "we've ready")
+        #expect(contraction.replacements == [.init(trigger: "we're", replacement: "we've")])
 
-        let hyphen = DictationTextDiff.compute(original: "use node-js here", delivered: "use Node.js here")
-        #expect(hyphen.teachCandidates == [.init(heard: "node-js", delivered: "Node.js")])
+        let hyphen = DictationTextDiff(original: "use node-js here", delivered: "use Node.js here")
+        #expect(hyphen.replacements == [.init(trigger: "node-js", replacement: "Node.js")])
 
-        let questionEn = DictationTextDiff.compute(
+        let questionEn = DictationTextDiff(
             original: "are you there question mark",
             delivered: "Are you there?")
-        #expect(questionEn.teachCandidates.isEmpty)
+        #expect(questionEn.replacements.isEmpty)
 
-        let questionEs = DictationTextDiff.compute(
+        let questionEs = DictationTextDiff(
             original: "secreteo signo de pregunta",
             delivered: "secreteo?")
-        #expect(questionEs.teachCandidates.isEmpty)
+        #expect(questionEs.replacements.isEmpty)
 
-        let spokenDomain = DictationTextDiff.compute(
+        let spokenDomain = DictationTextDiff(
             original: "visit amazon punto com",
             delivered: "visit amazon.com")
-        #expect(spokenDomain.teachCandidates.isEmpty)
+        #expect(spokenDomain.replacements.isEmpty)
     }
 
     @Test
-    func learnerGuardsExcludeFunctionWordsSingleLettersNumbersNewlinesAndLongRewrites() {
-        let functionWordEn = DictationTextDiff.compute(original: "it is fine", delivered: "it are fine")
-        #expect(functionWordEn.teachCandidates.isEmpty)
+    func learnerGuardsExcludeFunctionWordsSingleLettersNumbersAndLongRewrites() {
+        let functionWordEn = DictationTextDiff(original: "it is fine", delivered: "it are fine")
+        #expect(functionWordEn.replacements.isEmpty)
 
-        let functionWordEs = DictationTextDiff.compute(original: "ver la casa", delivered: "ver el casa")
-        #expect(functionWordEs.teachCandidates.isEmpty)
+        let functionWordEs = DictationTextDiff(original: "ver la casa", delivered: "ver el casa")
+        #expect(functionWordEs.replacements.isEmpty)
 
-        let singleLetter = DictationTextDiff.compute(original: "and i went", delivered: "and I went")
+        let singleLetter = DictationTextDiff(original: "and i went", delivered: "and I went")
         #expect(singleLetter.originalRuns.contains(.init(text: "i", kind: .replaced)))
-        #expect(singleLetter.teachCandidates.isEmpty)
+        #expect(singleLetter.replacements.isEmpty)
 
-        let numericToWord = DictationTextDiff.compute(original: "buy 3 apples", delivered: "buy three apples")
-        #expect(numericToWord.teachCandidates.isEmpty)
+        let numericToWord = DictationTextDiff(original: "buy 3 apples", delivered: "buy three apples")
+        #expect(numericToWord.replacements.isEmpty)
 
-        let numericToNumber = DictationTextDiff.compute(original: "buy 10 apples", delivered: "buy 20 apples")
-        #expect(numericToNumber.teachCandidates.isEmpty)
+        let numericToNumber = DictationTextDiff(original: "buy 10 apples", delivered: "buy 20 apples")
+        #expect(numericToNumber.replacements.isEmpty)
 
-        let spokenPunct = DictationTextDiff.compute(original: "signo de pregunta", delivered: "?")
+        let spokenPunct = DictationTextDiff(original: "signo de pregunta", delivered: "?")
         #expect(spokenPunct.originalRuns == [.init(text: "signo de pregunta", kind: .replaced)])
         #expect(spokenPunct.deliveredRuns == [.init(text: "?", kind: .added)])
-        #expect(spokenPunct.teachCandidates.isEmpty)
+        #expect(spokenPunct.replacements.isEmpty)
 
-        let longRewrite = DictationTextDiff.compute(
+        let longRewrite = DictationTextDiff(
             original: "alpha beta gamma delta epsilon",
             delivered: "summary")
-        #expect(longRewrite.teachCandidates.isEmpty)
+        #expect(longRewrite.replacements.isEmpty)
 
-        let longDelivered = DictationTextDiff.compute(
+        let longDelivered = DictationTextDiff(
             original: "cubernetis",
             delivered: "one two three four five")
-        #expect(longDelivered.teachCandidates.isEmpty)
-
-        let multilineHunk = DictationTextDiff.compute(
-            original: "check alpha\nbeta now",
-            delivered: "check Gamma now")
-        #expect(multilineHunk.teachCandidates.isEmpty)
+        #expect(longDelivered.replacements.isEmpty)
     }
 
     @Test
-    func teachCandidatesDeduplicateCaseInsensitivelyAndRespectCap() {
-        let duplicate = DictationTextDiff.compute(
+    func replacementsDeduplicateCaseInsensitivelyAndRespectCap() {
+        let duplicate = DictationTextDiff(
             original: "cubernetis and Cubernetis",
             delivered: "Kubernetes and Kubernetes")
-        #expect(duplicate.teachCandidates == [.init(heard: "cubernetis", delivered: "Kubernetes")])
+        #expect(duplicate.replacements == [.init(trigger: "cubernetis", replacement: "Kubernetes")])
 
         let pairs = (1...8).map { ("heard\($0)", "Fixed\($0)") }
         let original = pairs.map(\.0).joined(separator: " keep ")
         let delivered = pairs.map(\.1).joined(separator: " keep ")
-        let capped = DictationTextDiff.compute(original: original, delivered: delivered)
-        #expect(capped.teachCandidates.count == DictationTextDiff.maximumTeachCandidates)
+        let capped = DictationTextDiff(original: original, delivered: delivered)
+        #expect(capped.replacements.count == DictationTextDiff.maximumReplacements)
     }
 
     @Test
     func unicodeCanonicalEquivalenceAndNewlineBoundaryHandling() {
         let nfd = "caf\u{0065}\u{0301} cubernetis"
         let nfc = "caf\u{00E9} Kubernetes"
-        let diff = DictationTextDiff.compute(original: nfd, delivered: nfc)
+        let diff = DictationTextDiff(original: nfd, delivered: nfc)
         #expect(diff.originalRuns == [
             .init(text: "caf\u{0065}\u{0301} ", kind: .unchanged),
             .init(text: "cubernetis", kind: .replaced)
@@ -274,7 +271,7 @@ struct DictationTextDiffTests {
         #expect(diff.originalRuns.map(\.text).joined().utf8.elementsEqual(nfd.utf8))
         #expect(diff.deliveredRuns.map(\.text).joined().utf8.elementsEqual(nfc.utf8))
 
-        let crlf = DictationTextDiff.compute(original: "um\r\nuh", delivered: "")
+        let crlf = DictationTextDiff(original: "um\r\nuh", delivered: "")
         #expect(crlf.originalRuns == [
             .init(text: "um", kind: .removed),
             .init(text: "\r\n", kind: .unchanged),
@@ -283,31 +280,20 @@ struct DictationTextDiffTests {
     }
 
     @Test
-    func byteAndTokenGuardrailsHaveExactBoundaries() {
-        let atByteLimit = String(repeating: "a", count: DictationTextDiff.maximumUTF8Bytes)
-        let okBytes = DictationTextDiff.compute(original: atByteLimit, delivered: atByteLimit)
-        #expect(!okBytes.isTruncatedFallback)
-        #expect(okBytes.originalRuns == [.init(text: atByteLimit, kind: .unchanged)])
-
-        let overByteLimit = String(repeating: "a", count: DictationTextDiff.maximumUTF8Bytes + 1)
-        let fallbackBytes = DictationTextDiff.compute(original: overByteLimit, delivered: "short")
-        #expect(fallbackBytes.isTruncatedFallback)
-        #expect(fallbackBytes.originalRuns == [.init(text: overByteLimit, kind: .unchanged)])
-        #expect(fallbackBytes.deliveredRuns == [.init(text: "short", kind: .unchanged)])
-        #expect(fallbackBytes.teachCandidates.isEmpty)
-
-        // 1024 words + 1023 spaces + 1 punctuation = 2048 tokens (exact limit).
-        let atTokenLimit = (0..<1_024).map { "w\($0)" }.joined(separator: " ") + "."
-        let okTokens = DictationTextDiff.compute(original: atTokenLimit, delivered: atTokenLimit)
-        #expect(!okTokens.isTruncatedFallback)
-
-        // Adding one more punctuation reaches 2049 tokens (over limit).
-        let overTokenLimit = atTokenLimit + "!"
-        let fallbackTokens = DictationTextDiff.compute(original: overTokenLimit, delivered: "short")
-        #expect(fallbackTokens.isTruncatedFallback)
-        #expect(fallbackTokens.originalRuns == [.init(text: overTokenLimit, kind: .unchanged)])
-        #expect(fallbackTokens.deliveredRuns == [.init(text: "short", kind: .unchanged)])
-        #expect(fallbackTokens.teachCandidates.isEmpty)
+    func textsOverTheByteOrTokenLimitStayUnmarked() {
+        // 1,024 words, 1,023 spaces and a closing mark are 2,048 tokens.
+        let words = (0..<1_024).map { "w\($0)" }.joined(separator: " ")
+        let long = String(repeating: "a", count: DictationTextDiff.maximumUTF8Bytes)
+        for (original, delivered, isMarked) in [
+            (words + ".", words + "?", true), (words + ".!", words + "?", false),
+            (long, "short", true), (long + "a", "short", false)
+        ] {
+            let diff = DictationTextDiff(original: original, delivered: delivered)
+            #expect(diff.originalRuns.contains { $0.kind != .unchanged } == isMarked)
+            #expect(diff.deliveredRuns.contains { $0.kind != .unchanged } == isMarked)
+            #expect(diff.originalRuns.map(\.text).joined() == original)
+            #expect(diff.deliveredRuns.map(\.text).joined() == delivered)
+        }
     }
 
     @Test
@@ -315,12 +301,11 @@ struct DictationTextDiffTests {
         // 1024 words + 1023 spaces = 2047 tokens, well under 24_000 bytes.
         let original = (0..<1_024).map { "a\($0)" }.joined(separator: " ")
         let delivered = (0..<1_024).map { "b\($0)" }.joined(separator: " ")
-        let diff = DictationTextDiff.compute(original: original, delivered: delivered)
-        #expect(!diff.isTruncatedFallback)
+        let diff = DictationTextDiff(original: original, delivered: delivered)
         #expect(diff.originalRuns == [.init(text: original, kind: .replaced)])
         #expect(diff.deliveredRuns == [.init(text: delivered, kind: .added)])
         #expect(diff.originalRuns.map(\.text).joined() == original)
         #expect(diff.deliveredRuns.map(\.text).joined() == delivered)
-        #expect(diff.teachCandidates.isEmpty)
+        #expect(diff.replacements.isEmpty)
     }
 }

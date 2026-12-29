@@ -183,4 +183,75 @@ struct DictationVocabularyNormalizerTests {
             to: "Call fetch users inside dictation_session.")
         #expect(result == "Call fetch_users inside dictation_session.")
     }
+
+    @Test
+    func fiveLetterDeveloperTermsMatchFuzzyAtDistanceOneWithoutCorruptingRealWords() {
+        let developerLexicon = DictationLexicon { word, spanish in
+            if spanish {
+                return ["con", "el", "la", "en", "usa", "corre", "terminal", "y"].contains(word)
+            }
+            return ["cloud", "codes", "herds", "the", "runs", "for", "and", "run", "with"].contains(word)
+        }
+        let vocab = ["Claude", "Codex", "OpenCode", "Herdr"]
+
+        let positive = "run claude, codex, open code and herdr; usa claud, kodex y herdre en el terminal"
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: positive, lexicon: developerLexicon)
+                == "run Claude, Codex, OpenCode and Herdr; usa Claude, Codex y Herdr en el terminal")
+
+        let realWords = "the cloud runs codes for herds"
+        #expect(DictationVocabularyNormalizer.applying(vocab, to: realWords, lexicon: developerLexicon) == realWords)
+
+        let missingLexicon = DictationLexicon { _, _ in nil }
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: "run claud, kodex, herdre", lexicon: missingLexicon)
+                == "run claud, kodex, herdre")
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: "run codex and herdr", lexicon: missingLexicon)
+                == "run Codex and Herdr")
+    }
+
+    @Test
+    func fiveLetterFuzzyGuardProtectsRealWordsAndAccentedVerbsUnderSystemLexicon() {
+        let vocab = ["Claude", "Codex", "Herdr", "Linux", "Redis", "Liner"]
+
+        let positive = "usa claud, kodex, herdre, herdr y codex"
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: positive, lexicon: .system)
+                == "usa Claude, Codex, Herdr, Herdr y Codex")
+
+        let protected = "El developer codea y codeó sobre clade con Linus en el redil sin linea."
+        #expect(DictationVocabularyNormalizer.applying(vocab, to: protected, lexicon: .system) == protected)
+
+        // Diacritic guard holds even when a synthetic lexicon knows no words.
+        let emptyLexicon = DictationLexicon { _, _ in false }
+        #expect(
+            DictationVocabularyNormalizer.applying(["Codex"], to: "él codeó hoy", lexicon: emptyLexicon)
+                == "él codeó hoy")
+    }
+
+    @Test
+    func fiveLetterTermsNeverRewriteAnotherName() {
+        let cases = [
+            ("Julia", "I met Julie"), ("Marta", "Marte es un planeta; Mirta llega"), ("Karen", "Ask Karin"),
+            ("Mario", "Email Maria and Marie"), ("Erika", "Ask Erica"), ("Cathy", "Ask Kathy"),
+            ("Oscar", "Ask Oskar"), ("Louis", "Ask Louise"), ("Mocha", "comí mochi"), ("Astro", "per astra")
+        ]
+        for (term, text) in cases {
+            #expect(DictationVocabularyNormalizer.applying([term], to: text, lexicon: .system) == text, "\(term)")
+        }
+    }
+
+    @Test
+    func accentedMishearingsOfLongerTermsStillMatch() {
+        let vocab = ["Kubernetes", "Cognosos", "Secreteo", "Supabase", "Anthropic", "Vercel", "Cursor"]
+        let lexicon = DictationLexicon { _, _ in false }
+        #expect(
+            DictationVocabularyNormalizer.applying(
+                vocab, to: "kubernétis cubernétes cógnosus secretéyo Anthrópik", lexicon: lexicon)
+                == "Kubernetes Kubernetes Cognosos Secreteo Anthropic")
+        #expect(
+            DictationVocabularyNormalizer.applying(vocab, to: "supabése vércol cúrsar", lexicon: lexicon)
+                == "Supabase Vercel Cursor")
+    }
 }

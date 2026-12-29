@@ -6,7 +6,7 @@ public enum DictationEditLearner {
     private static let maximumChangedWords = 3
     private static let maximumReplacementLength = 60
 
-    static let trivialFunctionWords: Set<String> = [
+    private static let trivialFunctionWords: Set<String> = [
         "a", "an", "the", "to", "in", "on", "of", "at", "by", "is", "it", "or", "and", "for",
         "as", "be", "we", "he", "me", "my", "no", "so", "up", "if",
         "el", "la", "de", "en", "un", "una", "es", "si", "y", "o", "lo", "le", "se", "te", "su",
@@ -59,22 +59,28 @@ public enum DictationEditLearner {
 
         let heardRange = oldTokens[prefix].range.lowerBound..<oldTokens[oldEnd - 1].range.upperBound
         let replacementRange = newTokens[prefix].range.lowerBound..<newTokens[newEnd - 1].range.upperBound
-        let heard = collapseWhitespace(outerTrimmed(String(pastedNFC[heardRange])))
-        let replacement = outerTrimmed(String(editedNFC[replacementRange]))
+        guard let rule = Self.rule(
+            heard: String(pastedNFC[heardRange]), replacement: String(editedNFC[replacementRange]),
+            existing: existing) else { return nil }
+        let isRecapitalized = isSentenceSplitRecapitalization(
+            heard: rule.trigger, replacement: rule.replacement, prefix: prefix,
+            oldTokens: oldTokens, newTokens: newTokens, edited: editedNFC)
+        return isRecapitalized ? nil : rule
+    }
+
+    /// The rule a correction teaches; nil when it is trivial, a number, too long or already known.
+    static func rule(
+        heard: String, replacement: String, existing: [DictationReplacement] = []
+    ) -> DictationReplacement? {
+        let heard = collapseWhitespace(outerTrimmed(heard))
+        let replacement = outerTrimmed(replacement)
         guard !heard.isEmpty, !replacement.isEmpty,
               heard != replacement,
               replacement.count <= maximumReplacementLength,
               !isPurelyNumeric(heard), !isPurelyNumeric(replacement) else { return nil }
-
-        if isSentenceSplitRecapitalization(
-            heard: heard, replacement: replacement, prefix: prefix,
-            oldTokens: oldTokens, newTokens: newTokens, edited: editedNFC) {
-            return nil
-        }
-
-        let foldedHeard = heard.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        if oldCount == 1, trivialFunctionWords.contains(foldedHeard) { return nil }
-        guard DictationTextRules.learning(heard, as: replacement, into: existing) != nil else { return nil }
+        let folded = heard.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        guard !trivialFunctionWords.contains(folded),
+              DictationTextRules.learning(heard, as: replacement, into: existing) != nil else { return nil }
         return DictationReplacement(trigger: heard, replacement: replacement)
     }
 
@@ -145,7 +151,7 @@ public enum DictationEditLearner {
         return String(sub).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func isPurelyNumeric(_ value: String) -> Bool {
+    private static func isPurelyNumeric(_ value: String) -> Bool {
         let nonSpace = value.filter { !$0.isWhitespace }
         return !nonSpace.isEmpty && nonSpace.allSatisfy { $0.isNumber || ".,:/+-".contains($0) }
     }
