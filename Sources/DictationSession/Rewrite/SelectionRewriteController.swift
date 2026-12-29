@@ -207,7 +207,7 @@ final class SelectionRewriteController {
         let instruction = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard phase == .listening, !instruction.isEmpty else { return }
         spokenInstruction = instruction
-        if let request = SelectionTranslationRequest.parse(instruction) {
+        if let request = SelectionTranslationRequest.parse(instruction, selectionLanguage: detectedLanguage) {
             handleTranslationRequest(request)
             return
         }

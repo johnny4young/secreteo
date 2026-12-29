@@ -100,6 +100,11 @@ struct SelectionTranslationTests {
         ("Translate the jargon into plain language.", nil),
         ("Translate this into plain English.", nil),
         ("Translate the names and fix the grammar.", nil),
+        ("Change this word to Spanish.", nil),
+        ("Pon este título en inglés.", nil),
+        ("Translate these names.", nil),
+        ("Traduce estas siglas.", nil),
+        ("Write these numbers in English.", nil),
         ("Keep the word translate.", nil),
         ("Fix this translation.", nil),
         ("Pásalo a viñetas.", nil),
@@ -109,6 +114,36 @@ struct SelectionTranslationTests {
     ] as [(String, SelectionTranslationRequest?)])
     func parsesSpokenInstructions(instruction: String, expected: SelectionTranslationRequest?) {
         #expect(SelectionTranslationRequest.parse(instruction) == expected)
+    }
+
+    @Test(arguments: [
+        ("Rewrite this in English without slang.", "en"),
+        ("Reescribe esto en español sin anglicismos.", "es"),
+        ("Write this in Spanish and keep it short.", "es"),
+        ("Fix the grammar and write it in English.", "en"),
+        ("Corrige la ortografía y escríbelo en español.", "es"),
+        ("Translate this into simple English.", "en"),
+        ("Write it in English.", "en")
+    ])
+    func aRewriteInTheSelectionsOwnLanguageGoesToPolish(instruction: String, language: String) {
+        #expect(SelectionTranslationRequest.parse(instruction, selectionLanguage: language) == nil)
+        #expect(
+            SelectionTranslationRequest.parse(instruction, selectionLanguage: language == "en" ? "es" : "en") != nil)
+    }
+
+    /// Compares sizes instead of a wall-clock limit: eight times the text took about sixty times as long.
+    @Test(arguments: ["a", "-", "7", "1.", "/a"])
+    func theCheckGrowsWithTheTextAndNotItsSquare(piece: String) {
+        func cost(_ count: Int) -> Duration {
+            let text = String(repeating: piece, count: count)
+            return (0..<3).map { _ in
+                ContinuousClock().measure {
+                    _ = DictationPolishFidelity.translationViolation(original: text, candidate: text, source: "en")
+                }
+            }.min() ?? .zero
+        }
+        _ = cost(10)
+        #expect(cost(4_000) < cost(500) * 30)
     }
 
     struct FidelityCase: Sendable, CustomStringConvertible {
@@ -216,7 +251,18 @@ struct SelectionTranslationTests {
                      expected: nil),
         FidelityCase(original: "Meet on March 3rd at 1 PM.", candidate: "Reunión el 3 de marzo a la una.", expected: nil),
         FidelityCase(original: "Nos vemos a la una y media.", candidate: "See you at half past one.", source: "es",
-                     expected: nil)
+                     expected: nil),
+        FidelityCase(original: "It costs $5k.", candidate: "Cuesta 5 mil dólares.", expected: nil),
+        FidelityCase(original: "We have 10K users.", candidate: "Tenemos 10,000 usuarios.", expected: nil),
+        FidelityCase(original: "It raised $5M.", candidate: "Recaudó 5 millones de dólares.", expected: nil),
+        FidelityCase(original: "Take it once a day.", candidate: "Tómalo una vez al día.", expected: nil),
+        FidelityCase(original: "It costs half a million dollars.", candidate: "Cuesta medio millón de dólares.",
+                     expected: nil),
+        FidelityCase(original: "Cuesta 1.500 dólares.", candidate: "It costs 1,500 dollars.",
+                     source: "es", expected: nil),
+        FidelityCase(original: "Vale 2.500 millones.", candidate: "It is worth 2.5 billion.",
+                     source: "es", expected: nil),
+        FidelityCase(original: "Release 1.2.3 is out.", candidate: "La versión 1.2.3 ya salió.", expected: nil)
     ]
 
     static let rejectedTranslations: [FidelityCase] = [
@@ -299,7 +345,34 @@ struct SelectionTranslationTests {
         FidelityCase(original: "Tengo once cajas.", candidate: "I have boxes.", source: "es", expected: .numbers),
         FidelityCase(original: "The party is July fourth.", candidate: "La fiesta es el 5 de julio.",
                      expected: .numbers),
-        FidelityCase(original: "It needs 5GB.", candidate: "Necesita 6GB.", expected: .numbers)
+        FidelityCase(original: "It needs 5GB.", candidate: "Necesita 6GB.", expected: .numbers),
+        FidelityCase(original: "Cuesta dos trillones y medio de pesos.", candidate: "It costs 999 billion pesos.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "It has 999999999999999999999999999999 trillion rows.", candidate: "Tiene 9 trillones de filas.",
+                     expected: .numbers),
+        FidelityCase(original: "Cuesta 1.500 dólares.", candidate: "It costs 1.5 dollars.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "Cuesta 1.500 dólares.", candidate: "It costs 1.500 dollars.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "Vale 2.500 millones.", candidate: "It is worth 2.5 million.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "Vale 2,500 millones.", candidate: "It is worth 2.5 million.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "The budget is 1.5 million.", candidate: "El presupuesto es de 1.500 millones.",
+                     expected: .numbers),
+        FidelityCase(original: "It costs $5k.", candidate: "Cuesta $5.", expected: .numbers),
+        FidelityCase(original: "We have 10k users.", candidate: "Tenemos 10 usuarios.", expected: .numbers),
+        FidelityCase(original: "It raised $5M.", candidate: "Recaudó $5.", expected: .numbers),
+        FidelityCase(original: "Take it once a day.", candidate: "Tómalo once veces al día.", expected: .numbers),
+        FidelityCase(original: "Tómalo once veces al día.", candidate: "Take it once a day.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "Cuesta 500 pesos.", candidate: "It costs 500 dollars.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "It costs 500 dollars.", candidate: "Cuesta 500 pesos.", expected: .numbers),
+        FidelityCase(original: "Cuesta medio millón de dólares.", candidate: "It costs a million dollars.",
+                     source: "es", expected: .numbers),
+        FidelityCase(original: "It costs a million dollars.", candidate: "Cuesta medio millón de dólares.",
+                     expected: .numbers)
     ]
 
     @Test(arguments: acceptedTranslations + rejectedTranslations)

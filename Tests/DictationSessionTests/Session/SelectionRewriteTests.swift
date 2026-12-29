@@ -693,8 +693,12 @@ struct SelectionRewriteTranslationTests {
         #expect(recorder.translateCalls.first?.2 == "en")
     }
 
-    @Test(arguments: [true, false])
-    func anInstructionThatOnlyMentionsALanguageGoesToPolish(translationIsSupportedOS: Bool) async throws {
+    @Test(arguments: [
+        "Change the text in English to uppercase.", "Rewrite this in English without slang."
+    ], [true, false])
+    func anInstructionThatOnlyMentionsALanguageGoesToPolish(
+        instruction: String, translationIsSupportedOS: Bool
+    ) async throws {
         let recorder = Recorder()
         let controller = SelectionRewriteController(presentsPanel: false)
         defer { controller.cancel() }
@@ -705,7 +709,7 @@ struct SelectionRewriteTranslationTests {
         defer { harness.controller.cancel() }
         let session = controller.instructionDependencies(harness.dependencies)
         session.sessionAdmitted()
-        _ = await session.captureDestination().insert("Change the text in English to uppercase.")
+        _ = await session.captureDestination().insert(instruction)
 
         try await eventually { controller.phase == .preview("POLISHED: Don't delete these notes.") }
         #expect(recorder.translateCalls.isEmpty)

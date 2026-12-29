@@ -1,16 +1,16 @@
 import Foundation
 
 extension DictationPolishFidelity {
-    /// The guard for a translation between English and Spanish. It covers amounts, times and month days, signs,
-    /// percent and currency, links, mentions and absolute paths, protected terms, and a negation found on one side
-    /// only. It cannot see a changed month, weekday, AM or PM, or a name the user has not taught the app.
+    /// A partial guard for a translation between English and Spanish: amounts, times and month days, minus signs,
+    /// percent, common currencies, links with a scheme, mentions, absolute paths, protected terms, and a negation
+    /// found on one side only. The user still has to read the preview.
     public static func translationViolation(
         original: String, candidate: String, source: String, protectedTerms: [String] = []
     ) -> Violation? {
         let candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
         let isSpanish = source == "es"
-        let before = quantities(in: original, isSpanish: isSpanish)
+        let before = quantities(in: original, isSpanish: isSpanish, isOriginal: true)
         let after = quantities(in: candidate, isSpanish: !isSpanish)
         if !quantitiesMatch(before, after) || symbols(in: original) != symbols(in: candidate) { return .numbers }
         if paths(in: original) != paths(in: candidate) { return .identifiers }
@@ -68,8 +68,8 @@ extension DictationPolishFidelity {
         let minus = #"(?<![\p{L}\p{N}])[-\x{2212}\x{2013}][$€£]?\d"#
             + #"|\b(?:minus|(?<!al )(?<!lo )(?<!o )menos) (?:\d|(?:\#(numbers))\b)"#
         let kinds = [
-            #"%|\bper ?cent\b|\bpor ciento\b"#, #"\$|\b(?:dollars?|bucks?|dolar(?:es)?|pesos)\b"#, #"€|\beuros?\b"#,
-            #"£|\b(?:pounds?|libras?)\b"#
+            #"%|\bper ?cent\b|\bpor ciento\b"#, #"\$|\b(?:dollars?|bucks?|dolar(?:es)?)\b"#, #"\bpesos\b"#,
+            #"€|\beuros?\b"#, #"£|\b(?:pounds?|libras?)\b"#
         ]
         return [matches(of: minus, in: text).count] + kinds.map { matches(of: $0, in: text).isEmpty ? 0 : 1 }
     }

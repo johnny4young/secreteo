@@ -322,10 +322,11 @@ public enum DictationPolishFidelity {
     }
 
     private static let identifierPattern = #"(?:https?://|www\.)[^\s]+[^\s.,;:!?)\]]"#
-        + #"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#
+        + #"|(?:(?<![\w.+-])|\G)[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#
         + #"|(?<![\w@])[@#][\p{L}\p{N}_]+"#
 
-    private static let pathPattern = #"(?:~|\.\.?|[\p{L}\p{N}_-]+)?(?:/[\p{L}\p{N}_.-]+){2,}"#
+    /// Names start only where a word does, so a long run without spaces is read once.
+    private static let pathPattern = #"(?:~|\.\.?|(?:(?<![\p{L}\p{N}_-])|\G)[\p{L}\p{N}_-]+)?(?:/[\p{L}\p{N}_.-]+){2,}"#
         + #"|(?:~|\.\.?)/[\p{L}\p{N}_.-]+"#
         + #"|/[\p{L}\p{N}_.-]+"#
 

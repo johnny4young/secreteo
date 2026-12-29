@@ -3,7 +3,7 @@ import Foundation
 /// Amounts compared across English and Spanish by what they are worth, not by how they are written.
 extension DictationPolishFidelity {
     struct Quantity {
-        /// What it may mean: "2.500" is 2500 or 2.5 in Spanish, and "tres y media" is 3.5 or half past three.
+        /// What it may mean: "tres y media" is 3.5 or half past three. Empty when nothing can match it.
         let readings: Set<String>
         /// A word that may not be a number needs no counterpart.
         var isOptional = false
@@ -29,20 +29,26 @@ extension DictationPolishFidelity {
         return (before + after).allSatisfy(\.isOptional)
     }
 
-    static func quantities(in text: String, isSpanish: Bool) -> [Quantity] {
-        var reader = QuantityReader(rest: NumberWords.folded(text.precomposedStringWithCanonicalMapping[...]))
+    /// `isOriginal` marks the user's own text, which may write numbers the Mexican or the Spanish way.
+    static func quantities(in text: String, isSpanish: Bool, isOriginal: Bool = false) -> [Quantity] {
+        // Before the case is folded, because "5M" is five million and "5m" is not.
+        let text = text.precomposedStringWithCanonicalMapping
+            .replacingOccurrences(of: #"(\d)[kK]\b"#, with: "$1 thousand", options: .regularExpression)
+            .replacingOccurrences(of: #"(\d)M\b"#, with: "$1 million", options: .regularExpression)
+        var reader = QuantityReader(rest: NumberWords.folded(text[...]))
         reader.take(/\bmil gracias\b/) { _ in Quantity(readings: ["1000"], isOptional: true) }
         reader.takeDates()
         reader.takeTimesAndFractions()
-        reader.takeDigits(isSpanish: isSpanish)
+        reader.takeDigits(isSpanish: isSpanish, isOriginal: isOriginal)
         // The article of "una o dos horas" counts, as "one or two hours" does.
         let rest = reader.rest.replacing(/\buna?( (?:o|u|a) )(\p{L}+)/) { match in
             NumberWords.values[String(match.2)] == nil ? String(match.0) : "uno\(match.1)\(match.2)"
         }
         return reader.found + amounts(in: rest).flatMap { amount -> [Quantity] in
             // "ten" is a verb in Spanish and "once" an adverb in English; a bare "millones" has no count.
-            let isOptional = (amount.isProse && amount.run != [isSpanish ? "once" : "ten"])
-                || (amount.run.count == 1 && NumberWords.scales[amount.run[0], default: 0] >= 1_000_000)
+            guard let first = amount.run.first, NumberWords.language(of: first) == (isSpanish ? 1 : 0),
+                  amount.run.count > 1 || NumberWords.scales[first, default: 0] < 1_000_000 else { return [] }
+            let isOptional = [["one"], ["uno"]].contains(amount.run)
             return NumberWords.parts(of: amount.run).map { Quantity(readings: ["\($0)"], isOptional: isOptional) }
         }
     }
@@ -92,46 +98,57 @@ private struct QuantityReader {
             Self.time("1", 0).map { Quantity(readings: $0.readings, isOptional: true) }
         }
         take(/\b(\w+) menos cuarto\b/) { Self.time($0.1, -15) }
-        take(/\b(\w+) (?:y|and a) (half|medi[oa]|quarter|cuarto)\b(?: (hundred|thousand|\p{L}+illion)\b)?/) {
+        take(/\b(\w+) (?:y|and a) (half|medi[oa]|quarter|cuarto)\b(?: (hundred|thousand|\p{L}*illi?on(?:es)?)\b)?/) {
             Self.fraction($0.1, $0.2, unit: $0.3)
         }
         take(/\b(\w+) (\p{L}+) (?:y|and a) (half|medi[oa]|quarter|cuarto)\b/) {
             Self.fraction($0.1, $0.3, unit: $0.2)
         }
+        take(/\b(?:half(?: an?)?|medi[oa]) (thousand|\p{L}*illi?on(?:es)?)\b/) {
+            guard let scale = NumberWords.scales[NumberWords.canonical(String($0.1))] else { return nil }
+            return Quantity(readings: ["\(Decimal(scale) / 2)"])
+        }
         take(/\b(\w+)(?:[:.]([0-5]\d))? ?[ap]\.? ?m\b/) { Self.time($0.1, $0.2.flatMap { Int($0) } ?? 0) }
     }
 
-    mutating func takeDigits(isSpanish: Bool) {
+    mutating func takeDigits(isSpanish: Bool, isOriginal: Bool) {
         rest = rest.replacing(/\b\d{1,3}(?:[ \u{A0}\u{202F}]\d{3})+\b/) { $0.output.filter(\.isNumber) }
         take(/(\d(?:[\d.,:\/]*\d)?)((?:[ \-](?:hundred|thousand|mil|(?:m|b|tr)ill(?:ion|on|ones))\b)*)/) {
             let scale = $0.2.split { !$0.isLetter }.map { NumberWords.canonical(String($0)) }
             return Quantity(readings: Self.readings(
-                of: $0.1, scale: scale.isEmpty ? 1 : NumberWords.value(of: scale), isSpanish: isSpanish))
+                of: $0.1, scale: scale.isEmpty ? 1 : NumberWords.value(of: scale),
+                isSpanish: isSpanish, isOriginal: isOriginal))
         }
     }
 
-    /// Spanish text may write 2500 as "2.500" or "2,500", and a decimal with either mark.
-    private static func readings(of digits: Substring, scale: Decimal, isSpanish: Bool) -> Set<String> {
+    /// Each mark is read one way. In English a comma groups and a dot is decimal. In Spanish either mark before three
+    /// digits groups, except the comma of "2,125 millones": decimal in a translation, unclear in the user's own text.
+    private static func readings(
+        of digits: Substring, scale: Decimal, isSpanish: Bool, isOriginal: Bool
+    ) -> Set<String> {
         if let clock = digits.wholeMatch(of: /(\d{1,2}):(\d{2})/), let time = time(clock.1, Int(clock.2) ?? 0) {
             return time.readings
         }
         // English and Spanish order the day and the month differently.
         let parts = digits.split(separator: "/")
         if parts.count == 3 { return [parts.sorted().joined(separator: "/")] }
-        var readings: Set<String> = scale == 1 ? [String(digits)] : []
-        var numbers: [String] = []
-        if isSpanish || !digits.contains("."),
-           digits.wholeMatch(of: /\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+/) != nil {
-            numbers.append(digits.filter(\.isNumber))
-        }
-        if let decimal = digits.wholeMatch(of: /(\d+|\d{1,3}(?:,\d{3})+)\.(\d+)|(\d+|\d{1,3}(?:\.\d{3})+),(\d+)/),
-           isSpanish || decimal.1 != nil {
+        let number: String
+        if isSpanish, scale != 1, digits.wholeMatch(of: /\d{1,3},\d{3}/) != nil {
+            if isOriginal { return [] }
+            number = String(digits.map { $0 == "," ? "." : $0 })
+        } else if isSpanish || !digits.contains("."),
+                  digits.wholeMatch(of: /\d+|[1-9]\d{0,2}(?:(?:,\d{3})+|(?:\.\d{3})+)/) != nil {
+            number = digits.filter(\.isNumber)
+        } else if let decimal = digits.wholeMatch(
+            of: /(\d+|\d{1,3}(?:,\d{3})+)\.(\d+)|(\d+|\d{1,3}(?:\.\d{3})+),(\d+)/), isSpanish || decimal.1 != nil {
             let whole = decimal.1 ?? decimal.3 ?? ""
-            numbers.append("\(whole.filter(\.isNumber)).\(decimal.2 ?? decimal.4 ?? "")")
+            number = "\(whole.filter(\.isNumber)).\(decimal.2 ?? decimal.4 ?? "")"
+        } else {
+            number = ""
         }
-        for number in numbers where number.count <= 30 {
-            if let value = Decimal(string: number) { readings.insert("\(value * scale)") }
-        }
+        // Versions and very long numbers have to stay as written.
+        guard number.count <= 30, let value = Decimal(string: number) else { return ["\(digits) x \(scale)"] }
+        var readings: Set = ["\(value * scale)"]
         if scale == 1, let clock = digits.wholeMatch(of: /([1-9]|1[0-2])\.([0-5]\d)/),
            let time = time(clock.1, Int(clock.2) ?? 0) {
             readings.formUnion(time.readings)
@@ -153,7 +170,7 @@ private struct QuantityReader {
         guard let whole = number(whole), whole < 100 else { return nil }
         let isQuarter = ["quarter", "cuarto"].contains(part)
         let scale = unit.flatMap { NumberWords.scales[NumberWords.canonical(String($0))] }
-        let value = Decimal((whole * 4 + (isQuarter ? 1 : 2)) * (scale ?? 1)) / 4
+        let value = Decimal(whole * 4 + (isQuarter ? 1 : 2)) / 4 * Decimal(scale ?? 1)
         let clock = scale == nil ? time("\(whole)", isQuarter ? 15 : 30)?.readings : nil
         return Quantity(readings: Set(["\(value)"]).union(clock ?? []))
     }

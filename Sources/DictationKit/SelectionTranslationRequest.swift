@@ -32,9 +32,9 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         + #"|(?:re)?escrib(?:e|a|ir))\#(clitics)|dilo|put|turn|change|convert|switch|(?:re)?write|say)"#
     /// The whole selection, never a part of it such as "the names".
     private static let object = #"(?: (?:it|this|that|esto|eso|everything|all of (?:it|this)|todo(?: esto)?"#
-        + #"|(?:this|these|est[ea]|est[oa]s) (?:selected )?\w+(?: seleccionad[oa])?"#
-        + #"|(?:todo )?(?:(?:the|el|la) )?(?:(?:whole|selected) )?"#
-        + #"(?:text|selection|message|email|texto|seleccion|mensaje|correo)(?: seleccionad[oa])?))?"#
+        + #"|(?:todo )?(?:(?:the|this|el|la|est[ea]) )?(?:(?:whole|selected) )?"#
+        + #"(?:text|selection|message|email|paragraph|sentence|texto|seleccion|mensaje|correo|parrafo|frase)"#
+        + #"(?: seleccionad[oa])?))?"#
     private static let language =
         "(" + english.union(spanish).union(otherLanguages).joined(separator: "|") + ")"
     private static let destination =
@@ -51,16 +51,23 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         #"^(?:\#(polite) )*\#(translate)\#(object) (?:to|into|a|al) (?!plain )(?:\w+ \#(language)|\#(language) \w+)$"#
     ].joined(separator: "|")
 
-    /// Parses only the spoken instruction. Any doubt returns nil, and the instruction goes to Polish.
-    public static func parse(_ instruction: String) -> SelectionTranslationRequest? {
+    /// Parses only the spoken instruction. Any doubt returns nil, and the instruction goes to Polish. So does
+    /// "write it in English" when the selection is already in English: that asks for a rewrite.
+    public static func parse(_ instruction: String, selectionLanguage: String? = nil) -> SelectionTranslationRequest? {
         let text = normalized(instruction)
+        let named = Set(text.split(separator: " ").map(String.init))
+            .intersection(english.union(spanish).union(otherLanguages))
+        let staysInLanguage = !named.isEmpty && named.allSatisfy {
+            !otherLanguages.contains($0) && supported($0).languageCode == selectionLanguage
+        }
         if let match = plain?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) {
             let groups = (1...3).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
             if !otherLanguages.isDisjoint(with: groups[1...].compactMap(\.self)) { return .unsupportedLanguage }
-            if groups[0] != nil || groups[2] != nil {
+            if groups[0] != nil || (groups[2] != nil && !staysInLanguage) {
                 return .translate(source: groups[1].map(supported), target: groups[2].map(supported))
             }
         }
+        if staysInLanguage { return nil }
         return text.range(of: combined, options: .regularExpression) == nil ? nil : .unsupportedCombination
     }
 

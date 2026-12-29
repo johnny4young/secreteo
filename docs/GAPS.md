@@ -126,9 +126,10 @@ The service behind `updates.johnny4young.dev` is not in this repository. Its Tur
 
 ## G26. The translation check has limits
 
-Before Rewrite Selection offers a translation, `DictationPolishFidelity.translationViolation` compares amounts, times, month days, signs, percent and currency, links, mentions, absolute paths, protected terms, and whether anything is negated.
+Before Rewrite Selection offers a translation, `DictationPolishFidelity.translationViolation` compares what each side says about amounts, times, month days, minus signs, percent, the most common currencies, links with a scheme, mentions, paths that start at the root or home folder, protected terms, and whether anything is negated. It is a partial guard, so the preview still has to be read.
 
-- **Not seen:** a changed month, weekday, AM or PM, or personal name that the user has not taught the app; the half in "half an hour"; a relative path such as `src/app.swift`; and one negation lost among several.
-- **Refused although correct:** a negation that only one language writes ("unable to attend" and "no puedo asistir"), "1 box" as "una caja", "#1" as "número 1", "3rd attempt" as "tercer intento", and temperatures "below zero".
+- **It compares what is present, not where.** Two amounts, signs, symbols or paths that trade places pass, and so does one negation lost among several.
+- **It does not know every word.** Changed months, weekdays, AM or PM, and names the user has not taught the app pass. So do ordinals outside a date, signs said as words, less common currencies, fractions and multiples such as a third, a dozen or twice, negations written as a prefix or without their apostrophe, and links or paths in a shorter form.
+- **It refuses some correct translations.** That happens when one language counts or negates and the other does not, and when a Spanish number in the user's own text can be read two ways, as in "2,500 millones".
 
-The card keeps its choices open after a refusal. "Say how" sends any instruction it does not fully recognize as a translation request to Polish.
+"Say how" translates only a request it recognizes in full, for the whole selection. Any other wording goes to Polish, which never translates.
