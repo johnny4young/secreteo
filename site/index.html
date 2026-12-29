@@ -64,19 +64,19 @@
         <p class="proof">Free under the MIT license. For macOS 15 (Sequoia) or later on Apple silicon.</p>
       </div>
       <div class="stage hero-stage" data-dictation>
-        <div role="img" aria-label="A note on a Mac taking a dictated sentence, while Secreteo's capsule shows each word in italics and then settles it">
+        <div role="img" aria-label="A note on a Mac taking a bilingual English and Spanish dictated sentence, while Secreteo's capsule shows each word in italics and then settles it">
           <div class="win" aria-hidden="true">
             <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Notes</span></div>
             <div class="doc">
               <h4>Release notes</h4>
-              <p>Application Profiles can set a language for each app, so Slack stays in Spanish while the terminal stays in English.</p>
-              <p><span data-step="6">The capsule shows a language badge.</span><span class="caret"></span></p>
+              <p>Application Profiles can set a language for each app, or keep Automatic active for mixed English and Spanish sentences.</p>
+              <p><span data-step="6">Deploy el fix de Kubernetes hoy.</span><span class="caret"></span></p>
             </div>
           </div>
           <div class="cap" aria-hidden="true">
             <svg class="light"><use href="#light"/></svg>
             <svg class="glyph"><use href="#g-listen"/></svg>
-            <span class="words"><span data-step="0">The</span> <span data-step="1">capsule</span> <span data-step="2">shows</span> <span data-step="3">a</span> <span data-step="4">language</span> <span data-step="5">badge</span></span>
+            <span class="words"><span data-step="0">Deploy</span> <span data-step="1">el</span> <span data-step="2">fix</span> <span data-step="3">de</span> <span data-step="4">Kubernetes</span> <span data-step="5">hoy</span></span>
             <span class="chip chip--app">Notes</span><span class="chip chip--ok" data-step="7">✓ 6 words</span>
           </div>
         </div>
@@ -255,17 +255,14 @@
         <article class="card">
           <h3>Learns from each dictation you correct</h3>
           <p>Fix a misheard word once and Secreteo offers Always write.<span> Vocabulary matches phonetic spellings too.</span></p>
-          <div class="stage stage--cut">
-            <div class="sheet" role="img" aria-label="Teach Replacement: heard cubernetis, type instead Kubernetes, and the pill Always write Kubernetes">
+          <div class="stage stage--stack stage--full" role="img" aria-label="Result pill saying cubernetis was changed to Kubernetes, with the Always write Kubernetes button, above the Teach Replacement sheet">
+            <div class="cap cap--pill cap--learn" aria-hidden="true"><svg class="glyph"><use href="#g-ok"/></svg><span>Changed “cubernetis” to “Kubernetes”.</span><span class="chip chip--learn">Always write “Kubernetes”</span></div>
+            <div class="sheet" aria-hidden="true">
               <div class="sheet__t">Teach Replacement</div>
               <div class="pair">Heard <span>cubernetis</span></div>
               <div class="pair">Type Instead <span>Kubernetes</span></div>
               <div class="words-row"><span class="pick">Kubernetes</span><span class="pick">FastAPI</span><span class="pick">Node.js</span><span class="pick">GitHub</span></div>
-              <span class="always">Always write “Kubernetes”</span>
-              <div class="pair">Heard <span>guit hub</span></div>
-              <div class="pair">Type Instead <span>GitHub</span></div>
-              <div class="pair">Heard <span>sekretio</span></div>
-              <div class="pair">Type Instead <span>Secreteo</span></div>
+              <div class="sheet__save"><span class="b b--primary">Save</span></div>
             </div>
           </div>
         </article>
@@ -281,6 +278,42 @@
               <p class="ccard__note">Preview</p>
               <p class="ccard__quote">We need the figures by Friday to keep the report on schedule. Could you confirm that date works for your team, or tell me which day does?</p>
             </div>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Shrinks to a small indicator under the caret</h3>
+          <p>Turn on the compact indicator to keep only the moving parentheses under your cursor.<span> Outcomes that need an action still open the full card.</span></p>
+          <div class="stage stage--stack stage--full" role="img" aria-label="A Notes window with the small indicator under the caret, above the Show Elapsed Time and Show a Backdrop options">
+            <div class="win win--compact" aria-hidden="true">
+              <div class="win__bar"><span class="dots"><i></i><i></i><i></i></span><span>Notes</span></div>
+              <div class="doc">
+                <h4>Design review</h4>
+                <p>Ship the small indicator under the caret<span class="caret-anchor"><span class="caret"></span><span class="bead bead--bare"><svg class="glyph"><use href="#g-listen"/></svg></span></span></p>
+              </div>
+            </div>
+            <div class="sheet sheet--compact" aria-hidden="true">
+              <div class="sheet__t">While Dictating</div>
+              <div class="prof"><span>Show Elapsed Time</span><span class="bead bead--flat"><svg class="glyph"><use href="#g-listen"/></svg><span class="time">0:04</span></span></div>
+              <div class="prof"><span>Show a Backdrop</span><span class="bead"><svg class="glyph"><use href="#g-listen"/></svg></span></div>
+            </div>
+          </div>
+        </article>
+        <article class="card">
+          <h3>Lets AI tools search your history</h3>
+          <p>Connect <code>secreteo-mcp</code> to Claude Code or any MCP client for read-only word and meaning search.<span> Stays off until you enable agent access in Settings.</span> Your client receives the matching text and may send it off your Mac.</p>
+          <div class="stage stage--full">
+            <div class="term term--mcp" role="img" aria-label="Terminal registering secreteo-mcp with Claude Code and calling search_dictations with structured JSON output"><span class="dots"><i></i><i></i><i></i></span><span class="p">$</span> claude mcp add secreteo -- \
+<span class="a">/Applications/<wbr>Secreteo.app/<wbr>Contents/<wbr>Helpers/<wbr>secreteo-mcp</span>
+<span class="p">→</span> <span class="k">search_dictations</span> {"query": "Kubernetes"}
+{
+  "allowed": <span class="k">true</span>, "total": 1, "offset": 0,
+  "byMeaning": 0, "items": [{
+    "applicationName": "Slack",
+    "delivery": "inserted", "mode": "clean",
+    "preview": "Deploy el fix de Kubernetes hoy.",
+    "matchedByMeaning": <span class="k">false</span>
+  }]
+}</div>
           </div>
         </article>
       </div>
