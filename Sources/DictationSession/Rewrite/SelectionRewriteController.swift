@@ -276,6 +276,7 @@ final class SelectionRewriteController {
             fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
             return
         }
+        let delivered = choseTranslation ? keepingEdges(around: text) : text
         // The keys stay while the selection is read again: Escape cancels and neither key reaches the editor.
         phase = .replacing
         show()
@@ -289,7 +290,7 @@ final class SelectionRewriteController {
                     self.fail(L10n.text("Nothing was replaced. Copy the rewrite instead."))
                 } else {
                     self.releaseKeys()
-                    self.finishReplacing(await selection.destination.insert(text), id: id)
+                    self.finishReplacing(await selection.destination.insert(delivered), id: id)
                 }
             }
             await lease.releaseAfterDelivery()
@@ -470,10 +471,11 @@ extension SelectionRewriteController {
             return
         }
         switch request {
-        case .translate(let target):
+        case .translate(let source, let target):
             choseTranslation = true
             chosenRecipeID = nil
-            translateSelection(targetCode: target?.languageCode ?? translationTarget?.languageCode)
+            translateSelection(
+                targetCode: target?.languageCode ?? translationTarget?.languageCode, spokenSource: source?.languageCode)
         case .unsupportedLanguage:
             rejectTranslation(with: Self.unsupportedLanguageMessage)
         case .unsupportedCombination:
@@ -481,13 +483,13 @@ extension SelectionRewriteController {
         }
     }
 
-    private func translateSelection(targetCode: String?) {
+    private func translateSelection(targetCode: String?, spokenSource: String? = nil) {
         guard let dependencies else { return }
         guard dependencies.translationIsSupportedOS else {
             rejectTranslation(with: Self.translationMessage(for: .unsupportedOS))
             return
         }
-        guard let source = detectedLanguage, let targetCode else {
+        guard let source = detectedLanguage ?? spokenSource, let targetCode else {
             rejectTranslation(with: Self.translationMessage(for: .unknownLanguage))
             return
         }
@@ -502,6 +504,13 @@ extension SelectionRewriteController {
             case .kept(let skip): .refused(Self.translationMessage(for: skip))
             }
         }
+    }
+
+    /// The selection's own spaces and line breaks at both ends, which the translator drops.
+    private func keepingEdges(around text: String) -> String {
+        let start = original.prefix(while: \.isWhitespace)
+        let end = original.reversed().prefix(while: \.isWhitespace).reversed()
+        return start + text + String(end)
     }
 
     private func rejectTranslation(with message: String) {

@@ -391,7 +391,7 @@ public enum DictationPolishFidelity {
         return language
     }
 
-    private static func matches(of pattern: String, in text: String) -> [String] {
+    static func matches(of pattern: String, in text: String) -> [String] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text).map { String(text[$0]) } }

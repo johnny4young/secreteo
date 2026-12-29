@@ -660,6 +660,58 @@ struct SelectionRewriteTranslationTests {
     }
 
     @Test
+    func replacingKeepsTheSpacesAndLineBreaksAroundTheSelection() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, text: " Don't delete these notes.\n\n"))
+        try await eventually { controller.phase == .choosing }
+        controller.translate(to: .spanish)
+        try await eventually { controller.phase == .preview("No borres estas notas.") }
+        controller.replace()
+        try await eventually { controller.phase == .replaced }
+        #expect(recorder.insertions == [" No borres estas notas.\n\n"])
+    }
+
+    @Test
+    func theSpokenSourceSettlesASelectionTooShortToDetect() async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, text: "Gracias.") { _, _, _ in .translated("Thanks.") })
+        try await eventually { controller.phase == .choosing }
+        #expect(controller.detectedLanguage == nil)
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Translate from Spanish to English.")
+
+        try await eventually { controller.phase == .preview("Thanks.") }
+        #expect(recorder.translateCalls.first?.1 == "es")
+        #expect(recorder.translateCalls.first?.2 == "en")
+    }
+
+    @Test(arguments: [true, false])
+    func anInstructionThatOnlyMentionsALanguageGoesToPolish(translationIsSupportedOS: Bool) async throws {
+        let recorder = Recorder()
+        let controller = SelectionRewriteController(presentsPanel: false)
+        defer { controller.cancel() }
+        controller.start(using: dependencies(recorder, translationIsSupportedOS: translationIsSupportedOS))
+        try await eventually { controller.phase == .choosing }
+
+        let harness = DictationControllerHarness(text: "")
+        defer { harness.controller.cancel() }
+        let session = controller.instructionDependencies(harness.dependencies)
+        session.sessionAdmitted()
+        _ = await session.captureDestination().insert("Change the text in English to uppercase.")
+
+        try await eventually { controller.phase == .preview("POLISHED: Don't delete these notes.") }
+        #expect(recorder.translateCalls.isEmpty)
+    }
+
+    @Test
     func translatingSpanishSelectionOffersEnglishAndRespectsWholeLineCopyOnly() async throws {
         let recorder = Recorder()
         let controller = SelectionRewriteController(presentsPanel: false)

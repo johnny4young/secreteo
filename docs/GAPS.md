@@ -120,3 +120,12 @@ When a field does not expose its selection through Accessibility, Rewrite Select
 ## G25. The release-updates service is not checked here
 
 The service behind `updates.johnny4young.dev` is not in this repository. Its Turnstile verification, rate limits, email confirmation, unsubscribe link, storage, retention and deletion are not verified here, and the website's privacy pages do not describe them.
+
+## G26. The translation check has limits
+
+Before Rewrite Selection offers a translation, `DictationPolishFidelity.translationViolation` compares amounts, times, month days, signs, percent and currency, links, mentions, absolute paths, protected terms, and whether anything is negated.
+
+- **Not seen:** a changed month, weekday, AM or PM, or personal name that the user has not taught the app; the half in "half an hour"; a relative path such as `src/app.swift`; and one negation lost among several.
+- **Refused although correct:** a negation that only one language writes ("unable to attend" and "no puedo asistir"), "1 box" as "una caja", "#1" as "número 1", "3rd attempt" as "tercer intento", and temperatures "below zero".
+
+The card keeps its choices open after a refusal. "Say how" sends any instruction it does not fully recognize as a translation request to Polish.

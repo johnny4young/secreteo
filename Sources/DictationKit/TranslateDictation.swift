@@ -69,7 +69,7 @@ public struct TranslateDictation: Sendable {
             guard !translated.isEmpty else { return .kept(.failed) }
             if checksFidelity,
                let violation = DictationPolishFidelity.translationViolation(
-                   original: text, candidate: translated, protectedTerms: protectedTerms) {
+                   original: text, candidate: translated, source: source, protectedTerms: protectedTerms) {
                 return .kept(.changedMeaning(violation))
             }
             return .translated(translated)

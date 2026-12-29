@@ -2,7 +2,8 @@ import Foundation
 
 /// Parsed intent of a spoken "Say how" rewrite instruction when it asks for translation.
 public enum SelectionTranslationRequest: Equatable, Sendable {
-    case translate(target: DictationTranslationTarget?)
+    /// `source` is set only when the user named it.
+    case translate(source: DictationTranslationTarget? = nil, target: DictationTranslationTarget?)
     case unsupportedLanguage
     case unsupportedCombination
 
@@ -20,40 +21,51 @@ public enum SelectionTranslationRequest: Equatable, Sendable {
         "romanian", "rumano", "hungarian", "hungaro", "indonesian", "indonesio"
     ]
 
-    private static let polite =
-        #"(?:please|por favor|(?:can|could) you|(?:me )?(?:l[oa]s? )?(?:puedes|podrias))"#
-    private static let translate = #"(?:translate|traduc(?:e|ir)(?:l[oa]s?)?)"#
+    private static let polite = #"(?:please|por favor|okay|ok|hey|oye|just|now|ahora|me|que|l[oa]s?"#
+        + #"|(?:can|could|would) you|puedes?|podrias?|quiero|quisiera|necesito"#
+        + #"|i (?:want|need)(?: you)? to|i'd like(?: you)? to)"#
+    private static let closing = #"(?: (?:please|por favor|for me|para mi|now|ahora|thanks|thank you|gracias))*"#
+    private static let clitics = "(?:me)?(?:l[oa]s?)?"
+    private static let translate = #"(?:translate|tradu(?:ce|cir|ces|zcan?|zcas)\#(clitics))"#
     /// "Pásalo a inglés" asks for a translation; "pásalo a viñetas" does not.
-    private static let turnInto =
-        #"(?:(?:pasar?|pon(?:er)?|cambiar?|convierte|convertir)(?:l[oa]s?)?|put|turn|change|convert|switch)"#
-    private static let object = #"(?: (?:it|this|that|esto|eso"#
-        + #"|(?:(?:the|this|these|el|este|la|esta|estas) )?(?:selected )?"#
-        + #"(?:text|selection|words|sentence|paragraph|texto|seleccion|palabras|frase|parrafo)(?: seleccionado)?))?"#
-    private static let destination: String = {
-        let language = "(" + english.union(spanish).union(otherLanguages).joined(separator: "|") + ")"
-        return "(?: (?:from|de|del) \(language))? (?:to|into|in|a|al|en) \(language)"
-    }()
+    private static let turnInto = #"(?:(?:pas(?:a|e|ar)|pon(?:er|ga)?|cambi(?:a|e|ar)|convier(?:te|ta)|convertir"#
+        + #"|(?:re)?escrib(?:e|a|ir))\#(clitics)|dilo|put|turn|change|convert|switch|(?:re)?write|say)"#
+    /// The whole selection, never a part of it such as "the names".
+    private static let object = #"(?: (?:it|this|that|esto|eso|everything|all of (?:it|this)|todo(?: esto)?"#
+        + #"|(?:this|these|est[ea]|est[oa]s) (?:selected )?\w+(?: seleccionad[oa])?"#
+        + #"|(?:todo )?(?:(?:the|el|la) )?(?:(?:whole|selected) )?"#
+        + #"(?:text|selection|message|email|texto|seleccion|mensaje|correo)(?: seleccionad[oa])?))?"#
+    private static let language =
+        "(" + english.union(spanish).union(otherLanguages).joined(separator: "|") + ")"
+    private static let destination =
+        #"(?: (?:from|de|del|in|en) \#(language))? (?:to|into|in|a|al|en) \#(language)"#
 
-    /// The whole instruction is a request to translate, with an optional source and target.
     private static let plain = try? NSRegularExpression(
-        pattern: "^(?:\(polite) )*(?:(\(translate))|\(turnInto))\(object)(?:\(destination))?(?: (?:please|por favor))*$")
-    /// A request to translate among others, unless it is denied or only mentions the word.
-    private static let mention = #"(?<!\b(?:don't|never|not|not to|without|(?:no|sin)(?: l[oa]s?)?|word|palabra) )"#
-        + #"\b(?:\#(translate)|\#(turnInto)\#(object)\#(destination))\b"#
+        pattern: "^(?:\(polite) )*(?:(\(translate))|\(turnInto))\(object)(?:\(destination))?\(closing)$")
+    /// A clear translation with something else asked before it, after it, or of the language itself.
+    private static let combined = [
+        "^(?:\(polite) )*(?:\(translate)\(object)(?:\(destination))?|\(turnInto)\(object)\(destination))"
+            + " (?:and|but|then|y|pero|luego|don't|without|no|sin) ",
+        #"^(?!.*\b(?:don't|never|not?|without|sin)\b).+ (?:and|then|y|luego) "#
+            + "(?:\(polite) )*(?:\(translate)|\(turnInto))\(object)\(destination)\(closing)$",
+        #"^(?:\#(polite) )*\#(translate)\#(object) (?:to|into|a|al) (?!plain )(?:\w+ \#(language)|\#(language) \w+)$"#
+    ].joined(separator: "|")
 
-    /// Parses only the spoken instruction; returns nil when the instruction belongs to Polish.
+    /// Parses only the spoken instruction. Any doubt returns nil, and the instruction goes to Polish.
     public static func parse(_ instruction: String) -> SelectionTranslationRequest? {
         let text = normalized(instruction)
         if let match = plain?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) {
             let groups = (1...3).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
-            let languages = groups[1...].compactMap(\.self)
-            if !otherLanguages.isDisjoint(with: languages) { return .unsupportedLanguage }
-            if let target = languages.last {
-                return .translate(target: english.contains(target) ? .english : .spanish)
+            if !otherLanguages.isDisjoint(with: groups[1...].compactMap(\.self)) { return .unsupportedLanguage }
+            if groups[0] != nil || groups[2] != nil {
+                return .translate(source: groups[1].map(supported), target: groups[2].map(supported))
             }
-            if groups[0] != nil { return .translate(target: nil) }
         }
-        return text.range(of: mention, options: .regularExpression) == nil ? nil : .unsupportedCombination
+        return text.range(of: combined, options: .regularExpression) == nil ? nil : .unsupportedCombination
+    }
+
+    private static func supported(_ language: String) -> DictationTranslationTarget {
+        english.contains(language) ? .english : .spanish
     }
 
     /// Folded words with one space between them; an apostrophe stays only inside a word.
