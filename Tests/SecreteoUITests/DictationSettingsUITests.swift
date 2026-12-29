@@ -289,28 +289,24 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertEqual(items.count, 1)
         let vocabCount = app.control(withIdentifier: "settings-portavoz-import-vocabulary-count")
         XCTAssertTrue(vocabCount.waitForExistence(timeout: 5))
-        XCTAssertEqual(renderedText(of: vocabCount), "1 of 1")
+        XCTAssertEqual(renderedText(of: vocabCount), "0 of 1")
         let skipped = app.control(withIdentifier: "settings-portavoz-import-skipped")
-        XCTAssertTrue(skipped.waitForExistence(timeout: 5))
-        XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
+        XCTAssertFalse(skipped.exists, "A slot is free")
         let vocabBoxes = app.checkBoxes.matching(identifier: "settings-portavoz-import-vocabulary-entry")
         XCTAssertEqual(vocabBoxes.count, 4)
         let secreteoBox = importCheckBox(in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Secreteo")
         let herdrBox = importCheckBox(in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Herdr")
-        XCTAssertTrue(secreteoBox.waitForStableFrame(timeout: 5))
-        XCTAssertEqual(secreteoBox.value as? Int, 1)
+        XCTAssertTrue(herdrBox.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(secreteoBox.value as? Int, 0)
         XCTAssertEqual(herdrBox.value as? Int, 0)
-        XCTAssertFalse(herdrBox.isEnabled)
-        attachScreenshot(named: "pr-settings-portavoz-import-merge")
-
-        secreteoBox.click()
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: vocabCount) == "0 of 1" })
-        XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 4 not added.")
-        XCTAssertTrue(herdrBox.isEnabled)
+        XCTAssertTrue(confirm.isEnabled, "The replacements still import")
 
         herdrBox.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: vocabCount) == "1 of 1" })
+        XCTAssertTrue(skipped.waitForExistence(timeout: 5))
         XCTAssertEqual(renderedText(of: skipped), "Vocabulary full: 3 not added.")
+        XCTAssertFalse(secreteoBox.isEnabled)
+        attachScreenshot(named: "pr-settings-portavoz-import-merge")
 
         confirm.click()
 
@@ -356,34 +352,26 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         importRow.click()
 
-        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
         let vocabCount = app.control(withIdentifier: "settings-portavoz-import-vocabulary-count")
         let rulesCount = app.control(withIdentifier: "settings-portavoz-import-replacements-count")
-        XCTAssertTrue(vocabCount.waitForExistence(timeout: 5))
-        XCTAssertEqual(renderedText(of: vocabCount), "1 de 1")
-        XCTAssertEqual(renderedText(of: rulesCount), "1 de 1")
-        let skippedTexts = app.staticTexts.matching(identifier: "settings-portavoz-import-skipped")
-            .allElementsBoundByIndex.map { renderedText(of: $0) }
-        XCTAssertTrue(skippedTexts.contains("Vocabulario lleno: 3 sin agregar."))
-        XCTAssertTrue(skippedTexts.contains("Reemplazos de texto llenos: 2 sin agregar."))
-        attachScreenshot(named: "pr-settings-portavoz-import-picker-es")
+        XCTAssertTrue(vocabCount.waitForStableFrame(timeout: 5))
+        XCTAssertEqual(renderedText(of: vocabCount), "0 de 1")
+        XCTAssertEqual(renderedText(of: rulesCount), "0 de 1")
+        XCTAssertFalse(confirm.isEnabled, "Nothing is chosen")
 
-        let secreteoBox = importCheckBox(
-            in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Secreteo")
         let ganchoBox = importCheckBox(
             in: app, identifier: "settings-portavoz-import-vocabulary-entry", matching: "Gancho")
-        let kognosusBox = importCheckBox(
-            in: app, identifier: "settings-portavoz-import-replacements-entry", matching: "kognosus → Cognosos")
         let portavosBox = importCheckBox(
             in: app, identifier: "settings-portavoz-import-replacements-entry", matching: "portavos → Portavoz")
-        secreteoBox.click()
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { ganchoBox.isEnabled })
         ganchoBox.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: vocabCount) == "1 de 1" })
-        kognosusBox.click()
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { portavosBox.isEnabled })
         portavosBox.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: rulesCount) == "1 de 1" })
+        let skippedTexts = app.staticTexts.matching(identifier: "settings-portavoz-import-skipped")
+            .allElementsBoundByIndex.map { renderedText(of: $0) }
+        XCTAssertEqual(
+            skippedTexts, ["Vocabulario lleno: 3 sin agregar.", "Reemplazos de texto llenos: 2 sin agregar."])
+        attachScreenshot(named: "pr-settings-portavoz-import-picker-es")
 
         confirm.click()
 

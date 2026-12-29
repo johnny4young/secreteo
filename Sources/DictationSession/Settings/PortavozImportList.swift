@@ -9,18 +9,21 @@ struct PortavozImportList {
 
     let entries: [Entry]
     let slots: Int
+    let isChoosing: Bool
     let chosen: Set<String>
 
-    /// `picked` is `nil` until the user changes a choice, and counts only while the list overflows.
+    /// A list that fits is taken whole. One that overflows starts with nothing chosen, and once the user
+    /// has `picked` it stays a choice even if everything fits later.
     init(entries: [Entry], slots: Int, picked: Set<String>?) {
         self.entries = entries
         self.slots = slots
-        let picked = entries.count > slots ? picked : nil
-        chosen = Set(entries.map(\.id).filter { picked?.contains($0) ?? true }.prefix(slots))
+        isChoosing = entries.count > slots || (picked != nil && !entries.isEmpty)
+        let ids = entries.map(\.id)
+        chosen = isChoosing ? Set(ids.filter { picked?.contains($0) == true }.prefix(slots)) : Set(ids)
     }
 
-    var overflows: Bool { entries.count > slots }
-    var leftOut: Int { entries.count - chosen.count }
+    /// Entries a full list keeps out. While a slot is free, the list is not full.
+    var leftOut: Int { chosen.count < slots ? 0 : entries.count - slots }
 
     func canToggle(_ entry: Entry) -> Bool { chosen.contains(entry.id) || chosen.count < slots }
 }

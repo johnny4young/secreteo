@@ -212,24 +212,20 @@ struct DictationDictionaryBackupTests {
     }
 
     @Test
-    func aSelectionTakesOnlyTheChosenNewEntries() {
+    func aMergeListsEveryNewEntryEvenWhenOnlySomeFit() {
         let stored = (1..<DictationDictionaryBackup.maximumVocabularyTerms).map { "Own\($0)" }
-        let rules = [
-            DictationReplacement(trigger: "Mine", replacement: "Other"),
-            DictationReplacement(trigger: "one", replacement: "One"),
-            DictationReplacement(trigger: "two", replacement: "Two")
-        ]
 
         let merged = DictationDictionaryMerge.merge(
-            vocabulary: ["own1", "Alpha", "alpha", "Beta", "Gamma"], replacements: rules,
+            vocabulary: ["own1", "Alpha", "alpha", "Beta"],
+            replacements: [
+                DictationReplacement(trigger: "Mine", replacement: "Other"),
+                DictationReplacement(trigger: "new", replacement: "New")
+            ],
             intoVocabulary: stored.joined(separator: ", "),
-            replacements: [DictationReplacement(trigger: "mine", replacement: "Mine")],
-            selection: .init(vocabulary: ["Beta", "Gamma"], triggers: ["two"]))
+            replacements: [DictationReplacement(trigger: "mine", replacement: "Mine")])
 
-        #expect(merged.newVocabulary == ["Alpha", "Beta", "Gamma"])
-        #expect(merged.newReplacements.map(\.trigger) == ["one", "two"])
-        #expect(merged.vocabulary == (stored + ["Beta"]).joined(separator: ", "))
-        #expect(merged.replacements.map(\.trigger) == ["mine", "two"])
-        #expect(merged.skipped == DictationDictionaryBackup.Skipped(vocabularyAtLimit: 1))
+        #expect(merged.newVocabulary == ["Alpha", "Beta"])
+        #expect(merged.importedVocabularyCount == 1)
+        #expect(merged.newReplacements == [DictationReplacement(trigger: "new", replacement: "New")])
     }
 }

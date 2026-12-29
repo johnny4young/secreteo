@@ -13,6 +13,12 @@ struct PortavozPreferenceImport {
         var id: String { key }
     }
 
+    /// The dictionary entries an import writes, as the sheet listed them.
+    struct DictionaryEntries {
+        var vocabulary: [String] = []
+        var replacements: [DictationReplacement] = []
+    }
+
     private struct Entry {
         let key: String
         let name: String
@@ -29,8 +35,7 @@ struct PortavozPreferenceImport {
     /// Applying `values` and comparing again yields no changes.
     init(
         portavoz domain: [String: Any], current defaults: UserDefaults,
-        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
-        selection: DictationDictionaryMerge.Selection? = nil
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) {
         let source = Self.normalizedSource(domain, current: defaults)
         let legacyKeys = Self.legacyModeKeys
@@ -57,7 +62,7 @@ struct PortavozPreferenceImport {
             values[entry.key] = value
         }
         // Vocabulary and text replacements merge non-destructively so Secreteo's own terms survive import.
-        let dictionaryMerge = Self.mergeDictionaryEntries(from: source, into: defaults, selection: selection)
+        let dictionaryMerge = Self.mergeDictionaryEntries(from: source, into: defaults)
         changes.append(contentsOf: dictionaryMerge.changes)
         for (key, value) in dictionaryMerge.values { values[key] = value }
         // Secreteo derives its mode from the same older keys, so compare with the mode after the import.
@@ -77,7 +82,7 @@ struct PortavozPreferenceImport {
     }
 
     private static func mergeDictionaryEntries(
-        from source: [String: Any], into defaults: UserDefaults, selection: DictationDictionaryMerge.Selection?
+        from source: [String: Any], into defaults: UserDefaults
     ) -> (changes: [Change], values: [String: Any], merged: DictationDictionaryBackup.MergeResult) {
         var changes: [Change] = []
         var values: [String: Any] = [:]
@@ -88,8 +93,7 @@ struct PortavozPreferenceImport {
                 replacements: source[DictationController.replacementsKey] as? String ?? ""),
             intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
             replacements: DictationTextRules.decode(
-                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""),
-            selection: selection)
+                replacements: defaults.string(forKey: DictationController.replacementsKey) ?? ""))
 
         if merged.importedReplacementCount > 0 {
             let label = merged.importedReplacementCount == 1

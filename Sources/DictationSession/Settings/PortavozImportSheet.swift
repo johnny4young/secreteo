@@ -6,7 +6,7 @@ import SwiftUI
 struct PortavozImportSheet: View {
     let offer: PortavozPreferenceImport?
     let editDictionary: () -> Void
-    let onImport: (DictationDictionaryMerge.Selection) -> Void
+    let onImport: (PortavozPreferenceImport.DictionaryEntries) -> Void
     /// Importing refreshes the offer while the sheet closes, so the closing sheet keeps what it showed.
     @State private var frozen: PortavozPreferenceImport?
     @State private var pickedVocabulary: Set<String>?
@@ -20,10 +20,10 @@ struct PortavozImportSheet: View {
         let vocabulary = vocabularyList(shown?.dictionary)
         let replacements = replacementList(shown?.dictionary)
         let summarized = changes.filter {
-            !(vocabulary.overflows && $0.key == DictationController.vocabularyKey)
-                && !(replacements.overflows && $0.key == DictationController.replacementsKey)
+            !(vocabulary.isChoosing && $0.key == DictationController.vocabularyKey)
+                && !(replacements.isChoosing && $0.key == DictationController.replacementsKey)
         }
-        let maxHeight: CGFloat = vocabulary.overflows && replacements.overflows ? 132 : 168
+        let maxHeight: CGFloat = vocabulary.isChoosing && replacements.isChoosing ? 132 : 168
         VStack(alignment: .leading, spacing: 12) {
             Text("Import from Portavoz")
                 .font(.secreteo(.body, .bold))
@@ -31,13 +31,13 @@ struct PortavozImportSheet: View {
                 Text(change.name)
                     .accessibilityIdentifier("settings-portavoz-import-item")
             }
-            if vocabulary.overflows {
+            if vocabulary.isChoosing {
                 PortavozImportPicker(
                     title: Text("Vocabulary"), list: vocabulary, picked: $pickedVocabulary, maxHeight: maxHeight,
                     countIdentifier: "settings-portavoz-import-vocabulary-count",
                     entryIdentifier: "settings-portavoz-import-vocabulary-entry")
             }
-            if replacements.overflows {
+            if replacements.isChoosing {
                 PortavozImportPicker(
                     title: Text("Text Replacements"), list: replacements, picked: $pickedTriggers,
                     maxHeight: maxHeight,
@@ -62,7 +62,7 @@ struct PortavozImportSheet: View {
                 } else {
                     Button("Import") {
                         frozen = shown
-                        onImport(.init(vocabulary: vocabulary.chosen, triggers: replacements.chosen))
+                        onImport(entries(vocabulary, replacements, of: shown?.dictionary))
                         dismiss()
                     }
                     .disabled(summarized.isEmpty && vocabulary.chosen.isEmpty && replacements.chosen.isEmpty)
@@ -72,10 +72,10 @@ struct PortavozImportSheet: View {
             }
         }
         .padding(20)
-        .frame(width: vocabulary.overflows || replacements.overflows ? 420 : 340)
+        .frame(width: vocabulary.isChoosing || replacements.isChoosing ? 420 : 340)
     }
 
-    // The offer is computed without a selection, so an overflowing list imports exactly its free slots.
+    // The offer takes all it can, so what it imports is also the number of slots the new entries have.
     private func vocabularyList(_ merged: DictationDictionaryBackup.MergeResult?) -> PortavozImportList {
         PortavozImportList(
             entries: (merged?.newVocabulary ?? []).map { .init(id: $0) },
@@ -88,6 +88,15 @@ struct PortavozImportSheet: View {
                 .init(id: $0.trigger, replacement: DictationDictionaryEditor.replacementSummary($0.replacement))
             },
             slots: merged?.importedReplacementCount ?? 0, picked: pickedTriggers)
+    }
+
+    private func entries(
+        _ vocabulary: PortavozImportList, _ replacements: PortavozImportList,
+        of merged: DictationDictionaryBackup.MergeResult?
+    ) -> PortavozPreferenceImport.DictionaryEntries {
+        .init(
+            vocabulary: (merged?.newVocabulary ?? []).filter(vocabulary.chosen.contains),
+            replacements: (merged?.newReplacements ?? []).filter { replacements.chosen.contains($0.trigger) })
     }
 
     private func notAdded(
@@ -106,6 +115,7 @@ private struct PortavozImportPicker: View {
     let maxHeight: CGFloat
     let countIdentifier: String
     let entryIdentifier: String
+    @State private var contentHeight: CGFloat = 0
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -132,8 +142,9 @@ private struct PortavozImportPicker: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
-            .frame(height: min(CGFloat(list.entries.count) * 22 + 12, maxHeight))
+            .frame(height: min(contentHeight, maxHeight))
             .background(SecreteoDesign.field, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8)
@@ -161,7 +172,7 @@ private struct PortavozImportPicker: View {
     }
 
     private func face(_ entry: PortavozImportList.Entry) -> some View {
-        HStack(spacing: 5) {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(verbatim: entry.id)
             if let replacement = entry.replacement {
                 Image(systemName: "arrow.right")
@@ -172,6 +183,7 @@ private struct PortavozImportPicker: View {
             }
         }
         .font(.secreteo(.footnote))
-        .lineLimit(1)
+        .lineLimit(4)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

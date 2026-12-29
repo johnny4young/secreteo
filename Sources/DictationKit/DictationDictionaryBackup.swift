@@ -194,17 +194,6 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
 /// Shared non-destructive merge for Personal Vocabulary and Text Replacements,
 /// enforcing the backup limits and Unicode canonical case-insensitive deduplication.
 public enum DictationDictionaryMerge {
-    /// The new entries to take, spelled as `MergeResult` lists them.
-    public struct Selection: Equatable, Sendable {
-        public let vocabulary: Set<String>
-        public let triggers: Set<String>
-
-        public init(vocabulary: Set<String> = [], triggers: Set<String> = []) {
-            self.vocabulary = vocabulary
-            self.triggers = triggers
-        }
-    }
-
     /// The vocabulary editor's own key, so "Masse" and "Maße" stay two words.
     private static func vocabularyKey(_ value: String) -> String {
         value.precomposedStringWithCanonicalMapping.lowercased()
@@ -234,13 +223,11 @@ public enum DictationDictionaryMerge {
         return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count
     }
 
-    /// Takes every new entry that fits, or only those in `selection`.
     public static func merge(
         vocabulary incomingVocabulary: [String],
         replacements incomingReplacements: [DictationReplacement],
         intoVocabulary storedVocabulary: String,
-        replacements storedReplacements: [DictationReplacement],
-        selection: Selection? = nil
+        replacements storedReplacements: [DictationReplacement]
     ) -> DictationDictionaryBackup.MergeResult {
         var vocabList: [String] = []
         var seenVocab = Set<String>()
@@ -252,7 +239,7 @@ public enum DictationDictionaryMerge {
             .filter { seenVocab.insert(vocabularyKey($0)).inserted }
         var importedVocab = 0
         var vocabularyAtLimit = 0
-        for term in newVocabulary where selection?.vocabulary.contains(term) ?? true {
+        for term in newVocabulary {
             if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
                 vocabList.append(term)
                 importedVocab += 1
@@ -269,7 +256,7 @@ public enum DictationDictionaryMerge {
             .filter { seenTriggers.insert(triggerKey($0.trigger)).inserted }
         var importedRules = 0
         var replacementsAtLimit = 0
-        for rule in newReplacements where selection?.triggers.contains(rule.trigger) ?? true {
+        for rule in newReplacements {
             if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
                 mergedRules.append(rule)
                 importedRules += 1
