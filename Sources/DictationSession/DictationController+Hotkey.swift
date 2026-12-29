@@ -3,10 +3,11 @@ import Foundation
 extension DictationController {
     /// Re-register the configured hotkey after either Settings value changes.
     func syncHotkey(services: AppServices) {
-        if !UserDefaults.standard.bool(forKey: Self.defaultsKey), isActive, phase != .delivering {
+        if !services.defaults.bool(forKey: Self.defaultsKey), isActive, phase != .delivering {
             cancel()
         }
         shortcut.sync(
+            defaults: services.defaults,
             mayArm: services.dictationTriggersMayArm,
             registrar: services.dictationShortcutRegistrar,
             onPress: { [weak self, weak services] in
@@ -19,6 +20,13 @@ extension DictationController {
                 guard let self else { return }
                 self.handleHotkeyRelease(atUptime: ProcessInfo.processInfo.systemUptime)
             })
+    }
+
+    /// The mouse button to arm, or nil when push-to-talk must stay disarmed.
+    static func armableMouseButton(services: AppServices) -> Int? {
+        guard services.dictationTriggersMayArm, services.defaults.bool(forKey: defaultsKey) else { return nil }
+        let button = MouseButtonSetting.load(from: services.defaults)
+        return MouseButtonSetting.isEligible(button) ? button : nil
     }
 
     /// Test convenience taking wall-clock dates; production callers use `atUptime:`.
