@@ -12,12 +12,12 @@ extension DictationFeature {
 
     func currentDictionaryBackup() -> DictationDictionaryBackup {
         let (vocabulary, replacements) = storedDictionary()
-        return DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
+        return DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements ?? [])
     }
 
-    private func storedDictionary() -> (vocabulary: [String], replacements: [DictationReplacement]) {
+    private func storedDictionary() -> (vocabulary: [String], replacements: [DictationReplacement]?) {
         (DictationVocabularyNormalizer.parse(defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
-         DictationTextPreferences.storedReplacements(in: defaults).rules)
+         DictationTextPreferences.storedReplacements(in: defaults))
     }
 
     /// Exports Personal Vocabulary and Text Replacements to a user-selected JSON file.
@@ -38,10 +38,8 @@ extension DictationFeature {
 
     /// Writes the backup and names how many entries exceeded the backup limits.
     func exportDictionary(to url: URL) async -> String {
-        let storedReplacements = DictationTextPreferences.storedReplacements(in: defaults)
-        let vocabulary = DictationVocabularyNormalizer.parse(
-            defaults.string(forKey: DictationController.vocabularyKey) ?? "")
-        let replacements = storedReplacements.rules
+        let (vocabulary, storedReplacements) = storedDictionary()
+        let replacements = storedReplacements ?? []
         let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
         do {
             let data = try backup.encode()
@@ -59,7 +57,7 @@ extension DictationFeature {
             status = L10n.format(
                 "Dictionary exported. %d entries exceeded the backup limits and were left out.", omitted)
         }
-        guard storedReplacements.isUnreadable else { return status }
+        guard storedReplacements == nil else { return status }
         return status + " " + L10n.text("Your saved Text Replacements could not be read and were not exported.")
     }
 
@@ -89,12 +87,12 @@ extension DictationFeature {
             guard let backup else { return L10n.text("That dictionary file is empty.") }
             let merged = backup.merging(
                 intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-                storedReplacements: DictationTextPreferences.storedReplacements(in: defaults))
+                replacements: DictationTextPreferences.storedReplacements(in: defaults))
             var updates: [String: Any] = [:]
             if merged.importedVocabularyCount > 0 {
                 updates[DictationController.vocabularyKey] = merged.vocabulary
             }
-            if merged.importedReplacementCount > 0, !merged.skipped.replacementsUnreadable {
+            if merged.importedReplacementCount > 0 {
                 updates[DictationController.replacementsKey] = DictationTextRules.encode(merged.replacements)
             }
             if !updates.isEmpty { store(updates) }

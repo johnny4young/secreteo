@@ -11,7 +11,7 @@ struct DictationDictionaryEditor: View {
 
     /// Read live: a correction learned from the dictation strip must not be lost
     /// when this editor saves its next change.
-    let stored: DictationTextRules.DecodedReplacements
+    let stored: [DictationReplacement]?
     let canAddRules: Bool
     let onUpdate: (([DictationReplacement]) -> [DictationReplacement]?) -> Bool
     let onReset: () -> Void
@@ -19,10 +19,10 @@ struct DictationDictionaryEditor: View {
     @State private var newReplacement = ""
     @FocusState private var focusedField: Field?
 
-    private var rules: [DictationReplacement] { stored.rules }
+    private var rules: [DictationReplacement] { stored ?? [] }
 
     var body: some View {
-        if stored.isUnreadable {
+        if stored == nil {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Text Replacements")
                 Text("Your text replacements could not be read. Dictation runs without them until you reset them.")

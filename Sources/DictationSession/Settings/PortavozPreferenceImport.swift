@@ -81,12 +81,12 @@ struct PortavozPreferenceImport {
         let merged = DictationDictionaryMerge.merge(
             vocabulary: DictationVocabularyNormalizer.parse(
                 source[DictationController.vocabularyKey] as? String ?? ""),
-            replacements: DictationTextRules.decodeStored(
-                replacements: source[DictationController.replacementsKey] as? String).rules,
+            replacements: DictationTextRules.decode(
+                replacements: source[DictationController.replacementsKey] as? String ?? ""),
             intoVocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
-            storedReplacements: DictationTextPreferences.storedReplacements(in: defaults))
+            replacements: DictationTextPreferences.storedReplacements(in: defaults))
 
-        if merged.importedReplacementCount > 0, !merged.skipped.replacementsUnreadable {
+        if merged.importedReplacementCount > 0 {
             let label = merged.importedReplacementCount == 1
                 ? L10n.text("Text Replacements (add 1 rule)")
                 : L10n.format("Text Replacements (add %d rules)", merged.importedReplacementCount)

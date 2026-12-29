@@ -92,7 +92,7 @@ enum DictationTextPreferences {
         return DictationTextPreferenceSnapshot(
             mode: profile?.mode ?? globalMode(in: defaults),
             removeFillers: DictationController.fillerFilterEnabled(in: defaults),
-            replacements: storedReplacements(in: defaults).rules,
+            replacements: storedReplacements(in: defaults) ?? [],
             vocabulary: DictationVocabularyNormalizer.parse(
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             preservesCodeTokens: profile?.keepsCodeTokens ?? false,
@@ -102,10 +102,10 @@ enum DictationTextPreferences {
             translationTarget: profile?.translationTarget ?? globalTranslationTarget(in: defaults))
     }
 
-    static func storedReplacements(in defaults: UserDefaults) -> DictationTextRules.DecodedReplacements {
-        guard let raw = defaults.object(forKey: DictationController.replacementsKey) else { return .missing }
-        guard let json = raw as? String else { return .unreadable }
-        return DictationTextRules.decodeStored(replacements: json)
+    /// `nil` when the saved list cannot be read; writing it back would erase it.
+    static func storedReplacements(in defaults: UserDefaults) -> [DictationReplacement]? {
+        (try? storedJSON(forKey: DictationController.replacementsKey, in: defaults))
+            .flatMap(DictationTextRules.decodeStored(replacements:))
     }
 
     private static func storedJSON(forKey key: String, in defaults: UserDefaults) throws -> String {

@@ -212,36 +212,22 @@ struct DictationDictionaryBackupTests {
     }
 
     @Test
-    func mergeLeavesUnreadableStoredReplacementsUntouchedAndFlagsUsableIncoming() {
-        let incomingRule = DictationReplacement(trigger: "sig", replacement: "Signature")
-        let mixed = DictationDictionaryMerge.merge(
-            vocabulary: ["FastAPI"],
-            replacements: [incomingRule],
-            intoVocabulary: "Secreteo",
-            storedReplacements: .unreadable)
-        #expect(mixed.vocabulary == "Secreteo, FastAPI")
-        #expect(mixed.importedVocabularyCount == 1)
-        #expect(mixed.importedReplacementCount == 0)
-        #expect(mixed.replacements.isEmpty)
-        #expect(mixed.skipped == DictationDictionaryBackup.Skipped(replacementsUnreadable: true))
-        #expect(mixed.skipped.needsDictionaryEdit)
-        #expect(!mixed.skipped.hitsLimit)
-
-        let vocabOnly = DictationDictionaryMerge.merge(
-            vocabulary: ["FastAPI"],
-            replacements: [],
-            intoVocabulary: "",
-            storedReplacements: .unreadable)
-        #expect(vocabOnly.importedVocabularyCount == 1)
-        #expect(vocabOnly.skipped == DictationDictionaryBackup.Skipped())
-
+    func mergeAddsNoReplacementsToAnUnreadableList() {
+        func merge(_ rules: [DictationReplacement]) -> DictationDictionaryBackup.MergeResult {
+            DictationDictionaryMerge.merge(
+                vocabulary: ["FastAPI"], replacements: rules, intoVocabulary: "Secreteo", replacements: nil)
+        }
         let long = String(repeating: "x", count: DictationDictionaryBackup.maximumTriggerCharacters + 1)
-        let overlongOnly = DictationDictionaryMerge.merge(
-            vocabulary: [],
-            replacements: [DictationReplacement(trigger: long, replacement: "ok")],
-            intoVocabulary: "",
-            storedReplacements: .unreadable)
-        #expect(overlongOnly.skipped == DictationDictionaryBackup.Skipped(tooLong: 1, replacementsUnreadable: false))
-        #expect(!overlongOnly.skipped.needsDictionaryEdit)
+        let overlong = DictationReplacement(trigger: long, replacement: "ok")
+
+        let mixed = merge([DictationReplacement(trigger: "sig", replacement: "Signature"), overlong])
+        #expect(mixed.vocabulary == "Secreteo, FastAPI")
+        #expect(mixed.importedReplacementCount == 0)
+        #expect(mixed.skipped == .init(tooLong: 1, replacementsUnreadable: true))
+        #expect(mixed.skipped.needsDictionaryEdit)
+
+        // With no rule to add, the unreadable list is not worth a notice.
+        #expect(merge([]).skipped == .init())
+        #expect(merge([overlong]).skipped == .init(tooLong: 1))
     }
 }

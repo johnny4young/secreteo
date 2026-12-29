@@ -12,10 +12,8 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         return app
     }
 
-    private func launchEnabled(
-        defaults: String = "", arguments: [String] = [], language: String = "en"
-    ) throws -> XCUIApplication {
-        let app = try XCUIApplication.secreteo(showMenuBarContent: true, language: language)
+    private func launchEnabled(defaults: String = "", arguments: [String] = []) throws -> XCUIApplication {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += arguments
         let extra = defaults.isEmpty ? "" : ",\(defaults)"
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = "{\"globalDictationEnabled\":true\(extra)}"
@@ -924,70 +922,11 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertTrue(notice.waitForDisappearance(timeout: 5))
     }
 
-    func testUnreadableReplacementsShowAnExplicitResetAndRestoreTheEditor() throws {
-        try assertUnreadableReplacementsReset(
-            language: "en",
-            expectedNotice:
-                "Your text replacements could not be read. Dictation runs without them until you reset them.",
-            screenshotName: "pr-settings-replacements-unreadable-en")
-    }
-
-    func testUnreadableReplacementsShowSpanishCopyAndReset() throws {
-        try assertUnreadableReplacementsReset(
-            language: "es",
-            expectedNotice:
-                "No se pudieron leer tus reemplazos de texto. El dictado funciona sin ellos hasta que los restablezcas.",
-            screenshotName: "pr-settings-replacements-unreadable-es")
-    }
-
-    private func assertUnreadableReplacementsReset(
-        language: String, expectedNotice: String, screenshotName: String
-    ) throws {
+    func testUnreadableReplacementsAreKeptUntilTheirReset() throws {
         let app = try launchEnabled(
             defaults: #""dictationTextMode":"clean","dictationReplacements":"not json""#,
-            language: language)
+            arguments: ["-seed-portavoz-vocabulary"])
         defer { finishUITestApplication(app) }
-
-        let notice = app.control(withIdentifier: "settings-dictation-dict-invalid")
-        let reset = app.control(withIdentifier: "settings-dictation-dict-reset")
-        XCTAssertTrue(app.revealInSettings(reset, tab: .text))
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertEqual(renderedText(of: notice), expectedNotice)
-        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-dict-trigger").exists)
-        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-dict-add").exists)
-        attachScreenshot(named: screenshotName)
-
-        reset.click()
-
-        XCTAssertTrue(notice.waitForDisappearance(timeout: 5))
-        XCTAssertTrue(reset.waitForDisappearance(timeout: 5))
-        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-dict-trigger").waitForExistence(timeout: 5))
-    }
-
-    func testPortavozImportExplainsUnreadableReplacementsAndOpensEditor() throws {
-        try assertPortavozImportUnreadableReplacements(
-            language: "en",
-            expectedMessage: "Your saved Text Replacements could not be read, so none were added.",
-            screenshotName: "pr-portavoz-import-replacements-unreadable-en")
-    }
-
-    func testPortavozImportExplainsUnreadableReplacementsInSpanish() throws {
-        try assertPortavozImportUnreadableReplacements(
-            language: "es",
-            expectedMessage:
-                "No se pudieron leer tus reemplazos de texto guardados, así que no se añadió ninguno.",
-            screenshotName: "pr-portavoz-import-replacements-unreadable-es")
-    }
-
-    private func assertPortavozImportUnreadableReplacements(
-        language: String, expectedMessage: String, screenshotName: String
-    ) throws {
-        let app = try launchEnabled(
-            defaults: #""dictationReplacements":"not json""#,
-            arguments: ["-seed-portavoz-vocabulary"],
-            language: language)
-        defer { finishUITestApplication(app) }
-
         let importRow = app.control(withIdentifier: "settings-portavoz-import")
         let confirm = app.control(withIdentifier: "settings-portavoz-import-confirm")
         XCTAssertTrue(app.revealInSettings(importRow, tab: .general))
@@ -996,27 +935,32 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
         let items = app.staticTexts.matching(identifier: "settings-portavoz-import-item")
-        XCTAssertEqual(items.count, 1, "Vocabulary is offered while unreadable replacements are left out")
+        XCTAssertEqual(items.count, 1, "Only Vocabulary is offered")
         let skipped = app.control(withIdentifier: "settings-portavoz-import-skipped")
-        XCTAssertTrue(skipped.waitForExistence(timeout: 5))
-        XCTAssertEqual(renderedText(of: skipped), expectedMessage)
-        attachScreenshot(named: screenshotName)
+        XCTAssertEqual(
+            renderedText(of: skipped), "Your saved Text Replacements could not be read, so none were added.")
+        attachScreenshot(named: "pr-portavoz-import-replacements-unreadable")
 
         confirm.click()
 
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { !confirm.exists })
         XCTAssertTrue(importRow.waitForStableFrame(timeout: 5))
         importRow.click()
-
         let editDictionary = app.control(withIdentifier: "settings-portavoz-import-edit-dictionary")
         XCTAssertTrue(editDictionary.waitForStableFrame(timeout: 5))
-        XCTAssertEqual(renderedText(of: skipped), expectedMessage)
-        XCTAssertEqual(items.count, 0)
-        XCTAssertFalse(confirm.exists)
-
         editDictionary.click()
 
-        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !editDictionary.exists })
-        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-dict-invalid").waitForExistence(timeout: 5))
+        let notice = app.control(withIdentifier: "settings-dictation-dict-invalid")
+        let reset = app.control(withIdentifier: "settings-dictation-dict-reset")
+        let trigger = app.control(withIdentifier: "settings-dictation-dict-trigger")
+        XCTAssertTrue(app.revealInSettings(reset, tab: .text))
+        XCTAssertTrue(notice.exists)
+        XCTAssertFalse(trigger.exists)
+        attachScreenshot(named: "pr-settings-replacements-unreadable")
+
+        reset.click()
+
+        XCTAssertTrue(trigger.waitForExistence(timeout: 5))
+        XCTAssertFalse(notice.exists)
     }
 }

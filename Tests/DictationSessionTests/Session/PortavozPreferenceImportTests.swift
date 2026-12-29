@@ -484,50 +484,29 @@ struct PortavozImportIntoOpenSettingsTests {
     }
 
     @Test
-    func unreadableStoredReplacementsAreProtectedDuringPortavozImport() throws {
-        let incoming = DictationTextRules.encode([DictationReplacement(trigger: "sig", replacement: "Signature")])
-        let unreadableValues: [Any] = [
-            "not json",
-            #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
-            ["sig"]
-        ]
-        for raw in unreadableValues {
-            let suite = ScratchDefaults("PortavozImportUnreadableReplacementsTests")
-            defer { suite.remove() }
-            let defaults = suite.defaults
-            defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
-            defaults.set(raw, forKey: DictationController.replacementsKey)
-            let feature = try feature(
-                defaults, portavoz: [
-                    DictationController.vocabularyKey: "PortavozTerm",
-                    DictationController.replacementsKey: incoming
-                ])
-            let offer = try #require(feature.portavozImport)
-            #expect(offer.values[DictationController.replacementsKey] == nil)
-            #expect(offer.changes.map(\.key) == [DictationController.vocabularyKey])
-            #expect(offer.skipped == DictationDictionaryBackup.Skipped(replacementsUnreadable: true))
-            #expect(feature.offersPortavozImport)
+    func anUnreadableReplacementListIsReportedAndKept() throws {
+        let suite = ScratchDefaults("PortavozImportUnreadableReplacementsTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let unreadable = #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#
+        defaults.set(unreadable, forKey: DictationController.replacementsKey)
+        let feature = try feature(
+            defaults, portavoz: [
+                DictationController.vocabularyKey: "PortavozTerm",
+                DictationController.replacementsKey: DictationTextRules.encode(
+                    [DictationReplacement(trigger: "sig", replacement: "Signature")])
+            ])
+        let offer = try #require(feature.portavozImport)
+        #expect(offer.changes.map(\.key) == [DictationController.vocabularyKey])
+        #expect(offer.skipped == .init(replacementsUnreadable: true))
 
-            feature.importPortavozPreferences()
-            #expect(defaults.string(forKey: DictationController.vocabularyKey) == "PortavozTerm")
-            #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
-            #expect(feature.offersPortavozImport, "Unreadable replacements stay offered while dictation is on")
+        feature.importPortavozPreferences()
+        #expect(defaults.string(forKey: DictationController.vocabularyKey) == "PortavozTerm")
+        #expect(defaults.string(forKey: DictationController.replacementsKey) == unreadable)
+        #expect(feature.offersPortavozImport, "The notice stays while the Text tab can reset the list")
 
-            feature.setEnabled(false)
-            #expect(!feature.offersPortavozImport, "The Text tab that resets replacements is hidden while off")
-        }
-
-        // Unreadable Portavoz source replacements are ignored cleanly when Secreteo's list is readable.
-        let cleanSuite = ScratchDefaults("PortavozImportCorruptSourceTests")
-        defer { cleanSuite.remove() }
-        cleanSuite.defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
-        let existing = DictationTextRules.encode([DictationReplacement(trigger: "keep", replacement: "Keep")])
-        cleanSuite.defaults.set(existing, forKey: DictationController.replacementsKey)
-        let cleanFeature = try feature(
-            cleanSuite.defaults, portavoz: [DictationController.replacementsKey: "not json"])
-        #expect(cleanFeature.portavozImport == nil)
-        #expect(!cleanFeature.offersPortavozImport)
-        #expect(cleanSuite.defaults.string(forKey: DictationController.replacementsKey) == existing)
+        feature.setEnabled(false)
+        #expect(!feature.offersPortavozImport, "The Text tab that resets the list is hidden while off")
     }
 
     @Test

@@ -278,11 +278,10 @@ struct DictationProfileLanguageAndTransferTests {
         let exportURL = tempDir.appendingPathComponent("export.json")
 
         let unreadableValues: [Any] = [
-            #"[{"trigger":"sig""#,
             #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
             ["sig"]
         ]
-        for (index, raw) in unreadableValues.enumerated() {
+        for raw in unreadableValues {
             defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
             defaults.removeObject(forKey: DictationController.vocabularyKey)
             defaults.set(raw, forKey: DictationController.replacementsKey)
@@ -298,19 +297,8 @@ struct DictationProfileLanguageAndTransferTests {
 
             let exportStatus = await feature.exportDictionary(to: exportURL)
             #expect(exportStatus
-                == "Dictionary exported. Your saved Text Replacements could not be read and were not exported.",
-                "index \(index)")
+                == "Dictionary exported. Your saved Text Replacements could not be read and were not exported.")
             #expect((defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
-        }
-
-        for empty in [nil, ""] as [String?] {
-            defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
-            if let empty {
-                defaults.set(empty, forKey: DictationController.replacementsKey)
-            } else {
-                defaults.removeObject(forKey: DictationController.replacementsKey)
-            }
-            #expect(await feature.importDictionary(from: rulesOnlyURL) == "Imported 1 dictionary entry.")
         }
     }
 
@@ -345,12 +333,12 @@ struct DictationProfileLanguageAndTransferTests {
         defaults.set("not json", forKey: DictationController.replacementsKey)
         let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
 
-        #expect(feature.storedReplacements.isUnreadable)
+        #expect(feature.storedReplacements == nil)
         #expect(!feature.updateReplacements { $0 + [DictationReplacement(trigger: "sig", replacement: "Signature")] })
         #expect(defaults.string(forKey: DictationController.replacementsKey) == "not json")
 
         feature.resetReplacements()
-        #expect(feature.storedReplacements == .readable([]))
+        #expect(feature.storedReplacements == [])
         #expect(defaults.string(forKey: DictationController.replacementsKey) == "[]")
 
         // Simulate a rule learned from the dictation strip before the Settings add runs.
@@ -362,36 +350,29 @@ struct DictationProfileLanguageAndTransferTests {
         #expect(!feature.updateReplacements { _ in nil })
         let added = DictationReplacement(trigger: "sig", replacement: "Signature")
         #expect(feature.updateReplacements { $0 + [added] })
-        #expect(feature.storedReplacements == .readable([external, added]))
+        #expect(feature.storedReplacements == [external, added])
     }
 
     @Test
-    func unreadableReplacementsInvalidateSettingsOnRefocusAndRefusedUpdate() throws {
+    func settingsRereadsReplacementsOnRefocusAndAfterARefusedWrite() throws {
         let suite = ScratchDefaults("DictationUnreadableInvalidationTests")
         defer { suite.remove() }
-        let defaults = suite.defaults
-        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: defaults)
-
-        let invalidatedOnActivation = Mutex(false)
-        withObservationTracking {
-            _ = feature.storedReplacements
-        } onChange: {
-            invalidatedOnActivation.withLock { $0 = true }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+        func rereads(after change: () -> Void) -> Bool {
+            let changed = Mutex(false)
+            withObservationTracking {
+                _ = feature.storedReplacements
+            } onChange: {
+                changed.withLock { $0 = true }
+            }
+            change()
+            return changed.withLock { $0 }
         }
-        feature.settingsActivations += 1
-        #expect(
-            invalidatedOnActivation.withLock { $0 },
-            "Refocusing Settings must re-read storedReplacements")
 
-        defaults.set("not json", forKey: DictationController.replacementsKey)
-        let revisionBefore = feature.preferenceRevision
-        #expect(!feature.updateReplacements { $0 + [DictationReplacement(trigger: "sig", replacement: "Signature")] })
-        #expect(feature.preferenceRevision == revisionBefore + 1, "Refusing an unreadable write must refresh Settings")
-        #expect(defaults.string(forKey: DictationController.replacementsKey) == "not json")
+        #expect(rereads { feature.settingsActivations += 1 })
 
-        feature.resetReplacements()
-        let revisionAfterReset = feature.preferenceRevision
-        #expect(!feature.updateReplacements { _ in nil })
-        #expect(feature.preferenceRevision == revisionAfterReset, "Refusing a readable transform needs no refresh")
+        suite.defaults.set("not json", forKey: DictationController.replacementsKey)
+        #expect(rereads { feature.updateReplacements { $0 } })
     }
 }

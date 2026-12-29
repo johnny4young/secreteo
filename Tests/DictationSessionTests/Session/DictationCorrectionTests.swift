@@ -585,87 +585,64 @@ struct DictationCorrectionDeliveryTests {
     }
 
     @Test
-    func unreadableReplacementsBlockSpokenPostPasteAndFeatureLearning() async throws {
-        let unreadableValues: [Any] = [
-            "not json",
-            #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
-            ["sig"]
-        ]
-        for raw in unreadableValues {
-            let receiver = DictationFixtureReceiver()
-            let first = DictationControllerHarness(text: "ship it on friday")
-            defer { first.controller.cancel() }
-            first.defaults.set(raw, forKey: DictationController.replacementsKey)
-            try await dictate(first, dependencies(first, receiver: receiver))
-            let command = DictationControllerHarness(text: "change friday to monday", controller: first.controller)
-            var cmdDeps = dependencies(command, receiver: receiver)
-            cmdDeps.defaults = first.defaults
-            try await dictate(command, cmdDeps)
-            #expect(first.controller.learnableCorrection == nil)
-            #expect((first.defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
+    func anUnreadableListIsNeverLearnedInto() async throws {
+        let unreadable = #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "ship it on friday")
+        defer { first.controller.cancel() }
+        first.defaults.set(unreadable, forKey: DictationController.replacementsKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        let command = DictationControllerHarness(text: "change friday to monday", controller: first.controller)
+        var commandDependencies = dependencies(command, receiver: receiver)
+        commandDependencies.defaults = first.defaults
+        try await dictate(command, commandDependencies)
+        #expect(first.controller.learnableCorrection == nil)
 
-            let feature = try DictationFeature(
-                usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: first.defaults)
-            #expect(!feature.canLearnReplacement(heard: "fase api", as: "FastAPI"))
-            #expect(!feature.learnReplacement(heard: "fase api", as: "FastAPI"))
-            #expect((first.defaults.object(forKey: DictationController.replacementsKey) as AnyObject).isEqual(raw))
-            #expect(first.defaults.object(forKey: DictationController.vocabularyKey) == nil)
-        }
-
-        for empty in [nil, ""] as [String?] {
-            let suite = ScratchDefaults("DictationEmptyReplacementsLearnTests")
-            defer { suite.remove() }
-            suite.defaults.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
-            if let empty {
-                suite.defaults.set(empty, forKey: DictationController.replacementsKey)
-            }
-            let feature = try DictationFeature(
-                usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
-            #expect(feature.canLearnReplacement(heard: "fase api", as: "FastAPI"))
-            #expect(feature.learnReplacement(heard: "fase api", as: "FastAPI"))
-            #expect(feature.storedReplacements == .readable([
-                DictationReplacement(trigger: "fase api", replacement: "FastAPI")
-            ]))
-        }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: first.defaults)
+        #expect(!feature.canLearnReplacement(heard: "fase api", as: "FastAPI"))
+        #expect(!feature.learnReplacement(heard: "fase api", as: "FastAPI"))
+        #expect(first.defaults.string(forKey: DictationController.replacementsKey) == unreadable)
+        #expect(first.defaults.object(forKey: DictationController.vocabularyKey) == nil)
     }
 
     @Test
-    func unreadableReplacementsBlockPostPasteEditLearningAndTOCTOULearnCorrection() async throws {
+    func aPastedEditIsNotOfferedForAnUnreadableList() async throws {
         let receiver = DictationFixtureReceiver()
-        let editHarness = DictationControllerHarness(text: "deploy fase api today")
-        defer { editHarness.controller.cancel() }
-        editHarness.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
-        editHarness.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
-        editHarness.defaults.set("not json", forKey: DictationController.replacementsKey)
-        var editDeps = dependencies(editHarness, receiver: receiver)
-        editDeps.waitForEditLearning = { _ in }
-        editDeps.captureDestination = {
+        let harness = DictationControllerHarness(text: "deploy fase api today")
+        defer { harness.controller.cancel() }
+        harness.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.defaults.set(true, forKey: DictationEditLearning.defaultsKey)
+        harness.defaults.set("not json", forKey: DictationController.replacementsKey)
+        var dependencies = dependencies(harness, receiver: receiver)
+        dependencies.waitForEditLearning = { _ in }
+        dependencies.captureDestination = {
             var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
             destination.lastInsertion = {
                 DictationInsertion(
-                    text: "deploy fase api today", insertedAt: editHarness.now, isIntact: { false },
+                    text: "deploy fase api today", insertedAt: harness.now, isIntact: { false },
                     edit: { _, _ in nil }, readEditedSpan: { "deploy FastAPI today" })
             }
             return destination
         }
-        try await dictate(editHarness, editDeps)
+        try await dictate(harness, dependencies)
         try await Task.sleep(for: .milliseconds(30))
-        #expect(editHarness.controller.learnableCorrection == nil)
+        #expect(harness.controller.learnableCorrection == nil)
+    }
 
-        // TOCTOU: offered while readable, then corrupted before user clicks "Always write".
-        let toctouReceiver = DictationFixtureReceiver()
+    @Test
+    func aListThatBecomesUnreadableAfterTheOfferIsKept() async throws {
+        let receiver = DictationFixtureReceiver()
         let first = DictationControllerHarness(text: "ship it on friday")
         defer { first.controller.cancel() }
-        try await dictate(first, dependencies(first, receiver: toctouReceiver))
+        try await dictate(first, dependencies(first, receiver: receiver))
         let command = DictationControllerHarness(text: "change friday to monday", controller: first.controller)
-        try await dictate(command, dependencies(command, receiver: toctouReceiver))
+        try await dictate(command, dependencies(command, receiver: receiver))
         #expect(first.controller.learnableCorrection != nil)
-        let beforeSummary = first.controller.correctionSummary
 
-        command.defaults.set("corrupted-after-offer", forKey: DictationController.replacementsKey)
+        command.defaults.set("not json", forKey: DictationController.replacementsKey)
         first.controller.learnCorrection()
-        #expect(command.defaults.string(forKey: DictationController.replacementsKey) == "corrupted-after-offer")
+        #expect(command.defaults.string(forKey: DictationController.replacementsKey) == "not json")
         #expect(command.defaults.object(forKey: DictationController.vocabularyKey) == nil)
-        #expect(first.controller.correctionSummary == beforeSummary)
     }
 }

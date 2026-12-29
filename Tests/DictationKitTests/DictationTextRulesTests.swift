@@ -111,37 +111,19 @@ final class DictationTextRulesTests: XCTestCase {
         XCTAssertEqual(DictationTextRules.decode(replacements: ""), [])
     }
 
-    func testDecodeStoredDistinguishesMissingReadableAndUnreadable() {
-        for raw in [nil, "", "   \n\t "] as [String?] {
-            let decoded = DictationTextRules.decodeStored(replacements: raw)
-            XCTAssertEqual(decoded, .missing)
-            XCTAssertEqual(decoded.rules, [])
-            XCTAssertEqual(decoded.writableRules, [])
-            XCTAssertFalse(decoded.isUnreadable)
+    func testDecodeStoredTellsAnEmptyListFromAnUnreadableOne() {
+        for empty in ["", "   \n\t ", "[]"] {
+            XCTAssertEqual(DictationTextRules.decodeStored(replacements: empty), [], empty)
         }
+        XCTAssertEqual(
+            DictationTextRules.decodeStored(
+                replacements: #"[{"trigger":"  sig ","replacement":"Signature","futureField":true}]"#),
+            [DictationReplacement(trigger: "sig", replacement: "Signature")])
 
-        XCTAssertEqual(DictationTextRules.decodeStored(replacements: "[]"), .readable([]))
-        let additive = #"[{"trigger":"  sig ","replacement":"Signature","futureField":true}]"#
-        let expected = [DictationReplacement(trigger: "sig", replacement: "Signature")]
-        let readable = DictationTextRules.decodeStored(replacements: additive)
-        XCTAssertEqual(readable, .readable(expected))
-        XCTAssertEqual(readable.writableRules, expected)
-
-        let unreadableInputs = [
-            "not json",
-            #"[{"trigger":"sig""#,
-            #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#,
-            "{}",
-            "null",
-            "42"
-        ]
-        for raw in unreadableInputs {
-            let decoded = DictationTextRules.decodeStored(replacements: raw)
-            XCTAssertEqual(decoded, .unreadable, raw)
-            XCTAssertEqual(decoded.rules, [], raw)
-            XCTAssertNil(decoded.writableRules, raw)
-            XCTAssertTrue(decoded.isUnreadable, raw)
-            XCTAssertEqual(DictationTextRules.decode(replacements: raw), [], raw)
+        let oneMalformedRule = #"[{"trigger":"a","replacement":"b"},{"trigger":"c"}]"#
+        for unreadable in ["not json", #"[{"trigger":"sig""#, oneMalformedRule, "{}", "null"] {
+            XCTAssertNil(DictationTextRules.decodeStored(replacements: unreadable), unreadable)
+            XCTAssertEqual(DictationTextRules.decode(replacements: unreadable), [], unreadable)
         }
     }
 

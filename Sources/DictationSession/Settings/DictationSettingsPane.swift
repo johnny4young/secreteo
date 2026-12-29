@@ -196,11 +196,9 @@ struct DictationTextTab: View {
     }
 
     private var dictionaryContent: [String] {
-        [
-            dictation.preference(DictationController.vocabularyKey, default: "").wrappedValue,
-            dictation.preference(DictationController.replacementsKey, default: "").wrappedValue,
-            dictation.storedReplacements.isUnreadable ? "1" : "0"
-        ]
+        [DictationController.vocabularyKey, DictationController.replacementsKey].map {
+            dictation.preference($0, default: "").wrappedValue
+        }
     }
 
     private func runDictionaryTransfer(_ operation: @escaping @MainActor () async -> String?) {

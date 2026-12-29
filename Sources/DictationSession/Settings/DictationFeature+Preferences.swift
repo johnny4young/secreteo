@@ -51,7 +51,7 @@ extension DictationFeature {
             .filter { seen.insert($0.lowercased()).inserted }
     }
 
-    var storedReplacements: DictationTextRules.DecodedReplacements {
+    var storedReplacements: [DictationReplacement]? {
         _ = preferenceRevision
         _ = settingsActivations
         return DictationTextPreferences.storedReplacements(in: defaults)
@@ -61,7 +61,7 @@ extension DictationFeature {
     func updateReplacements(
         _ transform: ([DictationReplacement]) -> [DictationReplacement]?
     ) -> Bool {
-        guard let existing = storedReplacements.writableRules else {
+        guard let existing = storedReplacements else {
             preferenceRevision += 1
             return false
         }
@@ -75,17 +75,17 @@ extension DictationFeature {
     }
 
     var replacementRuleCount: Int {
-        storedReplacements.rules.count
+        storedReplacements?.count ?? 0
     }
 
     func canLearnReplacement(heard: String, as replacement: String) -> Bool {
-        guard let existing = storedReplacements.writableRules else { return false }
+        guard let existing = storedReplacements else { return false }
         return DictationTextRules.learning(heard, as: replacement, into: existing) != nil
     }
 
     @discardableResult
     func learnReplacement(heard: String, as replacement: String) -> Bool {
-        guard let existing = storedReplacements.writableRules,
+        guard let existing = storedReplacements,
               let updated = DictationTextRules.learning(heard, as: replacement, into: existing) else { return false }
         var values: [String: Any] = [DictationController.replacementsKey: DictationTextRules.encode(updated)]
         let currentVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
