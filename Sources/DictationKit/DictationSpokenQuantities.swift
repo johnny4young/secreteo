@@ -39,6 +39,8 @@ enum DictationSpokenQuantities {
         pattern: #"[ \t]+(?:(?<cents>cents?|centavos?|c[eé]ntimos?)|(?<pence>pence|peniques))(?![\p{L}\p{N}_])"#,
         options: [.caseInsensitive])
     private static let codeExpression = try? NSRegularExpression(pattern: #"```[\s\S]*?```|`[^`\n]+`"#)
+    private static let writtenNumberExpression = try? NSRegularExpression(
+        pattern: #"^(?:\d+|\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d+)?$"#)
     private static let decimalMarks: Set<String> = ["point", "punto", "coma"]
     /// Between two numbers, any of these makes a range, a list or a longer number.
     private static let joiners = decimalMarks.union([
@@ -86,7 +88,7 @@ enum DictationSpokenQuantities {
         guard let unitExpression,
               unitExpression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
         else { return [] }
-        let amounts = DictationPolishFidelity.amounts(in: text)
+        let amounts = DictationPolishFidelity.amounts(in: text, includeSpellings: false)
         var edits: [Edit] = []
         var index = 0
         while index < amounts.count {
@@ -163,7 +165,9 @@ enum DictationSpokenQuantities {
         if let digits = amount.digits {
             guard let written = text[amount.range].split(whereSeparator: \.isWhitespace).first,
                   written.count <= 20,
-                  contains(#"^(?:\d+|\d{1,3}(?:[.,]\d{3})+)(?:[.,]\d+)?$"#, in: written),
+                  let writtenNumberExpression,
+                  writtenNumberExpression.firstMatch(
+                      in: String(written), range: NSRange(location: 0, length: written.utf16.count)) != nil,
                   let mantissa = Decimal(string: digits) else { return nil }
             var number = Number(written: String(written), mantissa: mantissa, last: index)
             guard let word = amount.run.first else { return number }
@@ -310,10 +314,17 @@ enum DictationSpokenQuantities {
     }
 
     private static func match(_ expression: NSRegularExpression, at start: String.Index, in text: String) -> Match? {
-        guard let result = expression.firstMatch(
-            in: text, options: .anchored, range: NSRange(start..<text.endIndex, in: text)),
-              let range = Range(result.range, in: text) else { return nil }
-        return Match(result: result, source: text, end: range.upperBound)
+        // Bound the bridged slice to one unit phrase plus lookbehind/lookahead to stay O(1) per amount.
+        let windowStart = start > text.startIndex ? text.index(before: start) : start
+        let windowEnd = text.index(start, offsetBy: 96, limitedBy: text.endIndex) ?? text.endIndex
+        let slice = String(text[windowStart..<windowEnd])
+        let anchorOffset = text.utf16.distance(from: windowStart, to: start)
+        let searchRange = NSRange(location: anchorOffset, length: slice.utf16.count - anchorOffset)
+        guard let result = expression.firstMatch(in: slice, options: .anchored, range: searchRange) else {
+            return nil
+        }
+        let end = text.utf16.index(start, offsetBy: result.range.length)
+        return Match(result: result, source: slice, end: end)
     }
 }
 

@@ -9,9 +9,32 @@ public struct DictationLexicon: Sendable {
         self.contains = contains
     }
 
+    // Safe: all access to the non-Sendable NLEmbedding instances is serialized by `lock`.
+    private final class SystemEmbeddingCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var english: NLEmbedding?
+        private var spanish: NLEmbedding?
+
+        func contains(_ word: String, spanish isSpanish: Bool) -> Bool? {
+            lock.lock()
+            defer { lock.unlock() }
+            if isSpanish {
+                let embedding = spanish ?? NLEmbedding.wordEmbedding(for: .spanish)
+                spanish = embedding
+                return embedding?.contains(word)
+            } else {
+                let embedding = english ?? NLEmbedding.wordEmbedding(for: .english)
+                english = embedding
+                return embedding?.contains(word)
+            }
+        }
+    }
+
+    private static let systemCache = SystemEmbeddingCache()
+
     /// Apple's on-device word embeddings, which some Macs do not have for every language.
     public static let system = Self { word, spanish in
-        NLEmbedding.wordEmbedding(for: spanish ? .spanish : .english)?.contains(word)
+        systemCache.contains(word, spanish: spanish)
     }
 }
 
