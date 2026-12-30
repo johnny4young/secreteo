@@ -8,12 +8,20 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
     public let model: String
     private let apiKey: String
     private let gateway: any DataEgressGateway
+    private let supportsThinking: @Sendable (String) async -> Bool
 
-    public init(endpoint: URL, model: String, apiKey: String, gateway: any DataEgressGateway) {
+    public init(
+        endpoint: URL,
+        model: String,
+        apiKey: String,
+        gateway: any DataEgressGateway,
+        supportsThinking: @escaping @Sendable (String) async -> Bool = { _ in false }
+    ) {
         self.endpoint = endpoint
         self.model = model
         self.apiKey = apiKey
         self.gateway = gateway
+        self.supportsThinking = supportsThinking
     }
 
     public func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
@@ -28,6 +36,7 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
     ) async throws -> String {
         let prompt = try DictationPolishPrompt.make(
             text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+        let disableThinking = await supportsThinking(model)
         let request = try OpenAICompatibleChatCodec.urlRequest(
             endpoint: endpoint,
             model: model,
@@ -35,7 +44,8 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
             system: prompt.system,
             user: prompt.user,
             temperature: 0.0,
-            maxTokens: prompt.maximumResponseTokens)
+            maxTokens: prompt.maximumResponseTokens,
+            disableThinking: disableThinking)
         let metadata = DataEgressRequest(
             destination: DataEgressDestination(url: endpoint.appendingPathComponent("chat/completions")),
             providerDisclosure: DataEgressProviderDisclosure(

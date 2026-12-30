@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🧠 **Guided Ollama setup, RAM-sized model picks, and faster local Polish**: Settings › Polish now distinguishes between Ollama not installed (with a download link and Homebrew command) and not running (with **Open Ollama**), hides embedding-only models, suggests current models sized to your Mac's memory (`qwen3.5`, `gemma4`, `ministral-3`) with one-click local **Install** and **Copy**, and turns off thinking tokens on reasoning-capable models for faster Polish.
+
 ## 1.7.0
 
 - 🛡️ **Rewrite Selection does not read a field that cannot say whether it holds a password**: in apps that report the focused field, it now says so as the rewrite starts, for selections read directly as well as for copies.

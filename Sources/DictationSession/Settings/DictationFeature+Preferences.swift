@@ -174,15 +174,57 @@ extension DictationFeature {
     /// A disposable launch never asks a real Ollama, so its tests see the same Mac everywhere.
     func ollamaModels() async -> [OllamaService.Model]? {
         guard usesTemporaryMeetingStore else { return try? await OllamaService.models() }
-        if launchArguments.contains("-seed-ollama-empty") { return [] }
+        let pulled = disposablePulledOllamaModels.map {
+            OllamaService.Model(name: $0, parameterSize: "", bytes: 0)
+        }
+        if launchArguments.contains("-seed-ollama-empty") { return pulled }
+        if launchArguments.contains("-seed-ollama-embeddings-only") {
+            let embeddings = [
+                OllamaService.Model(
+                    name: "embeddinggemma:latest", parameterSize: "308M", bytes: 621_000_000, isEmbeddingOnly: true),
+                OllamaService.Model(
+                    name: "qwen3-embedding:0.6b", parameterSize: "0.6B", bytes: 639_000_000, isEmbeddingOnly: true)
+            ]
+            return embeddings + pulled
+        }
         let cloud = OllamaService.Model(name: "gemma4:cloud", parameterSize: "", bytes: 0, isRemote: true)
-        if launchArguments.contains("-seed-ollama-cloud-only") { return [cloud] }
+        if launchArguments.contains("-seed-ollama-cloud-only") { return [cloud] + pulled }
         let local = [
             OllamaService.Model(name: "llama3.2:3b", parameterSize: "3.2B", bytes: 2_019_393_189),
             OllamaService.Model(name: "qwen3:8b", parameterSize: "8.2B", bytes: 5_225_376_047)
         ]
-        if launchArguments.contains("-seed-ollama-cloud-models") { return local + [cloud] }
-        return launchArguments.contains("-seed-ollama-models") ? local : nil
+        if launchArguments.contains("-seed-ollama-cloud-models") { return local + [cloud] + pulled }
+        return launchArguments.contains("-seed-ollama-models") ? local + pulled : nil
+    }
+
+    var ollamaInstallationState: OllamaService.InstallationState {
+        environment.ollamaInstallation()
+    }
+
+    func openOllama() {
+        environment.openOllama()
+    }
+
+    func openOllamaDownload() {
+        environment.openOllamaDownload()
+    }
+
+    func pullOllamaModel(
+        _ model: String,
+        onProgress: @escaping @Sendable (OllamaService.PullProgress) async -> Void
+    ) async throws {
+        if usesTemporaryMeetingStore {
+            if launchArguments.contains("-seed-ollama-pull-fails") {
+                throw PolishProviderError.providerFailed("pull failed")
+            }
+            await onProgress(OllamaService.PullProgress(status: "pulling", completedBytes: 50, totalBytes: 100))
+            await onProgress(OllamaService.PullProgress(status: "success", completedBytes: 100, totalBytes: 100))
+            if !disposablePulledOllamaModels.contains(model) {
+                disposablePulledOllamaModels.append(model)
+            }
+            return
+        }
+        try await environment.pullOllamaModel(model, onProgress)
     }
 
     var mouseButton: Int {

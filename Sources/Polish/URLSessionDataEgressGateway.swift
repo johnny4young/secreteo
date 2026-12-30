@@ -49,7 +49,8 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         else { return }
         let listed: [OllamaService.Model]
         do {
-            listed = try await OllamaService.models(baseURL: serviceBase, session: session)
+            listed = try await OllamaService.models(
+                baseURL: serviceBase, session: session, includeCapabilities: false)
         } catch where error is URLError || error is CancellationError {
             throw error
         } catch {

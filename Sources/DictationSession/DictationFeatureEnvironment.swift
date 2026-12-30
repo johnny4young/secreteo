@@ -3,6 +3,7 @@ import ApplicationServices
 import DictationOwnership
 import LiveSpeech
 import MicCapture
+import Polish
 
 /// What the feature asks of the system, which a disposable launch and a test replace.
 struct DictationFeatureEnvironment {
@@ -17,6 +18,13 @@ struct DictationFeatureEnvironment {
     /// macOS Dictation's active double-press shortcut, `.off` when Dictation or its shortcut is off.
     var systemDictationShortcut: @Sendable () -> SystemDictationShortcut = { .off }
     var openKeyboardSettings: @MainActor () -> Void = {}
+    var ollamaInstallation: @Sendable () -> OllamaService.InstallationState = { .installedNotRunning }
+    var openOllama: @MainActor () -> Void = {}
+    var openOllamaDownload: @MainActor () -> Void = {}
+    var pullOllamaModel: @Sendable (
+        _ model: String,
+        _ onProgress: @escaping @Sendable (OllamaService.PullProgress) async -> Void
+    ) async throws -> Void = { _, _ in }
     /// Nil when no real model is involved.
     var models: DictationModels?
     var appleSpeechAssets: AppleSpeechAssets = .ready
@@ -42,6 +50,20 @@ struct DictationFeatureEnvironment {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
                     NSWorkspace.shared.open(url)
                 }
+            },
+            ollamaInstallation: { OllamaService.installationState() },
+            openOllama: {
+                if let appURL = OllamaService.installedAppURL() {
+                    NSWorkspace.shared.open(appURL)
+                } else {
+                    NSWorkspace.shared.open(OllamaService.downloadURL)
+                }
+            },
+            openOllamaDownload: {
+                NSWorkspace.shared.open(OllamaService.downloadURL)
+            },
+            pullOllamaModel: { model, onProgress in
+                try await OllamaService.pull(model: model, onProgress: onProgress)
             },
             models: models,
             appleSpeechAssets: .live,
@@ -79,6 +101,9 @@ struct DictationFeatureEnvironment {
             environment.systemDictationShortcut = { .globeTwice }
         } else if arguments.contains("-seed-system-dictation-double-tap-right-command") {
             environment.systemDictationShortcut = { .rightCommandTwice }
+        }
+        if arguments.contains("-seed-ollama-not-installed") {
+            environment.ollamaInstallation = { .notInstalled }
         }
         return environment
     }
