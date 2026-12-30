@@ -4456,6 +4456,22 @@
         }
       }
     },
+    "Open Apple Intelligence & Siri Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Apple Intelligence & Siri Settings"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir ajustes de Apple Intelligence y Siri"
+          }
+        }
+      }
+    },
     "Open Dictations" : {
       "localizations" : {
         "en" : {
@@ -7339,6 +7355,22 @@
         }
       }
     },
+    "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el modelo del dispositivo aún no está listo (revisa Ajustes del Sistema → Apple Intelligence y Siri)"
+          }
+        }
+      }
+    },
     "The original field can't be verified. Your text is still available to copy." : {
       "localizations" : {
         "en" : {
@@ -8667,22 +8699,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "⌥ derecha"
-          }
-        }
-      }
-    },
-    "the on-device model is still downloading; try again in a few minutes" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the on-device model is still downloading; try again in a few minutes"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el modelo del dispositivo aún se está descargando; inténtalo de nuevo en unos minutos"
           }
         }
       }

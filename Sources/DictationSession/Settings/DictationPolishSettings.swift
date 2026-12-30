@@ -9,9 +9,10 @@ struct DictationPolishSettings: View {
     @State private var ollamaModels: [OllamaService.Model]?
     @State private var checkedOllama = false
     @State private var isCheckingOllama = false
+    @State private var appleIntelligenceRefresh = 0
 
     var body: some View {
-        let capability = dictation.foundationModelsCapability
+        let capability = currentCapability()
         SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-polish-engine", label: Text("Polish With"),
@@ -34,6 +35,19 @@ struct DictationPolishSettings: View {
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-unavailable")
+                if capability.canOpenSystemSettings {
+                    HStack(spacing: 12) {
+                        Button("Open Apple Intelligence & Siri Settings") {
+                            dictation.openAppleIntelligenceSettings()
+                        }
+                        .buttonStyle(SecreteoLinkStyle())
+                        .settingsFocusRing(radius: 5, inset: -4)
+                        .accessibilityIdentifier("settings-dictation-polish-apple-settings")
+                        Spacer(minLength: 4)
+                        Button("Check Again") { appleIntelligenceRefresh += 1 }
+                            .accessibilityIdentifier("settings-dictation-polish-apple-retry")
+                    }
+                }
             }
         case .ollama:
             ollamaRows
@@ -109,6 +123,12 @@ struct DictationPolishSettings: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private func currentCapability() -> FoundationModelsCapability {
+        // Reading the counter lets Check Again re-read availability.
+        _ = appleIntelligenceRefresh
+        return dictation.foundationModelsCapability
     }
 
     private func refresh() async {

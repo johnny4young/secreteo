@@ -12,10 +12,10 @@ public enum FoundationModelsAvailability {
     public static let appleIntelligenceDisabledReason =
         "Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri)"
     public static let modelNotReadyReason =
-        "the on-device model is still downloading; try again in a few minutes"
+        "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)"
 
     /// nil when ready; otherwise a human-readable reason (macOS version,
-    /// Apple Intelligence off, model still downloading, unsupported device).
+    /// Apple Intelligence off, model not ready, unsupported device).
     public static func unavailabilityReason(
         arguments: [String] = ProcessInfo.processInfo.arguments
     ) -> String? {
