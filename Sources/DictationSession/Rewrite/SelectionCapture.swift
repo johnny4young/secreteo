@@ -56,6 +56,8 @@ extension TextInserter {
         var isProcessLive: () -> Bool = { true }
         /// False for an app that reports no focused element: there an unreadable security cannot refuse.
         var isPinned = true
+        /// Replace is a new operation, so it reads again.
+        var forgetHeldRead: () -> Void = {}
         var pause: @MainActor () async throws -> Void = TextInserter.pauseBetweenReads
 
         /// The copy must not reach a field that appeared while Secreteo waited. Before ⌘C `security`
@@ -110,6 +112,30 @@ extension TextInserter {
         }
     }
 
+    /// The system-wide field read can hold the main thread for seconds. A slow answer therefore stands
+    /// for the rest of the operation; quick ones are read afresh.
+    @MainActor
+    final class HeldSlowRead {
+        static let slow: Duration = .milliseconds(100)
+        private var held: FocusedFieldSecurity?
+        private let now: () -> ContinuousClock.Instant
+        private let read: () -> FocusedFieldSecurity
+
+        init(now: @escaping () -> ContinuousClock.Instant, read: @escaping () -> FocusedFieldSecurity) {
+            (self.now, self.read) = (now, read)
+        }
+
+        func answer() -> FocusedFieldSecurity {
+            if let held { return held }
+            let start = now()
+            let answer = read()
+            if start.duration(to: now()) >= Self.slow { held = answer }
+            return answer
+        }
+
+        func forget() { held = nil }
+    }
+
     /// What a capture reads from and sends to the system, so that tests run its wiring.
     @MainActor
     struct CaptureSystem {
@@ -124,6 +150,7 @@ extension TextInserter {
         var waitForModifiers: () async -> Bool = { await TextInserter.waitForModifierRelease() }
         var postCopy: (pid_t) -> Bool = { TextInserter.postCommandC(to: $0) }
         var clipboard: DictationClipboard = .shared
+        var now: () -> ContinuousClock.Instant = { .now }
     }
 
     @MainActor
@@ -133,9 +160,8 @@ extension TextInserter {
         guard system.canInsert() else { return .failure(.accessibilityRequired) }
         guard let application = system.frontmostApplication(),
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
-        let readSecurity = { (element: AXUIElement?) in
-            element.map(system.fieldSecurity) ?? system.sessionSecurity(application.processIdentifier)
-        }
+        let session = HeldSlowRead(now: system.now) { system.sessionSecurity(application.processIdentifier) }
+        let readSecurity = { (element: AXUIElement?) in element.map(system.fieldSecurity) ?? session.answer() }
         let start = await startingTarget(
             focus: { system.focus(application.processIdentifier) },
             security: { readSecurity($0) },
@@ -165,7 +191,8 @@ extension TextInserter {
                 }
             },
             isProcessLive: { !application.isTerminated },
-            isPinned: element != nil)
+            isPinned: element != nil,
+            forgetHeldRead: session.forget)
         if let element, let selected = accessibleSelection(in: system.readback(element)) {
             let (range, text, readback) = selected
             guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
@@ -210,10 +237,15 @@ extension TextInserter {
         security: @MainActor (AXUIElement?) -> FocusedFieldSecurity,
         destination: @MainActor (AXUIElement?, FocusedFieldSecurity) -> CapturedDictationDestination
     ) async -> StartingTarget {
-        let element = await retryingUnanswered(pause: pause, { focus() }, isUnanswered: \.unanswered).element
-        let answer = await retryingUnanswered(pause: pause, { security(element) }, isUnanswered: {
+        var element = await retryingUnanswered(pause: pause, { focus() }, isUnanswered: \.unanswered).element
+        var answer = await retryingUnanswered(pause: pause, { security(element) }, isUnanswered: {
             element != nil && $0 == .unavailable
         })
+        // An app can report none while its interface updates, so it is asked once more after that read.
+        if element == nil, answer != .secure, let late = focus().element {
+            element = late
+            answer = await retryingUnanswered(pause: pause, { security(late) }, isUnanswered: { $0 == .unavailable })
+        }
         return StartingTarget(element: element, security: answer, destination: destination(element, answer))
     }
 
@@ -237,6 +269,7 @@ extension TextInserter {
         return .success(CapturedSelection(
             text: text, applicationName: applicationName,
             revalidate: {
+                probe.forgetHeldRead()
                 if let refusal = await probe.settledRefusal() {
                     return ClipboardSelectionProbe.atReplace(refusal.failure)
                 }

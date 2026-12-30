@@ -299,7 +299,28 @@ final class DictationClipboardInsertionTests: XCTestCase {
         XCTAssertEqual(reads, 2)
     }
 
-    func testAnAppSwitchWhileTheFieldIsReadNeverPosts() async throws {
+    func testFocusMovingInsideTheSameAppAfterTheFirstReadIsSeenByTheLastOne() async throws {
+        for (answer, refusal): (TextInserter.FocusedFieldSecurity, DictationDeliveryOutcome.Refusal) in [
+            (.secure, .secureField), (.unavailable, .focusUnavailable)
+        ] {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            board.setString("Preserve", forType: .string)
+            var reads = 0
+            var moved = false
+            let paste = try await sessionPaste(on: board, isFrontmost: { true }) {
+                reads += 1
+                // A password field or another app's panel, at the next run loop turn.
+                if reads == 1 { Task { @MainActor in moved = true } }
+                return moved ? answer : .regular
+            }
+            XCTAssertEqual(paste.outcome, .refused(refusal))
+            XCTAssertEqual(paste.posts, 0)
+            XCTAssertEqual(board.string(forType: .string), "Preserve")
+        }
+    }
+
+    func testAnAppSwitchDuringTheFirstFieldReadNeverPosts() async throws {
         let board = makeBoard()
         defer { board.releaseGlobally() }
         board.setString("Preserve", forType: .string)
@@ -308,7 +329,7 @@ final class DictationClipboardInsertionTests: XCTestCase {
         let paste = try await sessionPaste(on: board, isFrontmost: { !switched }) {
             reads += 1
             // AppKit shows the switch only once the run loop turns, as this does.
-            if reads == 2 { Task { @MainActor in switched = true } }
+            if reads == 1 { Task { @MainActor in switched = true } }
             return .regular
         }
         XCTAssertEqual(paste.outcome, .refused(.targetChanged))

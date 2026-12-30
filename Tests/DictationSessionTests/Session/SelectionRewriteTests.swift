@@ -775,25 +775,30 @@ struct SelectionCaptureClipboardTests {
         var security: [TextInserter.FocusedFieldSecurity] = [.regular]
         var pinned = true
         var pauses = 0
+        var asks = 1
     }
 
     @Test(arguments: [
         Start(),
         Start(security: [.unavailable, .regular], pauses: 1),
-        Start(focus: [.late, .field], pauses: 1),
-        Start(focus: [.none], pinned: false),
-        Start(focus: [.late, .late, .late], pinned: false, pauses: 2),
-        Start(focus: [.late, .field], security: [.unavailable, .regular], pauses: 2)
+        Start(focus: [.late, .field], pauses: 1, asks: 2),
+        Start(focus: [.none, .field], security: [.regular, .regular], asks: 2),
+        Start(focus: [.none, .field], security: [.unavailable, .unavailable, .regular], pauses: 1, asks: 2),
+        Start(focus: [.none], pinned: false, asks: 2),
+        Start(focus: [.late, .late, .late], pinned: false, pauses: 2, asks: 4),
+        Start(focus: [.late, .field], security: [.unavailable, .regular], pauses: 2, asks: 2)
     ])
     func theRewriteStartsFromTheReadingThatAnswered(_ start: Start) async {
         var replies = start.focus
         var readings = start.security
         var pauses = 0
+        var asks = 0
         var built: [TextInserter.FocusedFieldSecurity] = []
         let target = await TextInserter.startingTarget(
             pause: { pauses += 1 },
             focus: {
-                switch replies.isEmpty ? .none : replies.removeFirst() {
+                asks += 1
+                return switch replies.isEmpty ? .none : replies.removeFirst() {
                 case .field: TextInserter.FocusReply(status: .success, element: AXUIElementCreateApplication(1))
                 case .none: TextInserter.FocusReply(status: .noValue)
                 case .late: TextInserter.FocusReply(status: .cannotComplete)
@@ -806,7 +811,7 @@ struct SelectionCaptureClipboardTests {
             })
         #expect((target.element != nil) == start.pinned)
         #expect(built == [.regular])
-        #expect(pauses == start.pauses)
+        #expect(pauses == start.pauses && asks == start.asks)
         #expect(replies.isEmpty && readings.isEmpty)
     }
 
@@ -899,6 +904,12 @@ struct SelectionCaptureWiringTests {
         /// The selection the field exposes through Accessibility; nil leaves only ⌘C.
         var exposed: String?
         var textReads = 0
+        /// How many asks find no field before `focused` is reported.
+        var silentAsks = 0
+        /// How long each read with no pinned field takes, on the capture's clock.
+        var sessionReadTime: Duration = .zero
+        var sessionReads = 0
+        private var clock = ContinuousClock.now
 
         init() {
             focused = field
@@ -911,11 +922,20 @@ struct SelectionCaptureWiringTests {
             var system = TextInserter.CaptureSystem()
             system.canInsert = { true }
             system.frontmostApplication = { self.frontmost }
-            system.focus = { _ in .init(status: self.focused == nil ? .noValue : .success, element: self.focused) }
+            system.focus = { _ in
+                self.silentAsks -= 1
+                let element = self.silentAsks < 0 ? self.focused : nil
+                return .init(status: element == nil ? .noValue : .success, element: element)
+            }
             system.fieldSecurity = { _ in
                 self.securityReadings.isEmpty ? self.security : self.securityReadings.removeFirst()
             }
-            system.sessionSecurity = { _ in self.security }
+            system.sessionSecurity = { _ in
+                self.sessionReads += 1
+                self.clock += self.sessionReadTime
+                return self.security
+            }
+            system.now = { self.clock }
             system.readback = { _ in
                 self.exposed.map { text in
                     DictationTextReadback(
@@ -1031,6 +1051,33 @@ struct SelectionCaptureWiringTests {
         }
         #expect(failure == .unavailable)
         #expect(machine.posted.isEmpty)
+    }
+
+    @Test(arguments: [
+        (time: Duration.zero, atCapture: 3, afterReplace: 6),
+        (time: .milliseconds(1500), atCapture: 1, afterReplace: 2)
+    ])
+    func aSlowReadWithNoFieldIsNotRepeatedWithinAnOperation(
+        time: Duration, atCapture: Int, afterReplace: Int
+    ) async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        (machine.focused, machine.security, machine.sessionReadTime) = (nil, .unavailable, time)
+        let selection = try await machine.capture().get()
+        #expect(machine.sessionReads == atCapture)
+        #expect(await selection.revalidate() == nil)
+        #expect(machine.sessionReads == afterReplace)
+    }
+
+    @Test
+    func aFieldReportedOnTheSecondAskIsPinned() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.silentAsks = 1
+        let selection = try await machine.capture().get()
+        #expect(selection.destination.canRetry)
+        machine.focused = AXUIElementCreateApplication(2)
+        #expect(await selection.revalidate() == .selectionChanged)
     }
 
     @Test

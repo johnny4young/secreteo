@@ -162,9 +162,7 @@ enum TextInserter {
         guard let loan = clipboard.borrow(output, on: pasteboard) else {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
-        // Saving the clipboard can block, so a field read ahead is read again,
-        // and the run loop turns before the target is asked.
-        target.inspect?()
+        // Saving the clipboard can block, so the target is asked after a run loop turn.
         guard await clipboard.letRunLoopTurn(holding: pasteboard) else {
             clipboard.restore(loan, on: pasteboard)
             return .refused(.cancelled)
@@ -267,7 +265,6 @@ enum TextInserter {
         }
         guard !Task.isCancelled else { return .cancelled }
         guard effects.isProcessLive(target.processID) else { return .eventUnavailable }
-        target.inspect?()
         let failure = target.validate()
         return Task.isCancelled ? .cancelled : failure
     }

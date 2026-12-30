@@ -50,8 +50,6 @@ extension TextInserter {
         /// Nil permits this exact attempt. Revalidation never activates an app.
         let validate: () -> DictationDeliveryOutcome.Refusal?
         var route: EventRoute = .process
-        /// Reads what can be slow, ahead of `validate`; nil when `validate` reads it all.
-        var inspect: (@MainActor () -> Void)?
     }
 
     @MainActor
@@ -191,8 +189,8 @@ extension TextInserter {
         }
     }
 
-    /// The route with no pinned element. `inspect` reads the field ahead, so that `validate` ends on the
-    /// frontmost app and nothing slow sits between that answer and the post.
+    /// The route with no pinned element. The field read stays last: another app's panel or a password
+    /// field can take focus while the frontmost app stays the same.
     @MainActor
     static func sessionTarget(
         for application: NSRunningApplication,
@@ -203,8 +201,7 @@ extension TextInserter {
         }
     ) -> Target {
         let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
-        var field = FocusedFieldSecurity.unavailable
-        var target = Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
+        return Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
             guard isTrusted() else { return .focusUnavailable }
             guard !application.isTerminated, let current = frontmost(),
                   application.isEqual(current), !current.isTerminated else { return .targetChanged }
@@ -214,14 +211,12 @@ extension TextInserter {
             guard sessionStreamReachesFrontmostApplication(
                 appIsActive: app.isActive, appHasKeyWindow: app.keyWindow != nil
             ) else { return .focusUnavailable }
-            switch field {
+            switch security(application.processIdentifier) {
             case .regular: return nil
             case .secure: return .secureField
             case .unavailable: return .focusUnavailable
             }
         }, route: .session)
-        target.inspect = { field = security(application.processIdentifier) }
-        return target
     }
 
     /// Pure decision, split out for tests: an inactive Secreteo holds a key
