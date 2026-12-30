@@ -880,6 +880,9 @@ struct SelectionCaptureWiringTests {
         var security: TextInserter.FocusedFieldSecurity = .regular
         var posted: [pid_t] = []
         var duringWait: () -> Void = {}
+        /// The selection the field exposes through Accessibility; nil leaves only ⌘C.
+        var exposed: String?
+        var textReads = 0
 
         init() {
             focused = field
@@ -895,7 +898,19 @@ struct SelectionCaptureWiringTests {
             system.focus = { _ in .init(status: self.focused == nil ? .noValue : .success, element: self.focused) }
             system.fieldSecurity = { _ in self.security }
             system.sessionSecurity = { _ in self.security }
-            system.readback = { _ in nil }
+            system.readback = { _ in
+                self.exposed.map { text in
+                    DictationTextReadback(
+                        position: {
+                            .init(selection: NSRange(location: 0, length: text.utf16.count),
+                                  characterCount: text.utf16.count)
+                        },
+                        string: { _ in
+                            self.textReads += 1
+                            return text
+                        })
+                }
+            }
             system.waitForModifiers = { self.duringWait(); return true }
             system.postCopy = { processID in
                 self.posted.append(processID)
@@ -942,6 +957,49 @@ struct SelectionCaptureWiringTests {
         }
         #expect(failure == change.failure)
         #expect(machine.posted.isEmpty)
+    }
+
+    @Test
+    func anExposedSelectionIsReadWithoutACopy() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.exposed = "exposed words"
+        let selection = try await machine.capture().get()
+        #expect(selection.text == "exposed words")
+        #expect(await selection.revalidate() == nil)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test
+    func anExposedSelectionIsNotReadWhileSecurityIsUnreadable() async {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.exposed = "exposed words"
+        machine.security = .unavailable
+        guard case .failure(let failure) = await machine.capture() else {
+            Issue.record("A field that would not say was read")
+            return
+        }
+        #expect(failure == .unavailable)
+        #expect(machine.textReads == 0)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test(arguments: [
+        (security: TextInserter.FocusedFieldSecurity.secure, failure: SelectionRewriteFailure.secureField),
+        (security: .unavailable, failure: .notReplaced)
+    ])
+    func anExposedSelectionIsNotReadAgainFromAFieldThatChanged(
+        security: TextInserter.FocusedFieldSecurity, failure: SelectionRewriteFailure
+    ) async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.exposed = "exposed words"
+        let selection = try await machine.capture().get()
+        machine.security = security
+        let reads = machine.textReads
+        #expect(await selection.revalidate() == failure)
+        #expect(machine.textReads == reads)
     }
 
     @Test

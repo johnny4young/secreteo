@@ -151,20 +151,6 @@ extension TextInserter {
             guard let element else { return .held }
             return focusReading(of: system.focus(current.processIdentifier), captured: element)
         }
-        if let element, let selected = accessibleSelection(in: system.readback(element)) {
-            let (range, text, readback) = selected
-            guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
-            return .success(CapturedSelection(
-                text: text, applicationName: application.localizedName,
-                revalidate: {
-                    let isUnsettled = { (reading: FocusReading) in reading == .absent || reading == .unreadable }
-                    guard await retryingUnanswered({ focus() }, isUnanswered: isUnsettled) == .held,
-                          readback.position()?.selection == range,
-                          readback.string(range) == text else { return .selectionChanged }
-                    return nil
-                },
-                destination: destination))
-        }
         let probe = ClipboardSelectionProbe(
             focus: focus,
             fieldSecurity: { readSecurity(element) },
@@ -178,6 +164,23 @@ extension TextInserter {
             },
             isProcessLive: { !application.isTerminated },
             isPinned: element != nil)
+        // Only a field read as regular is read through Accessibility; ⌘C has its own check.
+        if let element, start.security == .regular,
+           let selected = accessibleSelection(in: system.readback(element)) {
+            let (range, text, readback) = selected
+            guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
+            return .success(CapturedSelection(
+                text: text, applicationName: application.localizedName,
+                revalidate: {
+                    if let refusal = await probe.settledRefusal() {
+                        return ClipboardSelectionProbe.atReplace(refusal.failure)
+                    }
+                    guard readback.position()?.selection == range,
+                          readback.string(range) == text else { return .selectionChanged }
+                    return nil
+                },
+                destination: destination))
+        }
         return await captureClipboardSelection(
             applicationName: application.localizedName, destination: destination, probe: probe)
     }

@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🛡️ **Rewrite Selection does not read a field that cannot say whether it holds a password**: in apps that report the focused field, this now applies to selections read directly as well as to copies.
 - 📋 **A clipboard that cannot be backed up says so**: Rewrite Selection no longer answers "Select some text first" when it is your clipboard that stops the copy.
 - 🛡️ **No paste into an app you switched to while the clipboard was being saved**: dictation now checks the app again after saving a large or slow clipboard, and keeps your text instead of pasting.
 - 🧊 **A frozen app no longer freezes Secreteo at the password check**: in apps that do not report the focused field, the check now gives up after half a second, and dictation or Rewrite Selection treats the field as unreadable.
