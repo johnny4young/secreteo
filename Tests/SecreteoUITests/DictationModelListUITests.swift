@@ -31,10 +31,34 @@ final class DictationModelListUITests: SecreteoUITestCase {
         XCTAssertTrue(renderedText(of: app.control(withIdentifier: shared(speech))).contains("Portavoz"))
         XCTAssertFalse(app.control(withIdentifier: shared(detector)).exists, "Only this app keeps it")
         XCTAssertTrue(app.control(withIdentifier: remove(detector)).exists)
+        XCTAssertFalse(
+            app.staticTexts["Portavoz Local LLM (MLX)"].exists,
+            "Models used only by another app must not appear in Secreteo's Speech Models list")
+        let ultraRow = app.control(withIdentifier: "settings-model-ultra-available")
+        XCTAssertTrue(app.revealInSettings(ultraRow))
+        XCTAssertTrue(renderedText(of: app.control(withIdentifier: "settings-model-ultra-name")).contains("Parakeet Ultra"))
+        XCTAssertTrue(app.control(withIdentifier: "settings-model-ultra-size").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-model-ultra-progress").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-model-ultra-failed").exists)
+        let downloadUltra = app.control(withIdentifier: "settings-model-download-ultra")
+        XCTAssertTrue(downloadUltra.exists)
         attachScreenshot(named: "pr-settings-models")
 
-        sharedRemove.click()
+        downloadUltra.click()
+        XCTAssertTrue(ultraRow.waitForNonExistence(timeout: 5), "Ultra moves into the installed list")
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            renderedText(of: app.control(withIdentifier: name(2))).contains("Parakeet Ultra")
+        })
+        let ultraRemove = app.control(withIdentifier: remove(2))
+        XCTAssertTrue(app.revealInSettings(ultraRemove))
+        ultraRemove.click()
         let confirm = app.control(withIdentifier: "settings-model-remove-confirm")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.click()
+        XCTAssertTrue(ultraRow.waitForExistence(timeout: 5), "Removed Ultra can be downloaded again")
+
+        XCTAssertTrue(app.revealInSettings(sharedRemove))
+        sharedRemove.click()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.click()
 

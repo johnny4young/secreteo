@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🗂️ **Speech Models shows only Secreteo's models**: Settings › General now lists only the speech models Secreteo uses (no longer showing other apps' models from the shared folder), lets you download Parakeet Ultra directly from the list, and distinguishes Secreteo Dev from release claims.
+
 ## 1.7.0
 
 - 🛡️ **Rewrite Selection does not read a field that cannot say whether it holds a password**: in apps that report the focused field, it now says so as the rewrite starts, for selections read directly as well as for copies.

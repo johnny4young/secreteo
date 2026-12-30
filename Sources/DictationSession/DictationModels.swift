@@ -129,7 +129,10 @@ struct DictationModels: Sendable {
                 return false
             },
             inventory: {
-                await store.inventory().map { DictationModelEntry($0, ownName: store.consumer.displayName) }
+                let known = Set(Part.allCases.map { manifests($0).shelfKey })
+                return await store.inventory()
+                    .filter { known.contains($0.key) || $0.isClaimedByThisConsumer }
+                    .map { DictationModelEntry($0, ownName: store.consumer.displayName) }
             },
             release: { key in
                 guard let part = Part.allCases.first(where: { manifests($0).shelfKey == key }) else {

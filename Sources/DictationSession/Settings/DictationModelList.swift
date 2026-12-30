@@ -1,4 +1,6 @@
 import Foundation
+import LiveSpeech
+import LocalModelStore
 import Observation
 import SwiftUI
 
@@ -27,6 +29,35 @@ final class DictationModelList {
 }
 
 extension DictationFeature {
+    nonisolated static func storeConsumer(bundleIdentifier: String) -> StoreConsumer {
+        let name = storeConsumerDisplayName(
+            bundleIdentifier: bundleIdentifier,
+            displayName: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+        return StoreConsumer(bundleID: bundleIdentifier, displayName: name)
+    }
+
+    /// Distinguishes Dev/Debug builds from the release app in shared store claims.
+    nonisolated static func storeConsumerDisplayName(bundleIdentifier: String, displayName: String?) -> String {
+        switch bundleIdentifier {
+        case "com.johnny4young.secreteo.dev":
+            "Secreteo Dev"
+        case "com.johnny4young.secreteo.debug":
+            "Secreteo Debug"
+        default:
+            if let displayName, !displayName.isEmpty, displayName.hasPrefix("Secreteo") {
+                displayName
+            } else {
+                "Secreteo"
+            }
+        }
+    }
+
+    var showsDownloadableUltraInModelList: Bool {
+        guard let models = environment.models else { return false }
+        let ultraKey = models.key(.speechUltra)
+        return !ultraKey.isEmpty && !modelList.entries.contains { $0.id == ultraKey }
+    }
+
     /// Only a model this build pins and dictation is not using: a model in use would be claimed
     /// again on the next readiness check, and an older revision's claim retires on its own.
     func canRemove(_ entry: DictationModelEntry) -> Bool {
@@ -44,8 +75,11 @@ extension DictationFeature {
         case nil: break
         }
         adoptedParts.removeAll()
-        Task {
+        Task { @MainActor in
             await modelList.remove(entry, models: models)
+            if entry.id == models.key(.speechUltra), !modelList.removalFailed {
+                ultra.markRemoved()
+            }
             await refreshReadiness()
         }
     }
@@ -61,11 +95,14 @@ struct DictationModelListSection: View {
     let dictation: DictationFeature
 
     var body: some View {
-        if !dictation.modelList.entries.isEmpty {
+        if !dictation.modelList.entries.isEmpty || dictation.showsDownloadableUltraInModelList {
             SettingsEyebrow(Text("Speech Models"))
             SettingsCard {
                 ForEach(Array(dictation.modelList.entries.enumerated()), id: \.element.id) {
                     row($1, index: $0)
+                }
+                if dictation.showsDownloadableUltraInModelList, let models = dictation.environment.models {
+                    ultraDownloadRow(sizeBytes: models.size(.speechUltra))
                 }
                 if dictation.modelList.removalFailed {
                     Text("Could not remove the model.")
@@ -73,6 +110,47 @@ struct DictationModelListSection: View {
                         .accessibilityIdentifier("settings-model-remove-failed")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func ultraDownloadRow(sizeBytes: Int) -> some View {
+        let locale = AppLanguage.current.locale
+        let name = ModelCatalog.parakeetUltra.displayName
+        HStack(spacing: 8) {
+            Text(verbatim: name)
+                .accessibilityIdentifier("settings-model-ultra-name")
+            Spacer()
+            if dictation.ultra.state == .downloading {
+                ProgressView(value: dictation.ultra.fraction)
+                    .frame(width: 96)
+                    .accessibilityLabel(L10n.text("Downloading Parakeet Ultra…"))
+                    .accessibilityIdentifier("settings-model-ultra-progress")
+                if let fraction = dictation.ultra.fraction {
+                    Text(verbatim: fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .monospacedDigit()
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                if sizeBytes > 0 {
+                    Text(verbatim: Int64(sizeBytes).formatted(.byteCount(style: .file).locale(locale)))
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .accessibilityIdentifier("settings-model-ultra-size")
+                }
+                Button("Download") { dictation.downloadUltra() }
+                    .buttonStyle(SecreteoLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
+                    .accessibilityLabel(L10n.format("Download %@", name))
+                    .accessibilityIdentifier("settings-model-download-ultra")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-model-ultra-available")
+        if dictation.ultra.state == .failed {
+            Text("The download failed.")
+                .foregroundStyle(SecreteoDesign.notSent)
+                .accessibilityIdentifier("settings-model-ultra-failed")
         }
     }
 

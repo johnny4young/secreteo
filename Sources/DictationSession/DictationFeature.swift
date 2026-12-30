@@ -111,7 +111,7 @@ public final class DictationFeature: AppServices {
         let scratchModels = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let modelStore = try LocalModelStore(
             location: usesTemporaryStore ? .directory(scratchModels) : .userLibrary,
-            consumer: StoreConsumer(bundleID: identifier, displayName: "Secreteo"))
+            consumer: Self.storeConsumer(bundleIdentifier: identifier))
         self.modelStore = modelStore
         let dictationStore = Self.openDictationStore(
             usesTemporaryStore: usesTemporaryStore, bundleIdentifier: identifier, databaseURL: dictationStoreURL)

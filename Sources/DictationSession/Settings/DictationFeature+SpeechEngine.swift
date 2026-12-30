@@ -91,7 +91,11 @@ extension DictationFeature {
 
     func downloadUltra() {
         guard let models = environment.models else { return }
-        ultra.download(models) { [weak self] in self?.speechEngineChanged() }
+        ultra.download(models) { [weak self] in
+            guard let self else { return }
+            self.speechEngineChanged()
+            Task { @MainActor in await self.modelList.refresh(models) }
+        }
     }
 
     func refreshAppleSpeechAssets() async {

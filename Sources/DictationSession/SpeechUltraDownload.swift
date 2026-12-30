@@ -48,6 +48,13 @@ final class SpeechUltraDownload {
         }
     }
 
+    /// Resets the remembered state once the model is removed from Settings.
+    func markRemoved() {
+        guard state != .downloading else { return }
+        state = .missing
+        fraction = nil
+    }
+
     /// Reports arrive on separate tasks, so a late one must not move the bar back or reach another download.
     func progressed(_ fraction: Double, generation: Int) {
         guard generation == self.generation, state == .downloading else { return }
