@@ -374,6 +374,21 @@ struct SelectionCopyClipboardTests {
     }
 
     @Test
+    func theRunLoopTurnsBetweenReadingTheFieldAndAsking() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var switched = false
+        var seenWhenAsked: Bool?
+        _ = await DictationClipboard.shared.copySelection(on: board, readField: {
+            Task { @MainActor in switched = true }
+        }, mayCopy: {
+            seenWhenAsked = switched
+            return false
+        }, post: { true })
+        #expect(seenWhenAsked == true)
+    }
+
+    @Test
     func aCopyCancelledWhileTheRunLoopTurnsIsNeverSent() async {
         let board = board()
         defer { board.releaseGlobally() }
@@ -465,6 +480,9 @@ struct SelectionCaptureClipboardTests {
         var isLive = true
         var duringWait: () -> Void = {}
         var duringCopyWait: () -> Void = {}
+        /// Runs while the field's security is read for a copy.
+        var duringSecurityRead: () -> Void = {}
+        private var isCopying = false
         var clipboardKeepsChanging = false
         /// Answers given before the ones `isFocused` and `isSecure` describe.
         var focusReadings: [TextInserter.FocusReading] = []
@@ -485,12 +503,16 @@ struct SelectionCaptureClipboardTests {
                         return self.isFocused ? .held : .moved
                     },
                     fieldSecurity: {
+                        if self.isCopying { self.duringSecurityRead() }
                         guard self.securityReadings.isEmpty else { return self.securityReadings.removeFirst() }
                         return self.isSecure ? .secure : .regular
                     },
                     waitForModifiers: { self.duringWait(); return true },
-                    copySelection: { mayCopy, keptChanging in
+                    copySelection: { readField, mayCopy, keptChanging in
                         self.duringCopyWait()
+                        self.isCopying = true
+                        defer { self.isCopying = false }
+                        readField()
                         guard mayCopy() else { return nil }
                         guard !self.clipboardKeepsChanging else { keptChanging(); return nil }
                         return self.copies.removeFirst()
@@ -520,7 +542,7 @@ struct SelectionCaptureClipboardTests {
     }
 
     enum Wait: CaseIterable {
-        case heldModifiers, lastPaste
+        case heldModifiers, lastPaste, securityRead
     }
 
     private func interrupt(_ editor: Editor, during wait: Wait, with interruption: Interruption) {
@@ -528,6 +550,7 @@ struct SelectionCaptureClipboardTests {
         switch wait {
         case .heldModifiers: editor.duringWait = change
         case .lastPaste: editor.duringCopyWait = change
+        case .securityRead: editor.duringSecurityRead = change
         }
     }
 

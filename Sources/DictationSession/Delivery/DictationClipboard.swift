@@ -98,12 +98,14 @@ final class DictationClipboard {
     /// as the copy, so it is returned and replaced; the pasteboard names no writer.
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
-        mayCopy: () -> Bool = { true }, keptChanging: () -> Void = {}, post: () -> Bool
+        readField: () -> Void = {}, mayCopy: () -> Bool = { true }, keptChanging: () -> Void = {},
+        post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
               copying[pasteboard.name] == nil,
-              let original = await snapshot(of: pasteboard, mayCopy: mayCopy, keptChanging: keptChanging),
+              let original = await snapshot(
+                  of: pasteboard, readField: readField, mayCopy: mayCopy, keptChanging: keptChanging),
               post() else { return nil }
         copying[pasteboard.name] = original
         // Copy is on its way: the board goes back even if the caller has given up.
@@ -122,16 +124,17 @@ final class DictationClipboard {
     }
 
     /// What to restore, once `mayCopy` has allowed the copy with the board still as saved. The
-    /// snapshot can block and `mayCopy` is IPC, so someone else may publish: then it starts over.
-    /// Nothing suspends after `mayCopy`.
+    /// snapshot and `readField` can block and `mayCopy` is IPC, so someone else may publish: then it
+    /// starts over. Nothing suspends after `mayCopy`.
     private func snapshot(
-        of pasteboard: NSPasteboard, mayCopy: () -> Bool, keptChanging: () -> Void
+        of pasteboard: NSPasteboard, readField: () -> Void, mayCopy: () -> Bool, keptChanging: () -> Void
     ) async -> PasteboardSnapshot? {
         for _ in 0..<3 {
             let generation = pasteboard.changeCount
             let original = PasteboardSnapshot(of: pasteboard)
+            if original != nil { readField() }
             // AppKit refreshes which app is frontmost or gone only when the main run loop turns,
-            // and a blocking snapshot holds it. A sleep lets it turn; a loan may open meanwhile.
+            // and a blocking snapshot or read holds it. A sleep lets it turn; a loan may open meanwhile.
             guard (try? await Task.sleep(for: .milliseconds(10))) != nil, !isMutating,
                   states[pasteboard.name] == nil, copying[pasteboard.name] == nil else { return nil }
             if original != nil, !mayCopy() { return nil }

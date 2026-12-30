@@ -47,17 +47,18 @@ extension TextInserter {
         var focus: () -> FocusReading
         var fieldSecurity: () -> FocusedFieldSecurity
         var waitForModifiers: () async -> Bool
-        /// Sends ⌘C only if `mayCopy`, asked after its own waits, still allows it.
+        /// Sends ⌘C only if `mayCopy` still allows it. `readField` runs before the last run loop turn.
         var copySelection: @MainActor (
-            _ mayCopy: () -> Bool, _ keptChanging: () -> Void
+            _ readField: () -> Void, _ mayCopy: () -> Bool, _ keptChanging: () -> Void
         ) async -> CopiedSelection?
         var isProcessLive: () -> Bool = { true }
         /// False for an app that reports no focused element: there an unreadable security cannot refuse.
         var isPinned = true
         var pause: @MainActor () async throws -> Void = TextInserter.pauseBetweenReads
 
-        /// The copy must not reach a field that appeared while Secreteo waited.
-        func refusalNow() -> CopyRefusal? {
+        /// The copy must not reach a field that appeared while Secreteo waited. Before ⌘C `security`
+        /// is read ahead, so that no blocking field read sits between the focus answer and the copy.
+        func refusalNow(security: () -> FocusedFieldSecurity) -> CopyRefusal? {
             guard isProcessLive() else { return CopyRefusal(failure: .focusMoved) }
             switch focus() {
             case .held: break
@@ -65,7 +66,7 @@ extension TextInserter {
             case .absent: return CopyRefusal(failure: .focusMoved, isUnanswered: true)
             case .unreadable: return CopyRefusal(failure: .unavailable, isUnanswered: true)
             }
-            switch fieldSecurity() {
+            switch security() {
             case .secure: return CopyRefusal(failure: .secureField)
             case .unavailable where isPinned: return CopyRefusal(failure: .unavailable, isUnanswered: true)
             case .regular, .unavailable: return nil
@@ -74,7 +75,7 @@ extension TextInserter {
 
         /// `refusalNow`, asked again while another answer could still come.
         func settledRefusal() async -> CopyRefusal? {
-            await TextInserter.retryingUnanswered(pause: pause, { refusalNow() }, isUnanswered: {
+            await TextInserter.retryingUnanswered(pause: pause, { refusalNow(security: fieldSecurity) }, isUnanswered: {
                 $0?.isUnanswered == true
             })
         }
@@ -92,8 +93,9 @@ extension TextInserter {
         func copy() async -> (selection: CopiedSelection?, refusal: SelectionRewriteFailure?) {
             let attempt = await TextInserter.retryingUnanswered(pause: pause, {
                 var refusal: CopyRefusal?
-                let selection = await copySelection({
-                    refusal = refusalNow()
+                var security = FocusedFieldSecurity.unavailable
+                let selection = await copySelection({ security = fieldSecurity() }, {
+                    refusal = refusalNow(security: { security })
                     return refusal == nil
                 }, {
                     refusal = CopyRefusal(failure: .clipboardChanged)
@@ -148,9 +150,9 @@ extension TextInserter {
             focus: focus,
             fieldSecurity: { readSecurity(element) },
             waitForModifiers: waitForModifierRelease,
-            copySelection: { mayCopy, keptChanging in
+            copySelection: { readField, mayCopy, keptChanging in
                 await DictationClipboard.shared.copySelection(
-                    on: pasteboard, mayCopy: mayCopy, keptChanging: keptChanging
+                    on: pasteboard, readField: readField, mayCopy: mayCopy, keptChanging: keptChanging
                 ) {
                     postCommandC(to: application.processIdentifier)
                 }
