@@ -33,6 +33,22 @@
         }
       }
     },
+    "%@ (Embeddings Only)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (Embeddings Only)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (solo embeddings)"
+          }
+        }
+      }
+    },
     "%@ (Not Installed)" : {
       "localizations" : {
         "en" : {

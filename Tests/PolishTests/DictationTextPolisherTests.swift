@@ -6,7 +6,7 @@ import XCTest
 final class DictationTextPolisherTests: XCTestCase {
     func testOllamaPolishSendsOnlyTheDictationToLoopbackWithPolishMetadata() async throws {
         let gateway = CapturingDataEgressGateway(responseData: Self.chat("\"Mañana enviamos el informe.\""))
-        let polisher = OllamaService.dictationPolisher(model: "qwen-local", gateway: gateway)
+        let polisher = OllamaService.dictationPolisher(model: "qwen-local", gateway: gateway, supportsThinking: { _ in false })
 
         let polished = try await polisher.polish("eh mañana enviamos el informe")
 
@@ -28,7 +28,7 @@ final class DictationTextPolisherTests: XCTestCase {
 
     func testOllamaPolishIncludesAccentCorrectionsInRequestPayload() async throws {
         let gateway = CapturingDataEgressGateway(responseData: Self.chat("Deploy FastAPI with Node.js."))
-        let polisher = OllamaService.dictationPolisher(model: "qwen-local", gateway: gateway)
+        let polisher = OllamaService.dictationPolisher(model: "qwen-local", gateway: gateway, supportsThinking: { _ in false })
 
         let polished = try await polisher.polish(
             "deploy fases pi with no gs",
@@ -50,9 +50,34 @@ final class DictationTextPolisherTests: XCTestCase {
         XCTAssertFalse(userContent.contains("Best,"))
     }
 
+    func testAnOllamaThatRejectsTheThinkingFieldIsAskedWithoutIt() async throws {
+        let gateway = ThinkingFieldGateway(rejection: 400)
+        let polisher = OllamaService.dictationPolisher(
+            model: "qwen-local", gateway: gateway, supportsThinking: { _ in true })
+
+        let polished = try await polisher.polish("eh hello")
+
+        XCTAssertEqual(polished, "Hello.")
+        let sent = await gateway.sentThinkingField
+        XCTAssertEqual(sent, [true, false])
+    }
+
+    func testAnotherFailureIsNotSentTwice() async {
+        let gateway = ThinkingFieldGateway(rejection: 500)
+        let polisher = OllamaService.dictationPolisher(
+            model: "qwen-local", gateway: gateway, supportsThinking: { _ in true })
+
+        do {
+            _ = try await polisher.polish("eh hello")
+            XCTFail("a server error must surface")
+        } catch {}
+        let sent = await gateway.sentThinkingField
+        XCTAssertEqual(sent, [true])
+    }
+
     func testOllamaPolishRefusesOversizedTextBeforeTransport() async {
         let gateway = CapturingDataEgressGateway()
-        let polisher = OllamaService.dictationPolisher(model: "qwen-local", gateway: gateway)
+        let polisher = OllamaService.dictationPolisher(model: "qwen-local", gateway: gateway, supportsThinking: { _ in false })
 
         do {
             _ = try await polisher.polish(String(repeating: "a", count: 2_001))
@@ -82,5 +107,24 @@ final class DictationTextPolisherTests: XCTestCase {
     private static func chat(_ content: String) -> Data {
         let body: [String: Any] = ["choices": [["message": ["content": content]]]]
         return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+    }
+}
+
+/// Refuses a request that turns thinking off, as Ollama before 0.12.4 does.
+private actor ThinkingFieldGateway: DataEgressGateway {
+    private(set) var sentThinkingField: [Bool] = []
+    private let rejection: Int
+
+    init(rejection: Int) {
+        self.rejection = rejection
+    }
+
+    func perform(_ networkRequest: URLRequest, metadata: DataEgressRequest) async throws -> DataEgressResponse {
+        let body = String(decoding: networkRequest.httpBody ?? Data(), as: UTF8.self)
+        let hasField = body.contains("reasoning_effort")
+        sentThinkingField.append(hasField)
+        guard !hasField else { return DataEgressResponse(data: Data(), statusCode: rejection) }
+        return DataEgressResponse(
+            data: Data(#"{"choices":[{"message":{"content":"Hello."}}]}"#.utf8), statusCode: 200)
     }
 }

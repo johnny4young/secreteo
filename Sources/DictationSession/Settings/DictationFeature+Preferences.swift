@@ -176,11 +176,11 @@ extension DictationFeature {
     }
 
     /// Selects the model once it is installed, unless another one was chosen during the download.
-    func installOllamaModel(_ model: String) {
+    func installOllamaModel(_ model: OllamaService.RecommendedModel) {
         let selection = polishOllamaModelBinding
         let previous = selection.wrappedValue
         ollamaLibrary.pull(model, from: environment.ollama) {
-            if selection.wrappedValue == previous { selection.wrappedValue = model }
+            if selection.wrappedValue == previous { selection.wrappedValue = model.name }
         }
     }
 

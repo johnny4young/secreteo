@@ -203,6 +203,23 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testAnOllamaInstallCanBeCancelled() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-empty", "-seed-ollama-pull-held"])
+        defer { finishUITestApplication(app) }
+        let install = app.control(withIdentifier: recInstall(0))
+        XCTAssertTrue(app.revealInSettings(install, tab: .polish))
+        install.click()
+        let cancel = app.control(withIdentifier: "settings-dictation-polish-ollama-pull-cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-progress").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-pulling")
+        cancel.click()
+        XCTAssertTrue(install.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-failed").exists)
+    }
+
+    @MainActor
     func testOllamaWithOnlyEmbeddingModelsHidesPickerAndShowsRecommendations() throws {
         let app = try XCUIApplication.launchSettings(
             #""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-embeddings-only", "-seed-ollama-pull-fails"])

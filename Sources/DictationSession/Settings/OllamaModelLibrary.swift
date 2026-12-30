@@ -6,7 +6,8 @@ import Synchronization
 /// What Settings asks of Ollama, which a disposable launch and a test replace.
 struct OllamaAccess: Sendable {
     typealias Pull = @Sendable (
-        _ model: String, _ onProgress: @escaping @Sendable (OllamaService.PullProgress) async -> Void
+        _ model: OllamaService.RecommendedModel,
+        _ onProgress: @escaping @Sendable (OllamaService.PullProgress) async -> Void
     ) async throws -> Void
 
     var installation: @Sendable () -> OllamaService.InstallationState = {
@@ -19,7 +20,7 @@ struct OllamaAccess: Sendable {
     static let live = Self(
         installation: { OllamaService.installationState() },
         models: { try? await OllamaService.models() },
-        pull: { try await OllamaService.pull(model: $0, onProgress: $1) })
+        pull: { try await OllamaService.pull($0, onProgress: $1) })
 
     /// A disposable launch never asks a real Ollama, so its tests see the same Mac everywhere.
     static func seeded(by arguments: [String]) -> Self {
@@ -27,12 +28,14 @@ struct OllamaAccess: Sendable {
         if arguments.contains("-seed-ollama-not-installed") { access.installation = { .notInstalled } }
         guard let seeded = seededModels(arguments) else { return access }
         let fails = arguments.contains("-seed-ollama-pull-fails")
+        let isHeld = arguments.contains("-seed-ollama-pull-held")
         let pulled = Mutex<[OllamaService.Model]>([])
         access.models = { seeded + pulled.withLock { $0 } }
         access.pull = { model, onProgress in
             if fails { throw PolishProviderError.providerFailed("pull failed") }
             await onProgress(.init(status: "pulling", completedBytes: 50, totalBytes: 100))
-            pulled.withLock { $0.append(.init(name: model, parameterSize: "", bytes: 0)) }
+            if isHeld { try await Task.sleep(for: .seconds(600)) }
+            pulled.withLock { $0.append(.init(name: model.name, parameterSize: "", bytes: 0)) }
         }
         return access
     }
@@ -67,6 +70,7 @@ final class OllamaModelLibrary {
     /// Nil until Ollama reports bytes, so the bar starts indeterminate.
     private(set) var pullFraction: Double?
     private(set) var failedPull: String?
+    @ObservationIgnored private var pullTask: Task<Void, Never>?
     /// Only drops an older read of the list.
     @ObservationIgnored private var latestRead = 0
 
@@ -80,24 +84,33 @@ final class OllamaModelLibrary {
     }
 
     /// `installed` runs once the pull ends and the list holds the model.
-    func pull(_ model: String, from ollama: OllamaAccess, installed: @escaping @MainActor () -> Void) {
+    func pull(
+        _ model: OllamaService.RecommendedModel, from ollama: OllamaAccess,
+        installed: @escaping @MainActor () -> Void
+    ) {
         guard pullingModel == nil else { return }
-        pullingModel = model
+        pullingModel = model.name
         pullFraction = nil
         failedPull = nil
-        Task {
+        pullTask = Task {
             do {
                 try await ollama.pull(model) { await self.progressed($0) }
                 await read(ollama)
+                try Task.checkCancellation()
                 installed()
             } catch {
-                failedPull = model
+                // Cancelling is not a failure, and Ollama may have finished just before it.
+                if Task.isCancelled { refresh(ollama) } else { failedPull = model.name }
             }
             pullingModel = nil
         }
     }
 
-    /// Ollama reports each layer from zero, and the small ones that follow must not move the bar back.
+    func cancelPull() {
+        pullTask?.cancel()
+    }
+
+    /// Ollama can lose part of a layer and fetch it again, which must not move the bar back.
     private func progressed(_ progress: OllamaService.PullProgress) {
         guard let fraction = progress.fraction else { return }
         pullFraction = max(pullFraction ?? 0, fraction)
@@ -107,8 +120,11 @@ final class OllamaModelLibrary {
         latestRead += 1
         let read = latestRead
         let listed = await ollama.models()
-        guard read == latestRead else { return }
+        guard read == latestRead, !Task.isCancelled else { return }
         models = listed
         hasChecked = true
+        if let failedPull, let listed, OllamaService.model(named: failedPull, in: listed) != nil {
+            self.failedPull = nil
+        }
     }
 }

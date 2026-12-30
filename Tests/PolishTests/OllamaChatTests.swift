@@ -217,22 +217,25 @@ final class OllamaServiceTests: XCTestCase {
         XCTAssertTrue(known)
     }
 
-    func testPullStreamsProgress() async throws {
+    func testPullProgressAddsUpLayersWhicheverComesFirst() async throws {
         let session = OllamaStubProtocol.session("""
             {"status":"pulling manifest"}
-            {"status":"downloading","completed":50,"total":100}
-            {"status":"downloading","completed":100,"total":100}
+            {"status":"pulling a","digest":"a","total":100}
+            {"status":"pulling a","digest":"a","completed":100,"total":100}
+            {"status":"pulling b","digest":"b","completed":400,"total":900}
+            {"status":"pulling b","digest":"b","completed":900,"total":900}
             {"status":"success"}
             """)
         defer { session.invalidateAndCancel() }
 
         let seen = Mutex<[OllamaService.PullProgress]>([])
-        try await OllamaService.pull(model: "qwen3.5:4b", session: session) { progress in
+        try await OllamaService.pull(model: "qwen3.5:4b", expectedBytes: 1_000, session: session) { progress in
             seen.withLock { $0.append(progress) }
         }
         let events = seen.withLock { $0 }
-        XCTAssertEqual(events.map(\.status), ["pulling manifest", "downloading", "downloading", "success"])
-        XCTAssertEqual(events.map(\.fraction), [nil, 0.5, 1, nil])
+        XCTAssertEqual(
+            events.map(\.status), ["pulling manifest", "pulling a", "pulling a", "pulling b", "pulling b", "success"])
+        XCTAssertEqual(events.map(\.fraction), [nil, 0, 0.1, 0.5, 1, 1])
     }
 
     func testPullFailsOnACloudTagAnErrorOrAStreamCutShort() async {
@@ -245,7 +248,7 @@ final class OllamaServiceTests: XCTestCase {
             let session = OllamaStubProtocol.session(stream)
             defer { session.invalidateAndCancel() }
             do {
-                try await OllamaService.pull(model: model, session: session) { _ in }
+                try await OllamaService.pull(model: model, expectedBytes: 100, session: session) { _ in }
                 XCTFail("\(model) must not look installed")
             } catch {}
         }

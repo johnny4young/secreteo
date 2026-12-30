@@ -39,12 +39,16 @@ public enum OllamaService {
 
     public struct RecommendedModel: Sendable, Identifiable, Equatable {
         public let name: String
-        public let approximateSize: String
+        /// What the registry downloads, so progress is known before Ollama reports every layer.
+        public let bytes: Int64
         public var id: String { name }
+        public var approximateSize: String {
+            "~\((Double(bytes) / 1e9).formatted(.number.precision(.fractionLength(1)))) GB"
+        }
 
-        public init(name: String, approximateSize: String) {
+        public init(name: String, bytes: Int64) {
             self.name = name
-            self.approximateSize = approximateSize
+            self.bytes = bytes
         }
     }
 
@@ -74,20 +78,20 @@ public enum OllamaService {
     ) -> [RecommendedModel] {
         if physicalMemory <= 8 * gibibyte {
             return [
-                RecommendedModel(name: "qwen3.5:2b", approximateSize: "~2.7 GB"),
-                RecommendedModel(name: "gemma4:e2b", approximateSize: "~4.6 GB")
+                RecommendedModel(name: "qwen3.5:2b", bytes: 2_683_396_637),
+                RecommendedModel(name: "gemma4:e2b", bytes: 4_587_156_264)
             ]
         }
         if physicalMemory <= 24 * gibibyte {
             return [
-                RecommendedModel(name: "qwen3.5:4b", approximateSize: "~3.4 GB"),
-                RecommendedModel(name: "gemma4:e4b", approximateSize: "~6.6 GB")
+                RecommendedModel(name: "qwen3.5:4b", bytes: 3_324_173_757),
+                RecommendedModel(name: "gemma4:e4b", bytes: 6_583_656_264)
             ]
         }
         return [
-            RecommendedModel(name: "qwen3.5:9b", approximateSize: "~6.6 GB"),
-            RecommendedModel(name: "ministral-3:8b", approximateSize: "~6.0 GB"),
-            RecommendedModel(name: "gemma4:e4b", approximateSize: "~6.6 GB")
+            RecommendedModel(name: "qwen3.5:9b", bytes: 6_550_825_373),
+            RecommendedModel(name: "ministral-3:8b", bytes: 6_022_236_102),
+            RecommendedModel(name: "gemma4:e4b", bytes: 6_583_656_264)
         ]
     }
 
@@ -150,14 +154,16 @@ public enum OllamaService {
 
     /// Pulls a local model through Ollama's loopback `/api/pull` streaming endpoint.
     public static func pull(
-        model: String,
+        _ model: RecommendedModel,
         onProgress: @escaping @Sendable (PullProgress) async -> Void
     ) async throws {
-        try await pull(model: model, session: LoopbackURLSession.session, onProgress: onProgress)
+        try await pull(
+            model: model.name, expectedBytes: model.bytes, session: LoopbackURLSession.session, onProgress: onProgress)
     }
 
     static func pull(
         model: String,
+        expectedBytes: Int64,
         baseURL: URL = Self.baseURL,
         session: URLSession,
         onProgress: @escaping @Sendable (PullProgress) async -> Void
@@ -183,7 +189,14 @@ public enum OllamaService {
         guard (200..<300).contains(http.statusCode) else {
             throw PolishProviderError.providerFailed("HTTP \(http.statusCode)")
         }
-        try await readPullStream(bytes, onProgress: onProgress)
+        var report = PullReport(expectedBytes: expectedBytes)
+        for try await line in bytes.lines {
+            if let progress = try report.progress(after: line) { await onProgress(progress) }
+        }
+        // Ollama ends a finished pull with "success"; a stream cut short leaves a partial model.
+        guard report.status == "success" else {
+            throw PolishProviderError.providerFailed("incomplete Ollama pull")
+        }
         await thinkingCache.set(nil, for: trimmed)
     }
 
@@ -229,53 +242,37 @@ public enum OllamaService {
         return Set(capabilities.map { $0.lowercased() })
     }
 
-    private static func readPullStream(
-        _ bytes: URLSession.AsyncBytes,
-        onProgress: @escaping @Sendable (PullProgress) async -> Void
-    ) async throws {
-        var lineBytes: [UInt8] = []
-        var lastPercent = -1
-        var lastStatus = ""
-        for try await byte in bytes {
-            if byte == 0x0A {
-                try await handlePullLine(
-                    Data(lineBytes), lastPercent: &lastPercent, lastStatus: &lastStatus, onProgress: onProgress)
-                lineBytes.removeAll(keepingCapacity: true)
-            } else if byte != 0x0D {
-                lineBytes.append(byte)
-            }
-        }
-        if !lineBytes.isEmpty {
-            try await handlePullLine(
-                Data(lineBytes), lastPercent: &lastPercent, lastStatus: &lastStatus, onProgress: onProgress)
-        }
-        // Ollama ends a finished pull with "success"; a stream cut short leaves a partial model.
-        guard lastStatus == "success" else {
-            throw PolishProviderError.providerFailed("incomplete Ollama pull")
-        }
-    }
+    /// Adds up the layers of a pull. Ollama reports each one from zero, and the largest is not always first.
+    private struct PullReport {
+        let expectedBytes: Int64
+        private(set) var status = ""
+        private var layers: [String: (completed: Int64, total: Int64)] = [:]
+        private var percent: Int?
 
-    private static func handlePullLine(
-        _ data: Data,
-        lastPercent: inout Int,
-        lastStatus: inout String,
-        onProgress: @escaping @Sendable (PullProgress) async -> Void
-    ) async throws {
-        guard !data.isEmpty,
-              let event = try? JSONDecoder().decode(PullEvent.self, from: data)
-        else { return }
-        if let error = event.error, !error.isEmpty {
-            throw PolishProviderError.providerFailed(error)
+        init(expectedBytes: Int64) {
+            self.expectedBytes = expectedBytes
         }
-        let progress = PullProgress(
-            status: event.status ?? "",
-            completedBytes: event.completed ?? 0,
-            totalBytes: event.total ?? 0)
-        let percent = progress.fraction.map { Int($0 * 100) } ?? -1
-        guard percent != lastPercent || progress.status != lastStatus else { return }
-        lastPercent = percent
-        lastStatus = progress.status
-        await onProgress(progress)
+
+        /// Nil when the line changes neither the status nor the whole percent.
+        mutating func progress(after line: String) throws -> PullProgress? {
+            guard let event = try? JSONDecoder().decode(PullEvent.self, from: Data(line.utf8)) else { return nil }
+            if let error = event.error, !error.isEmpty {
+                throw PolishProviderError.providerFailed(error)
+            }
+            if let digest = event.digest, let total = event.total {
+                layers[digest] = (event.completed ?? 0, total)
+            }
+            let known = layers.values.reduce(0) { $0 + $1.total }
+            let progress = PullProgress(
+                status: event.status ?? "",
+                completedBytes: layers.values.reduce(0) { $0 + $1.completed },
+                totalBytes: layers.isEmpty ? 0 : max(known, expectedBytes))
+            let percent = progress.fraction.map { Int($0 * 100) }
+            guard percent != self.percent || progress.status != status else { return nil }
+            self.percent = percent
+            status = progress.status
+            return progress
+        }
     }
 
     private static let unreadableList = PolishProviderError.providerFailed("unreadable Ollama model list")
@@ -299,6 +296,7 @@ public enum OllamaService {
     }
     private struct PullEvent: Decodable {
         let status: String?
+        let digest: String?
         let completed: Int64?
         let total: Int64?
         let error: String?
@@ -327,14 +325,15 @@ public enum OllamaService {
     /// Pinned to the fixed loopback service.
     public static func dictationPolisher(
         model: String,
-        gateway: any DataEgressGateway
+        gateway: any DataEgressGateway,
+        supportsThinking: @escaping @Sendable (String) async -> Bool = { await supportsThinking(model: $0) }
     ) -> OpenAICompatibleDictationPolisher {
         OpenAICompatibleDictationPolisher(
             endpoint: openAIEndpoint,
             model: model,
             apiKey: "ollama",
             gateway: gateway,
-            supportsThinking: { name in await supportsThinking(model: name) })
+            supportsThinking: supportsThinking)
     }
 }
 

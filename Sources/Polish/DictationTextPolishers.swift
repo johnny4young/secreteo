@@ -36,7 +36,21 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
     ) async throws -> String {
         let prompt = try DictationPolishPrompt.make(
             text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
-        let disableThinking = await supportsThinking(model)
+        let disablesThinking = await supportsThinking(model)
+        var response = try await send(prompt, disableThinking: disablesThinking)
+        // Ollama before 0.12.4 rejects the request over the field that turns thinking off.
+        if disablesThinking, response.statusCode == 400 {
+            response = try await send(prompt, disableThinking: false)
+        }
+        let content = try OpenAICompatibleChatCodec.responseContent(
+            data: response.data,
+            statusCode: response.statusCode)
+        return DictationPolishPrompt.normalize(content, source: text)
+    }
+
+    private func send(
+        _ prompt: DictationPolishPrompt.Value, disableThinking: Bool
+    ) async throws -> DataEgressResponse {
         let request = try OpenAICompatibleChatCodec.urlRequest(
             endpoint: endpoint,
             model: model,
@@ -51,11 +65,7 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
             providerDisclosure: DataEgressProviderDisclosure(
                 providerID: endpoint.host ?? "Ollama",
                 modelID: model))
-        let response = try await gateway.perform(request, metadata: metadata)
-        let content = try OpenAICompatibleChatCodec.responseContent(
-            data: response.data,
-            statusCode: response.statusCode)
-        return DictationPolishPrompt.normalize(content, source: text)
+        return try await gateway.perform(request, metadata: metadata)
     }
 }
 

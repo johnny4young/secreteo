@@ -59,10 +59,11 @@ struct DictationPolishSettings: View {
         let library = dictation.ollamaLibrary
         if let ollamaModels = library.models {
             let localModels = ollamaModels.filter { !$0.isRemote && !$0.isEmbeddingOnly }
-            let savedIsRemote = OllamaService.isRemoteModelName(model.wrappedValue)
-                || OllamaService.model(named: model.wrappedValue, in: ollamaModels)?.isRemote == true
+            let savedIsRemote = Self.isRemote(model.wrappedValue, in: ollamaModels)
             if !localModels.isEmpty || !model.wrappedValue.isEmpty {
-                ollamaModelPicker(model: model, localModels: localModels, savedIsRemote: savedIsRemote)
+                ollamaModelPicker(
+                    model: model, localModels: localModels,
+                    savedTitle: Self.title(ofSaved: model.wrappedValue, in: ollamaModels))
             }
             if savedIsRemote {
                 Text("Polish only uses models on this Mac.")
@@ -90,6 +91,7 @@ struct DictationPolishSettings: View {
                 copiedCommand: copiedCommand,
                 onUse: { model.wrappedValue = $0 },
                 onInstall: dictation.installOllamaModel,
+                onCancel: library.cancelPull,
                 onCopy: copyCommand)
             if localModels.isEmpty {
                 checkAgain
@@ -107,7 +109,7 @@ struct DictationPolishSettings: View {
     private func ollamaModelPicker(
         model: Binding<String>,
         localModels: [OllamaService.Model],
-        savedIsRemote: Bool
+        savedTitle: String
     ) -> some View {
         SettingsRow(Text("Ollama Model"), hidesTitleFromAccessibility: true) {
             let saved = model.wrappedValue
@@ -117,11 +119,21 @@ struct DictationPolishSettings: View {
                 selection: model,
                 options: (saved.isEmpty ? [.init(value: "", title: L10n.text("None"))] : [])
                     + localModels.map { .init(value: $0.name, title: $0.name) }
-                    + (saved.isEmpty || isListed ? [] : [.init(
-                        value: saved,
-                        title: savedIsRemote
-                            ? L10n.format("%@ (Cloud)", saved) : L10n.format("%@ (Not Installed)", saved))]))
+                    + (saved.isEmpty || isListed ? [] : [.init(value: saved, title: savedTitle)]))
         }
+    }
+
+    nonisolated private static func isRemote(_ saved: String, in models: [OllamaService.Model]) -> Bool {
+        OllamaService.isRemoteModelName(saved) || OllamaService.model(named: saved, in: models)?.isRemote == true
+    }
+
+    /// Says why a saved model is not among the ones offered.
+    nonisolated static func title(ofSaved saved: String, in models: [OllamaService.Model]) -> String {
+        if isRemote(saved, in: models) { return L10n.format("%@ (Cloud)", saved) }
+        guard let installed = OllamaService.model(named: saved, in: models) else {
+            return L10n.format("%@ (Not Installed)", saved)
+        }
+        return installed.isEmbeddingOnly ? L10n.format("%@ (Embeddings Only)", saved) : saved
     }
 
     @ViewBuilder private var ollamaUnavailableRows: some View {
@@ -201,7 +213,8 @@ private struct OllamaRecommendedModelsSection: View {
     let library: OllamaModelLibrary
     let copiedCommand: String?
     let onUse: (String) -> Void
-    let onInstall: (String) -> Void
+    let onInstall: (OllamaService.RecommendedModel) -> Void
+    let onCancel: () -> Void
     let onCopy: (String) -> Void
 
     var body: some View {
@@ -276,6 +289,10 @@ private struct OllamaRecommendedModelsSection: View {
                         .foregroundStyle(SecreteoDesign.secondaryText)
                         .accessibilityHidden(true)
                 }
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(SecreteoLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
+                    .accessibilityIdentifier("settings-dictation-polish-ollama-pull-cancel")
             }
         } else {
             Button(copiedCommand == pullCommand ? L10n.text("Copied") : L10n.text("Copy")) {
@@ -286,7 +303,7 @@ private struct OllamaRecommendedModelsSection: View {
             .help(L10n.format("Copy “ollama pull %@”", rec.name))
             .accessibilityLabel(L10n.format("Copy “ollama pull %@”", rec.name))
             .accessibilityIdentifier("settings-dictation-polish-ollama-rec-copy-\(index)")
-            Button("Install") { onInstall(rec.name) }
+            Button("Install") { onInstall(rec) }
                 .buttonStyle(SecreteoLinkStyle())
                 .settingsFocusRing(radius: 5, inset: -4)
                 .disabled(library.pullingModel != nil)
