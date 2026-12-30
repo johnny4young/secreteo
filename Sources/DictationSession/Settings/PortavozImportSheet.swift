@@ -78,6 +78,7 @@ struct PortavozImportSheet: View {
         }
         .padding(20)
         .frame(width: vocabulary.isChoosing || replacements.isChoosing ? 420 : 340)
+        .tint(SecreteoDesign.tint)
     }
 
     // The offer takes all it can, so what it imports is also the number of slots the new entries have.

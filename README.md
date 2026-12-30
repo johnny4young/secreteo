@@ -48,6 +48,21 @@ Compared with cloud dictation suites and newer local-first utilities, Secreteo c
 - **Read-only agent access (`secreteo-mcp`):** local stdio MCP server with lexical + on-device semantic search gated by an explicit opt-in toggle.
 - **Measured key-release-to-paste latency:** 498.6 ms median / 551.9 ms p95 (`stopRequested → deliveryReturned`, including a ~284 ms trailing-speech tail) across 15 warm real-voice bilingual utterances on an Apple M4 Max (36 GB, macOS 27.2.1, Clean mode without Polish; see [docs/DICTATION-QUALITY.md](docs/DICTATION-QUALITY.md#13-key-release-to-cursor-latency-baseline-2026-12-26)). Smaller Macs are unmeasured.
 
+## Local speech benchmark
+
+Measured **2026-12-29** in our local lab on an Apple M4 Max (36 GB, macOS 27.2.1) across four human suites (`FLEURS es_419`, `FLEURS en_us`, Latin American accents CO/AR/CL, and Spanish-accented English `L2-ARCTIC`) plus synthetic technical Spanglish. Strict WER (%, lower is better) and process `phys_footprint`; smaller Macs are unmeasured.
+
+| Model | `es_419` | `en_us` | `es_latam` | `en_l2_es` | Spanglish | 4-suite human avg | RTFx (`es_419`) | Peak RAM |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Parakeet Ultra** *(shipped, default >8 GB)* | 2.32% | 5.07% | 4.34% | 2.66% | 30.78% | **3.60%** | 166.5× | 73 MiB |
+| **Parakeet v3** *(shipped, default ≤8 GB)* | 3.66% | 5.35% | 4.49% | 2.75% | 31.57% | **4.06%** | 166.9× | 72 MiB |
+| **Cohere Transcribe 2.0 Full** *(lab)* | 1.67% | 3.22% | 4.27% | 2.83% | 18.82% | **3.00%** | 8.5× | 107 MiB |
+| **Cohere Transcribe 2.0 Nano** *(lab)* | 2.47% | 4.33% | 4.34% | 3.54% | 22.94% | **3.67%** | 45.8× | 93 MiB |
+| **Whisper Large-v3-Turbo** *(lab)* | 2.52% | 4.87% | 3.84% | 4.25% | 16.47% | **3.87%** | 36.0× | 2,099 MiB |
+| **TinyASR (`en-es-it-pt`, INT4)** *(lab)* | 4.82% | 10.35% | 7.16% | 8.15% | 44.90% | **7.62%** | 38.5× | 260 MiB |
+
+*Why TinyASR is not included yet:* despite its 31 MiB download and Apache-2.0 license, it runs on CPU with higher in-process memory peaks (260 MiB batch, 484 MiB live streaming) and more than twice the human WER of Parakeet Ultra, while locking each session to one language without ES↔EN code-switching.
+
 ## Requirements
 
 - macOS 15 (Sequoia) or later (Apple Speech, Apple Intelligence Polish/Rewrite, and on-device Translation require macOS 26 or later)

@@ -120,6 +120,28 @@ class UIContractTests(unittest.TestCase):
         ]
         self.assertEqual(offenders, [], "Use SecreteoDesign.secondaryText for Light Mode / Increase Contrast legibility")
 
+    def test_spanish_catalog_keeps_latam_mac_gender_and_verbs(self):
+        catalog = json.loads(CATALOG.read_text())["strings"]
+        offenders = [
+            key
+            for key, entry in catalog.items()
+            if re.search(r"\b(?:este Mac|añadid[oa]s?|añadir)\b", spanish_value(entry), re.IGNORECASE)
+        ]
+        self.assertEqual(offenders, [], "Use feminine 'esta Mac' and LATAM 'agregar' in Spanish translations")
+
+    def test_sheet_views_set_secreteo_tint(self):
+        sheet_views = [
+            REPO / "Sources/DictationSession/Settings/PortavozImportSheet.swift",
+            REPO / "Sources/DictationSession/Settings/DictationRecipeSettings.swift",
+            REPO / "Sources/DictationSession/History/DictationHistoryRow.swift",
+        ]
+        missing = [
+            str(path.relative_to(REPO))
+            for path in sheet_views
+            if ".tint(SecreteoDesign.tint)" not in path.read_text()
+        ]
+        self.assertEqual(missing, [], "Every macOS sheet/popover view must set .tint(SecreteoDesign.tint)")
+
 
 if __name__ == "__main__":
     unittest.main()

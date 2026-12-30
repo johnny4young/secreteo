@@ -1,5 +1,10 @@
 import SwiftUI
 
+public extension EnvironmentValues {
+    /// Bumped when a reused popover closes, since SwiftUI never fires `onDisappear` on its hosted views.
+    @Entry var secreteoHoverReset: Int = 0
+}
+
 /// What tints a control under the pointer: ink on paper, light on lacquer.
 enum SecreteoWash {
     case ink, onAccent, light, dark
@@ -49,6 +54,7 @@ struct SecreteoButtonResponse: ViewModifier {
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.secreteoHoverReset) private var hoverReset
 
     func body(content: Content) -> some View {
         let quick = SecreteoMotion.quick.animation(reduceMotion: reduceMotion)
@@ -68,8 +74,9 @@ struct SecreteoButtonResponse: ViewModifier {
             .scaleEffect(
                 wash == nil ? 1 : SecreteoButtonFeedback.scale(isPressed: isPressed, reduceMotion: reduceMotion))
             .onHover { isHovered = $0 }
-            // A closing popover never reports the pointer leaving.
+            // A closing popover never reports the pointer leaving, and a reused one never fires onDisappear.
             .onDisappear { isHovered = false }
+            .onChange(of: hoverReset) { _, _ in isHovered = false }
             .animation(quick, value: isHovered)
             .animation(quick, value: isPressed)
     }

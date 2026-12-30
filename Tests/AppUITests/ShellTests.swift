@@ -231,6 +231,15 @@ struct UpdateTests {
         model.checkForUpdates()
         #expect(updater.checks == 1)
     }
+
+    @MainActor
+    @Test func closingReusedPopoverResetsMenuHoverState() {
+        let model = AppModel(launchController: InMemoryLaunchAtLogin())
+        let controller = StatusItemController(model: model)
+        #expect(model.menuHoverReset == 0)
+        controller.popoverDidClose(Notification(name: NSPopover.didCloseNotification))
+        #expect(model.menuHoverReset == 1)
+    }
 }
 
 struct RuntimeOptionsTests {

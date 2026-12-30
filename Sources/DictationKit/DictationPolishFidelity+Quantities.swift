@@ -35,6 +35,7 @@ extension DictationPolishFidelity {
         let text = text.precomposedStringWithCanonicalMapping
             .replacingOccurrences(of: #"(\d)[kK]\b"#, with: "$1 thousand", options: .regularExpression)
             .replacingOccurrences(of: #"(\d)M\b"#, with: "$1 million", options: .regularExpression)
+            .replacingOccurrences(of: #"(\d)(?:B|[Bb]n)\b"#, with: "$1 billion", options: .regularExpression)
         var reader = QuantityReader(rest: NumberWords.folded(text[...]))
         reader.take(/\bmil gracias\b/) { _ in Quantity(readings: ["1000"], isOptional: true) }
         reader.takeDates()
