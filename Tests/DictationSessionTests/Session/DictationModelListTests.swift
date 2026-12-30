@@ -207,23 +207,20 @@ final class DictationModelListTests: XCTestCase {
         XCTAssertEqual(entries.map(\.name), ["Sample"])
     }
 
-    func testStoreConsumerDisplayNameSeparatesDevAndDebugBuilds() {
-        XCTAssertEqual(
-            DictationFeature.storeConsumerDisplayName(
-                bundleIdentifier: "com.johnny4young.secreteo", displayName: "Secreteo"),
-            "Secreteo")
-        XCTAssertEqual(
-            DictationFeature.storeConsumerDisplayName(
-                bundleIdentifier: "com.johnny4young.secreteo.dev", displayName: "Secreteo"),
-            "Secreteo Dev")
-        XCTAssertEqual(
-            DictationFeature.storeConsumerDisplayName(
-                bundleIdentifier: "com.johnny4young.secreteo.debug", displayName: "Secreteo"),
-            "Secreteo Debug")
-        XCTAssertEqual(
-            DictationFeature.storeConsumerDisplayName(
-                bundleIdentifier: "com.johnny4young.secreteo.unbundled", displayName: nil),
-            "Secreteo")
+    func testAClaimedModelThisBuildNoLongerPinsStaysListed() async throws {
+        let mine = try store(try makeScratch(), secreteo)
+        try await install(mine)
+
+        let entries = await DictationModels.listedModels(in: mine, pinned: [])
+
+        XCTAssertEqual(entries.map(\.name), ["Sample"])
+    }
+
+    func testDevAndDebugBuildsClaimUnderTheirOwnName() {
+        let names = ["", ".dev", ".debug", ".unbundled"].map { suffix in
+            DictationFeature.storeConsumer(bundleIdentifier: "com.johnny4young.secreteo\(suffix)").displayName
+        }
+        XCTAssertEqual(names, ["Secreteo", "Secreteo Dev", "Secreteo Debug", "Secreteo"])
     }
 
     func testAFailedRemovalSaysSo() async {

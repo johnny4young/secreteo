@@ -4,7 +4,7 @@ import LocalModelStore
 import Observation
 import SwiftUI
 
-/// The shared model folder as Settings shows it.
+/// This app's part of the shared model folder, as Settings shows it.
 @MainActor
 @Observable
 final class DictationModelList {
@@ -29,27 +29,14 @@ final class DictationModelList {
 }
 
 extension DictationFeature {
+    /// Claims list apps by name, so Dev and Debug builds claim under their own.
     nonisolated static func storeConsumer(bundleIdentifier: String) -> StoreConsumer {
-        let name = storeConsumerDisplayName(
-            bundleIdentifier: bundleIdentifier,
-            displayName: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-        return StoreConsumer(bundleID: bundleIdentifier, displayName: name)
-    }
-
-    /// Distinguishes Dev/Debug builds from the release app in shared store claims.
-    nonisolated static func storeConsumerDisplayName(bundleIdentifier: String, displayName: String?) -> String {
-        switch bundleIdentifier {
-        case "com.johnny4young.secreteo.dev":
-            "Secreteo Dev"
-        case "com.johnny4young.secreteo.debug":
-            "Secreteo Debug"
-        default:
-            if let displayName, !displayName.isEmpty, displayName.hasPrefix("Secreteo") {
-                displayName
-            } else {
-                "Secreteo"
-            }
+        let name = switch bundleIdentifier {
+        case "com.johnny4young.secreteo.dev": "Secreteo Dev"
+        case "com.johnny4young.secreteo.debug": "Secreteo Debug"
+        default: "Secreteo"
         }
+        return StoreConsumer(bundleID: bundleIdentifier, displayName: name)
     }
 
     var showsDownloadableUltraInModelList: Bool {

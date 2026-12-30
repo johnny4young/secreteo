@@ -26,10 +26,7 @@ extension DictationModels {
             collectUnused: {},
             inventory: {
                 _ = await seeded.value
-                let known = Set(ShelfFixture.ownManifests.map(\.shelfKey))
-                return await store.inventory()
-                    .filter { known.contains($0.key) || $0.isClaimedByThisConsumer }
-                    .map { DictationModelEntry($0, ownName: store.consumer.displayName) }
+                return await listedModels(in: store, pinned: ShelfFixture.ownManifests)
             },
             release: { key in
                 guard let manifest = ShelfFixture.ownManifests.first(where: { $0.shelfKey == key }) else {

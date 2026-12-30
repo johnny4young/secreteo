@@ -30,7 +30,7 @@ struct DictationModels: Sendable {
     var collectUnused: @Sendable () async -> Void
     /// Writes this app's claim on verified files another app installed. Never downloads.
     var adopt: @Sendable (Part) async -> Bool = { _ in true }
-    /// Every model in the shared folder and the apps that keep it.
+    /// This app's models in the shared folder and the apps that keep them.
     var inventory: @Sendable () async -> [DictationModelEntry] = { [] }
     /// Drops only this app's claim. The files stay while another app keeps them.
     var release: @Sendable (_ key: String) async throws -> DictationModelRemoval = { _ in .removed }
@@ -128,12 +128,7 @@ struct DictationModels: Sendable {
                 if case .success = result { return true }
                 return false
             },
-            inventory: {
-                let known = Set(Part.allCases.map { manifests($0).shelfKey })
-                return await store.inventory()
-                    .filter { known.contains($0.key) || $0.isClaimedByThisConsumer }
-                    .map { DictationModelEntry($0, ownName: store.consumer.displayName) }
-            },
+            inventory: { await listedModels(in: store, pinned: Part.allCases.map(manifests)) },
             release: { key in
                 guard let part = Part.allCases.first(where: { manifests($0).shelfKey == key }) else {
                     throw DictationModelRemoval.Failure.notThisAppsModel
@@ -146,6 +141,16 @@ struct DictationModels: Sendable {
             key: { manifests($0).shelfKey },
             comesFromPortavoz: { await comesFromSeed($0) },
             wasCopiedFromPortavoz: { part in copied.parts.withLock { $0.contains(part) } })
+    }
+}
+
+extension DictationModels {
+    /// What this build pins or still claims. The shared folder also holds other apps' own models.
+    static func listedModels(in store: LocalModelStore, pinned: [ModelManifest]) async -> [DictationModelEntry] {
+        let keys = Set(pinned.map(\.shelfKey))
+        return await store.inventory()
+            .filter { keys.contains($0.key) || $0.isClaimedByThisConsumer }
+            .map { DictationModelEntry($0, ownName: store.consumer.displayName) }
     }
 }
 
