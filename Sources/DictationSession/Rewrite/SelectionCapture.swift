@@ -109,17 +109,20 @@ extension TextInserter {
         guard canInsert(promptIfNeeded: true) else { return .failure(.accessibilityRequired) }
         guard let application = NSWorkspace.shared.frontmostApplication,
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
-        let element = focusedApplicationElement(application.processIdentifier)
-        let readSecurity = {
+        let readSecurity = { (element: AXUIElement?) in
             element.map(fieldSecurity(of:))
                 ?? sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
         }
-        // Taken with the element, before any pause lets focus move between the two.
-        let destination = captureDestination(pasteboard: pasteboard)
-        let security = await retryingUnanswered({ readSecurity() }, isUnanswered: {
-            element != nil && $0 == .unavailable
-        })
-        guard security != .secure else { return .failure(.secureField) }
+        let start = await startingTarget(
+            focus: { applicationFocusReply(application.processIdentifier) },
+            security: { readSecurity($0) },
+            destination: { element, security in
+                element.map {
+                    pinnedDestination(for: application, element: $0, security: security, pasteboard: pasteboard)
+                } ?? captureDestination(pasteboard: pasteboard)
+            })
+        let (element, destination) = (start.element, start.destination)
+        guard start.security != .secure else { return .failure(.secureField) }
         let focus = { () -> FocusReading in
             guard let current = NSWorkspace.shared.frontmostApplication, application.isEqual(current) else {
                 return .moved
@@ -142,7 +145,7 @@ extension TextInserter {
         }
         let probe = ClipboardSelectionProbe(
             focus: focus,
-            fieldSecurity: readSecurity,
+            fieldSecurity: { readSecurity(element) },
             waitForModifiers: waitForModifierRelease,
             copySelection: { mayCopy, keptChanging in
                 await DictationClipboard.shared.copySelection(
@@ -155,6 +158,28 @@ extension TextInserter {
             isPinned: element != nil)
         return await captureClipboardSelection(
             applicationName: application.localizedName, destination: destination, probe: probe)
+    }
+
+    struct StartingTarget {
+        let element: AXUIElement?
+        let security: FocusedFieldSecurity
+        let destination: CapturedDictationDestination
+    }
+
+    /// The field focused when the rewrite starts: which element it is, then whether it is secure,
+    /// each asked again while unanswered. The destination is built from what answered.
+    @MainActor
+    static func startingTarget(
+        pause: @MainActor () async throws -> Void = pauseBetweenReads,
+        focus: @MainActor () -> FocusReply,
+        security: @MainActor (AXUIElement?) -> FocusedFieldSecurity,
+        destination: @MainActor (AXUIElement?, FocusedFieldSecurity) -> CapturedDictationDestination
+    ) async -> StartingTarget {
+        let element = await retryingUnanswered(pause: pause, { focus() }, isUnanswered: \.unanswered).element
+        let answer = await retryingUnanswered(pause: pause, { security(element) }, isUnanswered: {
+            element != nil && $0 == .unavailable
+        })
+        return StartingTarget(element: element, security: answer, destination: destination(element, answer))
     }
 
     @MainActor

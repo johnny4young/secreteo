@@ -55,14 +55,31 @@ enum TextInserter {
         return true
     }
 
+    /// The focused element an app reports. `unanswered` when it did not reply, which does not say
+    /// that it has none.
+    struct FocusReply {
+        let element: AXUIElement?
+        let unanswered: Bool
+
+        init(status: AXError, element: AXUIElement? = nil) {
+            self.element = element
+            unanswered = status == .cannotComplete
+        }
+    }
+
     @MainActor
     static func focusedElement(in owner: AXUIElement) -> AXUIElement? {
+        focusReply(in: owner).element
+    }
+
+    @MainActor
+    static func focusReply(in owner: AXUIElement) -> FocusReply {
         var focused: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(owner, kAXFocusedUIElementAttribute as CFString, &focused)
-        guard status == .success, let focused else { return nil }
-        guard let element = checkedCFValue(focused, as: .accessibilityElement),
-              AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return nil }
-        return element
+        guard status == .success, let focused,
+              let element = checkedCFValue(focused, as: .accessibilityElement),
+              AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return FocusReply(status: status) }
+        return FocusReply(status: status, element: element)
     }
 
     @MainActor

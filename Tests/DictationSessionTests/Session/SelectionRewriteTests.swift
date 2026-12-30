@@ -348,6 +348,55 @@ struct SelectionCopyClipboardTests {
     }
 
     @Test
+    func theRunLoopTurnsBetweenSavingTheClipboardAndAsking() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var turned = false
+        var turnedAfterAsking = false
+        var seenWhenAsked: Bool?
+        var seenWhenPosted: Bool?
+        let provider = PromisedText()
+        provider.whenRead = { Task { @MainActor in turned = true } }
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        _ = await DictationClipboard.shared.copySelection(on: board, timeout: .milliseconds(20), mayCopy: {
+            seenWhenAsked = turned
+            Task { @MainActor in turnedAfterAsking = true }
+            return true
+        }, post: {
+            seenWhenPosted = turnedAfterAsking
+            return true
+        })
+        #expect(seenWhenAsked == true)
+        #expect(seenWhenPosted == false)
+    }
+
+    @Test
+    func aCopyCancelledWhileTheRunLoopTurnsIsNeverSent() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var copy: Task<CopiedSelection?, Never>?
+        var posted = false
+        let provider = PromisedText()
+        provider.whenRead = { MainActor.assumeIsolated { copy?.cancel() } }
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        copy = Task { @MainActor in
+            await DictationClipboard.shared.copySelection(on: board) {
+                posted = true
+                return true
+            }
+        }
+        _ = await copy?.value
+        #expect(provider.wasRead)
+        #expect(!posted)
+    }
+
+    @Test
     func aClipboardThatChangesEveryTimeIsReportedAndLeftAlone() async {
         let board = board()
         defer { board.releaseGlobally() }
@@ -596,6 +645,58 @@ struct SelectionCaptureClipboardTests {
         _ = await TextInserter.retryingUnanswered({ asked.append(.now) }, isUnanswered: { _ in true })
         #expect(asked.count == 3)
         #expect(zip(asked, asked.dropFirst()).allSatisfy { $0.duration(to: $1) >= .milliseconds(90) })
+    }
+
+    struct Start: Sendable {
+        /// Focus replies in order: `none` reported, or `late` for one that did not come.
+        enum Reply { case field, none, late }
+        var focus: [Reply] = [.field]
+        var security: [TextInserter.FocusedFieldSecurity] = [.regular]
+        var pinned = true
+        var pauses = 0
+    }
+
+    @Test(arguments: [
+        Start(),
+        Start(security: [.unavailable, .regular], pauses: 1),
+        Start(focus: [.late, .field], pauses: 1),
+        Start(focus: [.none], pinned: false),
+        Start(focus: [.late, .late, .late], pinned: false, pauses: 2),
+        Start(focus: [.late, .field], security: [.unavailable, .regular], pauses: 2)
+    ])
+    func theRewriteStartsFromTheReadingThatAnswered(_ start: Start) async {
+        var replies = start.focus
+        var readings = start.security
+        var pauses = 0
+        var built: [TextInserter.FocusedFieldSecurity] = []
+        let target = await TextInserter.startingTarget(
+            pause: { pauses += 1 },
+            focus: {
+                switch replies.isEmpty ? .none : replies.removeFirst() {
+                case .field: TextInserter.FocusReply(status: .success, element: AXUIElementCreateApplication(1))
+                case .none: TextInserter.FocusReply(status: .noValue)
+                case .late: TextInserter.FocusReply(status: .cannotComplete)
+                }
+            },
+            security: { _ in readings.isEmpty ? .regular : readings.removeFirst() },
+            destination: { _, security in
+                built.append(security)
+                return CapturedDictationDestination(name: "Editor", canRetry: false) { _ in .verified }
+            })
+        #expect((target.element != nil) == start.pinned)
+        #expect(built == [.regular])
+        #expect(pauses == start.pauses)
+        #expect(replies.isEmpty && readings.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func onlyAFieldReadAsRegularTakesText(isRegular: Bool) {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let destination = TextInserter.pinnedDestination(
+            for: .current, element: AXUIElementCreateApplication(getpid()),
+            security: isRegular ? .regular : .unavailable, pasteboard: board)
+        #expect(destination.canRetry == isRegular)
     }
 
     @Test

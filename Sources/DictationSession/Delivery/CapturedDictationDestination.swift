@@ -77,11 +77,23 @@ extension TextInserter {
                 application.processIdentifier, application.bundleIdentifier, nil)
             return destination
         }
-        let initialSecurity = fieldSecurity(of: element)
-        guard initialSecurity == .regular else {
+        return pinnedDestination(
+            for: application, element: element, security: fieldSecurity(of: element), pasteboard: pasteboard,
+            caretCase: caretCase, capturesEditAnchors: capturesEditAnchors,
+            startDomainResolution: startDomainResolution)
+    }
+
+    /// The destination for a field already read: only a regular one takes text.
+    @MainActor
+    static func pinnedDestination(
+        for application: NSRunningApplication, element: AXUIElement, security: FocusedFieldSecurity,
+        pasteboard: NSPasteboard, caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false,
+        startDomainResolution: @MainActor (pid_t, String?, AXUIElement?) -> Task<String?, Never>? = { _, _, _ in nil }
+    ) -> CapturedDictationDestination {
+        guard security == .regular else {
             return .unavailable(name: application.localizedName,
                                 bundleIdentifier: application.bundleIdentifier,
-                                result: initialSecurity == .secure ? .secureField : .focusUnavailable)
+                                result: security == .secure ? .secureField : .focusUnavailable)
         }
         var readback = DictationTextReadback.accessibility(element)
         let preservesCode = caretCase?.preservesCodeTokens(
@@ -150,9 +162,15 @@ extension TextInserter {
 
     @MainActor
     static func focusedApplicationElement(_ processID: pid_t) -> AXUIElement? {
+        applicationFocusReply(processID).element
+    }
+
+    @MainActor
+    static func applicationFocusReply(_ processID: pid_t) -> FocusReply {
         let owner = AXUIElementCreateApplication(processID)
-        guard AXUIElementSetMessagingTimeout(owner, 0.1) == .success else { return nil }
-        return focusedElement(in: owner)
+        let status = AXUIElementSetMessagingTimeout(owner, 0.1)
+        guard status == .success else { return FocusReply(status: status) }
+        return focusReply(in: owner)
     }
 
     /// The previous delivery contract for an application without an inspectable
