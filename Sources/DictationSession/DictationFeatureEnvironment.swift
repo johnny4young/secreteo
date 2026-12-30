@@ -18,6 +18,7 @@ struct DictationFeatureEnvironment {
     /// macOS Dictation's active double-press shortcut, `.off` when Dictation or its shortcut is off.
     var systemDictationShortcut: @Sendable () -> SystemDictationShortcut = { .off }
     var openKeyboardSettings: @MainActor () -> Void = {}
+    var openAppleIntelligenceSettings: @MainActor () -> Void = {}
     var ollama = OllamaAccess()
     var openURL: @MainActor (URL) -> Void = { _ in }
     /// Nil when no real model is involved.
@@ -43,6 +44,11 @@ struct DictationFeatureEnvironment {
             systemDictationShortcut: { SystemDictationShortcut.current() },
             openKeyboardSettings: {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            },
+            openAppleIntelligenceSettings: {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
                     NSWorkspace.shared.open(url)
                 }
             },

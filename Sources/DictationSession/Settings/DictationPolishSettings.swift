@@ -5,10 +5,11 @@ import SwiftUI
 /// The engine Polish and Rewrite use. Both run on this Mac.
 struct DictationPolishSettings: View {
     let dictation: DictationFeature
+    @State private var appleIntelligenceRefresh = 0
     @State private var copiedCommand: String?
 
     var body: some View {
-        let capability = dictation.foundationModelsCapability
+        let capability = currentCapability()
         let engine = dictation.polishEngine(capability: capability)
         SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
@@ -34,6 +35,19 @@ struct DictationPolishSettings: View {
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-unavailable")
+                if capability.canOpenSystemSettings {
+                    HStack(spacing: 12) {
+                        Button("Open Apple Intelligence & Siri Settings") {
+                            dictation.openAppleIntelligenceSettings()
+                        }
+                        .buttonStyle(SecreteoLinkStyle())
+                        .settingsFocusRing(radius: 5, inset: -4)
+                        .accessibilityIdentifier("settings-dictation-polish-apple-settings")
+                        Spacer(minLength: 4)
+                        Button("Check Again") { appleIntelligenceRefresh += 1 }
+                            .accessibilityIdentifier("settings-dictation-polish-apple-retry")
+                    }
+                }
             }
         case .ollama:
             ollamaRows
@@ -160,6 +174,12 @@ struct DictationPolishSettings: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private func currentCapability() -> FoundationModelsCapability {
+        // Reading the counter lets Check Again re-read availability.
+        _ = appleIntelligenceRefresh
+        return dictation.foundationModelsCapability
     }
 
     private func copyCommand(_ command: String) {
