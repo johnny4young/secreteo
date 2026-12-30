@@ -850,10 +850,12 @@ struct SelectionCaptureClipboardTests {
         let reading = { (status: AXError, element: AXUIElement?) in
             TextInserter.focusReading(of: .init(status: status, element: element), captured: captured)
         }
-        #expect(reading(.cannotComplete, nil) == .unreadable)
-        #expect(reading(.noValue, nil) == .absent)
-        #expect(reading(.success, AXUIElementCreateApplication(1)) == .held)
-        #expect(reading(.success, AXUIElementCreateApplication(2)) == .moved)
+        // Read outside `#expect`: CI's compiler rejects a main-actor call inside it.
+        let readings = [
+            reading(.cannotComplete, nil), reading(.noValue, nil),
+            reading(.success, AXUIElementCreateApplication(1)), reading(.success, AXUIElementCreateApplication(2))
+        ]
+        #expect(readings == [.unreadable, .absent, .held, .moved])
     }
 
     @Test
