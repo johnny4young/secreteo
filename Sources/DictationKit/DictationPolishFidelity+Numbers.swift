@@ -49,8 +49,11 @@ extension DictationPolishFidelity {
         }
     }
 
+    private static let numberTokensExpression = try? NSRegularExpression(pattern: #"\d(?:[\d.,:/]*\d)?|\p{L}+"#)
+    private static let mayBeDecimalExpression = try? NSRegularExpression(pattern: #"^\d{1,3}[.,]\d{3}$"#)
+
     /// Digits and English or Spanish number words, in document order.
-    static func amounts(in text: String) -> [Amount] {
+    static func amounts(in text: String, includeSpellings: Bool = true) -> [Amount] {
         let text = text.precomposedStringWithCanonicalMapping
         let tokens = numberTokens(in: text)
         var amounts: [Amount] = []
@@ -77,8 +80,8 @@ extension DictationPolishFidelity {
             amount.range = tokens[start].range.lowerBound..<tokens[index - 1].range.upperBound
             amount.isDelimited = isDelimited(amount.range, in: text)
             amount.isIdiom = isIdiom(amount)
-            if let number = amount.value.flatMap(Int.init) {
-                amount.spellings = NumberWords.formatters.map { NumberWords.spelling(number, with: $0) }
+            if includeSpellings, let number = amount.value.flatMap(Int.init) {
+                amount.spellings = NumberWords.spellings(of: number)
             }
             amounts.append(amount)
         }
@@ -119,7 +122,8 @@ extension DictationPolishFidelity {
             index += 1
             guard index < tokens.count, tokens[index].continues,
                   let scale = NumberWords.scales[NumberWords.canonical(tokens[index].word)] else {
-                let mayBeDecimal = first.range(of: #"^\d{1,3}[.,]\d{3}$"#, options: .regularExpression) != nil
+                let mayBeDecimal = mayBeDecimalExpression?.firstMatch(
+                    in: first, range: NSRange(location: 0, length: first.utf16.count)) != nil
                 return Amount(digits: digits, value: digits, range: range, mayBeDecimal: mayBeDecimal)
             }
             index += 1
@@ -149,7 +153,7 @@ extension DictationPolishFidelity {
     }
 
     private static func numberTokens(in text: String) -> [Token] {
-        guard let regex = try? NSRegularExpression(pattern: #"\d(?:[\d.,:/]*\d)?|\p{L}+"#) else { return [] }
+        guard let regex = numberTokensExpression else { return [] }
         var previousEnd = text.startIndex
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             guard let range = Range(match.range, in: text) else { return nil }
@@ -275,12 +279,18 @@ extension DictationPolishFidelity {
 }
 
 enum NumberWords {
+    private static let formatterLock = NSLock()
     static let formatters = ["en_US", "es_MX"].map { identifier in
         let formatter = NumberFormatter()
         formatter.numberStyle = .spellOut
         formatter.locale = Locale(identifier: identifier)
         return formatter
     }
+    /// Single-word numbers that spell a complete value on their own (avoids ICU formatter calls in hot loops).
+    private static let singleWordNumbers: Set<String> = Set(values.keys.filter { word in
+        let whole = NSDecimalNumber(decimal: value(of: [word])).intValue
+        return formatters.contains { spelling(whole, with: $0) == [word] }
+    })
     static let connectors: Set<String> = ["and", "y", "or", "o", "u", "to", "a"]
     static let scales = [
         "hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000,
@@ -330,8 +340,19 @@ enum NumberWords {
 
     /// Whether the words spell exactly one number: "dos mil quinientos" does, "two three five" does not.
     static func isOneNumber(_ run: [String]) -> Bool {
+        if run.count == 1 { return singleWordNumbers.contains(run[0]) }
+        if run.count == 2 && run[1] == "hundred" { return true }
         let whole = NSDecimalNumber(decimal: value(of: run)).intValue
-        return formatters.contains { spelling(whole, with: $0) == run } || (run.count == 2 && run[1] == "hundred")
+        // NumberFormatter is not thread-safe across concurrent Swift Testing or dictation tasks.
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return formatters.contains { spelling(whole, with: $0) == run }
+    }
+
+    static func spellings(of number: Int) -> [[String]] {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        return formatters.map { spelling(number, with: $0) }
     }
 
     static func language(of word: String) -> Int? {
