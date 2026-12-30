@@ -152,6 +152,8 @@ extension TextInserter {
             })
         let (element, destination) = (start.element, start.destination)
         guard start.security != .secure else { return .failure(.secureField) }
+        // The destination for an unreadable field can never take the text back, so say so before the wait.
+        guard element == nil || start.security == .regular else { return .failure(.unavailable) }
         let focus = { () -> FocusReading in
             guard let current = system.frontmostApplication(), application.isEqual(current) else {
                 return .moved
@@ -173,9 +175,7 @@ extension TextInserter {
             },
             isProcessLive: { !application.isTerminated },
             isPinned: element != nil)
-        // Only a field read as regular is read through Accessibility; ⌘C has its own check.
-        if let element, start.security == .regular,
-           let selected = accessibleSelection(in: system.readback(element)) {
+        if let element, let selected = accessibleSelection(in: system.readback(element)) {
             let (range, text, readback) = selected
             guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
             return .success(CapturedSelection(

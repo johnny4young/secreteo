@@ -914,6 +914,8 @@ struct SelectionCaptureWiringTests {
         let app = NSWorkspace.shared.runningApplications.first { $0.processIdentifier > 0 }
         var frontmost: NSRunningApplication?
         var security: TextInserter.FocusedFieldSecurity = .regular
+        /// Answers the field gives before `security`.
+        var securityReadings: [TextInserter.FocusedFieldSecurity] = []
         var posted: [pid_t] = []
         var duringWait: () -> Void = {}
         /// The selection the field exposes through Accessibility; nil leaves only ⌘C.
@@ -934,7 +936,9 @@ struct SelectionCaptureWiringTests {
             system.canInsert = { true }
             system.frontmostApplication = { self.frontmost }
             system.focus = { _ in .init(status: self.focused == nil ? .noValue : .success, element: self.focused) }
-            system.fieldSecurity = { _ in self.security }
+            system.fieldSecurity = { _ in
+                self.securityReadings.isEmpty ? self.security : self.securityReadings.removeFirst()
+            }
             system.sessionSecurity = { _ in
                 self.blockingReads += 1
                 return self.security
@@ -1042,6 +1046,19 @@ struct SelectionCaptureWiringTests {
         let reads = machine.textReads
         #expect(await selection.revalidate() == failure)
         #expect(machine.textReads == reads)
+    }
+
+    @Test
+    func aReportedFieldUnreadableAtTheStartIsRefusedBeforeAnyCopy() async {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.securityReadings = [.unavailable, .unavailable, .unavailable]
+        guard case .failure(let failure) = await machine.capture() else {
+            Issue.record("A rewrite started that could never replace")
+            return
+        }
+        #expect(failure == .unavailable)
+        #expect(machine.posted.isEmpty)
     }
 
     @Test
