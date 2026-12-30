@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 import DictationKit
-import os
 
 /// A session's destination and its delivery capability travel together. Names
 /// are display-only; neither a name nor a bundle identifier authorizes a paste.
@@ -230,31 +229,36 @@ extension TextInserter {
     @MainActor
     static func sessionFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
         guard AXIsProcessTrusted() else { return .unavailable }
-        // Secreteo answers for its own windows on the main thread, which would be the one waiting.
-        if NSApplication.shared.keyWindow != nil || expectedProcessID == getpid() {
-            return systemFocusedFieldSecurity(expectedProcessID: expectedProcessID)
-        }
-        return boundedSecurity(within: .milliseconds(500)) {
-            systemFocusedFieldSecurity(expectedProcessID: expectedProcessID)
-        }
+        return systemFocusedFieldSecurity(expectedProcessID: expectedProcessID)
     }
 
-    /// The wait for a read ends at `limit`; a late answer is dropped.
+    /// The same read off the main thread, for callers that can wait without blocking the app.
+    static func sessionFocusedFieldSecurityAhead(expectedProcessID: pid_t) async -> FocusedFieldSecurity {
+        guard AXIsProcessTrusted() else { return .unavailable }
+        return await boundedSecurity { systemFocusedFieldSecurity(expectedProcessID: expectedProcessID) }
+    }
+
+    /// Accessibility gives up on an unanswered message after 1.5 s; this wait never cuts that short.
+    static let readAheadLimit: DispatchTimeInterval = .seconds(3)
+
+    /// The wait ends at `limit` or with the task; a late answer is dropped.
     static func boundedSecurity(
-        within limit: DispatchTimeInterval, read: @escaping @Sendable () -> FocusedFieldSecurity
-    ) -> FocusedFieldSecurity {
-        let answer = OSAllocatedUnfairLock(initialState: FocusedFieldSecurity.unavailable)
-        let done = DispatchSemaphore(value: 0)
+        within limit: DispatchTimeInterval = readAheadLimit, read: @escaping @Sendable () -> FocusedFieldSecurity
+    ) async -> FocusedFieldSecurity {
+        let (answers, answer) = AsyncStream.makeStream(of: FocusedFieldSecurity.self)
         DispatchQueue.global(qos: .userInteractive).async {
-            let security = read()
-            answer.withLock { $0 = security }
-            done.signal()
+            answer.yield(read())
+            answer.finish()
         }
-        guard done.wait(timeout: .now() + limit) == .success else { return .unavailable }
-        return answer.withLock { $0 }
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit) {
+            answer.yield(.unavailable)
+            answer.finish()
+        }
+        for await security in answers { return security }
+        return .unavailable
     }
 
-    /// A timeout set on the system-wide element would apply to the whole process, so this read has none.
+    /// A timeout set on the system-wide element would apply to the whole process, so none is set here.
     private static func systemFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
         guard let element = focusedElement(in: AXUIElementCreateSystemWide()) else {
             return .unavailable

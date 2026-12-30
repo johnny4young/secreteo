@@ -547,6 +547,12 @@ struct SelectionCaptureClipboardTests {
 
         init(_ copies: CopiedSelection?...) { self.copies = copies }
 
+        private func readSecurity() -> TextInserter.FocusedFieldSecurity {
+            if isCopying { duringSecurityRead() }
+            guard securityReadings.isEmpty else { return securityReadings.removeFirst() }
+            return isSecure ? .secure : .regular
+        }
+
         func capture() async -> Result<CapturedSelection, SelectionRewriteFailure> {
             await TextInserter.captureClipboardSelection(
                 applicationName: "Editor",
@@ -556,17 +562,14 @@ struct SelectionCaptureClipboardTests {
                         guard self.focusReadings.isEmpty else { return self.focusReadings.removeFirst() }
                         return self.isFocused ? .held : .moved
                     },
-                    fieldSecurity: {
-                        if self.isCopying { self.duringSecurityRead() }
-                        guard self.securityReadings.isEmpty else { return self.securityReadings.removeFirst() }
-                        return self.isSecure ? .secure : .regular
-                    },
+                    fieldSecurity: { self.readSecurity() },
+                    lateSecurity: { self.readSecurity() },
                     waitForModifiers: { self.duringWait(); return true },
                     copySelection: { readField, mayCopy, blocked in
                         self.duringCopyWait()
                         self.isCopying = true
                         defer { self.isCopying = false }
-                        readField()
+                        await readField()
                         self.duringTurn()
                         guard mayCopy() else { return nil }
                         if let block = self.clipboardBlocks { blocked(block); return nil }
@@ -752,15 +755,24 @@ struct SelectionCaptureClipboardTests {
     }
 
     @Test
-    func aSecurityReadThatDoesNotReturnCountsAsUnreadable() {
+    func aSecurityReadThatDoesNotReturnCountsAsUnreadable() async {
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
-        let security = TextInserter.boundedSecurity(within: .milliseconds(50)) {
+        let security = await TextInserter.boundedSecurity(within: .milliseconds(50)) {
             _ = release.wait(timeout: .now() + 5)
             return .regular
         }
         #expect(security == .unavailable)
-        #expect(TextInserter.boundedSecurity(within: .seconds(5)) { .secure } == .secure)
+    }
+
+    @Test
+    func aReadAsSlowAsAccessibilityAllowsIsStillAccepted() async {
+        // Accessibility gives up after 1.5 s; role and subrole then have 0.1 s each.
+        let security = await TextInserter.boundedSecurity {
+            Thread.sleep(forTimeInterval: 1.7)
+            return .secure
+        }
+        #expect(security == .secure)
     }
 
     @Test
@@ -907,6 +919,8 @@ struct SelectionCaptureWiringTests {
         /// The selection the field exposes through Accessibility; nil leaves only ⌘C.
         var exposed: String?
         var textReads = 0
+        /// Session reads that hold the main thread.
+        var blockingReads = 0
 
         init() {
             focused = field
@@ -921,7 +935,11 @@ struct SelectionCaptureWiringTests {
             system.frontmostApplication = { self.frontmost }
             system.focus = { _ in .init(status: self.focused == nil ? .noValue : .success, element: self.focused) }
             system.fieldSecurity = { _ in self.security }
-            system.sessionSecurity = { _ in self.security }
+            system.sessionSecurity = { _ in
+                self.blockingReads += 1
+                return self.security
+            }
+            system.sessionSecurityAhead = { _ in self.security }
             system.readback = { _ in
                 self.exposed.map { text in
                     DictationTextReadback(
@@ -1034,6 +1052,7 @@ struct SelectionCaptureWiringTests {
         machine.security = .unavailable
         _ = try await machine.capture().get()
         #expect(machine.posted.count == 1)
+        #expect(machine.blockingReads == 1)
     }
 }
 
