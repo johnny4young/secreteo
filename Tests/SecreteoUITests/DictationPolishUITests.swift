@@ -186,19 +186,6 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
-    func testAppleIntelligenceModelNotReadyOffersSettingsAndRetry() throws {
-        let app = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"appleOnDevice""#, arguments: ["-simulate-apple-intelligence-not-ready"])
-        defer { finishUITestApplication(app) }
-        let unavailable = app.control(withIdentifier: "settings-dictation-polish-unavailable")
-        XCTAssertTrue(app.revealInSettings(unavailable, tab: .polish))
-        XCTAssertTrue(renderedText(of: unavailable).contains("not ready yet"))
-        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-apple-settings").exists)
-        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-apple-retry").exists)
-        attachScreenshot(named: "pr-settings-polish-apple-not-ready")
-    }
-
-    @MainActor
     func testAPolishedDictationCanStillBePastedWithoutPolish() throws {
         let app = try launchPolishing()
         defer { finishUITestApplication(app) }

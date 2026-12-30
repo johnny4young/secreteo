@@ -7366,7 +7366,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "el modelo del dispositivo aún no está listo (revisa Configuración del Sistema → Apple Intelligence y Siri)"
+            "value" : "el modelo del dispositivo aún no está listo (revisa Ajustes del Sistema → Apple Intelligence y Siri)"
           }
         }
       }

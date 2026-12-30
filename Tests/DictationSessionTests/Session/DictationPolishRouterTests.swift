@@ -164,14 +164,13 @@ final class DictationPolishRouterTests: XCTestCase {
     }
 
     func testAppleIntelligenceSettingsActionMatchesUnavailabilityReason() {
-        XCTAssertTrue(FoundationModelsCapability.current(
-            arguments: [FoundationModelsAvailability.simulatedUnavailabilityArgument]).canOpenSystemSettings)
-        XCTAssertTrue(FoundationModelsCapability.current(
-            arguments: [FoundationModelsAvailability.simulatedModelNotReadyArgument]).canOpenSystemSettings)
+        func offersSettings(_ reason: String) -> Bool {
+            FoundationModelsCapability.unavailable(FoundationModelsCapability.localized(reason)).canOpenSystemSettings
+        }
+        XCTAssertTrue(offersSettings(FoundationModelsAvailability.appleIntelligenceDisabledReason))
+        XCTAssertTrue(offersSettings(FoundationModelsAvailability.modelNotReadyReason))
+        XCTAssertFalse(offersSettings(FoundationModelsAvailability.deviceNotEligibleReason))
         XCTAssertFalse(FoundationModelsCapability.available.canOpenSystemSettings)
-        XCTAssertFalse(FoundationModelsCapability.unavailable(
-            FoundationModelsCapability.localized(FoundationModelsAvailability.deviceNotEligibleReason))
-            .canOpenSystemSettings)
     }
 
     private func makeRouter(

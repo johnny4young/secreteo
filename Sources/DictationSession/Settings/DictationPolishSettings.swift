@@ -26,7 +26,7 @@ struct DictationPolishSettings: View {
         // The window is kept when closed, so Ollama may have started or pulled a model since.
         .onChange(of: dictation.settingsActivations) {
             guard checkedOllama, dictation.polishEngine(capability: capability) == .ollama else { return }
-            Task { @MainActor in await refresh() }
+            Task { await refresh() }
         }
         switch dictation.polishEngine(capability: capability) {
         case .appleOnDevice:
@@ -35,18 +35,18 @@ struct DictationPolishSettings: View {
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-unavailable")
-                HStack(spacing: 12) {
-                    if capability.canOpenSystemSettings {
+                if capability.canOpenSystemSettings {
+                    HStack(spacing: 12) {
                         Button("Open Apple Intelligence & Siri Settings") {
                             dictation.openAppleIntelligenceSettings()
                         }
                         .buttonStyle(SecreteoLinkStyle())
                         .settingsFocusRing(radius: 5, inset: -4)
                         .accessibilityIdentifier("settings-dictation-polish-apple-settings")
+                        Spacer(minLength: 4)
+                        Button("Check Again") { appleIntelligenceRefresh += 1 }
+                            .accessibilityIdentifier("settings-dictation-polish-apple-retry")
                     }
-                    Spacer(minLength: 4)
-                    Button("Check Again") { appleIntelligenceRefresh += 1 }
-                        .accessibilityIdentifier("settings-dictation-polish-apple-retry")
                 }
             }
         case .ollama:
@@ -126,8 +126,7 @@ struct DictationPolishSettings: View {
     }
 
     private func currentCapability() -> FoundationModelsCapability {
-        // Read both values so SwiftUI re-checks availability on reactivation or retry.
-        _ = dictation.settingsActivations
+        // Reading the counter lets Check Again re-read availability.
         _ = appleIntelligenceRefresh
         return dictation.foundationModelsCapability
     }

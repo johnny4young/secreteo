@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- ✨ **Clearer Apple Intelligence recovery in Settings**: when Apple Intelligence is off or its on-device model is not ready yet, Settings › Polish now offers **Open Apple Intelligence & Siri Settings** and **Check Again**, and refreshes availability when returning to Settings.
+- ✨ **Clearer Apple Intelligence recovery in Settings**: when Apple Intelligence is off or its on-device model is not ready yet, Settings › Polish now offers **Open Apple Intelligence & Siri Settings** and **Check Again**.
 
 ## 1.7.0
 
