@@ -207,6 +207,16 @@ final class DictationModelListTests: XCTestCase {
         XCTAssertEqual(entries.map(\.name), ["Sample"])
     }
 
+    func testAClaimWrittenUnderAnEarlierNameIsStillThisAppsOwn() async throws {
+        let root = try makeScratch()
+        try await install(try store(root, secreteo))
+        let renamed = StoreConsumer(bundleID: secreteo.bundleID, displayName: "Secreteo Dev")
+
+        let entry = try await first(models(try store(root, renamed)))
+
+        XCTAssertEqual(entry.sharedWith, [])
+    }
+
     func testAClaimedModelThisBuildNoLongerPinsStaysListed() async throws {
         let mine = try store(try makeScratch(), secreteo)
         try await install(mine)

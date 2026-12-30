@@ -55,6 +55,16 @@ extension ModelManifest {
 }
 
 extension LocalModelStore {
+    /// The name on this app's claim, which an active claim keeps after a rename. Claims list apps by
+    /// name only, so it is read by bundle ID where the store's `FORMAT.md` puts it, beside `manifest`.
+    func claimedName(_ key: String, beside manifest: ModelManifest?) -> String? {
+        struct Claim: Decodable { let displayName: String }
+        guard let manifest, let payload = try? directory(for: manifest) else { return nil }
+        let version = payload.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = version.appendingPathComponent("claims/\(key)/\(consumer.bundleID).json")
+        return (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Claim.self, from: $0) }?.displayName
+    }
+
     /// Claims files that are already verified through the normal install path. If they turn out
     /// to be gone under the install lock, the first download event cancels the install before
     /// it sends a request, so adopting never downloads without the person asking. That relies on

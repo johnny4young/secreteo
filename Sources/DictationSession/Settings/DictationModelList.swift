@@ -9,22 +9,28 @@ import SwiftUI
 @Observable
 final class DictationModelList {
     private(set) var entries: [DictationModelEntry] = []
+    /// Until the first read, an empty list says nothing about what is installed.
+    private(set) var hasLoaded = false
     private(set) var removalFailed = false
     var pendingRemoval: DictationModelEntry?
 
     func refresh(_ models: DictationModels) async {
         entries = await models.inventory()
+        hasLoaded = true
     }
 
     /// Drops this app's claim, then reads the folder again so the row shows what is left.
-    func remove(_ entry: DictationModelEntry, models: DictationModels) async {
+    @discardableResult
+    func remove(_ entry: DictationModelEntry, models: DictationModels) async -> DictationModelRemoval? {
+        var outcome: DictationModelRemoval?
         do {
-            _ = try await models.release(entry.id)
+            outcome = try await models.release(entry.id)
             removalFailed = false
         } catch {
             removalFailed = true
         }
         await refresh(models)
+        return outcome
     }
 }
 
@@ -40,7 +46,7 @@ extension DictationFeature {
     }
 
     var showsDownloadableUltraInModelList: Bool {
-        guard let models = environment.models else { return false }
+        guard let models = environment.models, modelList.hasLoaded, ultra.state != .ready else { return false }
         let ultraKey = models.key(.speechUltra)
         return !ultraKey.isEmpty && !modelList.entries.contains { $0.id == ultraKey }
     }
@@ -63,10 +69,9 @@ extension DictationFeature {
         }
         adoptedParts.removeAll()
         Task { @MainActor in
-            await modelList.remove(entry, models: models)
-            if entry.id == models.key(.speechUltra), !modelList.removalFailed {
-                ultra.markRemoved()
-            }
+            let outcome = await modelList.remove(entry, models: models)
+            // Kept or deferred files are still on disk, so Ultra still loads.
+            if outcome == .removed, entry.id == models.key(.speechUltra) { ultra.markRemoved() }
             await refreshReadiness()
         }
     }

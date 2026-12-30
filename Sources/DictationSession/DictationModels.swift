@@ -148,9 +148,12 @@ extension DictationModels {
     /// What this build pins or still claims. The shared folder also holds other apps' own models.
     static func listedModels(in store: LocalModelStore, pinned: [ModelManifest]) async -> [DictationModelEntry] {
         let keys = Set(pinned.map(\.shelfKey))
-        return await store.inventory()
-            .filter { keys.contains($0.key) || $0.isClaimedByThisConsumer }
-            .map { DictationModelEntry($0, ownName: store.consumer.displayName) }
+        var listed: [DictationModelEntry] = []
+        for entry in await store.inventory() where keys.contains(entry.key) || entry.isClaimedByThisConsumer {
+            let ownName = await store.claimedName(entry.key, beside: pinned.first) ?? store.consumer.displayName
+            listed.append(DictationModelEntry(entry, ownName: ownName))
+        }
+        return listed
     }
 }
 
