@@ -8351,6 +8351,22 @@
         }
       }
     },
+    "Your clipboard couldn't be backed up, so nothing was copied. Copy something else and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your clipboard couldn't be backed up, so nothing was copied. Copy something else and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo respaldar tu portapapeles, así que no se copió nada. Copia otra cosa y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "Your clipboard couldn't be backed up, so nothing was inserted. Clear it to reinsert, paste without restoring it, or copy your text." : {
       "localizations" : {
         "en" : {

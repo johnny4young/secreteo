@@ -416,23 +416,51 @@ struct SelectionCopyClipboardTests {
         let board = board()
         defer { board.releaseGlobally() }
         var asked = 0
-        var keptChanging = false
+        var blocked: DictationClipboard.CopyBlock?
         var posted = false
         let copied = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
             asked += 1
             board.clearContents()
             return board.setString("copy \(asked)", forType: .string)
-        }, keptChanging: {
-            keptChanging = true
+        }, blocked: {
+            blocked = $0
         }, post: {
             posted = true
             return true
         })
         #expect(copied == nil)
-        #expect(keptChanging)
+        #expect(blocked == .keptChanging)
         #expect(!posted)
         #expect(asked == 3)
         #expect(board.string(forType: .string) == "copy 3")
+    }
+
+    @Test
+    func aClipboardThatCannotBeSavedIsReportedAndLeftAlone() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = SilentProvider()
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.rtf])
+        board.clearContents()
+        board.writeObjects([item])
+        let generation = board.changeCount
+        var blocked: DictationClipboard.CopyBlock?
+        var posted = false
+        _ = await DictationClipboard.shared.copySelection(on: board, blocked: { blocked = $0 }, post: {
+            posted = true
+            return true
+        })
+        #expect(blocked == .unsaved)
+        #expect(!posted)
+        #expect(board.changeCount == generation)
+    }
+
+    /// Promises a type and never provides it.
+    private final class SilentProvider: NSObject, NSPasteboardItemDataProvider {
+        func pasteboard(
+            _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+        ) {}
     }
 
     @Test
@@ -485,7 +513,7 @@ struct SelectionCaptureClipboardTests {
         /// Runs while the field's security is read for a copy.
         var duringSecurityRead: () -> Void = {}
         private var isCopying = false
-        var clipboardKeepsChanging = false
+        var clipboardBlocks: DictationClipboard.CopyBlock?
         /// Answers given before the ones `isFocused` and `isSecure` describe.
         var focusReadings: [TextInserter.FocusReading] = []
         var securityReadings: [TextInserter.FocusedFieldSecurity] = []
@@ -510,14 +538,14 @@ struct SelectionCaptureClipboardTests {
                         return self.isSecure ? .secure : .regular
                     },
                     waitForModifiers: { self.duringWait(); return true },
-                    copySelection: { readField, mayCopy, keptChanging in
+                    copySelection: { readField, mayCopy, blocked in
                         self.duringCopyWait()
                         self.isCopying = true
                         defer { self.isCopying = false }
                         readField()
                         self.duringTurn()
                         guard mayCopy() else { return nil }
-                        guard !self.clipboardKeepsChanging else { keptChanging(); return nil }
+                        if let block = self.clipboardBlocks { blocked(block); return nil }
                         return self.copies.removeFirst()
                     },
                     isProcessLive: { self.isLive },
@@ -581,22 +609,29 @@ struct SelectionCaptureClipboardTests {
         #expect(editor.copies.count == 1)
     }
 
-    @Test
-    func aClipboardThatKeepsChangingIsNotAnEmptySelection() async {
+    @Test(arguments: [
+        (block: DictationClipboard.CopyBlock.keptChanging, failure: SelectionRewriteFailure.clipboardChanged),
+        (block: .unsaved, failure: .clipboardUnsaved)
+    ])
+    func aClipboardThatStopsTheCopyIsNotAnEmptySelection(
+        block: DictationClipboard.CopyBlock, failure: SelectionRewriteFailure
+    ) async {
         let editor = Editor(CopiedSelection(text: "selected"))
-        editor.clipboardKeepsChanging = true
-        guard case .failure(let failure) = await editor.capture() else {
+        editor.clipboardBlocks = block
+        guard case .failure(let refused) = await editor.capture() else {
             Issue.record("Nothing was copied, yet a selection was captured")
             return
         }
-        #expect(failure == .clipboardChanged)
+        #expect(refused == failure)
     }
 
-    @Test
-    func aClipboardThatKeepsChangingAtReplaceSaysNothingWasReplaced() async throws {
+    @Test(arguments: [DictationClipboard.CopyBlock.keptChanging, .unsaved])
+    func aClipboardThatStopsTheCopyAtReplaceSaysNothingWasReplaced(
+        block: DictationClipboard.CopyBlock
+    ) async throws {
         let editor = Editor(CopiedSelection(text: "selected"))
         let captured = try await editor.capture().get()
-        editor.clipboardKeepsChanging = true
+        editor.clipboardBlocks = block
         #expect(await captured.revalidate() == .notReplaced)
     }
 

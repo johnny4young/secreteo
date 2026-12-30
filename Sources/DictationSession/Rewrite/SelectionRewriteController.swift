@@ -436,6 +436,8 @@ final class SelectionRewriteController {
             L10n.text("The selection changed, so nothing was replaced. Copy the rewrite instead.")
         case .clipboardChanged:
             L10n.text("The clipboard changed, so nothing was copied. Try again.")
+        case .clipboardUnsaved:
+            L10n.text("Your clipboard couldn't be backed up, so nothing was copied. Copy something else and try again.")
         case .notReplaced:
             L10n.text("Nothing was replaced. Copy the rewrite instead.")
         }

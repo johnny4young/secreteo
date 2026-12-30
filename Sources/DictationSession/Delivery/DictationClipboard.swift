@@ -98,14 +98,13 @@ final class DictationClipboard {
     /// as the copy, so it is returned and replaced; the pasteboard names no writer.
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
-        readField: () -> Void = {}, mayCopy: () -> Bool = { true }, keptChanging: () -> Void = {},
+        readField: () -> Void = {}, mayCopy: () -> Bool = { true }, blocked: (CopyBlock) -> Void = { _ in },
         post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
         guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
               copying[pasteboard.name] == nil,
-              let original = await snapshot(
-                  of: pasteboard, readField: readField, mayCopy: mayCopy, keptChanging: keptChanging),
+              let original = await snapshot(of: pasteboard, readField: readField, mayCopy: mayCopy, blocked: blocked),
               post() else { return nil }
         copying[pasteboard.name] = original
         // Copy is on its way: the board goes back even if the caller has given up.
@@ -123,11 +122,14 @@ final class DictationClipboard {
         }.value
     }
 
+    /// Why no copy was asked for although nothing refused it.
+    enum CopyBlock: Equatable { case keptChanging, unsaved }
+
     /// What to restore, once `mayCopy` has allowed the copy with the board still as saved. The
     /// snapshot and `readField` can block and `mayCopy` is IPC, so someone else may publish: then it
     /// starts over. Nothing suspends after `mayCopy`.
     private func snapshot(
-        of pasteboard: NSPasteboard, readField: () -> Void, mayCopy: () -> Bool, keptChanging: () -> Void
+        of pasteboard: NSPasteboard, readField: () -> Void, mayCopy: () -> Bool, blocked: (CopyBlock) -> Void
     ) async -> PasteboardSnapshot? {
         for _ in 0..<3 {
             let generation = pasteboard.changeCount
@@ -137,9 +139,12 @@ final class DictationClipboard {
             guard await TextInserter.letRunLoopTurn(), !isMutating,
                   states[pasteboard.name] == nil, copying[pasteboard.name] == nil else { return nil }
             if original != nil, !mayCopy() { return nil }
-            if pasteboard.changeCount == generation { return original }
+            if pasteboard.changeCount == generation {
+                if original == nil { blocked(.unsaved) }
+                return original
+            }
         }
-        keptChanging()
+        blocked(.keptChanging)
         return nil
     }
 

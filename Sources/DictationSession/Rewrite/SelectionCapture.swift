@@ -14,6 +14,8 @@ enum SelectionRewriteFailure: Error, Equatable {
     case selectionChanged
     /// Something else kept publishing to the clipboard, so the copy was never sent.
     case clipboardChanged
+    /// The clipboard could not be saved, so the copy was never sent.
+    case clipboardUnsaved
     case notReplaced
 }
 
@@ -49,7 +51,7 @@ extension TextInserter {
         var waitForModifiers: () async -> Bool
         /// Sends ⌘C only if `mayCopy` still allows it. `readField` runs before the last run loop turn.
         var copySelection: @MainActor (
-            _ readField: () -> Void, _ mayCopy: () -> Bool, _ keptChanging: () -> Void
+            _ readField: () -> Void, _ mayCopy: () -> Bool, _ blocked: (DictationClipboard.CopyBlock) -> Void
         ) async -> CopiedSelection?
         var isProcessLive: () -> Bool = { true }
         /// False for an app that reports no focused element: there an unreadable security cannot refuse.
@@ -84,7 +86,7 @@ extension TextInserter {
         static func atReplace(_ failure: SelectionRewriteFailure) -> SelectionRewriteFailure {
             switch failure {
             case .focusMoved: .selectionChanged
-            case .clipboardChanged, .unavailable: .notReplaced
+            case .clipboardChanged, .clipboardUnsaved, .unavailable: .notReplaced
             default: failure
             }
         }
@@ -99,8 +101,8 @@ extension TextInserter {
                     let later = fieldSecurity()
                     refusal = refusalNow(security: { earlier == .secure ? .secure : later })
                     return refusal == nil
-                }, {
-                    refusal = CopyRefusal(failure: .clipboardChanged)
+                }, { block in
+                    refusal = CopyRefusal(failure: block == .unsaved ? .clipboardUnsaved : .clipboardChanged)
                 })
                 return (selection: selection, refusal: refusal)
             }, isUnanswered: { $0.refusal?.isUnanswered == true })
@@ -152,9 +154,9 @@ extension TextInserter {
             focus: focus,
             fieldSecurity: { readSecurity(element) },
             waitForModifiers: waitForModifierRelease,
-            copySelection: { readField, mayCopy, keptChanging in
+            copySelection: { readField, mayCopy, blocked in
                 await DictationClipboard.shared.copySelection(
-                    on: pasteboard, readField: readField, mayCopy: mayCopy, keptChanging: keptChanging
+                    on: pasteboard, readField: readField, mayCopy: mayCopy, blocked: blocked
                 ) {
                     postCommandC(to: application.processIdentifier)
                 }
