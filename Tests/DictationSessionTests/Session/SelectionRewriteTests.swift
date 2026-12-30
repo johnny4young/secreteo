@@ -254,6 +254,240 @@ struct SelectionCopyClipboardTests {
     }
 
     @Test
+    func theCopyIsAllowedOnlyAfterTheLastPasteIsRestored() async throws {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let clipboard = DictationClipboard()
+        let loan = try #require(clipboard.borrow("the last dictation", on: board))
+        clipboard.restoreLater(loan, on: board, after: .milliseconds(50))
+        var boardWhenAsked: String?
+        var posted = false
+        _ = await clipboard.copySelection(on: board, mayCopy: {
+            boardWhenAsked = board.string(forType: .string)
+            return false
+        }, post: {
+            posted = true
+            return true
+        })
+        #expect(boardWhenAsked == "The user's clipboard")
+        #expect(!posted)
+    }
+
+    private final class PromisedText: NSObject, NSPasteboardItemDataProvider {
+        /// Written and read on the main thread only, where the board asks for its data.
+        nonisolated(unsafe) var wasRead = false
+        nonisolated(unsafe) var whenRead: () -> Void = {}
+
+        func pasteboard(
+            _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+        ) {
+            wasRead = true
+            item.setString("promised", forType: type)
+            whenRead()
+        }
+    }
+
+    @Test
+    func theCopyIsAskedForOnlyAfterTheClipboardIsRead() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = PromisedText()
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        var readWhenAsked: Bool?
+        _ = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            readWhenAsked = provider.wasRead
+            return false
+        }, post: { true })
+        #expect(readWhenAsked == true)
+    }
+
+    @Test
+    func aCopyPublishedWhileAskingIsKeptAndTheCopyStartsOver() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var asked = 0
+        let copied = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            asked += 1
+            if asked == 1 {
+                board.clearContents()
+                board.setString("a newer copy", forType: .string)
+            }
+            return true
+        }, post: {
+            board.clearContents()
+            return board.setString("the selected words", forType: .string)
+        })
+        #expect(copied == CopiedSelection(text: "the selected words"))
+        #expect(asked == 2)
+        #expect(board.string(forType: .string) == "a newer copy")
+    }
+
+    @Test
+    func aCopyPublishedWhileTheClipboardIsSavedStartsOver() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = PromisedText()
+        provider.whenRead = {
+            board.clearContents()
+            board.setString("a newer copy", forType: .string)
+        }
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        let copied = await DictationClipboard.shared.copySelection(on: board) {
+            board.clearContents()
+            return board.setString("the selected words", forType: .string)
+        }
+        #expect(provider.wasRead)
+        #expect(copied == CopiedSelection(text: "the selected words"))
+        #expect(board.string(forType: .string) == "a newer copy")
+    }
+
+    @Test
+    func theRunLoopTurnsBetweenSavingTheClipboardAndAsking() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var turned = false
+        var turnedAfterAsking = false
+        var seenWhenAsked: Bool?
+        var seenWhenPosted: Bool?
+        let provider = PromisedText()
+        provider.whenRead = { Task { @MainActor in turned = true } }
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        _ = await DictationClipboard.shared.copySelection(on: board, timeout: .milliseconds(20), mayCopy: {
+            seenWhenAsked = turned
+            Task { @MainActor in turnedAfterAsking = true }
+            return true
+        }, post: {
+            seenWhenPosted = turnedAfterAsking
+            return true
+        })
+        #expect(seenWhenAsked == true)
+        #expect(seenWhenPosted == false)
+    }
+
+    @Test
+    func theRunLoopTurnsBetweenReadingTheFieldAndAsking() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var switched = false
+        var seenWhenAsked: Bool?
+        _ = await DictationClipboard.shared.copySelection(on: board, readField: {
+            Task { @MainActor in switched = true }
+        }, mayCopy: {
+            seenWhenAsked = switched
+            return false
+        }, post: { true })
+        #expect(seenWhenAsked == true)
+    }
+
+    @Test
+    func nobodyTakesTheBoardWhileTheCopyLetsTheRunLoopTurn() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let clipboard = DictationClipboard()
+        var posted = false
+        var borrowed: DictationClipboard.Loan?
+        var waiter: Task<Bool, Never>?
+        _ = await clipboard.copySelection(on: board, timeout: .milliseconds(20), readField: {
+            Task { @MainActor in
+                borrowed = clipboard.borrow("A dictation", on: board)
+                waiter = Task { @MainActor in
+                    _ = await clipboard.waitForRestoration(on: board)
+                    return posted
+                }
+            }
+        }, post: {
+            posted = true
+            return true
+        })
+        #expect(borrowed == nil)
+        #expect(await waiter?.value == true)
+    }
+
+    @Test
+    func aCopyCancelledWhileTheRunLoopTurnsIsNeverSent() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var copy: Task<CopiedSelection?, Never>?
+        var posted = false
+        let provider = PromisedText()
+        provider.whenRead = { MainActor.assumeIsolated { copy?.cancel() } }
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        copy = Task { @MainActor in
+            await DictationClipboard.shared.copySelection(on: board) {
+                posted = true
+                return true
+            }
+        }
+        _ = await copy?.value
+        #expect(provider.wasRead)
+        #expect(!posted)
+    }
+
+    @Test
+    func aClipboardThatChangesEveryTimeIsReportedAndLeftAlone() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        var asked = 0
+        var blocked: DictationClipboard.CopyBlock?
+        var posted = false
+        let copied = await DictationClipboard.shared.copySelection(on: board, mayCopy: {
+            asked += 1
+            board.clearContents()
+            return board.setString("copy \(asked)", forType: .string)
+        }, blocked: {
+            blocked = $0
+        }, post: {
+            posted = true
+            return true
+        })
+        #expect(copied == nil)
+        #expect(blocked == .keptChanging)
+        #expect(!posted)
+        #expect(asked == 3)
+        #expect(board.string(forType: .string) == "copy 3")
+    }
+
+    @Test
+    func aClipboardThatCannotBeSavedIsReportedAndLeftAlone() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let provider = SilentProvider()
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.rtf])
+        board.clearContents()
+        board.writeObjects([item])
+        let generation = board.changeCount
+        var blocked: DictationClipboard.CopyBlock?
+        var posted = false
+        _ = await DictationClipboard.shared.copySelection(on: board, blocked: { blocked = $0 }, post: {
+            posted = true
+            return true
+        })
+        #expect(blocked == .unsaved)
+        #expect(!posted)
+        #expect(board.changeCount == generation)
+    }
+
+    /// Promises a type and never provides it.
+    private final class SilentProvider: NSObject, NSPasteboardItemDataProvider {
+        func pasteboard(
+            _ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType
+        ) {}
+    }
+
+    @Test
     func anEditorThatCopiesNothingLeavesTheClipboardAlone() async {
         let board = board()
         defer { board.releaseGlobally() }
@@ -295,6 +529,21 @@ struct SelectionCaptureClipboardTests {
         var copies: [CopiedSelection?]
         var isFocused = true
         var isSecure = false
+        var isLive = true
+        var duringWait: () -> Void = {}
+        var duringCopyWait: () -> Void = {}
+        /// Runs as the last run loop turn before a copy.
+        var duringTurn: () -> Void = {}
+        /// Runs while the field's security is read for a copy.
+        var duringSecurityRead: () -> Void = {}
+        private var isCopying = false
+        var clipboardBlocks: DictationClipboard.CopyBlock?
+        /// Answers given before the ones `isFocused` and `isSecure` describe.
+        var focusReadings: [TextInserter.FocusReading] = []
+        var securityReadings: [TextInserter.FocusedFieldSecurity] = []
+        var isPinned = true
+        var pauses = 0
+        var pauseIsCancelled = false
 
         init(_ copies: CopiedSelection?...) { self.copies = copies }
 
@@ -303,11 +552,291 @@ struct SelectionCaptureClipboardTests {
                 applicationName: "Editor",
                 destination: CapturedDictationDestination(name: "Editor", canRetry: false) { _ in .verified },
                 probe: TextInserter.ClipboardSelectionProbe(
-                    focusIsUnchanged: { self.isFocused },
-                    fieldIsSecure: { self.isSecure },
-                    waitForModifiers: { true },
-                    copySelection: { self.copies.removeFirst() }))
+                    focus: {
+                        guard self.focusReadings.isEmpty else { return self.focusReadings.removeFirst() }
+                        return self.isFocused ? .held : .moved
+                    },
+                    fieldSecurity: {
+                        if self.isCopying { self.duringSecurityRead() }
+                        guard self.securityReadings.isEmpty else { return self.securityReadings.removeFirst() }
+                        return self.isSecure ? .secure : .regular
+                    },
+                    waitForModifiers: { self.duringWait(); return true },
+                    copySelection: { readField, mayCopy, blocked in
+                        self.duringCopyWait()
+                        self.isCopying = true
+                        defer { self.isCopying = false }
+                        readField()
+                        self.duringTurn()
+                        guard mayCopy() else { return nil }
+                        if let block = self.clipboardBlocks { blocked(block); return nil }
+                        return self.copies.removeFirst()
+                    },
+                    isProcessLive: { self.isLive },
+                    isPinned: isPinned,
+                    pause: {
+                        self.pauses += 1
+                        if self.pauseIsCancelled { throw CancellationError() }
+                    }))
         }
+    }
+
+    enum Interruption: CaseIterable {
+        case focusMoved, turnedSecure, processExited
+
+        var atCapture: SelectionRewriteFailure { self == .turnedSecure ? .secureField : .focusMoved }
+        var atReplace: SelectionRewriteFailure { self == .turnedSecure ? .secureField : .selectionChanged }
+    }
+
+    private func interrupt(_ editor: Editor, with interruption: Interruption) {
+        switch interruption {
+        case .focusMoved: editor.isFocused = false
+        case .turnedSecure: editor.isSecure = true
+        case .processExited: editor.isLive = false
+        }
+    }
+
+    enum Wait: CaseIterable {
+        case heldModifiers, lastPaste, securityRead, runLoopTurn
+    }
+
+    private func interrupt(_ editor: Editor, during wait: Wait, with interruption: Interruption) {
+        let change = { self.interrupt(editor, with: interruption) }
+        switch wait {
+        case .heldModifiers: editor.duringWait = change
+        case .lastPaste: editor.duringCopyWait = change
+        case .securityRead: editor.duringSecurityRead = change
+        case .runLoopTurn: editor.duringTurn = change
+        }
+    }
+
+    @Test(arguments: Interruption.allCases, Wait.allCases)
+    func nothingIsCopiedWhenTheTargetChangesWhileWaiting(_ interruption: Interruption, _ wait: Wait) async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        interrupt(editor, during: wait, with: interruption)
+        guard case .failure(let failure) = await editor.capture() else {
+            Issue.record("A changed target was copied")
+            return
+        }
+        #expect(failure == interruption.atCapture)
+        #expect(editor.copies.count == 1)
+    }
+
+    @Test(arguments: Interruption.allCases, Wait.allCases)
+    func revalidationDoesNotCopyWhenTheTargetChangesWhileWaiting(
+        _ interruption: Interruption, _ wait: Wait
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        interrupt(editor, during: wait, with: interruption)
+        #expect(await captured.revalidate() == interruption.atReplace)
+        #expect(editor.copies.count == 1)
+    }
+
+    @Test(arguments: [
+        (block: DictationClipboard.CopyBlock.keptChanging, failure: SelectionRewriteFailure.clipboardChanged),
+        (block: .unsaved, failure: .clipboardUnsaved)
+    ])
+    func aClipboardThatStopsTheCopyIsNotAnEmptySelection(
+        block: DictationClipboard.CopyBlock, failure: SelectionRewriteFailure
+    ) async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.clipboardBlocks = block
+        guard case .failure(let refused) = await editor.capture() else {
+            Issue.record("Nothing was copied, yet a selection was captured")
+            return
+        }
+        #expect(refused == failure)
+    }
+
+    @Test(arguments: [DictationClipboard.CopyBlock.keptChanging, .unsaved])
+    func aClipboardThatStopsTheCopyAtReplaceSaysNothingWasReplaced(
+        block: DictationClipboard.CopyBlock
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.clipboardBlocks = block
+        #expect(await captured.revalidate() == .notReplaced)
+    }
+
+    struct Reads: Sendable {
+        var focus: [TextInserter.FocusReading] = []
+        var security: [TextInserter.FocusedFieldSecurity] = []
+        /// Nil when the selection is copied in the end.
+        var failure: SelectionRewriteFailure?
+        var pauses = 0
+    }
+
+    @Test(arguments: [
+        Reads(focus: [.unreadable, .held], pauses: 1),
+        Reads(focus: [.unreadable, .unreadable, .held], pauses: 2),
+        Reads(focus: [.unreadable, .unreadable, .unreadable, .held], failure: .unavailable, pauses: 2),
+        Reads(focus: [.moved, .held], failure: .focusMoved),
+        Reads(focus: [.absent, .held], pauses: 1),
+        Reads(focus: [.absent, .absent, .absent, .held], failure: .focusMoved, pauses: 2),
+        Reads(focus: [.unreadable, .moved, .held], failure: .focusMoved, pauses: 1),
+        Reads(security: [.unavailable, .unavailable, .regular], pauses: 1),
+        Reads(security: Array(repeating: .unavailable, count: 6) + [.regular], failure: .unavailable, pauses: 2),
+        Reads(security: [.secure, .regular], failure: .secureField),
+        Reads(security: [.regular, .secure], failure: .secureField),
+        Reads(security: [.unavailable, .unavailable, .secure, .regular], failure: .secureField, pauses: 1)
+    ])
+    func onlyAReadTheAppMissesIsAskedAgain(_ reads: Reads) async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.focusReadings = reads.focus
+        editor.securityReadings = reads.security
+        let result = await editor.capture()
+        if case .failure(let failure) = result {
+            #expect(failure == reads.failure)
+        } else {
+            #expect(reads.failure == nil)
+        }
+        #expect(editor.copies.count == (reads.failure == nil ? 0 : 1))
+        #expect(editor.pauses == reads.pauses)
+    }
+
+    @Test
+    func anAppThatReportsNoFieldIsCopiedFromWithUnreadableSecurity() async throws {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.isPinned = false
+        editor.securityReadings = [.unavailable, .unavailable]
+        _ = try await editor.capture().get()
+        #expect(editor.pauses == 0)
+    }
+
+    @Test
+    func aFieldReadAsSecureOnceIsNotCopiedFrom() async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.isPinned = false
+        editor.securityReadings = [.secure, .unavailable]
+        _ = await editor.capture()
+        #expect(editor.copies.count == 1)
+    }
+
+    @Test
+    func aCancelledPauseEndsTheTriesWithoutCopying() async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.focusReadings = [.unreadable, .held]
+        editor.pauseIsCancelled = true
+        _ = await editor.capture()
+        #expect(editor.copies.count == 1)
+        #expect(editor.focusReadings == [.held])
+    }
+
+    @Test(arguments: [
+        (security: [.unavailable], failure: nil, copiesLeft: 0),
+        (security: [.unavailable, .unavailable, .unavailable], failure: .notReplaced, copiesLeft: 1)
+    ] as [(security: [TextInserter.FocusedFieldSecurity], failure: SelectionRewriteFailure?, copiesLeft: Int)])
+    func replaceSendsNoCopyWhileSecurityStaysUnreadable(
+        security: [TextInserter.FocusedFieldSecurity], failure: SelectionRewriteFailure?, copiesLeft: Int
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.securityReadings = security
+        #expect(await captured.revalidate() == failure)
+        #expect(editor.copies.count == copiesLeft)
+    }
+
+    @Test(arguments: [
+        (reading: TextInserter.FocusReading.absent, failure: SelectionRewriteFailure.selectionChanged),
+        (reading: .unreadable, failure: .notReplaced)
+    ])
+    func replaceTellsAGoneFieldFromAnUnansweredOne(
+        reading: TextInserter.FocusReading, failure: SelectionRewriteFailure
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.focusReadings = [reading, reading, reading]
+        #expect(await captured.revalidate() == failure)
+        #expect(editor.copies.count == 1)
+    }
+
+    @Test
+    func anAppWithNoFieldGetsADestinationForTheCopiedApp() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let destination = TextInserter.startingDestination(
+            for: .current, element: nil, security: .regular, pasteboard: board)
+        #expect(destination.processID == NSRunningApplication.current.processIdentifier)
+    }
+
+    @Test
+    func aMissedReadIsAskedAgainOnlyAfterAPause() async {
+        var asked: [ContinuousClock.Instant] = []
+        _ = await TextInserter.retryingUnanswered({ asked.append(.now) }, isUnanswered: { _ in true })
+        #expect(asked.count == 3)
+        #expect(zip(asked, asked.dropFirst()).allSatisfy { $0.duration(to: $1) >= .milliseconds(90) })
+    }
+
+    struct Start: Sendable {
+        /// Focus replies in order: `none` reported, or `late` for one that did not come.
+        enum Reply { case field, none, late }
+        var focus: [Reply] = [.field]
+        var security: [TextInserter.FocusedFieldSecurity] = [.regular]
+        var pinned = true
+        var pauses = 0
+        var asks = 1
+    }
+
+    @Test(arguments: [
+        Start(),
+        Start(security: [.unavailable, .regular], pauses: 1),
+        Start(focus: [.late, .field], pauses: 1, asks: 2),
+        Start(focus: [.none, .field], security: [.regular, .regular], asks: 2),
+        Start(focus: [.none, .field], security: [.unavailable, .unavailable, .regular], pauses: 1, asks: 2),
+        Start(focus: [.none], pinned: false, asks: 2),
+        Start(focus: [.late, .late, .late], pinned: false, pauses: 2, asks: 4),
+        Start(focus: [.late, .field], security: [.unavailable, .regular], pauses: 2, asks: 2)
+    ])
+    func theRewriteStartsFromTheReadingThatAnswered(_ start: Start) async {
+        var replies = start.focus
+        var readings = start.security
+        var pauses = 0
+        var asks = 0
+        var built: [TextInserter.FocusedFieldSecurity] = []
+        let target = await TextInserter.startingTarget(
+            pause: { pauses += 1 },
+            focus: {
+                asks += 1
+                return switch replies.isEmpty ? .none : replies.removeFirst() {
+                case .field: TextInserter.FocusReply(status: .success, element: AXUIElementCreateApplication(1))
+                case .none: TextInserter.FocusReply(status: .noValue)
+                case .late: TextInserter.FocusReply(status: .cannotComplete)
+                }
+            },
+            security: { _ in readings.isEmpty ? .regular : readings.removeFirst() },
+            destination: { _, security in
+                built.append(security)
+                return CapturedDictationDestination(name: "Editor", canRetry: false) { _ in .verified }
+            })
+        #expect((target.element != nil) == start.pinned)
+        #expect(built == [.regular])
+        #expect(pauses == start.pauses && asks == start.asks)
+        #expect(replies.isEmpty && readings.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func onlyAFieldReadAsRegularTakesText(isRegular: Bool) {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let destination = TextInserter.pinnedDestination(
+            for: .current, element: AXUIElementCreateApplication(getpid()),
+            security: isRegular ? .regular : .unavailable, pasteboard: board)
+        #expect(destination.canRetry == isRegular)
+    }
+
+    @Test
+    func aDifferentOrGoneElementIsNotAnUnreadableOne() {
+        let captured = AXUIElementCreateApplication(1)
+        let reading = { (status: AXError, element: AXUIElement?) in
+            TextInserter.focusReading(of: .init(status: status, element: element), captured: captured)
+        }
+        // Read outside `#expect`: CI's compiler rejects a main-actor call inside it.
+        let readings = [
+            reading(.cannotComplete, nil), reading(.noValue, nil),
+            reading(.success, AXUIElementCreateApplication(1)), reading(.success, AXUIElementCreateApplication(2))
+        ]
+        #expect(readings == [.unreadable, .absent, .held, .moved])
     }
 
     @Test
@@ -352,6 +881,213 @@ struct SelectionCaptureClipboardTests {
         editor.isFocused = false
         #expect(await captured.revalidate() == .selectionChanged)
         #expect(editor.copies.count == 1)
+    }
+}
+
+/// The live wiring of a capture, run against a machine that answers for Accessibility and the editor.
+@Suite(.serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct SelectionCaptureWiringTests {
+    @MainActor
+    private final class Machine {
+        let board = NSPasteboard(name: .init("com.johnny4young.secreteo.wiring-test." + UUID().uuidString))
+        let field = AXUIElementCreateApplication(1)
+        var focused: AXUIElement?
+        /// Any live app with a process: the test runner has none, and nothing is sent to it.
+        let app = NSWorkspace.shared.runningApplications.first { $0.processIdentifier > 0 }
+        var frontmost: NSRunningApplication?
+        var security: TextInserter.FocusedFieldSecurity = .regular
+        /// Answers the field gives before `security`.
+        var securityReadings: [TextInserter.FocusedFieldSecurity] = []
+        var posted: [pid_t] = []
+        var duringWait: () -> Void = {}
+        /// The selection the field exposes through Accessibility; nil leaves only ⌘C.
+        var exposed: String?
+        var textReads = 0
+        /// How many asks find no field before `focused` is reported.
+        var silentAsks = 0
+        /// How long each read with no pinned field takes, on the capture's clock.
+        var sessionReadTime: Duration = .zero
+        var sessionReads = 0
+        private var clock = ContinuousClock.now
+
+        init() {
+            focused = field
+            frontmost = app
+            board.clearContents()
+            board.setString("The user's clipboard", forType: .string)
+        }
+
+        func capture() async -> Result<CapturedSelection, SelectionRewriteFailure> {
+            var system = TextInserter.CaptureSystem()
+            system.canInsert = { true }
+            system.frontmostApplication = { self.frontmost }
+            system.focus = { _ in
+                self.silentAsks -= 1
+                let element = self.silentAsks < 0 ? self.focused : nil
+                return .init(status: element == nil ? .noValue : .success, element: element)
+            }
+            system.fieldSecurity = { _ in
+                self.securityReadings.isEmpty ? self.security : self.securityReadings.removeFirst()
+            }
+            system.sessionSecurity = { _ in
+                self.sessionReads += 1
+                self.clock += self.sessionReadTime
+                return self.security
+            }
+            system.now = { self.clock }
+            system.readback = { _ in
+                self.exposed.map { text in
+                    DictationTextReadback(
+                        position: {
+                            .init(selection: NSRange(location: 0, length: text.utf16.count),
+                                  characterCount: text.utf16.count)
+                        },
+                        string: { _ in
+                            self.textReads += 1
+                            return text
+                        })
+                }
+            }
+            system.waitForModifiers = { self.duringWait(); return true }
+            system.postCopy = { processID in
+                self.posted.append(processID)
+                self.board.clearContents()
+                return self.board.setString("the selected words", forType: .string)
+            }
+            system.clipboard = DictationClipboard()
+            return await TextInserter.captureSelection(pasteboard: board, system: system)
+        }
+    }
+
+    enum Change: CaseIterable {
+        case anotherField, anotherApp, secureField
+
+        var failure: SelectionRewriteFailure { self == .secureField ? .secureField : .focusMoved }
+    }
+
+    private func apply(_ change: Change, to machine: Machine) {
+        switch change {
+        case .anotherField: machine.focused = AXUIElementCreateApplication(2)
+        case .anotherApp: machine.frontmost = nil
+        case .secureField: machine.security = .secure
+        }
+    }
+
+    @Test
+    func theCopyGoesToTheAppThatWasReadAndTheClipboardComesBack() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        let selection = try await machine.capture().get()
+        #expect(selection.text == "the selected words")
+        #expect(machine.posted == [machine.app?.processIdentifier])
+        #expect(machine.board.string(forType: .string) == "The user's clipboard")
+    }
+
+    @Test(arguments: Change.allCases)
+    func aChangeDuringTheModifierWaitSendsNoCopy(_ change: Change) async {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.duringWait = { self.apply(change, to: machine) }
+        guard case .failure(let failure) = await machine.capture() else {
+            Issue.record("A changed target was copied")
+            return
+        }
+        #expect(failure == change.failure)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test
+    func anExposedSelectionIsReadWithoutACopy() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.exposed = "exposed words"
+        let selection = try await machine.capture().get()
+        #expect(selection.text == "exposed words")
+        #expect(await selection.revalidate() == nil)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test
+    func anExposedSelectionIsNotReadWhileSecurityIsUnreadable() async {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.exposed = "exposed words"
+        machine.security = .unavailable
+        guard case .failure(let failure) = await machine.capture() else {
+            Issue.record("A field that would not say was read")
+            return
+        }
+        #expect(failure == .unavailable)
+        #expect(machine.textReads == 0)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test(arguments: [
+        (security: TextInserter.FocusedFieldSecurity.secure, failure: SelectionRewriteFailure.secureField),
+        (security: .unavailable, failure: .notReplaced)
+    ])
+    func anExposedSelectionIsNotReadAgainFromAFieldThatChanged(
+        security: TextInserter.FocusedFieldSecurity, failure: SelectionRewriteFailure
+    ) async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.exposed = "exposed words"
+        let selection = try await machine.capture().get()
+        machine.security = security
+        let reads = machine.textReads
+        #expect(await selection.revalidate() == failure)
+        #expect(machine.textReads == reads)
+    }
+
+    @Test
+    func aReportedFieldUnreadableAtTheStartIsRefusedBeforeAnyCopy() async {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.securityReadings = [.unavailable, .unavailable, .unavailable]
+        guard case .failure(let failure) = await machine.capture() else {
+            Issue.record("A rewrite started that could never replace")
+            return
+        }
+        #expect(failure == .unavailable)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test(arguments: [
+        (time: Duration.zero, atCapture: 3, afterReplace: 6),
+        (time: .milliseconds(1500), atCapture: 1, afterReplace: 2)
+    ])
+    func aSlowReadWithNoFieldIsNotRepeatedWithinAnOperation(
+        time: Duration, atCapture: Int, afterReplace: Int
+    ) async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        (machine.focused, machine.security, machine.sessionReadTime) = (nil, .unavailable, time)
+        let selection = try await machine.capture().get()
+        #expect(machine.sessionReads == atCapture)
+        #expect(await selection.revalidate() == nil)
+        #expect(machine.sessionReads == afterReplace)
+    }
+
+    @Test
+    func aFieldReportedOnTheSecondAskIsPinned() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.silentAsks = 1
+        let selection = try await machine.capture().get()
+        #expect(selection.destination.canRetry)
+        machine.focused = AXUIElementCreateApplication(2)
+        #expect(await selection.revalidate() == .selectionChanged)
+    }
+
+    @Test
+    func anAppThatReportsNoFieldIsStillCopiedFrom() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.focused = nil
+        machine.security = .unavailable
+        _ = try await machine.capture().get()
+        #expect(machine.posted.count == 1)
     }
 }
 

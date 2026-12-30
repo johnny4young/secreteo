@@ -77,11 +77,23 @@ extension TextInserter {
                 application.processIdentifier, application.bundleIdentifier, nil)
             return destination
         }
-        let initialSecurity = fieldSecurity(of: element)
-        guard initialSecurity == .regular else {
+        return pinnedDestination(
+            for: application, element: element, security: fieldSecurity(of: element), pasteboard: pasteboard,
+            caretCase: caretCase, capturesEditAnchors: capturesEditAnchors,
+            startDomainResolution: startDomainResolution)
+    }
+
+    /// The destination for a field already read: only a regular one takes text.
+    @MainActor
+    static func pinnedDestination(
+        for application: NSRunningApplication, element: AXUIElement, security: FocusedFieldSecurity,
+        pasteboard: NSPasteboard, caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false,
+        startDomainResolution: @MainActor (pid_t, String?, AXUIElement?) -> Task<String?, Never>? = { _, _, _ in nil }
+    ) -> CapturedDictationDestination {
+        guard security == .regular else {
             return .unavailable(name: application.localizedName,
                                 bundleIdentifier: application.bundleIdentifier,
-                                result: initialSecurity == .secure ? .secureField : .focusUnavailable)
+                                result: security == .secure ? .secureField : .focusUnavailable)
         }
         var readback = DictationTextReadback.accessibility(element)
         let preservesCode = caretCase?.preservesCodeTokens(
@@ -150,9 +162,15 @@ extension TextInserter {
 
     @MainActor
     static func focusedApplicationElement(_ processID: pid_t) -> AXUIElement? {
+        applicationFocusReply(processID).element
+    }
+
+    @MainActor
+    static func applicationFocusReply(_ processID: pid_t) -> FocusReply {
         let owner = AXUIElementCreateApplication(processID)
-        guard AXUIElementSetMessagingTimeout(owner, 0.1) == .success else { return nil }
-        return focusedElement(in: owner)
+        let status = AXUIElementSetMessagingTimeout(owner, 0.1)
+        guard status == .success else { return FocusReply(status: status) }
+        return focusReply(in: owner)
     }
 
     /// The previous delivery contract for an application without an inspectable
@@ -162,11 +180,30 @@ extension TextInserter {
     static func sessionDestination(
         for application: NSRunningApplication, activeDomain: String? = nil, pasteboard: NSPasteboard
     ) -> CapturedDictationDestination {
+        let target = sessionTarget(for: application)
+        // A Reinsert click keys the panel, which this route then always refuses.
+        return CapturedDictationDestination(
+            name: application.localizedName, processID: application.processIdentifier,
+            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: false) { text in
+            await insert(text, into: target, pasteboard: pasteboard)
+        }
+    }
+
+    /// The route with no pinned element. The field read stays last: another app's panel or a password
+    /// field can take focus while the frontmost app stays the same.
+    @MainActor
+    static func sessionTarget(
+        for application: NSRunningApplication,
+        isTrusted: @escaping @MainActor () -> Bool = { canInsert(promptIfNeeded: false) },
+        frontmost: @escaping @MainActor () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+        security: @escaping @MainActor (pid_t) -> FocusedFieldSecurity = {
+            sessionFocusedFieldSecurity(expectedProcessID: $0)
+        }
+    ) -> Target {
         let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
-        let target = Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
-            guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
-            guard !application.isTerminated,
-                  let current = NSWorkspace.shared.frontmostApplication,
+        return Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
+            guard isTrusted() else { return .focusUnavailable }
+            guard !application.isTerminated, let current = frontmost(),
                   application.isEqual(current), !current.isTerminated else { return .targetChanged }
             // Clicking Reinsert makes the non-activating panel key without
             // activating Secreteo; the session stream would paste there.
@@ -174,18 +211,12 @@ extension TextInserter {
             guard sessionStreamReachesFrontmostApplication(
                 appIsActive: app.isActive, appHasKeyWindow: app.keyWindow != nil
             ) else { return .focusUnavailable }
-            switch sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier) {
+            switch security(application.processIdentifier) {
             case .regular: return nil
             case .secure: return .secureField
             case .unavailable: return .focusUnavailable
             }
         }, route: .session)
-        // A Reinsert click keys the panel, which this route then always refuses.
-        return CapturedDictationDestination(
-            name: application.localizedName, processID: application.processIdentifier,
-            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: false) { text in
-            await insert(text, into: target, pasteboard: pasteboard)
-        }
     }
 
     /// Pure decision, split out for tests: an inactive Secreteo holds a key
@@ -208,6 +239,7 @@ extension TextInserter {
 
     /// Classification of whatever field currently owns system-wide keyboard
     /// focus; any failed or malformed inspection is unavailable, never regular.
+    /// Stays on the main actor: the focused field can be Secreteo's own.
     @MainActor
     static func sessionFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
         guard AXIsProcessTrusted(), let element = focusedElement(in: AXUIElementCreateSystemWide()) else {

@@ -218,6 +218,171 @@ final class DictationClipboardInsertionTests: XCTestCase {
         XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
     }
 
+    /// AppKit's frontmost and terminated state, like this flag, change only once the run loop turns.
+    func testAChangeShownByTheNextRunLoopTurnStillRefusesThePaste() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let switched = OSAllocatedUnfairLock(initialState: false)
+        let provider = ClipboardInsertionProvider(data: Data([1]), onRead: {
+            Task { @MainActor in switched.withLock { $0 = true } }
+        })
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.init("org.nspasteboard.source")])
+        board.writeObjects([item])
+        var posts = 0
+        let target = testTarget { switched.withLock { $0 } ? .targetChanged : nil }
+        let result = await TextInserter.insert("Not there", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in posts += 1; return true }))
+        XCTAssertEqual(result, .refused(.targetChanged))
+        XCTAssertEqual(posts, 0)
+        XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
+    }
+
+    func testAWaiterCannotTakeTheBoardWhileThePasteLetsTheRunLoopTurn() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let clipboard = DictationClipboard()
+        let posts = OSAllocatedUnfairLock(initialState: 0)
+        let postsSeen = OSAllocatedUnfairLock<Task<Int, Never>?>(initialState: nil)
+        // Touched on the main actor only.
+        nonisolated(unsafe) let waitedBoard = board
+        let provider = ClipboardInsertionProvider(data: Data([1]), onRead: {
+            Task { @MainActor in
+                let waiter = Task { @MainActor in
+                    _ = await clipboard.waitForRestoration(on: waitedBoard)
+                    return posts.withLock { $0 }
+                }
+                postsSeen.withLock { $0 = waiter }
+            }
+        })
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.init("org.nspasteboard.source")])
+        board.writeObjects([item])
+        _ = await TextInserter.insert("First", into: testTarget(), pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in posts.withLock { $0 += 1 }; return true }),
+            clipboard: clipboard)
+        let seen = await postsSeen.withLock { $0 }?.value
+        XCTAssertEqual(seen, 1, "The waiter returned before the paste was posted")
+    }
+
+    func testCancellationWhileTheRunLoopTurnsRestoresWithoutPosting() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let taskBox = OSAllocatedUnfairLock<Task<DictationDeliveryOutcome, Never>?>(initialState: nil)
+        let provider = ClipboardInsertionProvider(data: Data([1]), onRead: {
+            Task { @MainActor in taskBox.withLock { $0?.cancel() } }
+        })
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.init("org.nspasteboard.source")])
+        board.writeObjects([item])
+        var posts = 0
+        let task = Task { await insert("Cancelled", on: board) { posts += 1; return true } }
+        taskBox.withLock { $0 = task }
+        let result = await task.value
+        taskBox.withLock { $0 = nil }
+        XCTAssertEqual(result, .refused(.cancelled))
+        XCTAssertEqual(posts, 0)
+        XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
+    }
+
+    func testAPasteIntoAnAppWithNoFieldReadsItBeforeAndAfterBorrowing() async throws {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        board.setString("Preserve", forType: .string)
+        var reads = 0
+        let paste = try await sessionPaste(on: board, isFrontmost: { true }) {
+            reads += 1
+            return .regular
+        }
+        XCTAssertEqual(paste.outcome, .dispatched)
+        XCTAssertEqual(paste.posts, 1)
+        XCTAssertEqual(reads, 2)
+    }
+
+    func testFocusMovingInsideTheSameAppAfterTheFirstReadIsSeenByTheLastOne() async throws {
+        for (answer, refusal): (TextInserter.FocusedFieldSecurity, DictationDeliveryOutcome.Refusal) in [
+            (.secure, .secureField), (.unavailable, .focusUnavailable)
+        ] {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            board.setString("Preserve", forType: .string)
+            var reads = 0
+            var moved = false
+            let paste = try await sessionPaste(on: board, isFrontmost: { true }) {
+                reads += 1
+                // A password field or another app's panel, at the next run loop turn.
+                if reads == 1 { Task { @MainActor in moved = true } }
+                return moved ? answer : .regular
+            }
+            XCTAssertEqual(paste.outcome, .refused(refusal))
+            XCTAssertEqual(paste.posts, 0)
+            XCTAssertEqual(board.string(forType: .string), "Preserve")
+        }
+    }
+
+    func testAnAppSwitchDuringTheFirstFieldReadNeverPosts() async throws {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        board.setString("Preserve", forType: .string)
+        var reads = 0
+        var switched = false
+        let paste = try await sessionPaste(on: board, isFrontmost: { !switched }) {
+            reads += 1
+            // AppKit shows the switch only once the run loop turns, as this does.
+            if reads == 1 { Task { @MainActor in switched = true } }
+            return .regular
+        }
+        XCTAssertEqual(paste.outcome, .refused(.targetChanged))
+        XCTAssertEqual(paste.posts, 0)
+        XCTAssertEqual(board.string(forType: .string), "Preserve")
+    }
+
+    func testAFieldThatTurnsSecureOrCannotBeReadRestoresWithoutPosting() async throws {
+        for (answer, refusal): (TextInserter.FocusedFieldSecurity, DictationDeliveryOutcome.Refusal) in [
+            (.secure, .secureField), (.unavailable, .focusUnavailable)
+        ] {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            board.setString("Preserve", forType: .string)
+            var reads = 0
+            let paste = try await sessionPaste(on: board, isFrontmost: { true }) {
+                reads += 1
+                return reads == 1 ? .regular : answer
+            }
+            XCTAssertEqual(paste.outcome, .refused(refusal))
+            XCTAssertEqual(paste.posts, 0)
+            XCTAssertEqual(board.string(forType: .string), "Preserve")
+        }
+    }
+
+    func testASecureFieldIsRefusedBeforeTheClipboardIsBorrowed() async throws {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        board.setString("Preserve", forType: .string)
+        let generation = board.changeCount
+        let paste = try await sessionPaste(on: board, isFrontmost: { true }) { .secure }
+        XCTAssertEqual(paste.outcome, .refused(.secureField))
+        XCTAssertEqual(board.changeCount, generation)
+    }
+
+    /// Pastes through the route with no pinned element; `read` is the app answering for its field.
+    private func sessionPaste(
+        on board: NSPasteboard, isFrontmost: @escaping @MainActor () -> Bool,
+        read: @escaping @MainActor () -> TextInserter.FocusedFieldSecurity
+    ) async throws -> (outcome: DictationDeliveryOutcome, posts: Int) {
+        // Any live app with a process: the test runner has none, and nothing is sent to it.
+        let app = try XCTUnwrap(NSWorkspace.shared.runningApplications.first { $0.processIdentifier > 0 })
+        let target = TextInserter.sessionTarget(
+            for: app, isTrusted: { true }, frontmost: { isFrontmost() ? app : nil }, security: { _ in read() })
+        var posts = 0
+        let outcome = await TextInserter.insert("No borres", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in false }, postToSession: {
+                posts += 1
+                return true
+            }), clipboard: DictationClipboard())
+        return (outcome, posts)
+    }
+
     func testSecondArrivalDuringModifierWaitCannotStealExclusiveLoan() async throws {
         let board = makeBoard()
         defer { board.releaseGlobally() }

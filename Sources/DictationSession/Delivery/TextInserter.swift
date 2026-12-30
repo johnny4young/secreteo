@@ -55,14 +55,32 @@ enum TextInserter {
         return true
     }
 
+    /// The focused element an app reports. `unanswered` when it did not reply, which does not say
+    /// that it has none.
+    struct FocusReply {
+        let element: AXUIElement?
+        let unanswered: Bool
+
+        init(status: AXError, element: AXUIElement? = nil) {
+            self.element = element
+            unanswered = status == .cannotComplete
+        }
+    }
+
+    // Main actor: asked about Secreteo itself, Accessibility runs our views' accessors on the calling thread.
     @MainActor
     static func focusedElement(in owner: AXUIElement) -> AXUIElement? {
+        focusReply(in: owner).element
+    }
+
+    @MainActor
+    static func focusReply(in owner: AXUIElement) -> FocusReply {
         var focused: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(owner, kAXFocusedUIElementAttribute as CFString, &focused)
-        guard status == .success, let focused else { return nil }
-        guard let element = checkedCFValue(focused, as: .accessibilityElement),
-              AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return nil }
-        return element
+        guard status == .success, let focused,
+              let element = checkedCFValue(focused, as: .accessibilityElement),
+              AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return FocusReply(status: status) }
+        return FocusReply(status: status, element: element)
     }
 
     @MainActor
@@ -144,11 +162,23 @@ enum TextInserter {
         guard let loan = clipboard.borrow(output, on: pasteboard) else {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
+        // Saving the clipboard can block, so the target is asked after a run loop turn.
+        guard await clipboard.letRunLoopTurn(holding: pasteboard) else {
+            clipboard.restore(loan, on: pasteboard)
+            return .refused(.cancelled)
+        }
         if let failure = failureBeforeBorrowedPost(loan: loan, to: target, context: context) {
             clipboard.restore(loan, on: pasteboard)
             return .refused(failure)
         }
         return await post(on: loan, to: target, context: context)
+    }
+
+    /// AppKit refreshes which app is frontmost or gone only when the main run loop turns, and a
+    /// blocking read holds it. False when cancelled.
+    @MainActor
+    static func letRunLoopTurn() async -> Bool {
+        (try? await Task.sleep(for: .milliseconds(10))) != nil
     }
 
     /// Posts the paste while the loan owns the board, then schedules its restoration.

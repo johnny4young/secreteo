@@ -3030,6 +3030,22 @@
         }
       }
     },
+    "Focus moved, so nothing was copied. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Focus moved, so nothing was copied. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El foco cambió, así que no se copió nada. Vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "Formal" : {
       "localizations" : {
         "en" : {
@@ -7163,6 +7179,22 @@
         }
       }
     },
+    "The clipboard changed, so nothing was copied. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The clipboard changed, so nothing was copied. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El portapapeles cambió, así que no se copió nada. Vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "The destination changed. Copy your text to keep it." : {
       "localizations" : {
         "en" : {
@@ -8315,6 +8347,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ayer"
+          }
+        }
+      }
+    },
+    "Your clipboard couldn't be backed up, so nothing was copied. Copy something else and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your clipboard couldn't be backed up, so nothing was copied. Copy something else and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo respaldar tu portapapeles, así que no se copió nada. Copia otra cosa y vuelve a intentarlo."
           }
         }
       }
