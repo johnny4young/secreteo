@@ -215,10 +215,13 @@ struct DictationVocabularyNormalizerTests {
     func fiveLetterFuzzyGuardProtectsRealWordsAndAccentedVerbsUnderSystemLexicon() {
         let vocab = ["Claude", "Codex", "Herdr", "Linux", "Redis", "Liner"]
 
+        // Some Macs, CI runners among them, lack a language's word embeddings. Near misses then stay as heard.
+        let hasDictionaries = [false, true].allSatisfy { DictationLexicon.system.contains("animal", $0) != nil }
         let positive = "usa claud, kodex, herdre, herdr y codex"
         #expect(
             DictationVocabularyNormalizer.applying(vocab, to: positive, lexicon: .system)
-                == "usa Claude, Codex, Herdr, Herdr y Codex")
+                == (hasDictionaries
+                    ? "usa Claude, Codex, Herdr, Herdr y Codex" : "usa claud, kodex, herdre, Herdr y Codex"))
 
         let protected = "El developer codea y codeó sobre clade con Linus en el redil sin linea."
         #expect(DictationVocabularyNormalizer.applying(vocab, to: protected, lexicon: .system) == protected)
