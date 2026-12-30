@@ -169,7 +169,12 @@ final class DictationPolishUITests: SecreteoUITestCase {
         let unavailable = app.control(withIdentifier: "settings-dictation-polish-unavailable")
         XCTAssertTrue(app.revealInSettings(unavailable, tab: .polish))
         XCTAssertTrue(renderedText(of: unavailable).contains("Apple Intelligence is turned off"))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-apple-settings").exists)
+        let retry = app.control(withIdentifier: "settings-dictation-polish-apple-retry")
+        XCTAssertTrue(retry.exists)
         attachScreenshot(named: "pr-settings-polish-apple-unavailable")
+        retry.click()
+        XCTAssertTrue(unavailable.exists)
         let ollama = app.control(withIdentifier: "settings-dictation-polish-engine-ollama")
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-engine-apple").isSelected)
         XCTAssertTrue(app.revealInSettings(ollama))
@@ -178,6 +183,19 @@ final class DictationPolishUITests: SecreteoUITestCase {
 
         XCTAssertTrue(unavailable.waitForDisappearance(timeout: 5))
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-missing").waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAppleIntelligenceModelNotReadyOffersSettingsAndRetry() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"appleOnDevice""#, arguments: ["-simulate-apple-intelligence-not-ready"])
+        defer { finishUITestApplication(app) }
+        let unavailable = app.control(withIdentifier: "settings-dictation-polish-unavailable")
+        XCTAssertTrue(app.revealInSettings(unavailable, tab: .polish))
+        XCTAssertTrue(renderedText(of: unavailable).contains("not ready yet"))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-apple-settings").exists)
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-apple-retry").exists)
+        attachScreenshot(named: "pr-settings-polish-apple-not-ready")
     }
 
     @MainActor

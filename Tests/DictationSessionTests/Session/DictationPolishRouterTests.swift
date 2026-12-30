@@ -147,6 +147,7 @@ final class DictationPolishRouterTests: XCTestCase {
         let suite = ScratchDefaults("polish-macos15")
         defer { suite.remove() }
         let capability = FoundationModelsCapability.unavailable(reason)
+        XCTAssertFalse(capability.canOpenSystemSettings)
         XCTAssertEqual(DictationPolishEngine.current(in: suite.defaults, capability: capability), .ollama)
 
         let box = EngineSelectionBox(.appleOnDevice)
@@ -160,6 +161,17 @@ final class DictationPolishRouterTests: XCTestCase {
         } catch let error as DictationPolishUnavailable {
             XCTAssertEqual(error.reason, FoundationModelsAvailability.macOSVersionRequiredReason)
         }
+    }
+
+    func testAppleIntelligenceSettingsActionMatchesUnavailabilityReason() {
+        XCTAssertTrue(FoundationModelsCapability.current(
+            arguments: [FoundationModelsAvailability.simulatedUnavailabilityArgument]).canOpenSystemSettings)
+        XCTAssertTrue(FoundationModelsCapability.current(
+            arguments: [FoundationModelsAvailability.simulatedModelNotReadyArgument]).canOpenSystemSettings)
+        XCTAssertFalse(FoundationModelsCapability.available.canOpenSystemSettings)
+        XCTAssertFalse(FoundationModelsCapability.unavailable(
+            FoundationModelsCapability.localized(FoundationModelsAvailability.deviceNotEligibleReason))
+            .canOpenSystemSettings)
     }
 
     private func makeRouter(

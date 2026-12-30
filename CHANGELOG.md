@@ -4,6 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ✨ **Clearer Apple Intelligence recovery in Settings**: when Apple Intelligence is off or its on-device model is not ready yet, Settings › Polish now offers **Open Apple Intelligence & Siri Settings** and **Check Again**, and refreshes availability when returning to Settings.
+
 ## 1.7.0
 
 - 🛡️ **Rewrite Selection does not read a field that cannot say whether it holds a password**: in apps that report the focused field, it now says so as the rewrite starts, for selections read directly as well as for copies.

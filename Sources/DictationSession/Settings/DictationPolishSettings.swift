@@ -9,9 +9,10 @@ struct DictationPolishSettings: View {
     @State private var ollamaModels: [OllamaService.Model]?
     @State private var checkedOllama = false
     @State private var isCheckingOllama = false
+    @State private var appleIntelligenceRefresh = 0
 
     var body: some View {
-        let capability = dictation.foundationModelsCapability
+        let capability = currentCapability()
         SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-polish-engine", label: Text("Polish With"),
@@ -25,7 +26,7 @@ struct DictationPolishSettings: View {
         // The window is kept when closed, so Ollama may have started or pulled a model since.
         .onChange(of: dictation.settingsActivations) {
             guard checkedOllama, dictation.polishEngine(capability: capability) == .ollama else { return }
-            Task { await refresh() }
+            Task { @MainActor in await refresh() }
         }
         switch dictation.polishEngine(capability: capability) {
         case .appleOnDevice:
@@ -34,6 +35,19 @@ struct DictationPolishSettings: View {
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-unavailable")
+                HStack(spacing: 12) {
+                    if capability.canOpenSystemSettings {
+                        Button("Open Apple Intelligence & Siri Settings") {
+                            dictation.openAppleIntelligenceSettings()
+                        }
+                        .buttonStyle(SecreteoLinkStyle())
+                        .settingsFocusRing(radius: 5, inset: -4)
+                        .accessibilityIdentifier("settings-dictation-polish-apple-settings")
+                    }
+                    Spacer(minLength: 4)
+                    Button("Check Again") { appleIntelligenceRefresh += 1 }
+                        .accessibilityIdentifier("settings-dictation-polish-apple-retry")
+                }
             }
         case .ollama:
             ollamaRows
@@ -109,6 +123,13 @@ struct DictationPolishSettings: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private func currentCapability() -> FoundationModelsCapability {
+        // Read both values so SwiftUI re-checks availability on reactivation or retry.
+        _ = dictation.settingsActivations
+        _ = appleIntelligenceRefresh
+        return dictation.foundationModelsCapability
     }
 
     private func refresh() async {
