@@ -159,7 +159,7 @@ enum TextInserter {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
         // Saving the clipboard can block, so the target is asked after a run loop turn.
-        guard await letRunLoopTurn() else {
+        guard await clipboard.letRunLoopTurn(holding: pasteboard) else {
             clipboard.restore(loan, on: pasteboard)
             return .refused(.cancelled)
         }

@@ -389,6 +389,30 @@ struct SelectionCopyClipboardTests {
     }
 
     @Test
+    func nobodyTakesTheBoardWhileTheCopyLetsTheRunLoopTurn() async {
+        let board = board()
+        defer { board.releaseGlobally() }
+        let clipboard = DictationClipboard()
+        var posted = false
+        var borrowed: DictationClipboard.Loan?
+        var waiter: Task<Bool, Never>?
+        _ = await clipboard.copySelection(on: board, timeout: .milliseconds(20), readField: {
+            Task { @MainActor in
+                borrowed = clipboard.borrow("A dictation", on: board)
+                waiter = Task { @MainActor in
+                    _ = await clipboard.waitForRestoration(on: board)
+                    return posted
+                }
+            }
+        }, post: {
+            posted = true
+            return true
+        })
+        #expect(borrowed == nil)
+        #expect(await waiter?.value == true)
+    }
+
+    @Test
     func aCopyCancelledWhileTheRunLoopTurnsIsNeverSent() async {
         let board = board()
         defer { board.releaseGlobally() }

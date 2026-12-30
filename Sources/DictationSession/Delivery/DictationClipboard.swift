@@ -31,6 +31,8 @@ final class DictationClipboard {
     /// and the contents each one goes back to.
     private var copying: [NSPasteboard.Name: PasteboardSnapshot] = [:]
     var isMutating = false
+    /// Boards held across a run loop turn: it suspends, and nobody may take them meanwhile.
+    private var turning: Set<NSPasteboard.Name> = []
     var pendingLoanCount: Int { states.count }
 
     init(restorationMargin: Duration = .seconds(2)) {
@@ -44,7 +46,8 @@ final class DictationClipboard {
     /// the board, and the loan is retired, so dictation can never hang behind
     /// it and the user's original clipboard is not left replaced.
     func waitForRestoration(on pasteboard: NSPasteboard) async -> Bool {
-        while copying[pasteboard.name] != nil || states[pasteboard.name]?.restoration != nil {
+        while turning.contains(pasteboard.name) || copying[pasteboard.name] != nil
+            || states[pasteboard.name]?.restoration != nil {
             // A mutation in progress would turn the restore into a no-op, so it waits too.
             if copying[pasteboard.name] == nil, !isMutating, let state = states[pasteboard.name],
                let restoration = state.restoration, ContinuousClock.now >= restoration.deadline {
@@ -59,7 +62,8 @@ final class DictationClipboard {
     }
 
     func borrow(_ text: String, on pasteboard: NSPasteboard) -> Loan? {
-        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
+        guard !isMutating, !text.isEmpty, !turning.contains(pasteboard.name),
+              states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
               let item = Self.item(text) else { return nil }
         isMutating = true
         defer { isMutating = false }
@@ -78,7 +82,8 @@ final class DictationClipboard {
     /// For a clipboard that cannot be backed up: a loan whose restoration clears the board,
     /// so the dictated text never outlives the paste. Nil when another loan is open or the write fails.
     func borrowClearing(_ text: String, on pasteboard: NSPasteboard) -> Loan? {
-        guard !isMutating, !text.isEmpty, states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
+        guard !isMutating, !text.isEmpty, !turning.contains(pasteboard.name),
+              states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
               let item = Self.item(text) else { return nil }
         isMutating = true
         defer { isMutating = false }
@@ -102,8 +107,8 @@ final class DictationClipboard {
         post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
-        guard await waitForRestoration(on: pasteboard), !isMutating, states[pasteboard.name] == nil,
-              copying[pasteboard.name] == nil,
+        guard await waitForRestoration(on: pasteboard), !isMutating, !turning.contains(pasteboard.name),
+              states[pasteboard.name] == nil, copying[pasteboard.name] == nil,
               let original = await snapshot(of: pasteboard, readField: readField, mayCopy: mayCopy, blocked: blocked),
               post() else { return nil }
         copying[pasteboard.name] = original
@@ -135,9 +140,8 @@ final class DictationClipboard {
             let generation = pasteboard.changeCount
             let original = PasteboardSnapshot(of: pasteboard)
             if original != nil { readField() }
-            // The snapshot and `readField` can block. A loan may open during the turn.
-            guard await TextInserter.letRunLoopTurn(), !isMutating,
-                  states[pasteboard.name] == nil, copying[pasteboard.name] == nil else { return nil }
+            // The snapshot and `readField` can block.
+            guard await letRunLoopTurn(holding: pasteboard) else { return nil }
             if original != nil, !mayCopy() { return nil }
             if pasteboard.changeCount == generation {
                 if original == nil { blocked(.unsaved) }
@@ -146,6 +150,13 @@ final class DictationClipboard {
         }
         blocked(.keptChanging)
         return nil
+    }
+
+    /// `TextInserter.letRunLoopTurn` with the board held through it.
+    func letRunLoopTurn(holding pasteboard: NSPasteboard) async -> Bool {
+        turning.insert(pasteboard.name)
+        defer { turning.remove(pasteboard.name) }
+        return await TextInserter.letRunLoopTurn()
     }
 
     /// The count the copy produced, kept so a later owner can still be told apart from it.

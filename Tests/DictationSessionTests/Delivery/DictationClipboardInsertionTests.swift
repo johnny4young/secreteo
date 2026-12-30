@@ -238,6 +238,33 @@ final class DictationClipboardInsertionTests: XCTestCase {
         XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
     }
 
+    func testAWaiterCannotTakeTheBoardWhileThePasteLetsTheRunLoopTurn() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let clipboard = DictationClipboard()
+        let posts = OSAllocatedUnfairLock(initialState: 0)
+        let postsSeen = OSAllocatedUnfairLock<Task<Int, Never>?>(initialState: nil)
+        // Touched on the main actor only.
+        nonisolated(unsafe) let waitedBoard = board
+        let provider = ClipboardInsertionProvider(data: Data([1]), onRead: {
+            Task { @MainActor in
+                let waiter = Task { @MainActor in
+                    _ = await clipboard.waitForRestoration(on: waitedBoard)
+                    return posts.withLock { $0 }
+                }
+                postsSeen.withLock { $0 = waiter }
+            }
+        })
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.init("org.nspasteboard.source")])
+        board.writeObjects([item])
+        _ = await TextInserter.insert("First", into: testTarget(), pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in posts.withLock { $0 += 1 }; return true }),
+            clipboard: clipboard)
+        let seen = await postsSeen.withLock { $0 }?.value
+        XCTAssertEqual(seen, 1, "The waiter returned before the paste was posted")
+    }
+
     func testCancellationWhileTheRunLoopTurnsRestoresWithoutPosting() async {
         let board = makeBoard()
         defer { board.releaseGlobally() }
