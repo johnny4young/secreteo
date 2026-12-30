@@ -127,7 +127,9 @@ run_tests() {
 
   if grep -q '(' "$listing"; then
     local testing_log="$scratch_root/swift-testing.log"
-    swift test --skip-build ${build[@]+"${build[@]}"} --disable-xctest \
+    # Unbounded by default: every test starts at once, and its deadlines run while it waits for a core.
+    SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-$((10#$workers * 2))}" \
+      swift test --skip-build ${build[@]+"${build[@]}"} --disable-xctest \
       >"$testing_log" 2>&1 || testing_status=$?
     cat "$testing_log"
     if (( testing_status == 0 )) \

@@ -11,6 +11,7 @@ const SCRIPT = join(ROOT, 'scripts/run-swift-tests.sh');
 
 const FAKE_SWIFT = `#!/bin/sh
 echo "swift $*" >> "$FAKE_TRACE"
+echo "width:\${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-unset} swift $1 $2" >> "$FAKE_TRACE.width"
 case "$1" in
   build)
     if [ "$2" = "--show-bin-path" ]; then
@@ -95,6 +96,15 @@ test('builds once then runs pooled XCTest and Swift Testing without rebuilding',
     'swift build --show-bin-path --only-use-versions-from-resolved-file',
     'swift test --skip-build --only-use-versions-from-resolved-file --disable-xctest',
   ]);
+}));
+
+test('caps how many Swift Testing cases run at once', () => withFakeEnv(({ run, trace }) => {
+  const width = () => readFileSync(`${trace}.width`, 'utf8').trim().split('\n').at(-1);
+  const inherited = { SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: '' };
+  assert.equal(run([], inherited).status, 0);
+  assert.equal(width(), 'width:4 swift test --skip-build');
+  assert.equal(run([], { SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: '9' }).status, 0);
+  assert.equal(width(), 'width:9 swift test --skip-build');
 }));
 
 test('fails when Swift Testing exits 0 without running any tests', () => withFakeEnv(({ run }) => {

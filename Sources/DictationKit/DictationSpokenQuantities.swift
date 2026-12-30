@@ -92,6 +92,8 @@ enum DictationSpokenQuantities {
         while index < amounts.count {
             guard let number = number(at: index, of: amounts, in: text),
                   let unit = match(unitExpression, at: amounts[number.last].range.upperBound, in: text),
+                  // After the unit, because it costs several searches and most numbers have no unit.
+                  startsHere(index, of: amounts, in: text),
                   isSpoken(amounts[index], in: unit),
                   let written = written(number, unit: unit, amounts: amounts, in: text) else {
                 index += 1
@@ -154,7 +156,7 @@ enum DictationSpokenQuantities {
 
     private static func number(at index: Int, of amounts: [Amount], in text: String) -> Number? {
         let amount = amounts[index]
-        guard amount.isDelimited, startsHere(index, of: amounts, in: text) else { return nil }
+        guard amount.isDelimited else { return nil }
         let next = index + 1 < amounts.count && amounts[index + 1].isDelimited ? amounts[index + 1] : nil
         let nextGap = next.map { _ in gap(before: index + 1, of: amounts, in: text) }
 
