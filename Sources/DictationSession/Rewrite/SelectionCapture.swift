@@ -93,9 +93,11 @@ extension TextInserter {
         func copy() async -> (selection: CopiedSelection?, refusal: SelectionRewriteFailure?) {
             let attempt = await TextInserter.retryingUnanswered(pause: pause, {
                 var refusal: CopyRefusal?
-                var security = FocusedFieldSecurity.unavailable
-                let selection = await copySelection({ security = fieldSecurity() }, {
-                    refusal = refusalNow(security: { security })
+                var earlier = FocusedFieldSecurity.unavailable
+                let selection = await copySelection({ earlier = fieldSecurity() }, {
+                    // Read again after the turn: the field may have become a password field meanwhile.
+                    let later = fieldSecurity()
+                    refusal = refusalNow(security: { earlier == .secure ? .secure : later })
                     return refusal == nil
                 }, {
                     refusal = CopyRefusal(failure: .clipboardChanged)

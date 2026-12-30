@@ -480,6 +480,8 @@ struct SelectionCaptureClipboardTests {
         var isLive = true
         var duringWait: () -> Void = {}
         var duringCopyWait: () -> Void = {}
+        /// Runs as the last run loop turn before a copy.
+        var duringTurn: () -> Void = {}
         /// Runs while the field's security is read for a copy.
         var duringSecurityRead: () -> Void = {}
         private var isCopying = false
@@ -513,6 +515,7 @@ struct SelectionCaptureClipboardTests {
                         self.isCopying = true
                         defer { self.isCopying = false }
                         readField()
+                        self.duringTurn()
                         guard mayCopy() else { return nil }
                         guard !self.clipboardKeepsChanging else { keptChanging(); return nil }
                         return self.copies.removeFirst()
@@ -542,7 +545,7 @@ struct SelectionCaptureClipboardTests {
     }
 
     enum Wait: CaseIterable {
-        case heldModifiers, lastPaste, securityRead
+        case heldModifiers, lastPaste, securityRead, runLoopTurn
     }
 
     private func interrupt(_ editor: Editor, during wait: Wait, with interruption: Interruption) {
@@ -551,6 +554,7 @@ struct SelectionCaptureClipboardTests {
         case .heldModifiers: editor.duringWait = change
         case .lastPaste: editor.duringCopyWait = change
         case .securityRead: editor.duringSecurityRead = change
+        case .runLoopTurn: editor.duringTurn = change
         }
     }
 
@@ -612,10 +616,11 @@ struct SelectionCaptureClipboardTests {
         Reads(focus: [.absent, .held], pauses: 1),
         Reads(focus: [.absent, .absent, .absent, .held], failure: .focusMoved, pauses: 2),
         Reads(focus: [.unreadable, .moved, .held], failure: .focusMoved, pauses: 1),
-        Reads(security: [.unavailable, .regular], pauses: 1),
-        Reads(security: [.unavailable, .unavailable, .unavailable, .regular], failure: .unavailable, pauses: 2),
+        Reads(security: [.unavailable, .unavailable, .regular], pauses: 1),
+        Reads(security: Array(repeating: .unavailable, count: 6) + [.regular], failure: .unavailable, pauses: 2),
         Reads(security: [.secure, .regular], failure: .secureField),
-        Reads(security: [.unavailable, .secure, .regular], failure: .secureField, pauses: 1)
+        Reads(security: [.regular, .secure], failure: .secureField),
+        Reads(security: [.unavailable, .unavailable, .secure, .regular], failure: .secureField, pauses: 1)
     ])
     func onlyAReadTheAppMissesIsAskedAgain(_ reads: Reads) async {
         let editor = Editor(CopiedSelection(text: "selected"))
@@ -635,9 +640,18 @@ struct SelectionCaptureClipboardTests {
     func anAppThatReportsNoFieldIsCopiedFromWithUnreadableSecurity() async throws {
         let editor = Editor(CopiedSelection(text: "selected"))
         editor.isPinned = false
-        editor.securityReadings = [.unavailable]
+        editor.securityReadings = [.unavailable, .unavailable]
         _ = try await editor.capture().get()
         #expect(editor.pauses == 0)
+    }
+
+    @Test
+    func aFieldReadAsSecureOnceIsNotCopiedFrom() async {
+        let editor = Editor(CopiedSelection(text: "selected"))
+        editor.isPinned = false
+        editor.securityReadings = [.secure, .unavailable]
+        _ = await editor.capture()
+        #expect(editor.copies.count == 1)
     }
 
     @Test
