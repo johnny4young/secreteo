@@ -151,57 +151,79 @@ final class OllamaServiceTests: XCTestCase {
             [OllamaService.baseURL.appendingPathComponent("api/tags")])
     }
 
-    func testEmbeddingNameFallbackFlagsOnlyEmbeddingModels() {
-        for name in ["embeddinggemma:latest", "qwen3-embedding:0.6b", "nomic-embed-text:latest", "bge-m3:latest"] {
-            XCTAssertTrue(OllamaService.isEmbeddingModelName(name), name)
-        }
-        for name in ["qwen3.5:4b", "gemma4:e4b", "ministral-3:8b", "llama3.2:3b"] {
-            XCTAssertFalse(OllamaService.isEmbeddingModelName(name), name)
-        }
+    func testEmbeddingOnlyModelsAreFlaggedFromCapabilitiesOrElseByName() throws {
+        let json = """
+            {"models":[
+              {"name":"qwen3.5:4b","capabilities":["completion","tools","thinking"]},
+              {"name":"qwen3-embedding:0.6b","capabilities":["tools","thinking","embedding"]},
+              {"name":"paraphrase-multilingual:latest","capabilities":["embedding"]},
+              {"name":"embedded-chat:latest","capabilities":["completion","embedding"]},
+              {"name":"nomic-embed-text:latest"},
+              {"name":"bge-m3:latest"},
+              {"name":"all-minilm:22m"},
+              {"name":"llama3.2:3b"}
+            ]}
+            """
+        let models = try OllamaService.parseModels(Data(json.utf8))
+        XCTAssertEqual(models.map(\.isEmbeddingOnly), [false, true, true, false, true, true, true, false])
     }
 
     func testRecommendedModelsScaleWithPhysicalMemory() {
         let gib: UInt64 = 1_024 * 1_024 * 1_024
-        XCTAssertEqual(OllamaService.recommendedModels(physicalMemory: 8 * gib).map(\.name),
-                       ["qwen3.5:2b", "gemma4:e2b"])
-        XCTAssertEqual(OllamaService.recommendedModels(physicalMemory: 16 * gib).map(\.name),
-                       ["qwen3.5:4b", "gemma4:e4b"])
-        XCTAssertEqual(OllamaService.recommendedModels(physicalMemory: 24 * gib).map(\.name),
-                       ["qwen3.5:4b", "gemma4:e4b"])
-        XCTAssertEqual(OllamaService.recommendedModels(physicalMemory: 36 * gib).map(\.name),
-                       ["qwen3.5:9b", "ministral-3:8b", "gemma4:e4b"])
+        let names = [8, 16, 24, 36].map { OllamaService.recommendedModels(physicalMemory: $0 * gib).map(\.name) }
+        XCTAssertEqual(names, [
+            ["qwen3.5:2b", "gemma4:e2b"],
+            ["qwen3.5:4b", "gemma4:e4b"],
+            ["qwen3.5:4b", "gemma4:e4b"],
+            ["qwen3.5:9b", "ministral-3:8b", "gemma4:e4b"]
+        ])
     }
 
-    func testCapabilitiesEnrichEmbeddingAndThinkingFlags() async throws {
-        OllamaCapabilitiesStubProtocol.reset()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OllamaCapabilitiesStubProtocol.self]
-        let session = URLSession(configuration: configuration)
+    func testInstallationStateOffersTheAppOnlyWhenThereIsOne() {
+        let home = URL(fileURLWithPath: "/scratch")
+        func state(_ installed: String...) -> OllamaService.InstallationState {
+            OllamaService.installationState(homeDirectory: home) { installed.contains($0) }
+        }
+        XCTAssertEqual(state(), .notInstalled)
+        XCTAssertEqual(state("/opt/homebrew/bin/ollama"), .installedNotRunning(app: nil))
+        XCTAssertEqual(
+            state("/scratch/Applications/Ollama.app"),
+            .installedNotRunning(app: home.appendingPathComponent("Applications/Ollama.app")))
+    }
+
+    func testThinkingIsAskedOncePerModelAndNeverForACloudTag() async {
+        let session = OllamaStubProtocol.session(#"{"capabilities":["completion","thinking"]}"#)
         defer { session.invalidateAndCancel() }
 
-        let models = try await OllamaService.models(session: session, includeCapabilities: true)
-        XCTAssertEqual(models.map(\.name), ["qwen3.5:4b", "embeddinggemma:latest", "ministral-3:8b"])
-        XCTAssertEqual(models.map(\.isEmbeddingOnly), [false, true, false])
-        XCTAssertEqual(models.map(\.supportsThinking), [true, false, false])
+        let cloud = await OllamaService.supportsThinking(model: "gemma4:cloud", session: session)
+        XCTAssertFalse(cloud)
+        XCTAssertEqual(OllamaStubProtocol.requestedPaths.withLock { $0 }, [])
+
+        for _ in 0..<2 {
+            let thinks = await OllamaService.supportsThinking(model: "thinking-once:4b", session: session)
+            XCTAssertTrue(thinks)
+        }
+        XCTAssertEqual(OllamaStubProtocol.requestedPaths.withLock { $0 }, ["/api/show"])
     }
 
-    func testPullStreamsProgressAndRefusesRemoteModels() async throws {
-        do {
-            try await OllamaService.pull(model: "gemma4:cloud", session: .shared) { _ in }
-            XCTFail("remote pull must be refused")
-        } catch let error as DataEgressGatewayError {
-            XCTAssertEqual(error, .remoteModelRefused("gemma4:cloud"))
-        }
+    func testAnUnansweredThinkingQuestionIsAskedAgain() async {
+        let session = OllamaStubProtocol.session("{}")
+        defer { session.invalidateAndCancel() }
 
-        OllamaPullStubProtocol.reset(payload: """
+        let unknown = await OllamaService.supportsThinking(model: "thinking-later:4b", session: session)
+        XCTAssertFalse(unknown)
+        OllamaStubProtocol.body.withLock { $0 = #"{"capabilities":["thinking"]}"# }
+        let known = await OllamaService.supportsThinking(model: "thinking-later:4b", session: session)
+        XCTAssertTrue(known)
+    }
+
+    func testPullStreamsProgress() async throws {
+        let session = OllamaStubProtocol.session("""
             {"status":"pulling manifest"}
             {"status":"downloading","completed":50,"total":100}
             {"status":"downloading","completed":100,"total":100}
             {"status":"success"}
             """)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OllamaPullStubProtocol.self]
-        let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 
         let seen = Mutex<[OllamaService.PullProgress]>([])
@@ -210,91 +232,48 @@ final class OllamaServiceTests: XCTestCase {
         }
         let events = seen.withLock { $0 }
         XCTAssertEqual(events.map(\.status), ["pulling manifest", "downloading", "downloading", "success"])
-        XCTAssertEqual(events[1].fraction, 0.5)
-        XCTAssertEqual(events[2].fraction, 1.0)
+        XCTAssertEqual(events.map(\.fraction), [nil, 0.5, 1, nil])
     }
 
-    func testPullThrowsOnStreamError() async {
-        OllamaPullStubProtocol.reset(payload: #"{"error":"pull model manifest: file does not exist"}"# + "\n")
+    func testPullFailsOnACloudTagAnErrorOrAStreamCutShort() async {
+        let cases = [
+            ("gemma4:cloud", #"{"status":"success"}"#),
+            ("missing:latest", #"{"error":"pull model manifest: file does not exist"}"#),
+            ("qwen3.5:4b", #"{"status":"downloading","completed":50,"total":100}"#)
+        ]
+        for (model, stream) in cases {
+            let session = OllamaStubProtocol.session(stream)
+            defer { session.invalidateAndCancel() }
+            do {
+                try await OllamaService.pull(model: model, session: session) { _ in }
+                XCTFail("\(model) must not look installed")
+            } catch {}
+        }
+    }
+}
+
+/// Answers every request with `body` and records the path it was asked for.
+private final class OllamaStubProtocol: URLProtocol {
+    static let body = Mutex("")
+    static let requestedPaths = Mutex<[String]>([])
+
+    static func session(_ body: String) -> URLSession {
+        Self.body.withLock { $0 = body }
+        requestedPaths.withLock { $0 = [] }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OllamaPullStubProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-
-        do {
-            try await OllamaService.pull(model: "missing:latest", session: session) { _ in }
-            XCTFail("expected error")
-        } catch let error as PolishProviderError {
-            XCTAssertTrue(error.localizedDescription.contains("file does not exist"))
-        } catch {
-            XCTFail("unexpected error: \(error)")
-        }
+        configuration.protocolClasses = [Self.self]
+        return URLSession(configuration: configuration)
     }
-}
 
-private final class OllamaCapabilitiesStubProtocol: URLProtocol {
-    static func reset() {}
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let body: String
-        if url.path == "/api/tags" {
-            body = """
-                {"models":[
-                  {"name":"qwen3.5:4b","size":3400000000,"details":{"parameter_size":"4B"}},
-                  {"name":"embeddinggemma:latest","size":621000000,"details":{"parameter_size":"308M"}},
-                  {"name":"ministral-3:8b","size":6000000000,"details":{"parameter_size":"8B"}}
-                ]}
-                """
-        } else if url.path == "/api/show" {
-            let payload = requestBody(request)
-            if payload.contains("qwen3.5:4b") {
-                body = #"{"capabilities":["completion","vision","tools","thinking"]}"#
-            } else if payload.contains("embeddinggemma") {
-                body = #"{"capabilities":["embedding"]}"#
-            } else {
-                body = #"{"capabilities":["completion","tools"]}"#
-            }
-        } else {
-            body = "{}"
-        }
+        Self.requestedPaths.withLock { $0.append(url.path) }
         let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: ok, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    private func requestBody(_ request: URLRequest) -> String {
-        if let data = request.httpBody { return String(data: data, encoding: .utf8) ?? "" }
-        guard let stream = request.httpBodyStream else { return "" }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 1024)
-        while stream.hasBytesAvailable {
-            let count = stream.read(&buffer, maxLength: buffer.count)
-            if count <= 0 { break }
-            data.append(buffer, count: count)
-        }
-        return String(data: data, encoding: .utf8) ?? ""
-    }
-}
-
-private final class OllamaPullStubProtocol: URLProtocol {
-    static let payload = Mutex("")
-    static func reset(payload: String) { Self.payload.withLock { $0 = payload } }
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        guard let url = request.url else { return }
-        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
-        client?.urlProtocol(self, didReceive: ok, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(Self.payload.withLock { $0 }.utf8))
+        client?.urlProtocol(self, didLoad: Data(Self.body.withLock { $0 }.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 

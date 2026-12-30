@@ -173,7 +173,6 @@ final class DictationPolishUITests: SecreteoUITestCase {
         defer { finishUITestApplication(app) }
         let empty = app.control(withIdentifier: "settings-dictation-polish-ollama-empty")
         XCTAssertTrue(app.revealInSettings(empty, tab: .polish))
-        XCTAssertTrue(renderedText(of: empty).contains("ollama pull qwen3.5:"))
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-recommended-header").exists)
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-rec-copy-0").exists)
         let install = app.control(withIdentifier: "settings-dictation-polish-ollama-rec-install-0")

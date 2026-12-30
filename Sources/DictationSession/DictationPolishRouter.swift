@@ -135,10 +135,7 @@ extension DictationPolishRouter {
             makeOllama: { endpoint, model in
                 OpenAICompatibleDictationPolisher(
                     endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway(),
-                    supportsThinking: { name in
-                        guard endpoint.port == OllamaService.baseURL.port else { return false }
-                        return await OllamaService.supportsThinking(model: name)
-                    })
+                    supportsThinking: { await OllamaService.supportsThinking(model: $0) })
             })
     }
 }

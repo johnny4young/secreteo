@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🧠 **Guided Ollama setup, RAM-sized model picks, and faster local Polish**: Settings › Polish now distinguishes between Ollama not installed (with a download link and Homebrew command) and not running (with **Open Ollama**), hides embedding-only models, suggests current models sized to your Mac's memory (`qwen3.5`, `gemma4`, `ministral-3`) with one-click local **Install** and **Copy**, and turns off thinking tokens on reasoning-capable models for faster Polish.
+- 🧠 **Easier Ollama setup and faster Polish**: Settings › Polish now tells a missing Ollama from a stopped one, installs models that fit your Mac's memory, and leaves out embedding-only models. Polish turns thinking off on models that support it.
 
 ## 1.7.0
 

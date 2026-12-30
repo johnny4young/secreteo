@@ -706,22 +706,6 @@
         }
       }
     },
-    "Alternative" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternative"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternativa"
-          }
-        }
-      }
-    },
     "Always write “%@”" : {
       "localizations" : {
         "en" : {
@@ -3062,22 +3046,6 @@
         }
       }
     },
-    "Faster" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Faster"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más rápido"
-          }
-        }
-      }
-    },
     "Filter Out Filler Words" : {
       "localizations" : {
         "en" : {
@@ -4424,18 +4392,18 @@
         }
       }
     },
-    "Ollama has no Polish models yet. Install one below or run “ollama pull %@”." : {
+    "Ollama has no Polish models yet." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama has no Polish models yet. Install one below or run “ollama pull %@”."
+            "value" : "Ollama has no Polish models yet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ollama aún no tiene modelos para Pulir. Instala uno abajo o ejecuta “ollama pull %@”."
+            "value" : "Ollama aún no tiene modelos para Pulir."
           }
         }
       }
@@ -5780,22 +5748,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Listo"
-          }
-        }
-      }
-    },
-    "Recommended" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recommended"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recomendado"
           }
         }
       }

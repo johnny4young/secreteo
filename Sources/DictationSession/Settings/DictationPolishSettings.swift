@@ -5,17 +5,11 @@ import SwiftUI
 /// The engine Polish and Rewrite use. Both run on this Mac.
 struct DictationPolishSettings: View {
     let dictation: DictationFeature
-    /// Nil while checking or when Ollama does not answer.
-    @State private var ollamaModels: [OllamaService.Model]?
-    @State private var checkedOllama = false
-    @State private var isCheckingOllama = false
-    @State private var pullingModel: String?
-    @State private var pullFraction: Double?
-    @State private var failedPullModel: String?
     @State private var copiedCommand: String?
 
     var body: some View {
         let capability = dictation.foundationModelsCapability
+        let engine = dictation.polishEngine(capability: capability)
         SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-polish-engine", label: Text("Polish With"),
@@ -28,10 +22,12 @@ struct DictationPolishSettings: View {
         }
         // The window is kept when closed, so Ollama may have started or pulled a model since.
         .onChange(of: dictation.settingsActivations) {
-            guard checkedOllama, dictation.polishEngine(capability: capability) == .ollama else { return }
-            Task { @MainActor in await refresh() }
+            if engine == .ollama { dictation.refreshOllamaModels() }
         }
-        switch dictation.polishEngine(capability: capability) {
+        .onChange(of: engine, initial: true) {
+            if engine == .ollama { dictation.refreshOllamaModels() }
+        }
+        switch engine {
         case .appleOnDevice:
             if case .unavailable(let reason) = capability {
                 Text(L10n.format("Apple Intelligence is unavailable: %@.", reason))
@@ -46,7 +42,8 @@ struct DictationPolishSettings: View {
 
     @ViewBuilder private var ollamaRows: some View {
         let model = dictation.polishOllamaModelBinding
-        if let ollamaModels {
+        let library = dictation.ollamaLibrary
+        if let ollamaModels = library.models {
             let localModels = ollamaModels.filter { !$0.isRemote && !$0.isEmbeddingOnly }
             let savedIsRemote = OllamaService.isRemoteModelName(model.wrappedValue)
                 || OllamaService.model(named: model.wrappedValue, in: ollamaModels)?.isRemote == true
@@ -60,9 +57,7 @@ struct DictationPolishSettings: View {
                     .accessibilityIdentifier("settings-dictation-polish-ollama-remote-selected")
             }
             if localModels.isEmpty {
-                Text(L10n.format(
-                    "Ollama has no Polish models yet. Install one below or run “ollama pull %@”.",
-                    Self.recommendedOllamaModel()))
+                Text("Ollama has no Polish models yet.")
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-ollama-empty")
@@ -77,24 +72,21 @@ struct DictationPolishSettings: View {
                 recommendations: OllamaService.recommendedModels(),
                 localModels: localModels,
                 selectedModel: model.wrappedValue,
-                pullingModel: pullingModel,
-                pullFraction: pullFraction,
-                failedPullModel: failedPullModel,
+                library: library,
                 copiedCommand: copiedCommand,
                 onUse: { model.wrappedValue = $0 },
-                onInstall: { startPull($0, selection: model) },
+                onInstall: dictation.installOllamaModel,
                 onCopy: copyCommand)
             if localModels.isEmpty {
                 checkAgain
             }
-        } else if checkedOllama {
+        } else if library.hasChecked {
             ollamaUnavailableRows
         } else {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityLabel(Text("Ollama"))
                 .accessibilityIdentifier("settings-dictation-polish-ollama-checking")
-                .task { await refresh() }
         }
     }
 
@@ -119,14 +111,14 @@ struct DictationPolishSettings: View {
     }
 
     @ViewBuilder private var ollamaUnavailableRows: some View {
-        switch dictation.ollamaInstallationState {
+        switch dictation.environment.ollama.installation() {
         case .notInstalled:
             Text("Ollama is not installed on this Mac.")
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-polish-ollama-not-installed")
             HStack(spacing: 12) {
-                Button("Download Ollama") { dictation.openOllamaDownload() }
+                Button("Download Ollama") { dictation.environment.openURL(OllamaService.downloadURL) }
                     .buttonStyle(SecreteoLinkStyle())
                     .settingsFocusRing(radius: 5, inset: -4)
                     .accessibilityIdentifier("settings-dictation-polish-ollama-download")
@@ -140,15 +132,17 @@ struct DictationPolishSettings: View {
                 Spacer(minLength: 4)
                 checkAgain
             }
-        case .installedNotRunning:
+        case .installedNotRunning(let app):
             Text("Ollama is not running on this Mac.")
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .accessibilityIdentifier("settings-dictation-polish-ollama-missing")
             HStack(spacing: 12) {
-                Button("Open Ollama") { dictation.openOllama() }
-                    .buttonStyle(SecreteoLinkStyle())
-                    .settingsFocusRing(radius: 5, inset: -4)
-                    .accessibilityIdentifier("settings-dictation-polish-ollama-open")
+                if let app {
+                    Button("Open Ollama") { dictation.environment.openURL(app) }
+                        .buttonStyle(SecreteoLinkStyle())
+                        .settingsFocusRing(radius: 5, inset: -4)
+                        .accessibilityIdentifier("settings-dictation-polish-ollama-open")
+                }
                 Spacer(minLength: 4)
                 checkAgain
             }
@@ -157,55 +151,13 @@ struct DictationPolishSettings: View {
 
     private var checkAgain: some View {
         HStack(spacing: 8) {
-            Button("Check Again") { Task { @MainActor in await refresh() } }
-                .disabled(isCheckingOllama)
+            Button("Check Again") { dictation.refreshOllamaModels() }
+                .disabled(dictation.ollamaLibrary.isChecking)
                 .accessibilityIdentifier("settings-dictation-polish-ollama-retry")
-            if isCheckingOllama {
+            if dictation.ollamaLibrary.isChecking {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityHidden(true)
-            }
-        }
-    }
-
-    private func refresh() async {
-        guard !isCheckingOllama else { return }
-        isCheckingOllama = true
-        defer { isCheckingOllama = false }
-        ollamaModels = await dictation.ollamaModels()
-        checkedOllama = true
-    }
-
-    private func startPull(_ name: String, selection: Binding<String>) {
-        guard pullingModel == nil else { return }
-        pullingModel = name
-        pullFraction = nil
-        failedPullModel = nil
-        Task { @MainActor in
-            do {
-                try await dictation.pullOllamaModel(name) { progress in
-                    Task { @MainActor in
-                        guard pullingModel == name else { return }
-                        if let fraction = progress.fraction {
-                            pullFraction = max(pullFraction ?? 0, fraction)
-                        }
-                    }
-                }
-                let updated = await dictation.ollamaModels()
-                if let updated {
-                    ollamaModels = updated
-                    if let installed = OllamaService.model(named: name, in: updated), !installed.isRemote {
-                        selection.wrappedValue = installed.name
-                    } else {
-                        selection.wrappedValue = name
-                    }
-                }
-                pullingModel = nil
-                pullFraction = nil
-            } catch {
-                pullingModel = nil
-                pullFraction = nil
-                failedPullModel = name
             }
         }
     }
@@ -220,21 +172,13 @@ struct DictationPolishSettings: View {
             if copiedCommand == command { copiedCommand = nil }
         }
     }
-
-    nonisolated static func recommendedOllamaModel(
-        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
-    ) -> String {
-        OllamaService.recommendedModels(physicalMemory: physicalMemory).first?.name ?? "qwen3.5:4b"
-    }
 }
 
 private struct OllamaRecommendedModelsSection: View {
     let recommendations: [OllamaService.RecommendedModel]
     let localModels: [OllamaService.Model]
     let selectedModel: String
-    let pullingModel: String?
-    let pullFraction: Double?
-    let failedPullModel: String?
+    let library: OllamaModelLibrary
     let copiedCommand: String?
     let onUse: (String) -> Void
     let onInstall: (String) -> Void
@@ -250,8 +194,8 @@ private struct OllamaRecommendedModelsSection: View {
             ForEach(Array(recommendations.enumerated()), id: \.element.id) { index, rec in
                 row(rec, index: index)
             }
-            if let failedPullModel {
-                Text(L10n.format("Could not download %@.", failedPullModel))
+            if let failedPull = library.failedPull {
+                Text(L10n.format("Could not download %@.", failedPull))
                     .foregroundStyle(SecreteoDesign.notSent)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-ollama-pull-failed")
@@ -264,15 +208,10 @@ private struct OllamaRecommendedModelsSection: View {
         let isSelected = installed.map { $0.name == selectedModel } ?? (selectedModel == rec.name)
         let pullCommand = "ollama pull \(rec.name)"
         return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(verbatim: rec.name)
-                        .fontWeight(rec.role == .primary ? .medium : .regular)
-                    Text(verbatim: rec.approximateSize)
-                        .font(.secreteo(.micro))
-                        .foregroundStyle(SecreteoDesign.secondaryText)
-                }
-                Text(roleLabel(rec.role))
+            HStack(spacing: 6) {
+                Text(verbatim: rec.name)
+                    .fontWeight(index == 0 ? .medium : .regular)
+                Text(verbatim: rec.approximateSize)
                     .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
             }
@@ -304,13 +243,13 @@ private struct OllamaRecommendedModelsSection: View {
                     .accessibilityLabel(L10n.format("Use %@", rec.name))
                     .accessibilityIdentifier("settings-dictation-polish-ollama-rec-use-\(index)")
             }
-        } else if pullingModel == rec.name {
+        } else if library.pullingModel == rec.name {
             HStack(spacing: 6) {
-                ProgressView(value: pullFraction)
+                ProgressView(value: library.pullFraction)
                     .frame(width: 80)
                     .accessibilityLabel(L10n.format("Downloading %@…", rec.name))
                     .accessibilityIdentifier("settings-dictation-polish-ollama-pull-progress")
-                if let pullFraction {
+                if let pullFraction = library.pullFraction {
                     Text(verbatim: pullFraction.formatted(.percent.precision(.fractionLength(0))))
                         .font(.secreteo(.micro))
                         .monospacedDigit()
@@ -330,17 +269,9 @@ private struct OllamaRecommendedModelsSection: View {
             Button("Install") { onInstall(rec.name) }
                 .buttonStyle(SecreteoLinkStyle())
                 .settingsFocusRing(radius: 5, inset: -4)
-                .disabled(pullingModel != nil)
+                .disabled(library.pullingModel != nil)
                 .accessibilityLabel(L10n.format("Install %@", rec.name))
                 .accessibilityIdentifier("settings-dictation-polish-ollama-rec-install-\(index)")
-        }
-    }
-
-    private func roleLabel(_ role: OllamaService.RecommendationRole) -> String {
-        switch role {
-        case .primary: L10n.text("Recommended")
-        case .faster: L10n.text("Faster")
-        case .alternative: L10n.text("Alternative")
         }
     }
 }

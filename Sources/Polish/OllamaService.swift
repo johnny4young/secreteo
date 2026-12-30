@@ -6,11 +6,12 @@ public enum OllamaService {
     public static let baseURL = URL(string: "http://localhost:11434")!
     public static var openAIEndpoint: URL { baseURL.appendingPathComponent("v1") }
     public static let downloadURL = URL(string: "https://ollama.com/download")!
-    public static let homebrewInstallCommand = "brew install --cask ollama"
+    public static let homebrewInstallCommand = "brew install --cask ollama-app"
 
     public enum InstallationState: Sendable, Equatable {
         case notInstalled
-        case installedNotRunning
+        /// `app` is nil when only the command line tool is installed, which nothing can open.
+        case installedNotRunning(app: URL?)
     }
 
     public struct Model: Sendable, Identifiable, Equatable {
@@ -19,7 +20,6 @@ public enum OllamaService {
         public let bytes: Int64
         public let isRemote: Bool
         public let isEmbeddingOnly: Bool
-        public let supportsThinking: Bool
         public var id: String { name }
 
         public init(
@@ -27,34 +27,24 @@ public enum OllamaService {
             parameterSize: String,
             bytes: Int64,
             isRemote: Bool = false,
-            isEmbeddingOnly: Bool = false,
-            supportsThinking: Bool = false
+            isEmbeddingOnly: Bool = false
         ) {
             self.name = name
             self.parameterSize = parameterSize
             self.bytes = bytes
             self.isRemote = isRemote
             self.isEmbeddingOnly = isEmbeddingOnly
-            self.supportsThinking = supportsThinking
         }
-    }
-
-    public enum RecommendationRole: Sendable, Equatable {
-        case primary
-        case faster
-        case alternative
     }
 
     public struct RecommendedModel: Sendable, Identifiable, Equatable {
         public let name: String
         public let approximateSize: String
-        public let role: RecommendationRole
         public var id: String { name }
 
-        public init(name: String, approximateSize: String, role: RecommendationRole) {
+        public init(name: String, approximateSize: String) {
             self.name = name
             self.approximateSize = approximateSize
-            self.role = role
         }
     }
 
@@ -78,52 +68,41 @@ public enum OllamaService {
     private static let thinkingCache = ThinkingCache()
     private static let gibibyte: UInt64 = 1_024 * 1_024 * 1_024
 
-    /// State-of-the-art local Polish models sized to leave memory for Parakeet on this Mac.
+    /// Local Polish models sized to leave memory for Parakeet on this Mac, best first.
     public static func recommendedModels(
         physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) -> [RecommendedModel] {
         if physicalMemory <= 8 * gibibyte {
             return [
-                RecommendedModel(name: "qwen3.5:2b", approximateSize: "~2.7 GB", role: .primary),
-                RecommendedModel(name: "gemma4:e2b", approximateSize: "~3.3 GB", role: .alternative)
+                RecommendedModel(name: "qwen3.5:2b", approximateSize: "~2.7 GB"),
+                RecommendedModel(name: "gemma4:e2b", approximateSize: "~4.6 GB")
             ]
         }
         if physicalMemory <= 24 * gibibyte {
             return [
-                RecommendedModel(name: "qwen3.5:4b", approximateSize: "~3.4 GB", role: .primary),
-                RecommendedModel(name: "gemma4:e4b", approximateSize: "~5.0 GB", role: .alternative)
+                RecommendedModel(name: "qwen3.5:4b", approximateSize: "~3.4 GB"),
+                RecommendedModel(name: "gemma4:e4b", approximateSize: "~6.6 GB")
             ]
         }
         return [
-            RecommendedModel(name: "qwen3.5:9b", approximateSize: "~6.6 GB", role: .primary),
-            RecommendedModel(name: "ministral-3:8b", approximateSize: "~6.0 GB", role: .faster),
-            RecommendedModel(name: "gemma4:e4b", approximateSize: "~5.0 GB", role: .faster)
+            RecommendedModel(name: "qwen3.5:9b", approximateSize: "~6.6 GB"),
+            RecommendedModel(name: "ministral-3:8b", approximateSize: "~6.0 GB"),
+            RecommendedModel(name: "gemma4:e4b", approximateSize: "~6.6 GB")
         ]
     }
 
     /// Checks standard macOS app and CLI paths without launching a subprocess.
     public static func installationState(
-        fileManager: FileManager = .default,
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     ) -> InstallationState {
-        let paths = [
-            "/Applications/Ollama.app",
-            homeDirectory.appendingPathComponent("Applications/Ollama.app").path,
-            "/opt/homebrew/bin/ollama",
-            "/usr/local/bin/ollama"
-        ]
-        return paths.contains { fileManager.fileExists(atPath: $0) } ? .installedNotRunning : .notInstalled
-    }
-
-    public static func installedAppURL(
-        fileManager: FileManager = .default,
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
-    ) -> URL? {
-        let candidates = [
+        let apps = [
             URL(fileURLWithPath: "/Applications/Ollama.app"),
             homeDirectory.appendingPathComponent("Applications/Ollama.app")
         ]
-        return candidates.first { fileManager.fileExists(atPath: $0.path) }
+        if let app = apps.first(where: { exists($0.path) }) { return .installedNotRunning(app: app) }
+        let tools = ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"]
+        return tools.contains(where: exists) ? .installedNotRunning(app: nil) : .notInstalled
     }
 
     /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`). A colon before a slash is a registry port.
@@ -133,7 +112,7 @@ public enum OllamaService {
         return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
     }
 
-    /// Fallback check when `/api/show` does not report model capabilities.
+    /// Fallback check when an older Ollama lists models without capabilities.
     public static func isEmbeddingModelName(_ name: String) -> Bool {
         let base = (name.split(separator: ":", maxSplits: 1).first.map(String.init) ?? name).lowercased()
         return base.contains("embed")
@@ -148,15 +127,11 @@ public enum OllamaService {
     }
 
     /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
-    public static func models(includeCapabilities: Bool = true) async throws -> [Model] {
-        try await models(session: LoopbackURLSession.session, includeCapabilities: includeCapabilities)
+    public static func models() async throws -> [Model] {
+        try await models(session: LoopbackURLSession.session)
     }
 
-    static func models(
-        baseURL: URL = Self.baseURL,
-        session: URLSession,
-        includeCapabilities: Bool = true
-    ) async throws -> [Model] {
+    static func models(baseURL: URL = Self.baseURL, session: URLSession) async throws -> [Model] {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
         request.timeoutInterval = 3
         request.httpShouldHandleCookies = false
@@ -170,9 +145,7 @@ public enum OllamaService {
             throw unreadableList
         }
         guard http.statusCode == 200 else { throw unreadableList }
-        let parsed = try parseModels(data)
-        guard includeCapabilities else { return parsed }
-        return await enrichCapabilities(parsed, baseURL: baseURL, session: session)
+        return try parseModels(data)
     }
 
     /// Pulls a local model through Ollama's loopback `/api/pull` streaming endpoint.
@@ -211,7 +184,7 @@ public enum OllamaService {
             throw PolishProviderError.providerFailed("HTTP \(http.statusCode)")
         }
         try await readPullStream(bytes, onProgress: onProgress)
-        thinkingCache.remove(trimmed)
+        await thinkingCache.set(nil, for: trimmed)
     }
 
     public static func supportsThinking(model: String) async -> Bool {
@@ -223,16 +196,18 @@ public enum OllamaService {
         baseURL: URL = Self.baseURL,
         session: URLSession
     ) async -> Bool {
-        if let cached = thinkingCache.value(for: model) { return cached }
-        let caps = await capabilities(for: model, baseURL: baseURL, session: session)
-        let supports = caps?.contains("thinking") == true
-        if caps != nil {
-            thinkingCache.set(supports, for: model)
+        // The gateway refuses a cloud tag without a network call, so this must not make one first.
+        guard !isRemoteModelName(model) else { return false }
+        if let known = await thinkingCache.supports[model] { return known }
+        guard let capabilities = await capabilities(for: model, baseURL: baseURL, session: session) else {
+            return false
         }
+        let supports = capabilities.contains("thinking")
+        await thinkingCache.set(supports, for: model)
         return supports
     }
 
-    static func capabilities(
+    private static func capabilities(
         for modelName: String,
         baseURL: URL = Self.baseURL,
         session: URLSession
@@ -243,7 +218,7 @@ public enum OllamaService {
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        guard let body = try? JSONSerialization.data(withJSONObject: ["name": modelName]) else { return nil }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["model": modelName]) else { return nil }
         request.httpBody = body
         guard let (data, http) = try? await LoopbackURLSession.perform(
             request, session: session, maximumBytes: URLSessionDataEgressGateway.maximumResponseBytes),
@@ -252,37 +227,6 @@ public enum OllamaService {
               let capabilities = decoded.capabilities
         else { return nil }
         return Set(capabilities.map { $0.lowercased() })
-    }
-
-    private static func enrichCapabilities(
-        _ models: [Model],
-        baseURL: URL,
-        session: URLSession
-    ) async -> [Model] {
-        await withTaskGroup(of: (Int, Model).self) { group in
-            for (index, model) in models.enumerated() {
-                group.addTask {
-                    guard !model.isRemote else { return (index, model) }
-                    let caps = await capabilities(for: model.name, baseURL: baseURL, session: session)
-                    let isEmbedding: Bool
-                    let thinking: Bool
-                    if let caps, !caps.isEmpty {
-                        isEmbedding = caps.contains("embedding") && !caps.contains("completion")
-                        thinking = caps.contains("thinking")
-                        thinkingCache.set(thinking, for: model.name)
-                    } else {
-                        isEmbedding = isEmbeddingModelName(model.name)
-                        thinking = false
-                    }
-                    return (index, Model(
-                        name: model.name, parameterSize: model.parameterSize, bytes: model.bytes,
-                        isRemote: false, isEmbeddingOnly: isEmbedding, supportsThinking: thinking))
-                }
-            }
-            var result = models
-            for await (index, enriched) in group { result[index] = enriched }
-            return result
-        }
     }
 
     private static func readPullStream(
@@ -304,6 +248,10 @@ public enum OllamaService {
         if !lineBytes.isEmpty {
             try await handlePullLine(
                 Data(lineBytes), lastPercent: &lastPercent, lastStatus: &lastStatus, onProgress: onProgress)
+        }
+        // Ollama ends a finished pull with "success"; a stream cut short leaves a partial model.
+        guard lastStatus == "success" else {
+            throw PolishProviderError.providerFailed("incomplete Ollama pull")
         }
     }
 
@@ -339,6 +287,7 @@ public enum OllamaService {
         let name: String
         let size: Int64?
         let details: Details?
+        let capabilities: [String]?
         let remoteHost: String?
         let remoteModel: String?
     }
@@ -355,6 +304,11 @@ public enum OllamaService {
         let error: String?
     }
 
+    private static func isEmbeddingOnly(_ name: String, capabilities: [String]?) -> Bool {
+        guard let capabilities, !capabilities.isEmpty else { return isEmbeddingModelName(name) }
+        return capabilities.contains("embedding") && !capabilities.contains("completion")
+    }
+
     static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -366,7 +320,7 @@ public enum OllamaService {
                 parameterSize: $0.details?.parameterSize ?? "",
                 bytes: $0.size ?? 0,
                 isRemote: isRemote,
-                isEmbeddingOnly: !isRemote && isEmbeddingModelName($0.name))
+                isEmbeddingOnly: !isRemote && isEmbeddingOnly($0.name, capabilities: $0.capabilities))
         }
     }
 
@@ -384,20 +338,11 @@ public enum OllamaService {
     }
 }
 
-/// Serializes cached `/api/show` thinking-capability lookups; all mutable state is guarded by `lock`.
-private final class ThinkingCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [String: Bool] = [:]
+/// Whether each asked model can think, kept so Polish asks once per model.
+private actor ThinkingCache {
+    private(set) var supports: [String: Bool] = [:]
 
-    func value(for model: String) -> Bool? {
-        lock.withLock { entries[model] }
-    }
-
-    func set(_ value: Bool, for model: String) {
-        lock.withLock { entries[model] = value }
-    }
-
-    func remove(_ model: String) {
-        lock.withLock { _ = entries.removeValue(forKey: model) }
+    func set(_ value: Bool?, for model: String) {
+        supports[model] = value
     }
 }

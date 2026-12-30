@@ -80,6 +80,7 @@ public final class DictationFeature: AppServices {
     let ultra = SpeechUltraDownload()
     let appleSpeechAssets = AppleSpeechAssetPreparation()
     let modelList = DictationModelList()
+    let ollamaLibrary = OllamaModelLibrary()
     private(set) var speechModelIsInstalled = false
     private(set) var detectorIsInstalled = false
     public private(set) var isEnabled: Bool
@@ -94,7 +95,6 @@ public final class DictationFeature: AppServices {
     public private(set) var lastResetFailed = false
     private(set) var pasteLastShortcutIsUnavailable = false
     var rewriteSelectionShortcutIsUnavailable = false
-    @ObservationIgnored var disposablePulledOllamaModels: [String] = []
 
     public convenience init(usesTemporaryStore: Bool, arguments: [String] = ProcessInfo.processInfo.arguments) throws {
         try self.init(usesTemporaryStore: usesTemporaryStore, arguments: arguments, defaults: .standard)
