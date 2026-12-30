@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 🛡️ **No paste into an app you switched to while the clipboard was being saved**: dictation now checks the app again after saving a large or slow clipboard, and keeps your text instead of pasting.
 - 🧊 **A frozen app no longer freezes Secreteo at the password check**: in apps that do not report the focused field, the check now gives up after half a second, and dictation or Rewrite Selection treats the field as unreadable.
 - 🛡️ **Rewrite Selection does not copy from a field you moved to**: if you switch apps, the field turns secure or the app quits while Secreteo is still waiting to copy, nothing is copied. Moving to another field is caught in apps that report which one has focus, and in those nothing is copied while a field will not say whether it holds a password.
 - 🛡️ **Unreadable text replacements are never overwritten**: if your saved Text Replacements list cannot be read, Settings › Text now shows a notice with **Reset Text Replacements**, and dictionary imports, Portavoz imports and learned corrections leave the stored value untouched until you reset it. Exporting the dictionary is refused until then, so a backup is never missing them. The import from Portavoz also says when your saved Polish Recipes cannot be read, and keeps them.

@@ -158,11 +158,23 @@ enum TextInserter {
         guard let loan = clipboard.borrow(output, on: pasteboard) else {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
+        // Saving the clipboard can block, so the target is asked after a run loop turn.
+        guard await letRunLoopTurn() else {
+            clipboard.restore(loan, on: pasteboard)
+            return .refused(.cancelled)
+        }
         if let failure = failureBeforeBorrowedPost(loan: loan, to: target, context: context) {
             clipboard.restore(loan, on: pasteboard)
             return .refused(failure)
         }
         return await post(on: loan, to: target, context: context)
+    }
+
+    /// AppKit refreshes which app is frontmost or gone only when the main run loop turns, and a
+    /// blocking read holds it. False when cancelled.
+    @MainActor
+    static func letRunLoopTurn() async -> Bool {
+        (try? await Task.sleep(for: .milliseconds(10))) != nil
     }
 
     /// Posts the paste while the loan owns the board, then schedules its restoration.

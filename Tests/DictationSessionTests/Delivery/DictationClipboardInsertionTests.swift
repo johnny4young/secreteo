@@ -218,6 +218,46 @@ final class DictationClipboardInsertionTests: XCTestCase {
         XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
     }
 
+    /// AppKit's frontmost and terminated state, like this flag, change only once the run loop turns.
+    func testAChangeShownByTheNextRunLoopTurnStillRefusesThePaste() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let switched = OSAllocatedUnfairLock(initialState: false)
+        let provider = ClipboardInsertionProvider(data: Data([1]), onRead: {
+            Task { @MainActor in switched.withLock { $0 = true } }
+        })
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.init("org.nspasteboard.source")])
+        board.writeObjects([item])
+        var posts = 0
+        let target = testTarget { switched.withLock { $0 } ? .targetChanged : nil }
+        let result = await TextInserter.insert("Not there", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in posts += 1; return true }))
+        XCTAssertEqual(result, .refused(.targetChanged))
+        XCTAssertEqual(posts, 0)
+        XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
+    }
+
+    func testCancellationWhileTheRunLoopTurnsRestoresWithoutPosting() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let taskBox = OSAllocatedUnfairLock<Task<DictationDeliveryOutcome, Never>?>(initialState: nil)
+        let provider = ClipboardInsertionProvider(data: Data([1]), onRead: {
+            Task { @MainActor in taskBox.withLock { $0?.cancel() } }
+        })
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.init("org.nspasteboard.source")])
+        board.writeObjects([item])
+        var posts = 0
+        let task = Task { await insert("Cancelled", on: board) { posts += 1; return true } }
+        taskBox.withLock { $0 = task }
+        let result = await task.value
+        taskBox.withLock { $0 = nil }
+        XCTAssertEqual(result, .refused(.cancelled))
+        XCTAssertEqual(posts, 0)
+        XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
+    }
+
     func testSecondArrivalDuringModifierWaitCannotStealExclusiveLoan() async throws {
         let board = makeBoard()
         defer { board.releaseGlobally() }

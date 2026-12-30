@@ -133,9 +133,8 @@ final class DictationClipboard {
             let generation = pasteboard.changeCount
             let original = PasteboardSnapshot(of: pasteboard)
             if original != nil { readField() }
-            // AppKit refreshes which app is frontmost or gone only when the main run loop turns,
-            // and a blocking snapshot or read holds it. A sleep lets it turn; a loan may open meanwhile.
-            guard (try? await Task.sleep(for: .milliseconds(10))) != nil, !isMutating,
+            // The snapshot and `readField` can block. A loan may open during the turn.
+            guard await TextInserter.letRunLoopTurn(), !isMutating,
                   states[pasteboard.name] == nil, copying[pasteboard.name] == nil else { return nil }
             if original != nil, !mayCopy() { return nil }
             if pasteboard.changeCount == generation { return original }
