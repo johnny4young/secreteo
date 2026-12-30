@@ -120,7 +120,8 @@ struct DictationHistoryRow: View {
                 .foregroundStyle(SecreteoDesign.tertiaryText)
                 .lineLimit(1)
                 .fixedSize()
-                .frame(width: 72, alignment: .trailing)
+                // Wide enough for 12-hour LATAM timestamps like "11:59 p. m." (88 pt).
+                .frame(width: 88, alignment: .trailing)
                 .padding(.top, 3)
             SecreteoGlyph(face, ink: SecreteoDesign.accent)
                 .frame(width: 18, height: 18)

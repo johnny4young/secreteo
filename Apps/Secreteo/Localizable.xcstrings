@@ -541,7 +541,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Añadido: %@"
+            "value" : "Agregado: %@"
           }
         }
       }
@@ -2640,7 +2640,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descarga inglés y español en Ajustes del Sistema › Idioma y región para traducir en este Mac."
+            "value" : "Descarga inglés y español en Ajustes del Sistema › Idioma y región para traducir en esta Mac."
           }
         }
       }
@@ -7622,7 +7622,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este par de idiomas no está disponible en este Mac."
+            "value" : "Este par de idiomas no está disponible en esta Mac."
           }
         }
       }

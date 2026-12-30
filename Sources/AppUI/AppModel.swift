@@ -20,6 +20,8 @@ public final class AppModel {
 
     /// Set instead of interrupting: an update must never cut into a dictation.
     public var updateIsAvailable = false
+    /// Incremented when the reused menu popover closes so hovered rows and buttons clear before reopening.
+    public private(set) var menuHoverReset = 0
     public var updater: (any UpdateChecking)?
     /// Nil in a build that may not run global dictation yet.
     public var dictation: DictationFeature?
@@ -42,6 +44,10 @@ public final class AppModel {
 
     public func refreshLaunchAtLogin() {
         launchAtLogin = launchController.isEnabled
+    }
+
+    public func resetMenuHover() {
+        menuHoverReset += 1
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {

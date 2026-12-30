@@ -58,6 +58,7 @@ public struct MenuContentView: View {
         .background(SecreteoDesign.windowBackground)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu-content")
+        .environment(\.secreteoHoverReset, model.menuHoverReset)
         .tint(SecreteoDesign.tint)
     }
 }
@@ -73,6 +74,7 @@ private struct MenuRow: View {
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.secreteoHoverReset) private var hoverReset
 
     var body: some View {
         let isLit = isHovered || isFocused
@@ -104,8 +106,9 @@ private struct MenuRow: View {
         .focused($isFocused)
         .focusEffectDisabled()
         .onHover { isHovered = $0 }
-        // A closing popover never reports the pointer leaving, so a reopened menu would keep a lit row.
+        // A closing popover never reports the pointer leaving, and a reused one never fires onDisappear.
         .onDisappear { isHovered = false }
+        .onChange(of: hoverReset) { _, _ in isHovered = false }
         .animation(SecreteoMotion.quick.animation(reduceMotion: reduceMotion), value: isLit)
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)

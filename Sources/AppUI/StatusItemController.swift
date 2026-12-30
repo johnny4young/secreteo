@@ -6,7 +6,7 @@ import SwiftUI
 /// macOS 26 without painting. There is no autosave name, because saved customization
 /// is what can keep a hidden item registered.
 @MainActor
-public final class StatusItemController: NSObject {
+public final class StatusItemController: NSObject, NSPopoverDelegate {
     private let model: AppModel
     private var statusItem: NSStatusItem?
     private var visibility: NSKeyValueObservation?
@@ -18,6 +18,7 @@ public final class StatusItemController: NSObject {
         self.model = model
         super.init()
         popover.behavior = .transient
+        popover.delegate = self
         let content = MenuContentView(model: model) { [weak self] action in
             self?.popover.performClose(nil)
             self?.focusReturn.run(action)
@@ -77,6 +78,10 @@ public final class StatusItemController: NSObject {
 
     public func closeMenu() {
         popover.performClose(nil)
+    }
+
+    public func popoverDidClose(_ notification: Notification) {
+        model.resetMenuHover()
     }
 
     @objc private func togglePopover() {
