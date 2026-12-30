@@ -586,6 +586,8 @@ struct SelectionCaptureClipboardTests {
         Reads(focus: [.unreadable, .unreadable, .held], pauses: 2),
         Reads(focus: [.unreadable, .unreadable, .unreadable, .held], failure: .unavailable, pauses: 2),
         Reads(focus: [.moved, .held], failure: .focusMoved),
+        Reads(focus: [.absent, .held], pauses: 1),
+        Reads(focus: [.absent, .absent, .absent, .held], failure: .focusMoved, pauses: 2),
         Reads(focus: [.unreadable, .moved, .held], failure: .focusMoved, pauses: 1),
         Reads(security: [.unavailable, .regular], pauses: 1),
         Reads(security: [.unavailable, .unavailable, .unavailable, .regular], failure: .unavailable, pauses: 2),
@@ -637,6 +639,29 @@ struct SelectionCaptureClipboardTests {
         editor.securityReadings = security
         #expect(await captured.revalidate() == failure)
         #expect(editor.copies.count == copiesLeft)
+    }
+
+    @Test(arguments: [
+        (reading: TextInserter.FocusReading.absent, failure: SelectionRewriteFailure.selectionChanged),
+        (reading: .unreadable, failure: .notReplaced)
+    ])
+    func replaceTellsAGoneFieldFromAnUnansweredOne(
+        reading: TextInserter.FocusReading, failure: SelectionRewriteFailure
+    ) async throws {
+        let editor = Editor(CopiedSelection(text: "selected"), CopiedSelection(text: "selected"))
+        let captured = try await editor.capture().get()
+        editor.focusReadings = [reading, reading, reading]
+        #expect(await captured.revalidate() == failure)
+        #expect(editor.copies.count == 1)
+    }
+
+    @Test
+    func anAppWithNoFieldGetsADestinationForTheCopiedApp() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let destination = TextInserter.startingDestination(
+            for: .current, element: nil, security: .regular, pasteboard: board)
+        #expect(destination.processID == NSRunningApplication.current.processIdentifier)
     }
 
     @Test
@@ -700,11 +725,15 @@ struct SelectionCaptureClipboardTests {
     }
 
     @Test
-    func aDifferentElementIsNotAnUnreadableOne() {
+    func aDifferentOrGoneElementIsNotAnUnreadableOne() {
         let captured = AXUIElementCreateApplication(1)
-        #expect(TextInserter.focusReading(of: nil, captured: captured) == .unreadable)
-        #expect(TextInserter.focusReading(of: AXUIElementCreateApplication(1), captured: captured) == .held)
-        #expect(TextInserter.focusReading(of: AXUIElementCreateApplication(2), captured: captured) == .moved)
+        let reading = { (status: AXError, element: AXUIElement?) in
+            TextInserter.focusReading(of: .init(status: status, element: element), captured: captured)
+        }
+        #expect(reading(.cannotComplete, nil) == .unreadable)
+        #expect(reading(.noValue, nil) == .absent)
+        #expect(reading(.success, AXUIElementCreateApplication(1)) == .held)
+        #expect(reading(.success, AXUIElementCreateApplication(2)) == .moved)
     }
 
     @Test

@@ -30,9 +30,10 @@ struct CapturedSelection {
 }
 
 extension TextInserter {
-    /// What a read of the captured focus says. No answer says nothing about where focus is.
+    /// What a read of the captured focus says. No answer says nothing about where focus is;
+    /// `absent` is an app reporting no element, which it may also do while its UI updates.
     enum FocusReading: Equatable {
-        case held, moved, unreadable
+        case held, moved, absent, unreadable
     }
 
     /// Why ⌘C may not be sent, and whether asking again could change the answer.
@@ -61,6 +62,7 @@ extension TextInserter {
             switch focus() {
             case .held: break
             case .moved: return CopyRefusal(failure: .focusMoved)
+            case .absent: return CopyRefusal(failure: .focusMoved, isUnanswered: true)
             case .unreadable: return CopyRefusal(failure: .unavailable, isUnanswered: true)
             }
             switch fieldSecurity() {
@@ -70,7 +72,7 @@ extension TextInserter {
             }
         }
 
-        /// `refusalNow`, asked again while the app gives no answer.
+        /// `refusalNow`, asked again while another answer could still come.
         func settledRefusal() async -> CopyRefusal? {
             await TextInserter.retryingUnanswered(pause: pause, { refusalNow() }, isUnanswered: {
                 $0?.isUnanswered == true
@@ -117,9 +119,7 @@ extension TextInserter {
             focus: { applicationFocusReply(application.processIdentifier) },
             security: { readSecurity($0) },
             destination: { element, security in
-                element.map {
-                    pinnedDestination(for: application, element: $0, security: security, pasteboard: pasteboard)
-                } ?? captureDestination(pasteboard: pasteboard)
+                startingDestination(for: application, element: element, security: security, pasteboard: pasteboard)
             })
         let (element, destination) = (start.element, start.destination)
         guard start.security != .secure else { return .failure(.secureField) }
@@ -128,7 +128,7 @@ extension TextInserter {
                 return .moved
             }
             guard let element else { return .held }
-            return focusReading(of: focusedApplicationElement(current.processIdentifier), captured: element)
+            return focusReading(of: applicationFocusReply(current.processIdentifier), captured: element)
         }
         if let element, let selected = accessibleSelection(in: element) {
             let (range, text, readback) = selected
@@ -136,7 +136,8 @@ extension TextInserter {
             return .success(CapturedSelection(
                 text: text, applicationName: application.localizedName,
                 revalidate: {
-                    guard await retryingUnanswered({ focus() }, isUnanswered: { $0 == .unreadable }) == .held,
+                    let isUnsettled = { (reading: FocusReading) in reading == .absent || reading == .unreadable }
+                    guard await retryingUnanswered({ focus() }, isUnanswered: isUnsettled) == .held,
                           readback.position()?.selection == range,
                           readback.string(range) == text else { return .selectionChanged }
                     return nil
@@ -158,6 +159,16 @@ extension TextInserter {
             isPinned: element != nil)
         return await captureClipboardSelection(
             applicationName: application.localizedName, destination: destination, probe: probe)
+    }
+
+    /// Built for the app the copy is tied to, never for whichever is frontmost by now.
+    @MainActor
+    static func startingDestination(
+        for application: NSRunningApplication, element: AXUIElement?, security: FocusedFieldSecurity,
+        pasteboard: NSPasteboard
+    ) -> CapturedDictationDestination {
+        guard let element else { return sessionDestination(for: application, pasteboard: pasteboard) }
+        return pinnedDestination(for: application, element: element, security: security, pasteboard: pasteboard)
     }
 
     struct StartingTarget {
@@ -216,8 +227,8 @@ extension TextInserter {
             requiresWholeLineConfirmation: copied.mayBeUnselectedLines))
     }
 
-    static func focusReading(of current: AXUIElement?, captured: AXUIElement) -> FocusReading {
-        guard let current else { return .unreadable }
+    static func focusReading(of reply: FocusReply, captured: AXUIElement) -> FocusReading {
+        guard let current = reply.element else { return reply.unanswered ? .unreadable : .absent }
         return CFEqual(current, captured) ? .held : .moved
     }
 
