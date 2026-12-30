@@ -865,6 +865,96 @@ struct SelectionCaptureClipboardTests {
     }
 }
 
+/// The live wiring of a capture, run against a machine that answers for Accessibility and the editor.
+@Suite(.serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct SelectionCaptureWiringTests {
+    @MainActor
+    private final class Machine {
+        let board = NSPasteboard(name: .init("com.johnny4young.secreteo.wiring-test." + UUID().uuidString))
+        let field = AXUIElementCreateApplication(1)
+        var focused: AXUIElement?
+        /// Any live app with a process: the test runner has none, and nothing is sent to it.
+        let app = NSWorkspace.shared.runningApplications.first { $0.processIdentifier > 0 }
+        var frontmost: NSRunningApplication?
+        var security: TextInserter.FocusedFieldSecurity = .regular
+        var posted: [pid_t] = []
+        var duringWait: () -> Void = {}
+
+        init() {
+            focused = field
+            frontmost = app
+            board.clearContents()
+            board.setString("The user's clipboard", forType: .string)
+        }
+
+        func capture() async -> Result<CapturedSelection, SelectionRewriteFailure> {
+            var system = TextInserter.CaptureSystem()
+            system.canInsert = { true }
+            system.frontmostApplication = { self.frontmost }
+            system.focus = { _ in .init(status: self.focused == nil ? .noValue : .success, element: self.focused) }
+            system.fieldSecurity = { _ in self.security }
+            system.sessionSecurity = { _ in self.security }
+            system.readback = { _ in nil }
+            system.waitForModifiers = { self.duringWait(); return true }
+            system.postCopy = { processID in
+                self.posted.append(processID)
+                self.board.clearContents()
+                return self.board.setString("the selected words", forType: .string)
+            }
+            system.clipboard = DictationClipboard()
+            return await TextInserter.captureSelection(pasteboard: board, system: system)
+        }
+    }
+
+    enum Change: CaseIterable {
+        case anotherField, anotherApp, secureField
+
+        var failure: SelectionRewriteFailure { self == .secureField ? .secureField : .focusMoved }
+    }
+
+    private func apply(_ change: Change, to machine: Machine) {
+        switch change {
+        case .anotherField: machine.focused = AXUIElementCreateApplication(2)
+        case .anotherApp: machine.frontmost = nil
+        case .secureField: machine.security = .secure
+        }
+    }
+
+    @Test
+    func theCopyGoesToTheAppThatWasReadAndTheClipboardComesBack() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        let selection = try await machine.capture().get()
+        #expect(selection.text == "the selected words")
+        #expect(machine.posted == [machine.app?.processIdentifier])
+        #expect(machine.board.string(forType: .string) == "The user's clipboard")
+    }
+
+    @Test(arguments: Change.allCases)
+    func aChangeDuringTheModifierWaitSendsNoCopy(_ change: Change) async {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.duringWait = { self.apply(change, to: machine) }
+        guard case .failure(let failure) = await machine.capture() else {
+            Issue.record("A changed target was copied")
+            return
+        }
+        #expect(failure == change.failure)
+        #expect(machine.posted.isEmpty)
+    }
+
+    @Test
+    func anAppThatReportsNoFieldIsStillCopiedFrom() async throws {
+        let machine = Machine()
+        defer { machine.board.releaseGlobally() }
+        machine.focused = nil
+        machine.security = .unavailable
+        _ = try await machine.capture().get()
+        #expect(machine.posted.count == 1)
+    }
+}
+
 @Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
 @MainActor
 struct SelectionRewriteSayHowTests {

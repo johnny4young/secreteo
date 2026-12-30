@@ -110,19 +110,34 @@ extension TextInserter {
         }
     }
 
+    /// What a capture reads from and sends to the system, so that tests run its wiring.
+    @MainActor
+    struct CaptureSystem {
+        var canInsert: () -> Bool = { TextInserter.canInsert(promptIfNeeded: true) }
+        var frontmostApplication: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
+        var focus: (pid_t) -> FocusReply = { TextInserter.applicationFocusReply($0) }
+        var fieldSecurity: (AXUIElement) -> FocusedFieldSecurity = { TextInserter.fieldSecurity(of: $0) }
+        var sessionSecurity: (pid_t) -> FocusedFieldSecurity = {
+            TextInserter.sessionFocusedFieldSecurity(expectedProcessID: $0)
+        }
+        var readback: (AXUIElement) -> DictationTextReadback? = { DictationTextReadback.accessibility($0) }
+        var waitForModifiers: () async -> Bool = { await TextInserter.waitForModifierRelease() }
+        var postCopy: (pid_t) -> Bool = { TextInserter.postCommandC(to: $0) }
+        var clipboard: DictationClipboard = .shared
+    }
+
     @MainActor
     static func captureSelection(
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general, system: CaptureSystem = CaptureSystem()
     ) async -> Result<CapturedSelection, SelectionRewriteFailure> {
-        guard canInsert(promptIfNeeded: true) else { return .failure(.accessibilityRequired) }
-        guard let application = NSWorkspace.shared.frontmostApplication,
+        guard system.canInsert() else { return .failure(.accessibilityRequired) }
+        guard let application = system.frontmostApplication(),
               application.processIdentifier > 0, !application.isTerminated else { return .failure(.unavailable) }
         let readSecurity = { (element: AXUIElement?) in
-            element.map(fieldSecurity(of:))
-                ?? sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier)
+            element.map(system.fieldSecurity) ?? system.sessionSecurity(application.processIdentifier)
         }
         let start = await startingTarget(
-            focus: { applicationFocusReply(application.processIdentifier) },
+            focus: { system.focus(application.processIdentifier) },
             security: { readSecurity($0) },
             destination: { element, security in
                 startingDestination(for: application, element: element, security: security, pasteboard: pasteboard)
@@ -130,13 +145,13 @@ extension TextInserter {
         let (element, destination) = (start.element, start.destination)
         guard start.security != .secure else { return .failure(.secureField) }
         let focus = { () -> FocusReading in
-            guard let current = NSWorkspace.shared.frontmostApplication, application.isEqual(current) else {
+            guard let current = system.frontmostApplication(), application.isEqual(current) else {
                 return .moved
             }
             guard let element else { return .held }
-            return focusReading(of: applicationFocusReply(current.processIdentifier), captured: element)
+            return focusReading(of: system.focus(current.processIdentifier), captured: element)
         }
-        if let element, let selected = accessibleSelection(in: element) {
+        if let element, let selected = accessibleSelection(in: system.readback(element)) {
             let (range, text, readback) = selected
             guard text.count <= PolishDictation.maximumCharacters else { return .failure(.tooLong) }
             return .success(CapturedSelection(
@@ -153,12 +168,12 @@ extension TextInserter {
         let probe = ClipboardSelectionProbe(
             focus: focus,
             fieldSecurity: { readSecurity(element) },
-            waitForModifiers: waitForModifierRelease,
+            waitForModifiers: system.waitForModifiers,
             copySelection: { readField, mayCopy, blocked in
-                await DictationClipboard.shared.copySelection(
+                await system.clipboard.copySelection(
                     on: pasteboard, readField: readField, mayCopy: mayCopy, blocked: blocked
                 ) {
-                    postCommandC(to: application.processIdentifier)
+                    system.postCopy(application.processIdentifier)
                 }
             },
             isProcessLive: { !application.isTerminated },
@@ -260,9 +275,9 @@ extension TextInserter {
     /// The selected span and its text through Accessibility; nil when the field exposes neither.
     @MainActor
     private static func accessibleSelection(
-        in element: AXUIElement
+        in readback: DictationTextReadback?
     ) -> (NSRange, String, DictationTextReadback)? {
-        guard let readback = DictationTextReadback.accessibility(element),
+        guard let readback,
               let position = readback.position(), position.isValid, position.selection.length > 0,
               position.selection.length <= DictationTextReadback.maximumUTF16Length,
               let text = readback.string(position.selection),
