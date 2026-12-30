@@ -1,32 +1,56 @@
 import Foundation
+import LiveSpeech
+import LocalModelStore
 import Observation
 import SwiftUI
 
-/// The shared model folder as Settings shows it.
+/// This app's part of the shared model folder, as Settings shows it.
 @MainActor
 @Observable
 final class DictationModelList {
     private(set) var entries: [DictationModelEntry] = []
+    /// Until the first read, an empty list says nothing about what is installed.
+    private(set) var hasLoaded = false
     private(set) var removalFailed = false
     var pendingRemoval: DictationModelEntry?
 
     func refresh(_ models: DictationModels) async {
         entries = await models.inventory()
+        hasLoaded = true
     }
 
     /// Drops this app's claim, then reads the folder again so the row shows what is left.
-    func remove(_ entry: DictationModelEntry, models: DictationModels) async {
+    @discardableResult
+    func remove(_ entry: DictationModelEntry, models: DictationModels) async -> DictationModelRemoval? {
+        var outcome: DictationModelRemoval?
         do {
-            _ = try await models.release(entry.id)
+            outcome = try await models.release(entry.id)
             removalFailed = false
         } catch {
             removalFailed = true
         }
         await refresh(models)
+        return outcome
     }
 }
 
 extension DictationFeature {
+    /// Claims list apps by name, so Dev and Debug builds claim under their own.
+    nonisolated static func storeConsumer(bundleIdentifier: String) -> StoreConsumer {
+        let name = switch bundleIdentifier {
+        case "com.johnny4young.secreteo.dev": "Secreteo Dev"
+        case "com.johnny4young.secreteo.debug": "Secreteo Debug"
+        default: "Secreteo"
+        }
+        return StoreConsumer(bundleID: bundleIdentifier, displayName: name)
+    }
+
+    var showsDownloadableUltraInModelList: Bool {
+        guard let models = environment.models, modelList.hasLoaded, ultra.state != .ready else { return false }
+        let ultraKey = models.key(.speechUltra)
+        return !ultraKey.isEmpty && !modelList.entries.contains { $0.id == ultraKey }
+    }
+
     /// Only a model this build pins and dictation is not using: a model in use would be claimed
     /// again on the next readiness check, and an older revision's claim retires on its own.
     func canRemove(_ entry: DictationModelEntry) -> Bool {
@@ -44,8 +68,10 @@ extension DictationFeature {
         case nil: break
         }
         adoptedParts.removeAll()
-        Task {
-            await modelList.remove(entry, models: models)
+        Task { @MainActor in
+            let outcome = await modelList.remove(entry, models: models)
+            // Kept or deferred files are still on disk, so Ultra still loads.
+            if outcome == .removed, entry.id == models.key(.speechUltra) { ultra.markRemoved() }
             await refreshReadiness()
         }
     }
@@ -61,11 +87,14 @@ struct DictationModelListSection: View {
     let dictation: DictationFeature
 
     var body: some View {
-        if !dictation.modelList.entries.isEmpty {
+        if !dictation.modelList.entries.isEmpty || dictation.showsDownloadableUltraInModelList {
             SettingsEyebrow(Text("Speech Models"))
             SettingsCard {
                 ForEach(Array(dictation.modelList.entries.enumerated()), id: \.element.id) {
                     row($1, index: $0)
+                }
+                if dictation.showsDownloadableUltraInModelList, let models = dictation.environment.models {
+                    ultraDownloadRow(sizeBytes: models.size(.speechUltra))
                 }
                 if dictation.modelList.removalFailed {
                     Text("Could not remove the model.")
@@ -73,6 +102,47 @@ struct DictationModelListSection: View {
                         .accessibilityIdentifier("settings-model-remove-failed")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func ultraDownloadRow(sizeBytes: Int) -> some View {
+        let locale = AppLanguage.current.locale
+        let name = ModelCatalog.parakeetUltra.displayName
+        HStack(spacing: 8) {
+            Text(verbatim: name)
+                .accessibilityIdentifier("settings-model-ultra-name")
+            Spacer()
+            if dictation.ultra.state == .downloading {
+                ProgressView(value: dictation.ultra.fraction)
+                    .frame(width: 96)
+                    .accessibilityLabel(L10n.text("Downloading Parakeet Ultra…"))
+                    .accessibilityIdentifier("settings-model-ultra-progress")
+                if let fraction = dictation.ultra.fraction {
+                    Text(verbatim: fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .monospacedDigit()
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                if sizeBytes > 0 {
+                    Text(verbatim: Int64(sizeBytes).formatted(.byteCount(style: .file).locale(locale)))
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .accessibilityIdentifier("settings-model-ultra-size")
+                }
+                Button("Download") { dictation.downloadUltra() }
+                    .buttonStyle(SecreteoLinkStyle())
+                    .settingsFocusRing(radius: 5, inset: -4)
+                    .accessibilityLabel(L10n.format("Download %@", name))
+                    .accessibilityIdentifier("settings-model-download-ultra")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-model-ultra-available")
+        if dictation.ultra.state == .failed {
+            Text("The download failed.")
+                .foregroundStyle(SecreteoDesign.notSent)
+                .accessibilityIdentifier("settings-model-ultra-failed")
         }
     }
 

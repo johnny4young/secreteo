@@ -186,6 +186,53 @@ final class DictationModelListTests: XCTestCase {
         XCTAssertEqual(entry.sharedWith, ["Secreteo"], "Claims list names, and only one of them is this app's")
     }
 
+    func testInventoryExcludesModelsOnlyAnotherAppKeeps() async throws {
+        let root = try makeScratch()
+        let foreignBytes = Data(repeating: 9, count: 2_048)
+        let foreignDigest = SHA256.hash(data: foreignBytes).map { String(format: "%02x", $0) }.joined()
+        let foreignManifest = ModelManifest(
+            id: "portavoz-llm", displayName: "Portavoz LLM", resolveBase: URL(string: "https://example.invalid")!,
+            revision: "0123456789abcdef0123456789abcdef01234567",
+            artifacts: [ModelArtifact(path: "model.bin", sha256: foreignDigest, sizeBytes: foreignBytes.count)],
+            minimumRAMGB: 1, license: "MIT")
+        let foreignSeed = try makeScratch()
+        try foreignBytes.write(to: foreignSeed.appendingPathComponent("model.bin"))
+        try await store(root, other).ensureAvailable(foreignManifest, seeds: [foreignSeed])
+        let mine = try store(root, secreteo)
+        try await install(mine)
+
+        let myModels = try models(mine)
+        let entries = await myModels.inventory()
+
+        XCTAssertEqual(entries.map(\.name), ["Sample"])
+    }
+
+    func testAClaimWrittenUnderAnEarlierNameIsStillThisAppsOwn() async throws {
+        let root = try makeScratch()
+        try await install(try store(root, secreteo))
+        let renamed = StoreConsumer(bundleID: secreteo.bundleID, displayName: "Secreteo Dev")
+
+        let entry = try await first(models(try store(root, renamed)))
+
+        XCTAssertEqual(entry.sharedWith, [])
+    }
+
+    func testAClaimedModelThisBuildNoLongerPinsStaysListed() async throws {
+        let mine = try store(try makeScratch(), secreteo)
+        try await install(mine)
+
+        let entries = await DictationModels.listedModels(in: mine, pinned: [])
+
+        XCTAssertEqual(entries.map(\.name), ["Sample"])
+    }
+
+    func testDevAndDebugBuildsClaimUnderTheirOwnName() {
+        let names = ["", ".dev", ".debug", ".unbundled"].map { suffix in
+            DictationFeature.storeConsumer(bundleIdentifier: "com.johnny4young.secreteo\(suffix)").displayName
+        }
+        XCTAssertEqual(names, ["Secreteo", "Secreteo Dev", "Secreteo Debug", "Secreteo"])
+    }
+
     func testAFailedRemovalSaysSo() async {
         let entry = DictationModelEntry(id: "k", name: "K", bytes: 1, sharedWith: [], isClaimedByThisApp: true)
         var models = DictationModels.heldDownload

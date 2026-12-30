@@ -67,6 +67,78 @@ final class DictationModelUseTests: XCTestCase {
         XCTAssertNil(feature.warmPart(loadedFrom: entry("an-older-revision"), models: models))
     }
 
+    private func feature(models: DictationModels, engine: LiveSpeechSelection) throws -> DictationFeature {
+        let defaults = scratchDefaults("DictationModelUseTests")
+        defaults.set(engine.rawValue, forKey: LiveSpeechSelection.dictationKey)
+        return try DictationFeature(
+            usesTemporaryStore: true, arguments: [], defaults: defaults,
+            environment: .disposable(permissionsAreMissing: false, models: models))
+    }
+
+    private func installedModels() -> DictationModels {
+        var models = DictationModels.heldDownload
+        models.isVerified = { _ in true }
+        models.key = { "\($0)" }
+        return models
+    }
+
+    func testDownloadingUltraReloadsDictationOnlyWhenUltraIsChosen() async throws {
+        for (engine, reloads) in [(LiveSpeechSelection.parakeet, false), (.parakeetUltra, true)] {
+            var models = installedModels()
+            models.inventory = {
+                [DictationModelEntry(id: "speechUltra", name: "U", bytes: 1, sharedWith: [], isClaimedByThisApp: true)]
+            }
+            let feature = try feature(models: models, engine: engine)
+            feature.modelState = .failed
+            feature.adoptedParts = [.speech]
+
+            feature.downloadUltra()
+
+            let listed = await TestPolling.until { !feature.modelList.entries.isEmpty }
+            XCTAssertTrue(listed, "The list is refreshed for every engine")
+            XCTAssertEqual(feature.adoptedParts.isEmpty, reloads, "\(engine)")
+            XCTAssertEqual(feature.modelState != .failed, reloads, "\(engine)")
+        }
+    }
+
+    func testOnlyARemovalThatDeletesTheFilesForgetsUltra() async throws {
+        for outcome in [DictationModelRemoval.removed, .keptForOthers, .deferred] {
+            let released = Mutex(false)
+            let settled = Mutex(false)
+            var models = installedModels()
+            models.release = { _ in
+                released.withLock { $0 = true }
+                return outcome
+            }
+            models.isVerified = { part in
+                // The readiness check that follows a removal hashes the required parts.
+                if part == .speech, released.withLock({ $0 }) { settled.withLock { $0 = true } }
+                return true
+            }
+            let feature = try feature(models: models, engine: .parakeet)
+            await feature.ultra.refresh(models)
+
+            feature.removeModel(
+                DictationModelEntry(id: "speechUltra", name: "U", bytes: 1, sharedWith: [], isClaimedByThisApp: true))
+
+            let done = await TestPolling.until { settled.withLock { $0 } }
+            XCTAssertTrue(done)
+            XCTAssertEqual(feature.ultra.state, outcome == .removed ? .missing : .ready, "\(outcome)")
+        }
+    }
+
+    func testUltraIsOfferedOnlyOnceTheListIsReadAndUltraIsNotReady() async throws {
+        let models = installedModels()
+        let feature = try feature(models: models, engine: .parakeet)
+        XCTAssertFalse(feature.showsDownloadableUltraInModelList, "Nothing says yet that Ultra is absent")
+
+        await feature.modelList.refresh(models)
+        XCTAssertTrue(feature.showsDownloadableUltraInModelList)
+
+        await feature.ultra.refresh(models)
+        XCTAssertFalse(feature.showsDownloadableUltraInModelList)
+    }
+
     func testRepeatedReadinessRefreshDoesNotReadoptAlreadyClaimedModels() async throws {
         let adopted = Adopted()
         let verified = Mutex(true)
