@@ -285,6 +285,83 @@ final class DictationClipboardInsertionTests: XCTestCase {
         XCTAssertEqual(board.pasteboardItems?.first?.data(forType: .init("org.nspasteboard.source")), Data([1]))
     }
 
+    func testAPasteIntoAnAppWithNoFieldReadsItBeforeAndAfterBorrowing() async throws {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        board.setString("Preserve", forType: .string)
+        var reads = 0
+        let paste = try await sessionPaste(on: board, isFrontmost: { true }) {
+            reads += 1
+            return .regular
+        }
+        XCTAssertEqual(paste.outcome, .dispatched)
+        XCTAssertEqual(paste.posts, 1)
+        XCTAssertEqual(reads, 2)
+    }
+
+    func testAnAppSwitchWhileTheFieldIsReadNeverPosts() async throws {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        board.setString("Preserve", forType: .string)
+        var reads = 0
+        var switched = false
+        let paste = try await sessionPaste(on: board, isFrontmost: { !switched }) {
+            reads += 1
+            // AppKit shows the switch only once the run loop turns, as this does.
+            if reads == 2 { Task { @MainActor in switched = true } }
+            return .regular
+        }
+        XCTAssertEqual(paste.outcome, .refused(.targetChanged))
+        XCTAssertEqual(paste.posts, 0)
+        XCTAssertEqual(board.string(forType: .string), "Preserve")
+    }
+
+    func testAFieldThatTurnsSecureOrCannotBeReadRestoresWithoutPosting() async throws {
+        for (answer, refusal): (TextInserter.FocusedFieldSecurity, DictationDeliveryOutcome.Refusal) in [
+            (.secure, .secureField), (.unavailable, .focusUnavailable)
+        ] {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            board.setString("Preserve", forType: .string)
+            var reads = 0
+            let paste = try await sessionPaste(on: board, isFrontmost: { true }) {
+                reads += 1
+                return reads == 1 ? .regular : answer
+            }
+            XCTAssertEqual(paste.outcome, .refused(refusal))
+            XCTAssertEqual(paste.posts, 0)
+            XCTAssertEqual(board.string(forType: .string), "Preserve")
+        }
+    }
+
+    func testASecureFieldIsRefusedBeforeTheClipboardIsBorrowed() async throws {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        board.setString("Preserve", forType: .string)
+        let generation = board.changeCount
+        let paste = try await sessionPaste(on: board, isFrontmost: { true }) { .secure }
+        XCTAssertEqual(paste.outcome, .refused(.secureField))
+        XCTAssertEqual(board.changeCount, generation)
+    }
+
+    /// Pastes through the route with no pinned element; `read` is the app answering for its field.
+    private func sessionPaste(
+        on board: NSPasteboard, isFrontmost: @escaping @MainActor () -> Bool,
+        read: @escaping @MainActor () -> TextInserter.FocusedFieldSecurity
+    ) async throws -> (outcome: DictationDeliveryOutcome, posts: Int) {
+        // Any live app with a process: the test runner has none, and nothing is sent to it.
+        let app = try XCTUnwrap(NSWorkspace.shared.runningApplications.first { $0.processIdentifier > 0 })
+        let target = TextInserter.sessionTarget(
+            for: app, isTrusted: { true }, frontmost: { isFrontmost() ? app : nil }, security: { _ in read() })
+        var posts = 0
+        let outcome = await TextInserter.insert("No borres", into: target, pasteboard: board,
+            effects: .init(waitForModifiers: { true }, post: { _ in false }, postToSession: {
+                posts += 1
+                return true
+            }), clipboard: DictationClipboard())
+        return (outcome, posts)
+    }
+
     func testSecondArrivalDuringModifierWaitCannotStealExclusiveLoan() async throws {
         let board = makeBoard()
         defer { board.releaseGlobally() }

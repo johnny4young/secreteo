@@ -50,6 +50,8 @@ extension TextInserter {
         /// Nil permits this exact attempt. Revalidation never activates an app.
         let validate: () -> DictationDeliveryOutcome.Refusal?
         var route: EventRoute = .process
+        /// Reads what can be slow, ahead of `validate` and off the main thread; nil when `validate` reads it all.
+        var inspect: (@MainActor () async -> Void)?
     }
 
     @MainActor
@@ -180,11 +182,31 @@ extension TextInserter {
     static func sessionDestination(
         for application: NSRunningApplication, activeDomain: String? = nil, pasteboard: NSPasteboard
     ) -> CapturedDictationDestination {
+        let target = sessionTarget(for: application)
+        // A Reinsert click keys the panel, which this route then always refuses.
+        return CapturedDictationDestination(
+            name: application.localizedName, processID: application.processIdentifier,
+            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: false) { text in
+            await insert(text, into: target, pasteboard: pasteboard)
+        }
+    }
+
+    /// The route with no pinned element. `inspect` reads the field ahead, so that `validate` ends on the
+    /// frontmost app and nothing slow sits between that answer and the post.
+    @MainActor
+    static func sessionTarget(
+        for application: NSRunningApplication,
+        isTrusted: @escaping @MainActor () -> Bool = { canInsert(promptIfNeeded: false) },
+        frontmost: @escaping @MainActor () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+        security: @escaping @MainActor (pid_t) async -> FocusedFieldSecurity = {
+            await sessionFocusedFieldSecurityAhead(expectedProcessID: $0)
+        }
+    ) -> Target {
         let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
-        let target = Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
-            guard canInsert(promptIfNeeded: false) else { return .focusUnavailable }
-            guard !application.isTerminated,
-                  let current = NSWorkspace.shared.frontmostApplication,
+        var field = FocusedFieldSecurity.unavailable
+        var target = Target(processID: application.processIdentifier, isTerminal: isTerminal, validate: {
+            guard isTrusted() else { return .focusUnavailable }
+            guard !application.isTerminated, let current = frontmost(),
                   application.isEqual(current), !current.isTerminated else { return .targetChanged }
             // Clicking Reinsert makes the non-activating panel key without
             // activating Secreteo; the session stream would paste there.
@@ -192,18 +214,14 @@ extension TextInserter {
             guard sessionStreamReachesFrontmostApplication(
                 appIsActive: app.isActive, appHasKeyWindow: app.keyWindow != nil
             ) else { return .focusUnavailable }
-            switch sessionFocusedFieldSecurity(expectedProcessID: application.processIdentifier) {
+            switch field {
             case .regular: return nil
             case .secure: return .secureField
             case .unavailable: return .focusUnavailable
             }
         }, route: .session)
-        // A Reinsert click keys the panel, which this route then always refuses.
-        return CapturedDictationDestination(
-            name: application.localizedName, processID: application.processIdentifier,
-            bundleIdentifier: application.bundleIdentifier, activeDomain: activeDomain, canRetry: false) { text in
-            await insert(text, into: target, pasteboard: pasteboard)
-        }
+        target.inspect = { field = await security(application.processIdentifier) }
+        return target
     }
 
     /// Pure decision, split out for tests: an inactive Secreteo holds a key
