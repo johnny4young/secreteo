@@ -3,6 +3,7 @@ import ApplicationServices
 import DictationOwnership
 import LiveSpeech
 import MicCapture
+import Polish
 
 /// What the feature asks of the system, which a disposable launch and a test replace.
 struct DictationFeatureEnvironment {
@@ -18,6 +19,8 @@ struct DictationFeatureEnvironment {
     var systemDictationShortcut: @Sendable () -> SystemDictationShortcut = { .off }
     var openKeyboardSettings: @MainActor () -> Void = {}
     var openAppleIntelligenceSettings: @MainActor () -> Void = {}
+    var ollama = OllamaAccess()
+    var openURL: @MainActor (URL) -> Void = { _ in }
     /// Nil when no real model is involved.
     var models: DictationModels?
     var appleSpeechAssets: AppleSpeechAssets = .ready
@@ -49,6 +52,8 @@ struct DictationFeatureEnvironment {
                     NSWorkspace.shared.open(url)
                 }
             },
+            ollama: .live,
+            openURL: { NSWorkspace.shared.open($0) },
             models: models,
             appleSpeechAssets: .live,
             portavozPreferences: {
@@ -86,6 +91,7 @@ struct DictationFeatureEnvironment {
         } else if arguments.contains("-seed-system-dictation-double-tap-right-command") {
             environment.systemDictationShortcut = { .rightCommandTwice }
         }
+        environment.ollama = .seeded(by: arguments)
         return environment
     }
 

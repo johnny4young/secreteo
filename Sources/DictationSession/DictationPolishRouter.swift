@@ -134,7 +134,8 @@ extension DictationPolishRouter {
             makeApple: { FoundationModelDictationPolisher() },
             makeOllama: { endpoint, model in
                 OpenAICompatibleDictationPolisher(
-                    endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway())
+                    endpoint: endpoint, model: model, apiKey: "ollama", gateway: URLSessionDataEgressGateway(),
+                    supportsThinking: { await OllamaService.supportsThinking(model: $0) })
             })
     }
 }

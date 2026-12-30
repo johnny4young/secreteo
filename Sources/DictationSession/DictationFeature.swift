@@ -80,6 +80,7 @@ public final class DictationFeature: AppServices {
     let ultra = SpeechUltraDownload()
     let appleSpeechAssets = AppleSpeechAssetPreparation()
     let modelList = DictationModelList()
+    let ollamaLibrary = OllamaModelLibrary()
     private(set) var speechModelIsInstalled = false
     private(set) var detectorIsInstalled = false
     public private(set) var isEnabled: Bool
