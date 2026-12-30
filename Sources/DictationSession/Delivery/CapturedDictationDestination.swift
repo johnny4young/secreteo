@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import DictationKit
+import os
 
 /// A session's destination and its delivery capability travel together. Names
 /// are display-only; neither a name nor a bundle identifier authorizes a paste.
@@ -228,7 +229,34 @@ extension TextInserter {
     /// focus; any failed or malformed inspection is unavailable, never regular.
     @MainActor
     static func sessionFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
-        guard AXIsProcessTrusted(), let element = focusedElement(in: AXUIElementCreateSystemWide()) else {
+        guard AXIsProcessTrusted() else { return .unavailable }
+        // Secreteo answers for its own windows on the main thread, which would be the one waiting.
+        if NSApplication.shared.keyWindow != nil || expectedProcessID == getpid() {
+            return systemFocusedFieldSecurity(expectedProcessID: expectedProcessID)
+        }
+        return boundedSecurity(within: .milliseconds(500)) {
+            systemFocusedFieldSecurity(expectedProcessID: expectedProcessID)
+        }
+    }
+
+    /// The wait for a read ends at `limit`; a late answer is dropped.
+    static func boundedSecurity(
+        within limit: DispatchTimeInterval, read: @escaping @Sendable () -> FocusedFieldSecurity
+    ) -> FocusedFieldSecurity {
+        let answer = OSAllocatedUnfairLock(initialState: FocusedFieldSecurity.unavailable)
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInteractive).async {
+            let security = read()
+            answer.withLock { $0 = security }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + limit) == .success else { return .unavailable }
+        return answer.withLock { $0 }
+    }
+
+    /// A timeout set on the system-wide element would apply to the whole process, so this read has none.
+    private static func systemFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
+        guard let element = focusedElement(in: AXUIElementCreateSystemWide()) else {
             return .unavailable
         }
         var focusedPID: pid_t = 0

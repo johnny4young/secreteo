@@ -679,6 +679,18 @@ struct SelectionCaptureClipboardTests {
     }
 
     @Test
+    func aSecurityReadThatDoesNotReturnCountsAsUnreadable() {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let security = TextInserter.boundedSecurity(within: .milliseconds(50)) {
+            _ = release.wait(timeout: .now() + 5)
+            return .regular
+        }
+        #expect(security == .unavailable)
+        #expect(TextInserter.boundedSecurity(within: .seconds(5)) { .secure } == .secure)
+    }
+
+    @Test
     func anAppWithNoFieldGetsADestinationForTheCopiedApp() {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

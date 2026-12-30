@@ -67,12 +67,10 @@ enum TextInserter {
         }
     }
 
-    @MainActor
     static func focusedElement(in owner: AXUIElement) -> AXUIElement? {
         focusReply(in: owner).element
     }
 
-    @MainActor
     static func focusReply(in owner: AXUIElement) -> FocusReply {
         var focused: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(owner, kAXFocusedUIElementAttribute as CFString, &focused)
@@ -82,7 +80,6 @@ enum TextInserter {
         return FocusReply(status: status, element: element)
     }
 
-    @MainActor
     static func fieldSecurity(of element: AXUIElement) -> FocusedFieldSecurity {
         var role: CFTypeRef?
         let roleStatus = AXUIElementCopyAttributeValue(
