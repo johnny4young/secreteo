@@ -47,15 +47,11 @@ extension TextInserter {
     @MainActor
     struct ClipboardSelectionProbe {
         var focus: () -> FocusReading
-        /// The field's security, read where the wait does not have to block the app.
-        var fieldSecurity: @MainActor () async -> FocusedFieldSecurity
-        /// The same, read inside `mayCopy`, which cannot suspend.
-        var lateSecurity: () -> FocusedFieldSecurity
+        var fieldSecurity: () -> FocusedFieldSecurity
         var waitForModifiers: () async -> Bool
         /// Sends ⌘C only if `mayCopy` still allows it. `readField` runs before the last run loop turn.
         var copySelection: @MainActor (
-            _ readField: @MainActor () async -> Void, _ mayCopy: () -> Bool,
-            _ blocked: (DictationClipboard.CopyBlock) -> Void
+            _ readField: () -> Void, _ mayCopy: () -> Bool, _ blocked: (DictationClipboard.CopyBlock) -> Void
         ) async -> CopiedSelection?
         var isProcessLive: () -> Bool = { true }
         /// False for an app that reports no focused element: there an unreadable security cannot refuse.
@@ -81,10 +77,9 @@ extension TextInserter {
 
         /// `refusalNow`, asked again while another answer could still come.
         func settledRefusal() async -> CopyRefusal? {
-            await TextInserter.retryingUnanswered(pause: pause, {
-                let security = await fieldSecurity()
-                return refusalNow(security: { security })
-            }, isUnanswered: { $0?.isUnanswered == true })
+            await TextInserter.retryingUnanswered(pause: pause, { refusalNow(security: fieldSecurity) }, isUnanswered: {
+                $0?.isUnanswered == true
+            })
         }
 
         /// At Replace a rewrite exists, so the reason says what became of it.
@@ -101,9 +96,9 @@ extension TextInserter {
             let attempt = await TextInserter.retryingUnanswered(pause: pause, {
                 var refusal: CopyRefusal?
                 var earlier = FocusedFieldSecurity.unavailable
-                let selection = await copySelection({ earlier = await fieldSecurity() }, {
+                let selection = await copySelection({ earlier = fieldSecurity() }, {
                     // Read again after the turn: the field may have become a password field meanwhile.
-                    let later = lateSecurity()
+                    let later = fieldSecurity()
                     refusal = refusalNow(security: { earlier == .secure ? .secure : later })
                     return refusal == nil
                 }, { block in
@@ -125,9 +120,6 @@ extension TextInserter {
         var sessionSecurity: (pid_t) -> FocusedFieldSecurity = {
             TextInserter.sessionFocusedFieldSecurity(expectedProcessID: $0)
         }
-        var sessionSecurityAhead: @MainActor (pid_t) async -> FocusedFieldSecurity = {
-            await TextInserter.sessionFocusedFieldSecurityAhead(expectedProcessID: $0)
-        }
         var readback: (AXUIElement) -> DictationTextReadback? = { DictationTextReadback.accessibility($0) }
         var waitForModifiers: () async -> Bool = { await TextInserter.waitForModifierRelease() }
         var postCopy: (pid_t) -> Bool = { TextInserter.postCommandC(to: $0) }
@@ -146,7 +138,7 @@ extension TextInserter {
         }
         let start = await startingTarget(
             focus: { system.focus(application.processIdentifier) },
-            security: { await readAhead($0, of: application.processIdentifier, system: system) },
+            security: { readSecurity($0) },
             destination: { element, security in
                 startingDestination(for: application, element: element, security: security, pasteboard: pasteboard)
             })
@@ -163,8 +155,7 @@ extension TextInserter {
         }
         let probe = ClipboardSelectionProbe(
             focus: focus,
-            fieldSecurity: { await readAhead(element, of: application.processIdentifier, system: system) },
-            lateSecurity: { readSecurity(element) },
+            fieldSecurity: { readSecurity(element) },
             waitForModifiers: system.waitForModifiers,
             copySelection: { readField, mayCopy, blocked in
                 await system.clipboard.copySelection(
@@ -194,15 +185,6 @@ extension TextInserter {
             applicationName: application.localizedName, destination: destination, probe: probe)
     }
 
-    /// A reported field is asked directly; the system-wide element is waited for off the main thread.
-    @MainActor
-    private static func readAhead(
-        _ element: AXUIElement?, of processID: pid_t, system: CaptureSystem
-    ) async -> FocusedFieldSecurity {
-        if let element { return system.fieldSecurity(element) }
-        return await system.sessionSecurityAhead(processID)
-    }
-
     /// Built for the app the copy is tied to, never for whichever is frontmost by now.
     @MainActor
     static func startingDestination(
@@ -225,11 +207,11 @@ extension TextInserter {
     static func startingTarget(
         pause: @MainActor () async throws -> Void = pauseBetweenReads,
         focus: @MainActor () -> FocusReply,
-        security: @MainActor (AXUIElement?) async -> FocusedFieldSecurity,
+        security: @MainActor (AXUIElement?) -> FocusedFieldSecurity,
         destination: @MainActor (AXUIElement?, FocusedFieldSecurity) -> CapturedDictationDestination
     ) async -> StartingTarget {
         let element = await retryingUnanswered(pause: pause, { focus() }, isUnanswered: \.unanswered).element
-        let answer = await retryingUnanswered(pause: pause, { await security(element) }, isUnanswered: {
+        let answer = await retryingUnanswered(pause: pause, { security(element) }, isUnanswered: {
             element != nil && $0 == .unavailable
         })
         return StartingTarget(element: element, security: answer, destination: destination(element, answer))

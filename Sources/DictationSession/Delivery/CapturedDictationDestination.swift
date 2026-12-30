@@ -50,8 +50,8 @@ extension TextInserter {
         /// Nil permits this exact attempt. Revalidation never activates an app.
         let validate: () -> DictationDeliveryOutcome.Refusal?
         var route: EventRoute = .process
-        /// Reads what can be slow, ahead of `validate` and off the main thread; nil when `validate` reads it all.
-        var inspect: (@MainActor () async -> Void)?
+        /// Reads what can be slow, ahead of `validate`; nil when `validate` reads it all.
+        var inspect: (@MainActor () -> Void)?
     }
 
     @MainActor
@@ -198,8 +198,8 @@ extension TextInserter {
         for application: NSRunningApplication,
         isTrusted: @escaping @MainActor () -> Bool = { canInsert(promptIfNeeded: false) },
         frontmost: @escaping @MainActor () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
-        security: @escaping @MainActor (pid_t) async -> FocusedFieldSecurity = {
-            await sessionFocusedFieldSecurityAhead(expectedProcessID: $0)
+        security: @escaping @MainActor (pid_t) -> FocusedFieldSecurity = {
+            sessionFocusedFieldSecurity(expectedProcessID: $0)
         }
     ) -> Target {
         let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: application.bundleIdentifier)
@@ -220,7 +220,7 @@ extension TextInserter {
             case .unavailable: return .focusUnavailable
             }
         }, route: .session)
-        target.inspect = { field = await security(application.processIdentifier) }
+        target.inspect = { field = security(application.processIdentifier) }
         return target
     }
 
@@ -244,41 +244,10 @@ extension TextInserter {
 
     /// Classification of whatever field currently owns system-wide keyboard
     /// focus; any failed or malformed inspection is unavailable, never regular.
+    /// Stays on the main actor: the focused field can be Secreteo's own.
     @MainActor
     static func sessionFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
-        guard AXIsProcessTrusted() else { return .unavailable }
-        return systemFocusedFieldSecurity(expectedProcessID: expectedProcessID)
-    }
-
-    /// The same read off the main thread, for callers that can wait without blocking the app.
-    static func sessionFocusedFieldSecurityAhead(expectedProcessID: pid_t) async -> FocusedFieldSecurity {
-        guard AXIsProcessTrusted() else { return .unavailable }
-        return await boundedSecurity { systemFocusedFieldSecurity(expectedProcessID: expectedProcessID) }
-    }
-
-    /// Accessibility gives up on an unanswered message after 1.5 s; this wait never cuts that short.
-    static let readAheadLimit: DispatchTimeInterval = .seconds(3)
-
-    /// The wait ends at `limit` or with the task; a late answer is dropped.
-    static func boundedSecurity(
-        within limit: DispatchTimeInterval = readAheadLimit, read: @escaping @Sendable () -> FocusedFieldSecurity
-    ) async -> FocusedFieldSecurity {
-        let (answers, answer) = AsyncStream.makeStream(of: FocusedFieldSecurity.self)
-        DispatchQueue.global(qos: .userInteractive).async {
-            answer.yield(read())
-            answer.finish()
-        }
-        DispatchQueue.global().asyncAfter(deadline: .now() + limit) {
-            answer.yield(.unavailable)
-            answer.finish()
-        }
-        for await security in answers { return security }
-        return .unavailable
-    }
-
-    /// A timeout set on the system-wide element would apply to the whole process, so none is set here.
-    private static func systemFocusedFieldSecurity(expectedProcessID: pid_t) -> FocusedFieldSecurity {
-        guard let element = focusedElement(in: AXUIElementCreateSystemWide()) else {
+        guard AXIsProcessTrusted(), let element = focusedElement(in: AXUIElementCreateSystemWide()) else {
             return .unavailable
         }
         var focusedPID: pid_t = 0

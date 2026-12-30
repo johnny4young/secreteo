@@ -67,10 +67,13 @@ enum TextInserter {
         }
     }
 
+    // Main actor: asked about Secreteo itself, Accessibility runs our views' accessors on the calling thread.
+    @MainActor
     static func focusedElement(in owner: AXUIElement) -> AXUIElement? {
         focusReply(in: owner).element
     }
 
+    @MainActor
     static func focusReply(in owner: AXUIElement) -> FocusReply {
         var focused: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(owner, kAXFocusedUIElementAttribute as CFString, &focused)
@@ -80,6 +83,7 @@ enum TextInserter {
         return FocusReply(status: status, element: element)
     }
 
+    @MainActor
     static func fieldSecurity(of element: AXUIElement) -> FocusedFieldSecurity {
         var role: CFTypeRef?
         let roleStatus = AXUIElementCopyAttributeValue(
@@ -158,9 +162,10 @@ enum TextInserter {
         guard let loan = clipboard.borrow(output, on: pasteboard) else {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
-        // Saving the clipboard can block, so a field read ahead is read again with the board held,
+        // Saving the clipboard can block, so a field read ahead is read again,
         // and the run loop turns before the target is asked.
-        guard await clipboard.letRunLoopTurn(holding: pasteboard, after: { await target.inspect?() }) else {
+        target.inspect?()
+        guard await clipboard.letRunLoopTurn(holding: pasteboard) else {
             clipboard.restore(loan, on: pasteboard)
             return .refused(.cancelled)
         }
@@ -262,7 +267,7 @@ enum TextInserter {
         }
         guard !Task.isCancelled else { return .cancelled }
         guard effects.isProcessLive(target.processID) else { return .eventUnavailable }
-        await target.inspect?()
+        target.inspect?()
         let failure = target.validate()
         return Task.isCancelled ? .cancelled : failure
     }

@@ -103,8 +103,7 @@ final class DictationClipboard {
     /// as the copy, so it is returned and replaced; the pasteboard names no writer.
     func copySelection(
         on pasteboard: NSPasteboard, timeout: Duration = .milliseconds(500), lateWindow: Duration = .seconds(1),
-        readField: @MainActor () async -> Void = {}, mayCopy: () -> Bool = { true },
-        blocked: (CopyBlock) -> Void = { _ in },
+        readField: () -> Void = {}, mayCopy: () -> Bool = { true }, blocked: (CopyBlock) -> Void = { _ in },
         post: () -> Bool
     ) async -> CopiedSelection? {
         // A session sharing the lease may arrive while the last paste is still on loan.
@@ -135,15 +134,14 @@ final class DictationClipboard {
     /// snapshot and `readField` can block and `mayCopy` is IPC, so someone else may publish: then it
     /// starts over. Nothing suspends after `mayCopy`.
     private func snapshot(
-        of pasteboard: NSPasteboard, readField: @MainActor () async -> Void, mayCopy: () -> Bool,
-        blocked: (CopyBlock) -> Void
+        of pasteboard: NSPasteboard, readField: () -> Void, mayCopy: () -> Bool, blocked: (CopyBlock) -> Void
     ) async -> PasteboardSnapshot? {
         for _ in 0..<3 {
             let generation = pasteboard.changeCount
             let original = PasteboardSnapshot(of: pasteboard)
-            // The snapshot can block and `readField` can wait.
-            let turned = await letRunLoopTurn(holding: pasteboard) { if original != nil { await readField() } }
-            guard turned else { return nil }
+            if original != nil { readField() }
+            // The snapshot and `readField` can block.
+            guard await letRunLoopTurn(holding: pasteboard) else { return nil }
             if original != nil, !mayCopy() { return nil }
             if pasteboard.changeCount == generation {
                 if original == nil { blocked(.unsaved) }
@@ -154,13 +152,10 @@ final class DictationClipboard {
         return nil
     }
 
-    /// `read`, then `TextInserter.letRunLoopTurn`, with the board held through both.
-    func letRunLoopTurn(
-        holding pasteboard: NSPasteboard, after read: @MainActor () async -> Void = {}
-    ) async -> Bool {
+    /// `TextInserter.letRunLoopTurn` with the board held through it.
+    func letRunLoopTurn(holding pasteboard: NSPasteboard) async -> Bool {
         turning.insert(pasteboard.name)
         defer { turning.remove(pasteboard.name) }
-        await read()
         return await TextInserter.letRunLoopTurn()
     }
 
