@@ -16,7 +16,8 @@ enum OpenAICompatibleChatCodec {
     static func urlRequest(
         endpoint: URL, model: String, apiKey: String,
         system: String, user: String,
-        temperature: Double, maxTokens: Int?
+        temperature: Double, maxTokens: Int?,
+        disableThinking: Bool = false
     ) throws -> URLRequest {
         var body: [String: Any] = [
             "model": model,
@@ -27,6 +28,8 @@ enum OpenAICompatibleChatCodec {
             ]
         ]
         if let maxTokens { body["max_tokens"] = maxTokens }
+        // Thinking models otherwise burn the tight Polish token budget before answering.
+        if disableThinking { body["reasoning_effort"] = "none" }
 
         var urlRequest = URLRequest(url: endpoint.appendingPathComponent("chat/completions"))
         urlRequest.httpMethod = "POST"

@@ -12,6 +12,17 @@ enum FoundationModelsCapability: Equatable, Sendable {
         self == .available
     }
 
+    /// Whether System Settings → Apple Intelligence & Siri can resolve the current unavailability.
+    var canOpenSystemSettings: Bool {
+        switch self {
+        case .available:
+            false
+        case .unavailable(let reason):
+            reason == Self.localized(FoundationModelsAvailability.appleIntelligenceDisabledReason)
+                || reason == Self.localized(FoundationModelsAvailability.modelNotReadyReason)
+        }
+    }
+
     /// A clean install must never default to an engine that cannot run on this Mac.
     var defaultPolishEngine: DictationPolishEngine {
         isAvailable ? .appleOnDevice : .ollama
@@ -36,7 +47,8 @@ enum FoundationModelsCapability: Equatable, Sendable {
         case FoundationModelsAvailability.appleIntelligenceDisabledReason:
             L10n.text("Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri)")
         case FoundationModelsAvailability.modelNotReadyReason:
-            L10n.text("the on-device model is still downloading; try again in a few minutes")
+            L10n.text(
+                "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)")
         default:
             reason
         }

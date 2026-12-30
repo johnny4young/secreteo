@@ -145,20 +145,93 @@ final class DictationPolishUITests: SecreteoUITestCase {
         defer { finishUITestApplication(app) }
         let missing = app.control(withIdentifier: "settings-dictation-polish-ollama-missing")
         XCTAssertTrue(app.revealInSettings(missing, tab: .polish))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-open").exists)
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-retry").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-model").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-stopped")
     }
 
     @MainActor
-    func testOllamaWithNoModelsSaysSo() throws {
+    func testOllamaNotInstalledOffersDownloadAndHomebrewCommand() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-not-installed"])
+        defer { finishUITestApplication(app) }
+        let notice = app.control(withIdentifier: "settings-dictation-polish-ollama-not-installed")
+        XCTAssertTrue(app.revealInSettings(notice, tab: .polish))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-download").exists)
+        let copyBrew = app.control(withIdentifier: "settings-dictation-polish-ollama-copy-brew")
+        XCTAssertTrue(copyBrew.exists)
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-retry").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-not-installed")
+        copyBrew.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: copyBrew).contains("Copied") })
+    }
+
+    @MainActor
+    func testOllamaWithNoModelsSaysSoAndCanInstallARecommendedModel() throws {
         let app = try XCUIApplication.launchSettings(#""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-empty"])
         defer { finishUITestApplication(app) }
         let empty = app.control(withIdentifier: "settings-dictation-polish-ollama-empty")
         XCTAssertTrue(app.revealInSettings(empty, tab: .polish))
-        XCTAssertTrue(renderedText(of: empty).contains("ollama pull qwen3:"))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-recommended-header").exists)
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-rec-copy-0").exists)
+        let install = app.control(withIdentifier: "settings-dictation-polish-ollama-rec-install-0")
+        XCTAssertTrue(install.exists)
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-retry").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-model").exists)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-checking").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-empty")
+
+        install.click()
+        let picker = app.control(withIdentifier: "settings-dictation-polish-ollama-model")
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(renderedText(of: picker).contains("qwen3.5:"))
+        XCTAssertTrue(app.control(withIdentifier: recRow(0)).exists)
+        XCTAssertTrue(app.control(withIdentifier: recSelected(0)).exists)
+        XCTAssertFalse(app.control(withIdentifier: recUse(0)).exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-progress").exists)
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-failed").exists)
+
+        let secondInstall = app.control(withIdentifier: recInstall(1))
+        XCTAssertTrue(secondInstall.exists)
+        secondInstall.click()
+        XCTAssertTrue(app.control(withIdentifier: recSelected(1)).waitForExistence(timeout: 5))
+        let firstUse = app.control(withIdentifier: recUse(0))
+        XCTAssertTrue(firstUse.waitForExistence(timeout: 5))
+        firstUse.click()
+        XCTAssertTrue(app.control(withIdentifier: recSelected(0)).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAnOllamaInstallCanBeCancelled() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-empty", "-seed-ollama-pull-held"])
+        defer { finishUITestApplication(app) }
+        let install = app.control(withIdentifier: recInstall(0))
+        XCTAssertTrue(app.revealInSettings(install, tab: .polish))
+        install.click()
+        let cancel = app.control(withIdentifier: "settings-dictation-polish-ollama-pull-cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-progress").exists)
+        attachScreenshot(named: "pr-settings-polish-ollama-pulling")
+        cancel.click()
+        XCTAssertTrue(install.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-failed").exists)
+    }
+
+    @MainActor
+    func testOllamaWithOnlyEmbeddingModelsHidesPickerAndShowsRecommendations() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-embeddings-only", "-seed-ollama-pull-fails"])
+        defer { finishUITestApplication(app) }
+        let empty = app.control(withIdentifier: "settings-dictation-polish-ollama-empty")
+        XCTAssertTrue(app.revealInSettings(empty, tab: .polish))
+        XCTAssertFalse(app.control(withIdentifier: "settings-dictation-polish-ollama-model").exists)
+        XCTAssertTrue(app.control(withIdentifier: recCopy(0)).exists)
+        let install = app.control(withIdentifier: recInstall(0))
+        XCTAssertTrue(install.exists)
+        install.click()
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-ollama-pull-failed").waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -169,7 +242,12 @@ final class DictationPolishUITests: SecreteoUITestCase {
         let unavailable = app.control(withIdentifier: "settings-dictation-polish-unavailable")
         XCTAssertTrue(app.revealInSettings(unavailable, tab: .polish))
         XCTAssertTrue(renderedText(of: unavailable).contains("Apple Intelligence is turned off"))
+        XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-apple-settings").exists)
+        let retry = app.control(withIdentifier: "settings-dictation-polish-apple-retry")
+        XCTAssertTrue(retry.exists)
         attachScreenshot(named: "pr-settings-polish-apple-unavailable")
+        retry.click()
+        XCTAssertTrue(unavailable.exists)
         let ollama = app.control(withIdentifier: "settings-dictation-polish-engine-ollama")
         XCTAssertTrue(app.control(withIdentifier: "settings-dictation-polish-engine-apple").isSelected)
         XCTAssertTrue(app.revealInSettings(ollama))
@@ -266,4 +344,10 @@ final class DictationPolishUITests: SecreteoUITestCase {
             XCTAssertTrue(app.staticTexts["dictation-panel-delivery-status"].waitForExistenceFast(timeout: 5))
         }
     }
+
+    private func recRow(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-\(index)" }
+    private func recSelected(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-selected-\(index)" }
+    private func recUse(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-use-\(index)" }
+    private func recCopy(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-copy-\(index)" }
+    private func recInstall(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-install-\(index)" }
 }

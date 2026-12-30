@@ -59,6 +59,10 @@ extension DictationFeature {
         environment.openKeyboardSettings()
     }
 
+    func openAppleIntelligenceSettings() {
+        environment.openAppleIntelligenceSettings()
+    }
+
     /// Runs the step. Practice happens in Settings, right under the readiness header.
     func perform(_ step: DictationSetupStep, openSettings: () -> Void) {
         switch step {

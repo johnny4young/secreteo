@@ -65,13 +65,6 @@ final class DictationPolishRouterTests: XCTestCase {
             "Apple Intelligence is unavailable: it is off.")
     }
 
-    func testRecommendedOllamaModelScalesWithPhysicalMemory() {
-        let gib: UInt64 = 1_024 * 1_024 * 1_024
-        XCTAssertEqual(DictationPolishSettings.recommendedOllamaModel(physicalMemory: 8 * gib), "qwen3:1.7b")
-        XCTAssertEqual(DictationPolishSettings.recommendedOllamaModel(physicalMemory: 16 * gib), "qwen3:4b")
-        XCTAssertEqual(DictationPolishSettings.recommendedOllamaModel(physicalMemory: 36 * gib), "qwen3:4b")
-    }
-
     func testCancellationAndGenerationFailuresPassThrough() async {
         let cancelled = makeRouter(
             selected: EngineSelectionBox(.ollama), ollama: ThrowingPolisher(error: CancellationError()))
@@ -147,6 +140,7 @@ final class DictationPolishRouterTests: XCTestCase {
         let suite = ScratchDefaults("polish-macos15")
         defer { suite.remove() }
         let capability = FoundationModelsCapability.unavailable(reason)
+        XCTAssertFalse(capability.canOpenSystemSettings)
         XCTAssertEqual(DictationPolishEngine.current(in: suite.defaults, capability: capability), .ollama)
 
         let box = EngineSelectionBox(.appleOnDevice)
@@ -160,6 +154,16 @@ final class DictationPolishRouterTests: XCTestCase {
         } catch let error as DictationPolishUnavailable {
             XCTAssertEqual(error.reason, FoundationModelsAvailability.macOSVersionRequiredReason)
         }
+    }
+
+    func testAppleIntelligenceSettingsActionMatchesUnavailabilityReason() {
+        func offersSettings(_ reason: String) -> Bool {
+            FoundationModelsCapability.unavailable(FoundationModelsCapability.localized(reason)).canOpenSystemSettings
+        }
+        XCTAssertTrue(offersSettings(FoundationModelsAvailability.appleIntelligenceDisabledReason))
+        XCTAssertTrue(offersSettings(FoundationModelsAvailability.modelNotReadyReason))
+        XCTAssertFalse(offersSettings(FoundationModelsAvailability.deviceNotEligibleReason))
+        XCTAssertFalse(FoundationModelsCapability.available.canOpenSystemSettings)
     }
 
     private func makeRouter(

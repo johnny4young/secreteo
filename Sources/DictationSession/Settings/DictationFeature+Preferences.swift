@@ -171,18 +171,17 @@ extension DictationFeature {
             set: { self.store([DictationPanelSurface.defaultsKey: $0.rawValue]) })
     }
 
-    /// A disposable launch never asks a real Ollama, so its tests see the same Mac everywhere.
-    func ollamaModels() async -> [OllamaService.Model]? {
-        guard usesTemporaryMeetingStore else { return try? await OllamaService.models() }
-        if launchArguments.contains("-seed-ollama-empty") { return [] }
-        let cloud = OllamaService.Model(name: "gemma4:cloud", parameterSize: "", bytes: 0, isRemote: true)
-        if launchArguments.contains("-seed-ollama-cloud-only") { return [cloud] }
-        let local = [
-            OllamaService.Model(name: "llama3.2:3b", parameterSize: "3.2B", bytes: 2_019_393_189),
-            OllamaService.Model(name: "qwen3:8b", parameterSize: "8.2B", bytes: 5_225_376_047)
-        ]
-        if launchArguments.contains("-seed-ollama-cloud-models") { return local + [cloud] }
-        return launchArguments.contains("-seed-ollama-models") ? local : nil
+    func refreshOllamaModels() {
+        ollamaLibrary.refresh(environment.ollama)
+    }
+
+    /// Selects the model once it is installed, unless another one was chosen during the download.
+    func installOllamaModel(_ model: OllamaService.RecommendedModel) {
+        let selection = polishOllamaModelBinding
+        let previous = selection.wrappedValue
+        ollamaLibrary.pull(model, from: environment.ollama) {
+            if selection.wrappedValue == previous { selection.wrappedValue = model.name }
+        }
     }
 
     var mouseButton: Int {

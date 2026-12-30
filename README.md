@@ -78,6 +78,7 @@ Nothing by default. Audio and text stay on the device.
 | Apple Speech or Translation language pack from Apple | Once per language, when you prepare it in Settings and macOS lacks it |
 | Update check through Sparkle | On schedule or when you ask |
 | Polish through Ollama | When you use it or open its settings, to local models on the Ollama server on this Mac (`http://localhost:11434`) |
+| Ollama model download, by Ollama itself | When you press **Install** next to a model in Settings › Polish |
 
 ## Permissions
 
