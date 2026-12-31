@@ -510,18 +510,23 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_centinela_pins_stay_aligned(self):
         raw_pattern = re.compile(
-            r"""(?m)^[ \t]*(?:-[ \t]*)?uses:[ \t]+["']?centinela-dev/centinela(?:/|@|["']|[ \t]*$)"""
+            r"""^[ \t]*(?:-[ \t]*)?uses:[ \t]+["']?centinela-dev/centinela(?:/|@|["']|[ \t]*$)""",
+            re.IGNORECASE,
         )
         strict_pattern = re.compile(
-            r"""(?m)^[ \t]*(?:-[ \t]*)?uses:[ \t]+centinela-dev/centinela(?:/[^\s@]+)?@([0-9a-f]{40})[ \t]+#[ \t]*(v\d+\.\d+\.\d+)[ \t]*$"""
+            r"""^[ \t]*(?:-[ \t]*)?uses:[ \t]+centinela-dev/centinela(?:/[^\s@]+)?@([0-9a-f]{40})[ \t]+#[ \t]*(v\d+\.\d+\.\d+)[ \t]*$"""
         )
-        raw_count = 0
         pins = []
+        offending = []
         for name in self.workflow_names():
-            text = self.workflow(name)
-            raw_count += len(raw_pattern.findall(text))
-            pins.extend(strict_pattern.findall(text))
-        self.assertEqual(len(pins), raw_count, f"Unpinned or malformed Centinela uses lines: {pins}")
+            for line_no, line in enumerate(self.workflow(name).split("\n"), start=1):
+                if raw_pattern.match(line):
+                    match = strict_pattern.match(line)
+                    if match:
+                        pins.append(match.groups())
+                    else:
+                        offending.append(f"{name}:{line_no}: {line.strip()}")
+        self.assertEqual(offending, [], f"Unpinned or malformed Centinela uses lines: {offending}")
         self.assertGreaterEqual(len(pins), 3)
         self.assertEqual(len(set(pins)), 1, f"Mismatched Centinela pins: {sorted(set(pins))}")
 
