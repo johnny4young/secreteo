@@ -13,7 +13,8 @@ public enum DictationCleanLists {
         let range: Range<String.Index>
         /// Nil when no delimiter follows the cue.
         let bodyStart: String.Index?
-        let followsConjunction: Bool
+        /// Where "y" or "and" starts when one introduces the cue.
+        let conjunction: String.Index?
     }
 
     private struct SpokenList {
@@ -111,7 +112,7 @@ public enum DictationCleanLists {
         var lists: [SpokenList] = []
         var index = 0
         while index < cues.count {
-            guard cues[index].rank == 1, !cues[index].followsConjunction, let firstBody = cues[index].bodyStart else {
+            guard cues[index].rank == 1, cues[index].conjunction == nil, let firstBody = cues[index].bodyStart else {
                 index += 1
                 continue
             }
@@ -120,7 +121,7 @@ public enum DictationCleanLists {
             index += 1
             while index < cues.count, let body = cues[index].bodyStart, sequence[sequence.count - 1].family != .closing,
                   cues[index].family == .closing
-                    ? sequence.count >= 2
+                    ? sequence.count >= 2 && follows(cues[index], itemFrom: lastBody, in: text)
                     : cues[index].family == sequence[0].family && cues[index].rank == sequence.count + 1 {
                 sequence.append(cues[index])
                 lastBody = body
@@ -181,7 +182,13 @@ public enum DictationCleanLists {
         }
         return Cue(
             family: family, rank: isJoined ? 0 : rank ?? 0, range: range, bodyStart: isJoined ? nil : bodyStart,
-            followsConjunction: clause != nil)
+            conjunction: clause?.endIndex)
+    }
+
+    /// Whether the cue comes right after the first sentence of the item, or inside it.
+    private static func follows(_ cue: Cue, itemFrom bodyStart: String.Index, in text: String) -> Bool {
+        let end = sentenceEnd(from: bodyStart, in: text)
+        return (cue.conjunction ?? cue.range.lowerBound) <= (text[end...].firstIndex { !$0.isWhitespace } ?? end)
     }
 
     /// Nil when an item is empty or spans lines, or when the text after the list may belong to its last item.
@@ -196,12 +203,19 @@ public enum DictationCleanLists {
             guard start < limit else { return nil }
             let body = isLast ? trimmingTrailing(text[start..<limit]) : strippingSeparators(text[start..<limit])
             guard body.contains(where: { $0.isLetter || $0.isNumber || $0.unicodeScalars.contains(where: isMark) }),
-                  !body.contains("\n") else { return nil }
+                  !body.contains("\n"), closesItsMarks(body) else { return nil }
             bodies.append(body.startIndex..<body.endIndex)
         }
         let rest = text[skippingHorizontalWhitespace(from: end, in: text)...]
         guard let next = rest.first, next != "\n" else { return bodies }
         return bodies.dropLast().contains { sentenceEnd(from: $0.lowerBound, in: text) < $0.upperBound } ? nil : bodies
+    }
+
+    /// False when a bracket or quote opens in one place of the list and closes in another.
+    private static func closesItsMarks(_ body: Substring) -> Bool {
+        [("(", ")"), ("[", "]"), ("\u{201C}", "\u{201D}"), ("\u{AB}", "\u{BB}")].allSatisfy { open, close in
+            body.count { $0 == open } == body.count { $0 == close }
+        } && body.count { $0 == "\"" }.isMultiple(of: 2)
     }
 
     /// `literal` keeps a phrase as one private-use character, which is a word here.
@@ -220,18 +234,12 @@ public enum DictationCleanLists {
                 cursor = text.index(after: cursor)
             }
             let next = skippingHorizontalWhitespace(from: cursor, in: text)
-            guard next > cursor, next < text.endIndex else { continue }
-            if text[mark] == "." ? !isAbbreviation(at: mark, in: text) : !text[next].isLowercase { return cursor }
+            // A lowercase word or a figure continues the sentence: "5 p.m. tomorrow", "fig. 3".
+            guard next > cursor, next < text.endIndex, !text[next].isLowercase, !text[next].isNumber,
+                  !DictationCleanCommands.isAbbreviation(at: mark, in: text) else { continue }
+            return cursor
         }
         return cursor
-    }
-
-    /// A lone lowercase letter ends a sentence ("plan b."), unlike an initial ("J.").
-    private static func isAbbreviation(at dot: String.Index, in text: String) -> Bool {
-        guard DictationCleanCommands.isNonSentencePeriod(at: dot, in: text) else { return false }
-        let tail = text[..<dot].suffix(2)
-        guard let letter = tail.last, letter.isLowercase else { return true }
-        return tail.count == 2 && tail.first.map { $0.isLetter || $0.isNumber || $0 == "." } == true
     }
 
     private static func formatLeadIn(_ raw: Substring) -> String {

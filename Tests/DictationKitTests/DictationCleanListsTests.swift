@@ -234,7 +234,7 @@ struct DictationCleanListsTests {
 
     @Test
     func scalesLinearlyOnLargeInputs() {
-        let base = "primero, revisar los logs, segundo, correr el benchmark, tercero, abrir el PR. "
+        let base = "Primero, revisar los logs, segundo, correr el benchmark, tercero, abrir el PR. "
         let input8K = String(repeating: base, count: 110) // ~8.6K chars
         let input16K = String(repeating: base, count: 220) // ~17.2K chars
         let prose16K = String(repeating: "este es un texto largo sin listas ni comandos. ", count: 350)
@@ -307,7 +307,17 @@ struct DictationCleanListsTests {
             "Primero, revisar logs, segundo, abrir PR, y por \u{FA}ltimo, avisar a Ana",
             "- Revisar logs\n- Abrir PR\n- Avisar a Ana"
         ),
-        ("First, check. Second, run. Finally, ship. Thanks.", "- Check.\n- Run.\n- Ship.\nThanks.")
+        ("First, check. Second, run. Finally, ship. Thanks.", "- Check.\n- Run.\n- Ship.\nThanks."),
+        ("First, check. Second, run. And finally, ship. Thanks.", "- Check.\n- Run.\n- Ship.\nThanks."),
+        ("First, call Luis, second, email Ana at 5 p.m. tomorrow", "- Call Luis\n- Email Ana at 5 p.m. tomorrow"),
+        ("First, call Luis, second, meet Prof. Smith and Gen. Lee", "- Call Luis\n- Meet Prof. Smith and Gen. Lee"),
+        ("First, see fig. 3, second, visit the U.S. Capitol", "- See fig. 3\n- Visit the U.S. Capitol"),
+        ("First, rest, second, wait... then go. Thanks", "- Rest\n- Wait... then go.\nThanks"),
+        (
+            "Primero, llamar a Luis, segundo, viajar a EE. UU. Gracias",
+            "- Llamar a Luis\n- Viajar a EE. UU. Gracias"
+        ),
+        ("Primero, comer, segundo, cenar a las 8 p. m. Gracias", "- Comer\n- Cenar a las 8 p. m.\nGracias")
     ])
     func endsTheListWithItsLastItem(_ input: String, _ expected: String) {
         #expect(DictationCleanLists.applying(to: input) == expected)
@@ -326,6 +336,9 @@ struct DictationCleanListsTests {
         "primero, revisar, segundo, probar, en tercer lugar, publicar",
         "First, check, second, run, finally we ship",
         "First, check, finally, ship",
+        "First, check the logs. Second, run the tests. I am tired. Finally, thanks for reading.",
+        "My plan (in order: first, eat, second, sleep) is good.",
+        "The note says: first, \"eat well, second, sleep\" and left",
         "Number 1, check, number 2, run, number 11, ship",
         "Primero, a, segundo, b, primero, c, segundo, d",
         "First, check the logs. They are long. Second, run the tests. They are slow.",

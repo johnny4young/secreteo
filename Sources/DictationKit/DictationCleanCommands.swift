@@ -28,6 +28,14 @@ public enum DictationCleanCommands {
         "sr.", "sra.", "srta.", "st.", "no.", "p.ej.", "ej.", "approx.", "aprox."
     ]
 
+    /// Abbreviations that a capital usually follows, so the capital does not show that a sentence ended.
+    private static let abbreviationsBeforeNames: Set<String> = [
+        "prof", "profa", "gen", "gral", "capt", "col", "sgt", "lt", "gov", "sen", "rep", "rev", "hon", "ing", "lic",
+        "arq", "inc", "ltd", "corp", "co", "jr", "dept", "depto", "fig", "figs", "eq", "sec", "ch", "cap", "vol",
+        "art", "pp", "p\u{E1}g", "p\u{E1}gs", "n\u{FA}m", "ext", "tel", "ave", "av", "avda", "blvd", "rd", "ud", "uds",
+        "ee", "uu", "jan", "feb", "aug", "sept", "oct", "nov", "dec", "ene", "abr", "ago", "dic"
+    ]
+
     static let terminalPunctuation: [(phrases: [String], symbol: String)] = [
         (["question mark", "signo de interrogaci\u{F3}n", "signo de interrogacion", "signo de pregunta"], "?"),
         (["exclamation mark", "exclamation point", "signo de exclamaci\u{F3}n", "signo de exclamacion"], "!"),
@@ -360,6 +368,17 @@ public enum DictationCleanCommands {
         if abbreviations.contains(token) { return true }
         // Single-letter initial like "J."
         return token.count == 2 && token.first?.isLetter == true
+    }
+
+    /// True when the word before `.` is an abbreviation or initials ("Prof.", "U.S.", "p.m."), whatever follows it.
+    /// A lone lowercase letter is not ("plan b.").
+    static func isAbbreviation(at dot: String.Index, in text: String) -> Bool {
+        guard text[dot] == "." else { return false }
+        let word = text[..<dot].reversed().prefix { $0.isLetter || $0 == "." }.reversed()
+        let token = String(word)
+        if token.count == 1 { return token.allSatisfy(\.isUppercase) }
+        return abbreviationsBeforeNames.contains(token.lowercased()) || abbreviations.contains(token.lowercased() + ".")
+            || (token.contains(".") && token.split(separator: ".").allSatisfy { $0.count == 1 })
     }
 
     /// Moves ranges from the raw text onto its precomposed form. Bytes are compared, not characters:
