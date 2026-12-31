@@ -55,7 +55,7 @@ enum DictationTextPreferences {
     static let polishRecipeKey = "dictationPolishRecipe"
     static let translationKey = "dictationTranslationTarget"
     static let recipesKey = "dictationRecipes"
-    static let maximumRecipeBytes = 32_768
+    static let maximumRecipeBytes = DictationRecipe.maximumEncodedBytes
     static let profilesKey = "dictationApplicationTextProfiles"
     static let websiteProfilesKey = "dictationWebsiteTextProfiles"
     static let maximumProfiles = 64

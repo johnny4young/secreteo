@@ -139,6 +139,22 @@ struct DictationTextTab: View {
     @State private var dictionaryStatus: String?
     @State private var dictionaryStatusContent: [String]?
     @State private var isTransferringDictionary = false
+    @State private var packStatus: String?
+    @State private var packStatusContent: PackContentState?
+    @State private var isTransferringPack = false
+    @State private var packExportItem: PackExportItem?
+    @State private var packImportPreview: PackImportPreview?
+
+    private struct PackContentState: Equatable {
+        let dictionary: [String]
+        let recipes: [DictationRecipe]
+        let hasInvalidRecipes: Bool
+    }
+
+    private struct PackExportItem: Identifiable {
+        let id = UUID()
+        let snapshot: PackExportSnapshot
+    }
 
     var body: some View {
         let text = dictation.textSettings
@@ -207,6 +223,28 @@ struct DictationTextTab: View {
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-dictation-dictionary-status")
             }
+            SettingsRow(Text("Packs")) {
+                HStack(spacing: 8) {
+                    Button("Export Pack…") {
+                        packExportItem = PackExportItem(snapshot: dictation.currentPackExportSnapshot())
+                    }
+                    .disabled(!dictation.hasExportablePack || isTransferringPack)
+                    .accessibilityLabel(L10n.text("Export Pack…"))
+                    .accessibilityIdentifier("settings-dictation-pack-export")
+                    Button("Import Pack…") {
+                        runPackImport()
+                    }
+                    .disabled(isTransferringPack)
+                    .accessibilityLabel(L10n.text("Import Pack…"))
+                    .accessibilityIdentifier("settings-dictation-pack-import")
+                }
+            }
+            if let packStatus {
+                Text(packStatus)
+                    .font(.secreteo(.micro))
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .accessibilityIdentifier("settings-dictation-pack-status")
+            }
         }
         // Tied to the dictionary itself: the revision also moves on every other defaults write.
         .onChange(of: dictionaryContent) { _, content in
@@ -215,12 +253,45 @@ struct DictationTextTab: View {
                 dictionaryStatusContent = nil
             }
         }
+        .onChange(of: packContent) { _, content in
+            if packStatus != nil, content != packStatusContent {
+                packStatus = nil
+                packStatusContent = nil
+            }
+        }
+        .sheet(item: $packExportItem) { item in
+            DictationPackExportSheet(
+                snapshot: item.snapshot,
+                onSave: { metadata, selection, window in
+                    await dictation.presentPackSavePanel(
+                        metadata: metadata, selection: selection, for: window)
+                },
+                onExported: { message in
+                    packStatusContent = packContent
+                    packStatus = message
+                })
+        }
+        .sheet(item: $packImportPreview) { preview in
+            DictationPackImportSheet(preview: preview) { selection in
+                let message = dictation.applyPackImport(preview: preview, selection: selection)
+                packStatusContent = packContent
+                packStatus = message
+            }
+        }
     }
 
     private var dictionaryContent: [String] {
         [DictationController.vocabularyKey, DictationController.replacementsKey].map {
             dictation.preference($0, default: "").wrappedValue
         }
+    }
+
+    private var packContent: PackContentState {
+        let text = dictation.textSettings
+        return PackContentState(
+            dictionary: dictionaryContent,
+            recipes: text.customRecipes,
+            hasInvalidRecipes: text.hasInvalidRecipes)
     }
 
     private func runDictionaryTransfer(_ operation: @escaping @MainActor () async -> String?) {
@@ -232,6 +303,21 @@ struct DictationTextTab: View {
             if let status {
                 dictionaryStatusContent = dictionaryContent
                 dictionaryStatus = status
+            }
+        }
+    }
+
+    private func runPackImport() {
+        guard !isTransferringPack else { return }
+        isTransferringPack = true
+        Task {
+            defer { isTransferringPack = false }
+            guard let outcome = await dictation.choosePackImportFile() else { return }
+            if let preview = outcome.preview {
+                packImportPreview = preview
+            } else if let error = outcome.errorMessage {
+                packStatusContent = packContent
+                packStatus = error
             }
         }
     }
