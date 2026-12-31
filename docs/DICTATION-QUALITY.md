@@ -211,6 +211,39 @@ confidence intervals even when the candidate target is missed.
 | Battery and endurance | <=5 additional battery percentage points/hour versus matched idle; retained memory growth <=100 MiB after 1,000 sessions and quiescence | Paired repeated laptop trials; report battery health, thermal state and measurement noise |
 | Local privacy | zero attributable audio/transcript egress or unintended persistence during the declared experiment | Bounded observed evidence, never proof of universal absence |
 
+`scripts/dictation_benchmark.py` also registers two user-facing final-text
+metrics (`zeroEdit` and `editShare`, scored at `postRule` and optional
+`postPolish` via `score_final_text_case` / `summarize_final_text` beside
+`vocabularyRecall`):
+
+- **`strict` normalization:** NFC with collapsed whitespace; preserves case,
+  accents, and punctuation.
+- **`normalized` normalization:** NFC lowercased, keeping only letters, marks,
+  and numbers; preserves phonemic accents (same character set as
+  `TranscriptionAccuracy.normalize(_:)`).
+- **Multiple accepted texts:** each normalization picks the accepted text
+  minimizing `(characterEdits, len(ref))`. In `public-synthetic-v1.json`, only
+  the 6 `stress` domain families carry two accepted texts; review
+  `acceptedTexts` before reporting future prose or real-voice cohorts.
+- **`zeroEdit`:** fraction of planned cases that completed with a string
+  hypothesis matching any normalized accepted text, with a Wilson 95% interval.
+  Failed, cancelled, timed-out, or missing hypotheses count as misses.
+- **`editShare`:** unit-cost Levenshtein character edits divided by the closest
+  accepted text length (micro weighted rate with a 95% case-bootstrap interval,
+  plus `caseMacroMean` and `scoredCases`). Failed or missing hypotheses count as
+  full deletions (`editShare = 1.0`). Empty references (no-speech) return `null`
+  and are excluded from the `editShare` denominator. When the bootstrap has no
+  width, for example when every case is perfect, the interval is `null` and
+  `intervalUnavailable` says why; publish the case count, not a certainty.
+- **Grouping:** both are reported overall and by `language:mode`. A mode may omit
+  `postPolish`; the overall figure then omits it too, and a gap inside one group
+  is rejected, as are unknown record or stage keys. Neither interval accounts for
+  clusters of voices or families.
+- **Publication rule:** any `zeroEdit` or `editShare` figure published on the
+  site must state app version, measurement date, hardware, and voice type
+  (noting that the current corpus uses synthetic `Eddy`/`Flo` voices), and must
+  not be compared against vendor figures measured on other material.
+
 WER = (substitutions + deletions + insertions) / reference words; CER uses
 characters. Report micro/word-weighted WER and speaker-macro WER separately,
 plus medians and per-stratum denominators. WER can exceed 100%. Use a versioned
