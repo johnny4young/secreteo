@@ -232,10 +232,13 @@ metrics (`zeroEdit` and `editShare`, scored at `postRule` and optional
   accepted text length (micro weighted rate with a 95% case-bootstrap interval,
   plus `caseMacroMean` and `scoredCases`). Failed or missing hypotheses count as
   full deletions (`editShare = 1.0`). Empty references (no-speech) return `null`
-  and are excluded from the `editShare` denominator.
+  and are excluded from the `editShare` denominator. When the bootstrap has no
+  width, for example when every case is perfect, the interval is `null` and
+  `intervalUnavailable` says why; publish the case count, not a certainty.
 - **Grouping:** both are reported overall and by `language:mode`. A mode may omit
   `postPolish`; the overall figure then omits it too, and a gap inside one group
-  is rejected. Neither interval accounts for clusters of voices or families.
+  is rejected, as are unknown record or stage keys. Neither interval accounts for
+  clusters of voices or families.
 - **Publication rule:** any `zeroEdit` or `editShare` figure published on the
   site must state app version, measurement date, hardware, and voice type
   (noting that the current corpus uses synthetic `Eddy`/`Flo` voices), and must

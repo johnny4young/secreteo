@@ -568,8 +568,8 @@ def _summarize_final_text_bucket(records, seed, iterations):
         stage_reports[stage] = {}
         for normalization in FINAL_TEXT_NORMALIZATIONS:
             scored = [
-                score_final_text_case(rec.get('acceptedTexts'), rec['hypotheses'][stage],
-                                      status=rec.get('status', 'completed'), normalization=normalization)
+                score_final_text_case(rec['acceptedTexts'], rec['hypotheses'][stage],
+                                      status=rec['status'], normalization=normalization)
                 for rec in records
             ]
             exact_matches = sum(item['zeroEdit'] for item in scored)
@@ -582,6 +582,11 @@ def _summarize_final_text_bucket(records, seed, iterations):
                 samples,
                 lambda draw: ratio(sum(x[0] for x in draw), sum(x[1] for x in draw)),
                 seed=seed, iterations=iterations)
+            unavailable = None if samples else 'no-speech-cases'
+            if samples and edit_lo == edit_hi:
+                # Identical cases give a zero-width interval, which would read as certainty.
+                edit_lo = edit_hi = None
+                unavailable = 'bootstrap-has-no-width'
             stage_reports[stage][normalization] = {
                 'zeroEdit': {
                     'exactMatches': exact_matches,
@@ -596,6 +601,7 @@ def _summarize_final_text_bucket(records, seed, iterations):
                     'rate': ratio(total_edits, total_characters),
                     'ci95Lower': edit_lo,
                     'ci95Upper': edit_hi,
+                    'intervalUnavailable': unavailable,
                     'caseMacroMean': ratio(sum(item['editShare'] for item in speech), len(speech)),
                     'scoredCases': len(speech),
                 },
@@ -612,13 +618,14 @@ def summarize_final_text(records, *, seed=0, iterations=2000):
     seen_ids = set()
     buckets = defaultdict(list)
     for rec in records:
-        require(isinstance(rec, dict), 'invalid final-text record')
-        require(all(isinstance(rec.get(key), str) and rec[key].strip() for key in ('caseID', 'language', 'mode')),
+        schema(rec, 'caseID language mode status acceptedTexts hypotheses')
+        require(all(isinstance(rec[key], str) and rec[key].strip() for key in ('caseID', 'language', 'mode')),
                 'invalid final-text caseID, language or mode')
         require(rec['caseID'] not in seen_ids, 'duplicate final-text caseID')
         seen_ids.add(rec['caseID'])
-        require(isinstance(rec.get('hypotheses'), dict) and 'postRule' in rec['hypotheses'],
-                'missing required final-text stage')
+        require(isinstance(rec['hypotheses'], dict) and 'postRule' in rec['hypotheses']
+                and rec['hypotheses'].keys() <= set(FINAL_TEXT_STAGES),
+                'missing or unsupported final-text stage')
         buckets[f"{rec['language']}:{rec['mode']}"].append(rec)
     # A mode may run without Polish, but a gap inside one group is a lost result.
     for group in buckets.values():

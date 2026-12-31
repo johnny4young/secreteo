@@ -528,6 +528,7 @@ class DictationBenchmarkTests(unittest.TestCase):
                 'caseID': 'en-clean-1',
                 'language': 'en',
                 'mode': 'clean',
+                'status': 'completed',
                 'acceptedTexts': ['Send the report.'],
                 'hypotheses': {'postRule': 'send the report', 'postPolish': 'Send the report.'},
             },
@@ -543,6 +544,7 @@ class DictationBenchmarkTests(unittest.TestCase):
                 'caseID': 'en-verbatim-1',
                 'language': 'en',
                 'mode': 'verbatim',
+                'status': 'completed',
                 'acceptedTexts': [''],
                 'hypotheses': {'postRule': '', 'postPolish': ''},
             },
@@ -550,6 +552,7 @@ class DictationBenchmarkTests(unittest.TestCase):
                 'caseID': 'es-clean-1',
                 'language': 'es',
                 'mode': 'clean',
+                'status': 'completed',
                 'acceptedTexts': ['Envía el reporte.'],
                 'hypotheses': {'postRule': 'Envía el reporte.', 'postPolish': 'Envía el reporte.'},
             },
@@ -594,6 +597,8 @@ class DictationBenchmarkTests(unittest.TestCase):
         self.assertIsNone(verbatim['editShare']['rate'])
         self.assertIsNone(verbatim['editShare']['caseMacroMean'])
         self.assertIsNone(verbatim['editShare']['ci95Lower'])
+        self.assertEqual(verbatim['editShare']['intervalUnavailable'], 'no-speech-cases')
+        self.assertIsNone(pr_strict['editShare']['intervalUnavailable'])
         self.assertEqual(verbatim['editShare']['scoredCases'], 0)
 
         # A mode that never runs Polish must not hide the Polish result of the others.
@@ -605,8 +610,8 @@ class DictationBenchmarkTests(unittest.TestCase):
 
     def test_zero_edit_interval_stays_open_when_every_case_agrees(self):
         def zero_edit(hypothesis):
-            records = [{'caseID': str(index), 'language': 'en', 'mode': 'clean', 'acceptedTexts': ['Hi.'],
-                        'hypotheses': {'postRule': hypothesis}} for index in range(10)]
+            records = [{'caseID': str(index), 'language': 'en', 'mode': 'clean', 'status': 'completed',
+                        'acceptedTexts': ['Hi.'], 'hypotheses': {'postRule': hypothesis}} for index in range(10)]
             return benchmark.summarize_final_text(records, iterations=10)['overall']['stages']['postRule'][
                 'strict']['zeroEdit']
 
@@ -617,11 +622,24 @@ class DictationBenchmarkTests(unittest.TestCase):
         self.assertEqual(none['ci95Lower'], 0.0)
         self.assertAlmostEqual(none['ci95Upper'], 0.2775, places=4)
 
+    def test_edit_share_withholds_a_zero_width_interval(self):
+        # Five perfect cases, and a single case with one edit: neither sample has any spread.
+        for hypothesis, size, rate in (('Hi.', 5, 0.0), ('Ho.', 1, 1 / 3)):
+            records = [{'caseID': str(index), 'language': 'en', 'mode': 'clean', 'status': 'completed',
+                        'acceptedTexts': ['Hi.'], 'hypotheses': {'postRule': hypothesis}} for index in range(size)]
+            share = benchmark.summarize_final_text(records, iterations=50)['overall']['stages']['postRule'][
+                'strict']['editShare']
+            self.assertAlmostEqual(share['rate'], rate)
+            self.assertIsNone(share['ci95Lower'])
+            self.assertIsNone(share['ci95Upper'])
+            self.assertEqual(share['intervalUnavailable'], 'bootstrap-has-no-width')
+
     def test_summarize_final_text_rejects_empty_and_malformed_inputs(self):
         base = {
             'caseID': 'case-1',
             'language': 'en',
             'mode': 'clean',
+            'status': 'completed',
             'acceptedTexts': ['Hello.'],
             'hypotheses': {'postRule': 'Hello.'},
         }
@@ -638,6 +656,13 @@ class DictationBenchmarkTests(unittest.TestCase):
             benchmark.summarize_final_text([dict(base, hypotheses={})])
         with self.assertRaises(corpus.CorpusError):
             benchmark.summarize_final_text([dict(base, status='unknown')])
+        # A misspelled key must fail instead of hiding Polish or turning a failure into a match.
+        benchmark.summarize_final_text([base], iterations=10)
+        without_status = {key: value for key, value in base.items() if key != 'status'}
+        for record in (dict(base, hypotheses={'postRule': 'Hello.', 'postpolish': 'Hello.'}),
+                       dict(base, Status='failed'), dict(without_status, Status='failed'), without_status):
+            with self.subTest(record=record), self.assertRaises(corpus.CorpusError):
+                benchmark.summarize_final_text([record], iterations=10)
         with self.assertRaises(corpus.CorpusError):
             benchmark.summarize_final_text([base], iterations=0)
         with self.assertRaises(corpus.CorpusError):
