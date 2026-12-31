@@ -60,10 +60,6 @@ struct OwnershipFiles: Sendable {
     var stateFile: URL { root.appendingPathComponent("ownership.json") }
 
     func prepareDirectory(expectedOwnerUID: uid_t = geteuid()) -> Bool {
-        var pre = stat()
-        if lstat(root.path, &pre) == 0, (pre.st_mode & S_IFMT) == S_IFLNK {
-            return false
-        }
         do {
             try FileManager.default.createDirectory(
                 at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

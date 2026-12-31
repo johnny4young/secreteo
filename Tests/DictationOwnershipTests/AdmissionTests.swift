@@ -590,6 +590,21 @@ struct OwnershipFilesHardeningTests {
         #expect(info.st_mode & 0o777 == 0o700)
     }
 
+    @Test func heldLockRefusesPathReplacedByLinkToItself() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        guard case .held(let lock) = scratch.files.tryLock(scratch.files.captureLock) else {
+            Issue.record("expected the lock")
+            return
+        }
+        defer { lock.release() }
+        let moved = scratch.root.appendingPathComponent("moved.lock")
+        try FileManager.default.moveItem(at: scratch.files.captureLock, to: moved)
+        try FileManager.default.createSymbolicLink(at: scratch.files.captureLock, withDestinationURL: moved)
+
+        #expect(!lock.namesCurrentFile)
+    }
+
     @Test func readRefusesSymlinkStateFile() throws {
         let scratch = try Scratch()
         defer { scratch.cleanUp() }
