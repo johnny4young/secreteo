@@ -21,6 +21,14 @@ public struct DictationPolishPolicyKey: Equatable, Hashable, Sendable {
         self.vocabulary = vocabulary
         self.writesAmounts = writesAmounts
     }
+
+    func chunks(
+        of cleanText: String, literalPhrases: [String], minCharacters: Int
+    ) -> [DictationPolishChunker.Chunk] {
+        DictationPolishChunker.chunk(
+            cleanText, minCharacters: minCharacters,
+            keepingWhole: replacements.map(\.replacement) + vocabulary + literalPhrases)
+    }
 }
 
 public struct DictationIncrementalPolishResult: Equatable, Sendable {
@@ -85,31 +93,45 @@ public final class DictationIncrementalPolish {
     private var activePolisher: ChunkPolisher?
     private var perChunkTimeout: Duration = PolishDictation.timeout
     private let streamsFrom: Int
+    private let minCharacters: Int
+    private let failurePause: Duration
+    private var pausedUntil: ContinuousClock.Instant?
+    private var dispatches = false
     private var preparing: Task<Void, Never>?
     private var pendingUpdate: PendingUpdate?
-    private var minWords: Int = DictationPolishChunker.defaultMinimumWords
-    private var minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters
 
     public var isIdle: Bool {
         activePolisher == nil && cache.isEmpty && inFlight == nil && queue.isEmpty
     }
 
     /// Text up to `streamsFrom` characters waits for Stop and goes out whole, so a later sentence can still fix it.
-    public init(streamsFrom: Int = DictationPolishChunker.defaultTargetCharacters) {
+    /// After a failure nothing is sent for `failurePause`: engines may limit requests made in a short window.
+    public init(
+        streamsFrom: Int = DictationPolishChunker.defaultTargetCharacters,
+        minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters,
+        failurePause: Duration = .seconds(10)
+    ) {
         self.streamsFrom = streamsFrom
+        self.minCharacters = minCharacters
+        self.failurePause = failurePause
     }
 
     public func configure(
         polisher: @escaping ChunkPolisher,
-        perChunkTimeout: Duration = PolishDictation.timeout,
-        minWords: Int = DictationPolishChunker.defaultMinimumWords,
-        minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters
+        perChunkTimeout: Duration = PolishDictation.timeout
     ) {
         cancel()
         activePolisher = polisher
         self.perChunkTimeout = perChunkTimeout
-        self.minWords = minWords
-        self.minCharacters = minCharacters
+        pausedUntil = nil
+        dispatches = true
+    }
+
+    /// Stop was requested: the running chunk may end, but nothing else starts until `finish`.
+    public func stopDispatching() {
+        stopPreparing()
+        queue = []
+        dispatches = false
     }
 
     /// Runs `prepare` off the main actor, then updates; text that arrives meanwhile replaces what waits.
@@ -117,16 +139,23 @@ public final class DictationIncrementalPolish {
         policy: DictationPolishPolicyKey,
         prepare: @escaping @Sendable () -> (cleanText: String, literalPhrases: [String])
     ) {
-        guard activePolisher != nil else { return }
+        guard dispatches else { return }
         pendingUpdate = PendingUpdate(policy: policy, prepare: prepare)
         guard preparing == nil else { return }
         preparing = Task { @MainActor [weak self] in
             while let next = self?.pendingUpdate {
                 self?.pendingUpdate = nil
-                let input = await Task.detached(operation: next.prepare).value
+                guard let minCharacters = self?.minCharacters else { return }
+                let input = await Task.detached {
+                    let text = next.prepare()
+                    let chunks = next.policy.chunks(
+                        of: text.cleanText, literalPhrases: text.literalPhrases, minCharacters: minCharacters)
+                    return (cleanText: text.cleanText, literalPhrases: text.literalPhrases, chunks: chunks)
+                }.value
                 guard !Task.isCancelled else { return }
                 self?.update(
-                    cleanText: input.cleanText, literalPhrases: input.literalPhrases, policy: next.policy)
+                    chunks: input.chunks, characters: input.cleanText.count,
+                    literalPhrases: input.literalPhrases, policy: next.policy)
             }
             self?.preparing = nil
         }
@@ -144,13 +173,22 @@ public final class DictationIncrementalPolish {
         literalPhrases: [String],
         policy nextPolicy: DictationPolishPolicyKey
     ) {
-        guard activePolisher != nil, cleanText.count > streamsFrom else { return }
+        update(
+            chunks: nextPolicy.chunks(of: cleanText, literalPhrases: literalPhrases, minCharacters: minCharacters),
+            characters: cleanText.count, literalPhrases: literalPhrases, policy: nextPolicy)
+    }
+
+    private func update(
+        chunks: [DictationPolishChunker.Chunk],
+        characters: Int,
+        literalPhrases: [String],
+        policy nextPolicy: DictationPolishPolicyKey
+    ) {
+        guard dispatches, characters > streamsFrom else { return }
         if policy != nextPolicy {
             invalidateCacheAndInFlight()
             policy = nextPolicy
         }
-        let chunks = DictationPolishChunker.chunk(
-            cleanText, minWords: minWords, minCharacters: minCharacters)
         guard !chunks.isEmpty else {
             invalidateCacheAndInFlight()
             return
@@ -159,9 +197,7 @@ public final class DictationIncrementalPolish {
         for index in chunks.indices {
             let chunk = chunks[index]
             let isFollowed = index < chunks.count - 1
-            let isClosedChunk = (chunk.endsSentence || chunk.separatorAfter == "\n\n")
-                && DictationPolishChunker.meetsThreshold(
-                    chunk.text, minWords: minWords, minCharacters: minCharacters)
+            let isClosedChunk = chunk.endsSentence && chunk.text.count >= minCharacters
             guard isFollowed || isClosedChunk else { continue }
             eligible.append((chunk, makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)))
         }
@@ -196,6 +232,7 @@ public final class DictationIncrementalPolish {
         invalidateCacheAndInFlight()
         policy = nil
         activePolisher = nil
+        dispatches = false
     }
 
     /// Completes any missing or revised chunks within `releaseDeadline` and stitches the output.
@@ -208,13 +245,13 @@ public final class DictationIncrementalPolish {
     ) async -> DictationIncrementalPolishResult {
         let polisher = activePolisher ?? fallbackPolisher
         let deadline = ContinuousClock.now.advanced(by: releaseDeadline)
-        stopPreparing()
-        queue = []
+        stopDispatching()
         if policy != nextPolicy {
             invalidateCacheAndInFlight()
             policy = nextPolicy
         }
-        let sentences = DictationPolishChunker.chunk(cleanText, minWords: minWords, minCharacters: minCharacters)
+        let sentences = nextPolicy.chunks(
+            of: cleanText, literalPhrases: literalPhrases, minCharacters: minCharacters)
         func key(for chunk: DictationPolishChunker.Chunk) -> CacheKey {
             makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
         }
@@ -316,7 +353,8 @@ public final class DictationIncrementalPolish {
     }
 
     private func pumpQueue() {
-        guard inFlight == nil,
+        guard dispatches, inFlight == nil,
+              pausedUntil.map({ $0 <= .now }) ?? true,
               let polisher = activePolisher,
               let currentPolicy = policy,
               !queue.isEmpty else { return }
@@ -342,6 +380,7 @@ public final class DictationIncrementalPolish {
             self.inFlight = nil
             if let result {
                 self.cache[work.key] = result
+                if result.mayPassOnRetry { self.pausedUntil = .now.advanced(by: self.failurePause) }
             }
             self.pumpQueue()
         }

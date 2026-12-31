@@ -10,30 +10,16 @@ struct DictationPolishChunkerTests {
         #expect(chunks[0].text == text)
 
         let withBareDomain = "Please visit example.com and talk to Sra. Lopez vs. Mr. Green today. Then confirm."
-        let domainChunks = DictationPolishChunker.chunk(withBareDomain)
+        let domainChunks = DictationPolishChunker.chunk(withBareDomain, minCharacters: 40)
         #expect(domainChunks.count == 2)
         #expect(domainChunks[0].text == "Please visit example.com and talk to Sra. Lopez vs. Mr. Green today.")
         #expect(domainChunks[1].text == "Then confirm.")
     }
 
     @Test
-    func ignoresNumberedListPrefixesAndPromotesListToProseSeparator() {
-        let text = "1. First item to ship today for testing\nHere is prose following the list right after."
-        let chunks = DictationPolishChunker.chunk(text)
-        #expect(chunks.count == 2)
-        #expect(chunks[0].text == "1. First item to ship today for testing")
-        #expect(chunks[0].endsWithListItem)
-        #expect(!chunks[1].startsWithListItem)
-
-        let stitched = DictationPolishChunker.stitch(
-            chunks, texts: chunks.map(\.text))
-        #expect(stitched == "1. First item to ship today for testing\n\nHere is prose following the list right after.")
-    }
-
-    @Test
     func keepsShortSentencesBufferedUntilThresholdAndPreservesSeparators() {
         let text = "Hi. Ok. We shipped the new build today.\n\nNext paragraph starts cleanly here."
-        let chunks = DictationPolishChunker.chunk(text)
+        let chunks = DictationPolishChunker.chunk(text, minCharacters: 30)
         #expect(chunks.count == 2)
         #expect(chunks[0].text == "Hi. Ok. We shipped the new build today.")
         #expect(chunks[0].separatorAfter == "\n\n")
@@ -66,9 +52,11 @@ struct DictationPolishChunkerTests {
         "She turned around and asked me \"are you ready to go?\" and then left.",
         "We talked about phones for most of the day. iPhone sales went up again this year.",
         "1. First we need to buy milk and bread today. Then we go home.\n2. Call the bank.",
+        "1. First item to ship today for testing\nHere is prose following the list right after.",
+        "Thanks for the help with this release.  \n\n\n  Best regards,\n    Ana Ruiz\n\tSupport.\n \n Call me later.",
     ])
     func unchangedChunksStitchBackToTheSameText(_ text: String) {
-        let chunks = DictationPolishChunker.chunk(text)
+        let chunks = DictationPolishChunker.chunk(text, minCharacters: 10)
         #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
         #expect(chunks.dropFirst().allSatisfy { $0.text.first?.isLowercase == false })
     }
@@ -82,6 +70,44 @@ struct DictationPolishChunkerTests {
         #expect(chunks.count >= 2)
         #expect(chunks.allSatisfy { $0.text.last != "," })
         #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
+    }
+
+    @Test
+    func aCutKeepsBothHalvesInOneSentence() {
+        let text = "Well, " + String(repeating: "we keep talking about it and then we go on ", count: 50) + "today."
+        let chunks = DictationPolishChunker.chunk(text)
+        #expect(chunks.count == 2)
+        #expect(chunks.allSatisfy { $0.text.count >= DictationPolishChunker.defaultMaximumCharacters / 5 })
+        // Each half comes back closed and capitalized, as a model writes a whole text.
+        let rewritten = chunks.map { $0.text.prefix(1).uppercased() + $0.text.dropFirst() + ($0.endsSentence ? "" : ".") }
+        #expect(DictationPolishChunker.stitch(chunks, texts: rewritten) == text)
+    }
+
+    @Test(arguments: ["We told the team.", "We told the team,.", "We told the team,"])
+    func aCutKeepsItsCommaAndANameItsCapital(_ first: String) {
+        let chunks = [
+            DictationPolishChunker.Chunk(text: "we told the team,", separatorAfter: " ", endsSentence: false),
+            DictationPolishChunker.Chunk(text: "um Ana and I left.", separatorAfter: "", endsSentence: true)
+        ]
+        #expect(DictationPolishChunker.stitch(chunks, texts: [first, "Ana and I left."])
+            == "We told the team, Ana and I left.")
+    }
+
+    @Test(arguments: [
+        "Reply within two business days. Contact support for help. Thank you",
+        "Best regards,\n\nAna Ruiz",
+        "one, two, three, four"
+    ])
+    func aPhraseOfTheUserStaysInOneChunk(_ phrase: String) {
+        let before = String(repeating: "We are still going over the plan for the week. ", count: 12)
+        let runOn = String(repeating: "and we go on ", count: 134)
+        for lead in [before, runOn] {
+            let text = lead + phrase + " " + before.trimmingCharacters(in: .whitespaces)
+            let chunks = DictationPolishChunker.chunk(text, minCharacters: 10, keepingWhole: [phrase])
+            #expect(chunks.count > 1)
+            #expect(chunks.contains { $0.text.contains(phrase) })
+            #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
+        }
     }
 
     @Test(arguments: [

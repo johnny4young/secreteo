@@ -131,6 +131,7 @@ extension DictationController {
         guard phase == .preparing || phase == .listening else { return }
         guard stopTask == nil else { return }
         measurement?.record(.stopRequested)
+        incrementalPolish.stopDispatching()
         guard DictationCapturePolicy.finishDecision(
             captureStartedAt: microphoneReadiness?.firstFrameAt,
             now: sessionClock?() ?? Date(), isHeld: isHeld) == .stopAfterTail

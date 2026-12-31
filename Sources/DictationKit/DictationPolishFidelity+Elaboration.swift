@@ -3,13 +3,18 @@ import NaturalLanguage
 
 extension DictationPolishFidelity {
     private static let trailingClosers: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", "\u{00BB}", ")", "]"]
-    private static let leadingOpeners: Set<Character> = ["\u{00BF}", "\"", "'", "\u{201C}", "\u{2018}", "\u{00AB}", "("]
-
-    private static let interrogativeOpeners: Set<String> = [
+    private static let invertedVerbs: Set<String> = [
+        "is", "are", "do", "does", "did", "can", "could", "will", "would", "should"
+    ]
+    private static let questionWords: Set<String> = [
         "what", "when", "where", "who", "why", "how", "which", "whose",
-        "is", "are", "do", "does", "did", "can", "could", "will", "would", "should",
         "que", "cuando", "donde", "quien", "como", "cual", "cuanto"
     ]
+    private static let leadingFillers: Set<String> = [
+        "hey", "hi", "ok", "okay", "so", "and", "well", "um", "uh", "please",
+        "oye", "hola", "y", "eh", "bueno", "pues", "entonces"
+    ]
+    private static let affirmations: Set<String> = ["yes", "yeah", "yep", "s\u{ED}"]
 
     private static let elaborationStopwords: Set<String> = [
         // English function words, fillers, and contraction fragments.
@@ -39,7 +44,6 @@ extension DictationPolishFidelity {
         let text: String
         let terminator: Character?
         var isQuestion: Bool { terminator == "?" }
-        var isDeclarative: Bool { terminator == "." }
     }
 
     private static let contextTagPattern = #"</?context\b[^>]*>"#
@@ -50,25 +54,16 @@ extension DictationPolishFidelity {
         protectedTerms: [String],
         literalPhrases: [String]
     ) -> Violation? {
-        let origSentences = splitSentences(original)
-        let candSentences = splitSentences(candidate)
         let termRegex = compileTermsRegex(protectedTerms + literalPhrases)
-        let candTokens = contentTokens(of: candidate, termRegex: termRegex)
-        let added = addedWords(
-            in: candTokens, comparedTo: contentTokens(of: original, termRegex: termRegex))
-        if isAnsweredQuestion(
-            original: original, origSentences: origSentences,
-            candSentences: candSentences, candTokens: candTokens,
-            added: added, termRegex: termRegex) {
+        let said = contentTokens(of: original, termRegex: termRegex)
+        let written = contentTokens(of: candidate, termRegex: termRegex)
+        let added = addedWords(in: written, comparedTo: said)
+        if isAnsweredQuestion(original: original, candidate: candidate, added: added, termRegex: termRegex) {
             return .answeredQuestion
         }
-        if hasAddedContent(
-            candTokens: candTokens,
-            sentenceDelta: candSentences.count - origSentences.count,
-            added: added) {
-            return .addedContent
-        }
-        return nil
+        let sentenceDelta = splitSentences(candidate).count - splitSentences(original).count
+        return hasAddedContent(original: said, candidate: written, added: added, sentenceDelta: sentenceDelta)
+            ? .addedContent : nil
     }
 
     /// Rejects echoed context prefixes or leaked `<context>` tags when `previousContext` was supplied.
@@ -87,80 +82,110 @@ extension DictationPolishFidelity {
         let contextWords = words(in: trimmedContext).map(foldToken)
         let candidateWords = words(in: candidate).map(foldToken)
         let originalWords = words(in: original).map(foldToken)
-        guard contextWords.count >= 3, candidateWords.count >= 3 else { return false }
-        if candidateWords.starts(with: contextWords), !opens(originalWords, with: contextWords) {
-            return true
-        }
-        if candidateWords.count >= 4, contextWords.count >= 4 {
-            let prefix = Array(candidateWords.prefix(4))
-            if opens(originalWords, with: prefix) { return false }
-            for start in 0...(contextWords.count - 4) where Array(contextWords[start..<(start + 4)]) == prefix {
-                return true
+        // The whole context, or a run of it too long to be chance.
+        let echoed = contextWords.indices.map { start -> Int in
+            let run = zip(contextWords[start...], candidateWords).prefix { $0 == $1 }.count
+            return run == contextWords.count || run >= 4 ? run : 0
+        }.max() ?? 0
+        guard echoed > 0 else { return false }
+        // Words the speaker said are not an echo: without them the rewrite would lose part of the original.
+        return sharedWords(originalWords, Array(candidateWords.dropFirst(echoed)))
+            == sharedWords(originalWords, candidateWords)
+    }
+
+    /// The length of the longest common subsequence.
+    private static func sharedWords(_ lhs: [String], _ rhs: [String]) -> Int {
+        var row = Array(repeating: 0, count: rhs.count + 1)
+        for word in lhs {
+            var diagonal = 0
+            for index in rhs.indices {
+                let above = row[index + 1]
+                row[index + 1] = word == rhs[index] ? diagonal + 1 : max(above, row[index])
+                diagonal = above
             }
         }
-        return false
+        return row[rhs.count]
     }
 
-    /// True when `opening` is what `original` starts with once repeats and fillers are gone.
-    private static func opens(_ original: [String], with opening: [String]) -> Bool {
-        var rest = opening[...]
-        for word in original.prefix(opening.count + 4) where word == rest.first { rest.removeFirst() }
-        return rest.isEmpty
-    }
-
+    /// True when the rewrite says yes, or states what the original only asked.
+    /// It looks for the answer in the rewrite, so a question merged, corrected or left unmarked is no violation.
     private static func isAnsweredQuestion(
         original: String,
-        origSentences: [SentenceInfo],
-        candSentences: [SentenceInfo],
-        candTokens: [ContentToken],
+        candidate: String,
         added: Set<String>,
         termRegex: NSRegularExpression?
     ) -> Bool {
-        let origQuestions = origSentences.filter(\.isQuestion)
-        let candQuestions = candSentences.filter(\.isQuestion).count
-        let origStatements = origSentences.count - origQuestions.count
-        let candStatements = candSentences.count - candQuestions
-        if candQuestions < origQuestions.count {
-            // A repeated question may be merged, but not turned into a statement or lost.
-            let kept = knowledge(from: candTokens)
-            let asked = origQuestions.flatMap { contentTokens(of: $0.text, termRegex: termRegex) }
-            if candQuestions == 0 || candStatements > origStatements
-                || asked.contains(where: { !isKnown($0, in: kept) }) {
+        func affirms(_ text: String) -> Bool {
+            words(in: text).contains { affirmations.contains($0.precomposedStringWithCanonicalMapping) }
+        }
+        if affirms(candidate), !affirms(original), !words(in: original).contains("si") { return true }
+        func content(_ text: String) -> Set<String> {
+            Set(contentTokens(of: text, termRegex: termRegex).map { $0.lemma ?? $0.folded })
+        }
+        let said = splitSentences(original)
+        let written = splitSentences(candidate)
+        let questions = said.filter { $0.isQuestion || opensQuestion($0.text) }
+        guard !questions.isEmpty else { return false }
+        let stated = said.filter { !$0.isQuestion && !opensQuestion($0.text) }.map { content($0.text) }
+        let kept = written.compactMap { inversion(in: $0.text) }
+        let dropped = questions.compactMap { inversion(in: $0.text) }.filter { !kept.contains($0) }
+        return written.contains { sentence in
+            guard !sentence.isQuestion, !opensQuestion(sentence.text) else { return false }
+            let meaning = content(sentence.text)
+            let rewritesStatement = stated.contains {
+                !meaning.isEmpty && 2 * $0.intersection(meaning).count >= meaning.count
+            }
+            guard !rewritesStatement else { return false }
+            if contentTokens(of: sentence.text, termRegex: termRegex).contains(where: { added.contains($0.folded) }) {
                 return true
             }
-        }
-        if let firstQuestion = candSentences.firstIndex(where: \.isQuestion) {
-            guard candStatements > origStatements || origSentences.last?.isQuestion == true
-                || startsWithInterrogative(original) else { return false }
-            return candSentences[(firstQuestion + 1)...].contains { sentence in
-                !sentence.isQuestion && contentTokens(of: sentence.text, termRegex: termRegex)
-                    .contains { added.contains($0.folded) }
+            // "Is the build ready?" turned into "The build is ready." adds no word.
+            let order = words(in: sentence.text).map(foldToken)
+            return dropped.contains { question in
+                guard let subject = order.firstIndex(of: question.subject),
+                      let verb = order.firstIndex(of: question.verb) else { return false }
+                return subject < verb
             }
         }
-        guard startsWithInterrogative(original), candSentences.last?.isDeclarative == true else { return false }
-        // "When the build passes, run the tests" opens like a question without being one.
-        if candSentences.count <= origSentences.count, startsWithInterrogative(candSentences[0].text) { return false }
-        return !added.isEmpty
     }
 
+    /// Counts words the rewrite adds beyond those it replaces, so fixing misheard words is not adding,
+    /// unless most of the rewrite is new.
     private static func hasAddedContent(
-        candTokens: [ContentToken],
-        sentenceDelta: Int,
-        added: Set<String>
+        original: [ContentToken], candidate: [ContentToken], added: Set<String>, sentenceDelta: Int
     ) -> Bool {
-        guard !candTokens.isEmpty else { return false }
-        let newCount = candTokens.filter { added.contains($0.folded) }.count
-        guard newCount >= 2 else { return false }
-        let ratio = Double(newCount) / Double(candTokens.count)
-        return ratio > 0.35 || (sentenceDelta >= 1 && ratio > 0.25)
+        let said = knowledge(from: original)
+        let kept = knowledge(from: candidate)
+        let new = candidate.filter { !isKnown($0, in: said) }.count
+        let net = new - original.filter { !isKnown($0, in: kept) }.count
+        if added.count >= 3, 2 * added.count > candidate.count { return true }
+        guard net >= 2 else { return false }
+        let ratio = Double(net) / Double(candidate.count)
+        return ratio > 0.35 || (sentenceDelta >= 1 && ratio >= 0.25)
     }
 
-    private static func startsWithInterrogative(_ text: String) -> Bool {
-        let trimmed = text.drop { $0.isWhitespace || leadingOpeners.contains($0) }
-        let openerWords = words(in: String(trimmed)).prefix(2).map(foldToken)
-        guard let first = openerWords.first else { return false }
-        if interrogativeOpeners.contains(first) { return true }
-        return openerWords.count == 2 && first == "por" && openerWords[1] == "que"
+    private static func openingWords(of text: String) -> [String] {
+        Array(words(in: text).map(foldToken).drop { leadingFillers.contains($0) })
+    }
+
+    private static func opensQuestion(_ text: String) -> Bool {
+        let opener = openingWords(of: text).prefix(2)
+        guard let first = opener.first else { return false }
+        return invertedVerbs.contains(first) || questionWords.contains(first)
+            || (first == "por" && opener.last == "que")
+    }
+
+    private struct Inversion: Equatable {
+        let verb: String
+        let subject: String
+    }
+
+    /// "Is the build ready" puts the verb before its subject; an answer puts it after.
+    private static func inversion(in text: String) -> Inversion? {
+        let opener = openingWords(of: text)
+        guard let verb = opener.first, invertedVerbs.contains(verb),
+              let subject = opener.dropFirst().first(where: { !["the", "a", "an"].contains($0) }) else { return nil }
+        return Inversion(verb: verb, subject: subject)
     }
 
     private struct ContentToken {

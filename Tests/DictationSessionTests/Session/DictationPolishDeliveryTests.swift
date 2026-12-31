@@ -215,7 +215,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
 
         actor ChunkLog {
             var calls: [String] = []
@@ -391,7 +391,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
 
         actor VocabProbe {
@@ -444,19 +444,21 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
+        let polished = OSAllocatedUnfairLock(initialState: false)
         deps.polishChunk = { text, _ in
-            text == first ? .polished(text.uppercased()) : .kept(.timedOut)
+            polished.withLock { $0 = true }
+            return text == first ? .polished(text.uppercased()) : .kept(.timedOut)
         }
 
         harness.controller.toggle(using: deps)
         try await eventually { harness.controller.partialText == first }
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
-        try await eventually { harness.controller.confirmedText == first }
+        try await eventually { harness.controller.confirmedText == first && polished.withLock { $0 } }
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
         try await eventually { harness.insertions.count == 1 && records.count == 1 }
@@ -477,7 +479,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
@@ -506,47 +508,55 @@ struct DictationPolishDeliveryTests {
     }
 
     @Test
+    func stopKeepsQueuedChunksFromCompetingWithTheBatchPass() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second complete sentence with enough words to flush."
+        let batchGate = PreparationGate()
+        let polishGate = PreparationGate()
+        let harness = DictationControllerHarness(text: "\(first) \(second)")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let calls = OSAllocatedUnfairLock(initialState: [String]())
+        var deps = harness.dependencies
+        let output = OSAllocatedUnfairLock<AsyncThrowingStream<TranscriptSegment, Error>.Continuation?>(initialState: nil)
+        deps.acquireRuntime = {
+            LiveTranscriptionRuntime(engine: GatedBatchEngine(
+                text: "\(first) \(second)", gate: batchGate, received: { value in output.withLock { $0 = value } })) {}
+        }
+        deps.polishChunk = { text, _ in
+            calls.withLock { $0.append(text) }
+            if text == first { await polishGate.wait() }
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        _ = output.withLock { $0 }?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: "Then.", startTime: 4, endTime: 5))
+        try await eventually { calls.withLock { $0 } == [first] }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { batchGate.started && polishGate.started }
+        polishGate.release()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(calls.withLock { $0 } == [first])
+        batchGate.release()
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == [harness.text])
+        #expect(calls.withLock { $0 } == [first, second])
+    }
+
+    @Test
     func staleSessionBatchFinalizationDoesNotCancelNewSessionIncrementalPolish() async throws {
         let first = "First complete sentence with enough words to flush."
         let second = "Second trailing sentence here."
         let batchGate = PreparationGate()
 
-        struct GatedBatchEngine: TranscriptionEngine {
-            let text: String
-            let gate: PreparationGate
-            let descriptor = EngineDescriptor(
-                id: "gated-batch", displayName: "Gated Batch",
-                realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
-            let supportsBatchFinalization = true
-
-            func transcribe(
-                _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
-            ) -> AsyncThrowingStream<TranscriptSegment, Error> {
-                let (stream, continuation) = AsyncThrowingStream.makeStream(of: TranscriptSegment.self)
-                let task = Task {
-                    var sent = false
-                    for await _ in audio where !sent {
-                        sent = true
-                        continuation.yield(TranscriptSegment(
-                            meetingID: hints.meetingID ?? MeetingID(), channel: .microphone,
-                            text: text, startTime: 0, endTime: 1))
-                    }
-                    continuation.finish()
-                }
-                continuation.onTermination = { _ in task.cancel() }
-                return stream
-            }
-
-            func transcribeFinalSamples(_ samples16kHz: [Float], hints: TranscriptionHints) async throws -> String? {
-                await gate.wait()
-                return text
-            }
-        }
-
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         var firstDeps = harness.dependencies
         firstDeps.acquireRuntime = {
             LiveTranscriptionRuntime(engine: GatedBatchEngine(text: first, gate: batchGate)) {}
@@ -579,6 +589,40 @@ struct DictationPolishDeliveryTests {
             meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
         try await eventually { harness.controller.confirmedText == first }
         #expect(await TestPolling.untilAsync { await log.calls == [first] })
+    }
+
+    private struct GatedBatchEngine: TranscriptionEngine {
+        let text: String
+        let gate: PreparationGate
+        var received: @Sendable (AsyncThrowingStream<TranscriptSegment, Error>.Continuation) -> Void = { _ in }
+        let descriptor = EngineDescriptor(
+            id: "gated-batch", displayName: "Gated Batch",
+            realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
+        let supportsBatchFinalization = true
+
+        func transcribe(
+            _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
+        ) -> AsyncThrowingStream<TranscriptSegment, Error> {
+            let (stream, continuation) = AsyncThrowingStream.makeStream(of: TranscriptSegment.self)
+            received(continuation)
+            let task = Task {
+                var sent = false
+                for await _ in audio where !sent {
+                    sent = true
+                    continuation.yield(TranscriptSegment(
+                        meetingID: hints.meetingID ?? MeetingID(), channel: .microphone,
+                        text: text, startTime: 0, endTime: 1))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+            return stream
+        }
+
+        func transcribeFinalSamples(_ samples16kHz: [Float], hints: TranscriptionHints) async throws -> String? {
+            await gate.wait()
+            return text
+        }
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {

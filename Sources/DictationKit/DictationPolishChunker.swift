@@ -1,103 +1,70 @@
 import Foundation
 
 /// Deterministic sentence/paragraph chunker and boundary-preserving stitcher for Polish.
+/// Unchanged chunks always stitch back to the text they came from.
 public enum DictationPolishChunker {
     public struct Chunk: Equatable, Sendable {
         public let text: String
+        /// The exact whitespace that follows in the text.
         public let separatorAfter: String
         public let endsSentence: Bool
-        public let endsWithListItem: Bool
-        public let startsWithListItem: Bool
 
-        public init(
-            text: String,
-            separatorAfter: String,
-            endsSentence: Bool,
-            endsWithListItem: Bool = false,
-            startsWithListItem: Bool = false
-        ) {
+        public init(text: String, separatorAfter: String, endsSentence: Bool) {
             self.text = text
             self.separatorAfter = separatorAfter
             self.endsSentence = endsSentence
-            self.endsWithListItem = endsWithListItem
-            self.startsWithListItem = startsWithListItem
         }
+
+        var endsParagraph: Bool { DictationPolishChunker.lineBreaks(in: separatorAfter) >= 2 }
     }
 
-    public static let defaultMinimumWords = 8
-    public static let defaultMinimumCharacters = 80
+    /// Several sentences per request: fewer requests, and a sentence can still fix the one before it.
+    public static let defaultMinimumCharacters = 400
     public static let defaultTargetCharacters = 900
     public static let defaultMaximumCharacters = 1_800
     public static let maximumContextCharacters = 200
 
     private static let trailingClosers: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", "\u{00BB}", ")", "]"]
+    private static let sentenceTerminators: Set<Character> = [".", "!", "?", "\u{2026}"]
+    private static let clauseMarks: Set<Character> = [",", ";", "\u{2014}"]
     private static let abbreviations: Set<String> = [
         "mr", "mrs", "ms", "dr", "dra", "sr", "sra", "st", "inc", "ltd", "jr", "vs", "etc"
     ]
 
-    public static func meetsThreshold(
-        _ text: String,
-        minWords: Int = defaultMinimumWords,
-        minCharacters: Int = defaultMinimumCharacters
-    ) -> Bool {
-        if text.count >= minCharacters { return true }
-        return DictationPolishFidelity.words(in: text).count >= minWords
-    }
-
+    /// `phrases` are the user's own spellings, which stay inside one chunk so its rewrite is checked against them.
     public static func chunk(
         _ cleanText: String,
-        minWords: Int = defaultMinimumWords,
         minCharacters: Int = defaultMinimumCharacters,
         targetCharacters: Int = defaultTargetCharacters,
-        maximumCharacters: Int = defaultMaximumCharacters
+        maximumCharacters: Int = defaultMaximumCharacters,
+        keepingWhole phrases: [String] = []
     ) -> [Chunk] {
         let trimmed = cleanText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let rawSegments = splitSegments(trimmed).flatMap { segment in
+        let segments = joiningPhrases(phrases, across: splitSegments(trimmed).flatMap { segment in
             segment.text.count > maximumCharacters
                 ? splitLongSegment(segment, maximumCharacters: maximumCharacters)
                 : [segment]
-        }
+        }, of: trimmed)
         var chunks: [Chunk] = []
-        var bufferText = ""
-        var bufferSeparator = ""
-        var bufferEndsSentence = false
-
-        func flush() {
-            let text = bufferText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
-            chunks.append(makeChunk(text: text, separatorAfter: bufferSeparator, endsSentence: bufferEndsSentence))
-            bufferText = ""
-            bufferSeparator = ""
-            bufferEndsSentence = false
-        }
-
-        for (index, segment) in rawSegments.enumerated() {
-            let isLast = index == rawSegments.count - 1
-            let candidateLength = bufferText.isEmpty
-                ? segment.text.count
-                : bufferText.count + bufferSeparator.count + segment.text.count
-            if !bufferText.isEmpty, candidateLength > min(targetCharacters, maximumCharacters) {
-                flush()
+        var buffer: Chunk?
+        for segment in segments {
+            var current = segment
+            if let waiting = buffer {
+                let both = join(waiting, segment)
+                if both.text.count > min(targetCharacters, maximumCharacters) {
+                    chunks.append(waiting)
+                } else {
+                    current = both
+                }
             }
-            if bufferText.isEmpty {
-                bufferText = segment.text
-            } else {
-                bufferText += bufferSeparator + segment.text
-            }
-            bufferSeparator = isLast ? "" : segment.separatorAfter
-            bufferEndsSentence = segment.endsSentence
-
-            let lastLine = segment.text.components(separatedBy: "\n").last ?? ""
-            let isHardBoundary = segment.separatorAfter == "\n\n"
-                || (segment.separatorAfter == "\n" && isListItemLine(lastLine))
-            let canFlush = (segment.endsSentence || isHardBoundary)
-                && meetsThreshold(bufferText, minWords: minWords, minCharacters: minCharacters)
-            if canFlush || isLast {
-                flush()
+            buffer = current
+            if current.endsSentence || current.endsParagraph, current.text.count >= minCharacters {
+                chunks.append(current)
+                buffer = nil
             }
         }
-        flush()
+        if let buffer { chunks.append(buffer) }
         return chunks
     }
 
@@ -133,27 +100,19 @@ public enum DictationPolishChunker {
         return joined
     }
 
-    private static func join(_ first: Chunk, _ second: Chunk) -> Chunk {
-        Chunk(
-            text: first.text + resolvedSeparator(previous: first, next: second) + second.text,
-            separatorAfter: second.separatorAfter,
-            endsSentence: second.endsSentence,
-            endsWithListItem: second.endsWithListItem,
-            startsWithListItem: first.startsWithListItem)
-    }
-
     public static func stitch(_ chunks: [Chunk], texts: [String]) -> String {
         guard !chunks.isEmpty, chunks.count == texts.count else { return "" }
         var output = ""
+        var separator = ""
         for index in chunks.indices {
-            let piece = texts[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            let chunk = chunks[index]
+            var piece = texts[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            let followsCut = index > 0 && isCut(after: chunks[index - 1])
+            if index > 0 { piece = matchingFirstLetter(of: chunk.text, in: piece, followsCut: followsCut) }
+            if index < chunks.count - 1, isCut(after: chunk) { piece = matchingEnd(of: chunk.text, in: piece) }
             guard !piece.isEmpty else { continue }
-            if output.isEmpty {
-                output = piece
-            } else {
-                output += resolvedSeparator(previous: chunks[index - 1], next: chunks[index])
-                output += restoringCapital(of: chunks[index].text, in: piece)
-            }
+            output += separator + piece
+            separator = chunk.separatorAfter
         }
         return output
     }
@@ -175,161 +134,91 @@ public enum DictationPolishChunker {
         return suffix.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private struct RawSegment {
-        let text: String
-        let separatorAfter: String
-        let endsSentence: Bool
+    private static func join(_ first: Chunk, _ second: Chunk) -> Chunk {
+        Chunk(
+            text: first.text + first.separatorAfter + second.text,
+            separatorAfter: second.separatorAfter,
+            endsSentence: second.endsSentence)
     }
 
-    private static func makeChunk(text: String, separatorAfter: String, endsSentence: Bool) -> Chunk {
-        let lines = text.components(separatedBy: "\n").filter {
-            !$0.trimmingCharacters(in: .whitespaces).isEmpty
-        }
-        let startsList = lines.first.map(isListItemLine) ?? false
-        let endsList = lines.last.map(isListItemLine) ?? false
-        return Chunk(
-            text: text,
-            separatorAfter: separatorAfter,
-            endsSentence: endsSentence,
-            endsWithListItem: endsList,
-            startsWithListItem: startsList)
+    private static func lineBreaks(in text: String) -> Int {
+        text.count { $0.isNewline }
     }
 
-    private static func isListItemLine(_ line: String) -> Bool {
-        line.range(
-            of: #"^[ \t]*(?:\d{1,2}[.)]|[-*\x{2022}])[ \t]+"#,
-            options: .regularExpression) != nil
+    /// True when the text goes on in the middle of a sentence.
+    private static func isCut(after chunk: Chunk) -> Bool {
+        !chunk.endsSentence && !chunk.endsParagraph
     }
 
-    private static func resolvedSeparator(previous: Chunk, next: Chunk) -> String {
-        let leavesList = previous.endsWithListItem && !next.startsWithListItem
-        return leavesList && previous.separatorAfter == "\n" ? "\n\n" : previous.separatorAfter
+    /// A model sees each chunk as a whole text, so it may close a sentence that goes on in the next one.
+    private static func matchingEnd(of original: String, in piece: String) -> String {
+        guard let mark = original.last, !sentenceTerminators.contains(mark) else { return piece }
+        var open = piece[...]
+        while let last = open.last, sentenceTerminators.contains(last) { open.removeLast() }
+        guard open.count < piece.count else { return piece }
+        while let last = open.last, clauseMarks.contains(last) { open.removeLast() }
+        return open + (clauseMarks.contains(mark) ? String(mark) : "")
     }
 
-    /// Gives back a capital the rewrite dropped from the chunk's own first word; any other casing is the model's.
-    private static func restoringCapital(of original: String, in piece: String) -> String {
+    /// Gives the chunk's first word back its own capital, or its lowercase after a cut. Other casing is the model's.
+    private static func matchingFirstLetter(of original: String, in piece: String, followsCut: Bool) -> String {
         let word = piece.prefix { $0.isLetter }
-        guard original.first?.isUppercase == true, !word.isEmpty, word.allSatisfy(\.isLowercase),
-              original.prefix(while: \.isLetter).lowercased() == word else { return piece }
-        return piece.prefix(1).uppercased() + piece.dropFirst()
-    }
-
-    private static func endsWithSentenceTerminator(_ text: String) -> Bool {
-        guard let last = text.reversed().first(where: { !trailingClosers.contains($0) && !$0.isWhitespace }) else {
-            return false
+        guard let first = word.first, word.dropFirst().allSatisfy(\.isLowercase) else { return piece }
+        if first.isLowercase, original.first?.isUppercase == true,
+           original.prefix(while: \.isLetter).lowercased() == word {
+            return first.uppercased() + piece.dropFirst()
         }
-        return last == "." || last == "!" || last == "?" || last == "\u{2026}"
+        if first.isUppercase, followsCut {
+            let words = original.split { !$0.isLetter }
+            if words.contains(where: { $0 == word.lowercased() }), !words.contains(word) {
+                return first.lowercased() + piece.dropFirst()
+            }
+        }
+        return piece
     }
 
-    private static func splitSegments(_ text: String) -> [RawSegment] {
+    /// Every boundary is a run of whitespace: a blank line, or the gap after a sentence.
+    private static func splitSegments(_ text: String) -> [Chunk] {
         let chars = Array(text)
-        var segments: [RawSegment] = []
+        var segments: [Chunk] = []
         var start = 0
         var lineStart = 0
         var index = 0
-
         while index < chars.count {
-            if let nextStart = flushBreak(chars, start: start, lineStart: &lineStart, index: &index, into: &segments) {
-                start = nextStart
+            guard chars[index].isWhitespace else {
+                index += 1
                 continue
             }
-            if chars[index] == "\n" { lineStart = index + 1 }
-            index += 1
-        }
-        if start < chars.count {
-            let slice = String(chars[start...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !slice.isEmpty {
-                segments.append(RawSegment(
-                    text: slice,
-                    separatorAfter: "",
-                    endsSentence: endsWithSentenceTerminator(slice)))
+            let gap = index
+            while index < chars.count, chars[index].isWhitespace { index += 1 }
+            let separator = String(chars[gap..<index])
+            let breaks = lineBreaks(in: separator)
+            // A lowercase word goes on with the sentence: "at 5 p.m. tomorrow", "\"ready?\" and left".
+            let endsSentence = index < chars.count && (breaks > 0 || !chars[index].isLowercase)
+                && Self.endsSentence(chars, before: gap, lineStart: lineStart)
+            if endsSentence || breaks >= 2 {
+                segments.append(Chunk(
+                    text: String(chars[start..<gap]), separatorAfter: separator, endsSentence: endsSentence))
+                start = index
             }
+            if breaks > 0 { lineStart = index }
         }
+        segments.append(Chunk(
+            text: String(chars[start...]), separatorAfter: "",
+            endsSentence: endsSentence(chars, before: chars.count, lineStart: lineStart)))
         return segments
     }
 
-    private static func flushBreak(
-        _ chars: [Character], start: Int, lineStart: inout Int, index: inout Int, into segments: inout [RawSegment]
-    ) -> Int? {
-        if isParagraphBreak(chars, at: index) {
-            appendSegment(chars, from: start, to: index, separator: "\n\n", into: &segments)
-            index += 2
-            while index < chars.count, chars[index] == "\n" || chars[index] == " " || chars[index] == "\t" {
-                index += 1
-            }
-            lineStart = index
-            return index
-        }
-        if chars[index] == "\n", shouldBreakOnSingleNewline(chars, at: index, lineStart: lineStart) {
-            appendSegment(chars, from: start, to: index, separator: "\n", into: &segments)
-            index += 1
-            while index < chars.count, chars[index] == " " || chars[index] == "\t" {
-                index += 1
-            }
-            lineStart = index
-            return index
-        }
-        if isSentenceTerminator(chars[index]), !isIgnoredPeriod(chars, at: index, lineStart: lineStart) {
-            var end = index + 1
-            while end < chars.count, trailingClosers.contains(chars[end]) { end += 1 }
-            guard end == chars.count || chars[end].isWhitespace else { return nil }
-            let slice = String(chars[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
-            let (sep, nextIndex) = consumeSeparator(chars, from: end)
-            // A lowercase word goes on with the sentence: "at 5 p.m. tomorrow", "\"ready?\" and left".
-            if sep == " ", chars[nextIndex].isLowercase { return nil }
-            if !slice.isEmpty {
-                segments.append(RawSegment(text: slice, separatorAfter: sep, endsSentence: true))
-            }
-            if sep.contains("\n") {
-                lineStart = nextIndex
-            }
-            index = nextIndex
-            return nextIndex
-        }
-        return nil
-    }
-
-    private static func appendSegment(
-        _ chars: [Character], from start: Int, to end: Int, separator: String, into segments: inout [RawSegment]
-    ) {
-        let slice = String(chars[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !slice.isEmpty {
-            segments.append(RawSegment(
-                text: slice, separatorAfter: separator, endsSentence: endsWithSentenceTerminator(slice)))
-        }
-    }
-
-    private static func isSentenceTerminator(_ ch: Character) -> Bool {
-        ch == "." || ch == "!" || ch == "?" || ch == "\u{2026}"
-    }
-
-    private static func isParagraphBreak(_ chars: [Character], at index: Int) -> Bool {
-        guard chars[index] == "\n" else { return false }
-        var next = index + 1
-        while next < chars.count, chars[next] == " " || chars[next] == "\t" {
-            next += 1
-        }
-        return next < chars.count && chars[next] == "\n"
-    }
-
-    private static func shouldBreakOnSingleNewline(_ chars: [Character], at index: Int, lineStart: Int) -> Bool {
-        guard index > lineStart else { return false }
-        let previousLine = String(chars[lineStart..<index])
-        guard isListItemLine(previousLine) else { return false }
-        var nextLineEnd = index + 1
-        while nextLineEnd < chars.count, chars[nextLineEnd] != "\n" {
-            nextLineEnd += 1
-        }
-        let nextLine = String(chars[(index + 1)..<nextLineEnd])
-        return !nextLine.trimmingCharacters(in: .whitespaces).isEmpty && !isListItemLine(nextLine)
+    private static func endsSentence(_ chars: [Character], before end: Int, lineStart: Int) -> Bool {
+        var index = end - 1
+        while index > lineStart, trailingClosers.contains(chars[index]) { index -= 1 }
+        return index >= lineStart && sentenceTerminators.contains(chars[index])
+            && !isIgnoredPeriod(chars, at: index, lineStart: lineStart)
     }
 
     private static func isIgnoredPeriod(_ chars: [Character], at index: Int, lineStart: Int) -> Bool {
         guard chars[index] == "." else { return false }
-        // Ignore ellipses or multiple dots like "..".
         if index > 0, chars[index - 1] == "." { return true }
-        if index + 1 < chars.count, chars[index + 1] == "." { return true }
-        // Scan backward to whitespace/start to inspect the token preceding the period.
         var tokenStart = index
         while tokenStart > lineStart, !chars[tokenStart - 1].isWhitespace {
             tokenStart -= 1
@@ -340,62 +229,56 @@ public enum DictationPolishChunker {
         // Initials: "U.S.", "p.m.", "p. m.".
         let initials = stripped.split(separator: ".")
         if !initials.isEmpty, initials.allSatisfy({ $0.count == 1 && $0.allSatisfy(\.isLetter) }) { return true }
-        // Numbered list marker at start of line: e.g. "1. First item".
-        if !stripped.isEmpty, stripped.count <= 2, stripped.allSatisfy(\.isNumber) {
-            if chars[lineStart..<tokenStart].allSatisfy({ $0 == " " || $0 == "\t" }) {
-                return true
+        // Numbered list marker at start of line: "1. First item".
+        return tokenStart == lineStart && !stripped.isEmpty && stripped.count <= 2 && stripped.allSatisfy(\.isNumber)
+    }
+
+    /// Joins the segments on both sides of a boundary that falls inside one of `phrases`.
+    private static func joiningPhrases(_ phrases: [String], across segments: [Chunk], of text: String) -> [Chunk] {
+        let ranges = phrases
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.contains(where: \.isWhitespace) }
+            .flatMap { text.ranges(of: $0) }
+        guard segments.count > 1, !ranges.isEmpty else { return segments }
+        var joined: [Chunk] = []
+        var index = text.startIndex
+        var isInsidePhrase = false
+        for segment in segments {
+            if isInsidePhrase, let last = joined.last {
+                joined[joined.count - 1] = join(last, segment)
+            } else {
+                joined.append(segment)
             }
+            let gap = text.index(index, offsetBy: segment.text.count)
+            index = text.index(gap, offsetBy: segment.separatorAfter.count)
+            isInsidePhrase = ranges.contains { $0.lowerBound < gap && $0.upperBound > gap }
         }
-        return false
+        return joined
     }
 
-    private static func consumeSeparator(_ chars: [Character], from start: Int) -> (String, Int) {
-        var index = start
-        var newlineCount = 0
-        while index < chars.count, chars[index].isWhitespace {
-            if chars[index] == "\n" { newlineCount += 1 }
-            index += 1
-        }
-        if newlineCount >= 2 { return ("\n\n", index) }
-        if newlineCount == 1 { return ("\n", index) }
-        return (index < chars.count ? " " : "", index)
-    }
-
-    private static func splitLongSegment(_ segment: RawSegment, maximumCharacters: Int) -> [RawSegment] {
+    private static func splitLongSegment(_ segment: Chunk, maximumCharacters: Int) -> [Chunk] {
         var remaining = segment.text[...]
-        var parts: [RawSegment] = []
+        var parts: [Chunk] = []
         while remaining.count > maximumCharacters {
             let end = remaining.index(remaining.startIndex, offsetBy: maximumCharacters)
-            let window = remaining[..<end]
-            // Only before whitespace, so "$1,500" stays whole.
-            func lastMark(_ marks: Set<Character>) -> String.Index? {
-                window.indices.last {
-                    guard marks.contains(window[$0]) else { return false }
-                    let next = remaining.index(after: $0)
-                    return next < remaining.endIndex && remaining[next].isWhitespace
-                }
+            let gaps = remaining[..<end].indices.filter {
+                remaining[$0].isWhitespace && $0 > remaining.startIndex
+                    && !remaining[remaining.index(before: $0)].isWhitespace
             }
-            let splitIndex = lastMark([";", "\u{2014}"])
-                ?? lastMark([","])
-                ?? window.lastIndex { $0.isWhitespace }
-                ?? end
-            let includeDelimiter = splitIndex < end
-                && (remaining[splitIndex] == ";" || remaining[splitIndex] == "," || remaining[splitIndex] == "\u{2014}")
-            let cutEnd = includeDelimiter ? remaining.index(after: splitIndex) : splitIndex
-            let piece = String(remaining[..<cutEnd]).trimmingCharacters(in: .whitespacesAndNewlines)
-            let rest = remaining[cutEnd...].drop { $0.isWhitespace }
-            let gap = remaining[cutEnd..<rest.startIndex]
-            if !piece.isEmpty {
-                let separator = gap.contains("\n") ? "\n" : gap.isEmpty ? "" : " "
-                parts.append(RawSegment(text: piece, separatorAfter: separator, endsSentence: false))
+            // An early comma would leave a chunk of one word.
+            let floor = remaining.index(remaining.startIndex, offsetBy: maximumCharacters / 2)
+            func lastGap(after marks: Set<Character>) -> String.Index? {
+                gaps.last { $0 >= floor && marks.contains(remaining[remaining.index(before: $0)]) }
             }
+            let cut = lastGap(after: [";", "\u{2014}"]) ?? lastGap(after: [","]) ?? gaps.last ?? end
+            let rest = remaining[cut...].drop { $0.isWhitespace }
+            parts.append(Chunk(
+                text: String(remaining[..<cut]), separatorAfter: String(remaining[cut..<rest.startIndex]),
+                endsSentence: false))
             remaining = rest
         }
-        let tail = String(remaining).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !tail.isEmpty {
-            parts.append(RawSegment(
-                text: tail, separatorAfter: segment.separatorAfter, endsSentence: segment.endsSentence))
-        }
+        parts.append(Chunk(
+            text: String(remaining), separatorAfter: segment.separatorAfter, endsSentence: segment.endsSentence))
         return parts
     }
 }
