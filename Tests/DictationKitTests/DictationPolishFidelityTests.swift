@@ -259,10 +259,24 @@ struct DictationPolishFidelityTests {
             original: "first, check the logs, second, run the tests",
             candidate: "- Check the logs\n- Run the tests") == nil)
 
-        // Unsolicited numbered list markers remain blocked without spoken list cues.
+        // Unsolicited numbered list markers remain blocked with or without spoken ordinal cues.
         #expect(DictationPolishFidelity.violation(
             original: "check the logs and run the tests",
             candidate: "1. Check the logs\n2. Run the tests") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "first, check the logs, second, run the tests",
+            candidate: "1. Check the logs\n2. Run the tests") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa los logs, segundo, abre el PR",
+            candidate: "1. Revisa los logs\n2. Abre el PR") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa los logs, segundo, abre el PR",
+            candidate: "1) Revisa los logs\n2) Abre el PR") == .numbers)
+
+        // Repeated unseparated lists must not inflate length bounds and mask elaboration.
+        let unseparated = String(repeating: "primero, a, segundo, b, ", count: 20)
+        let elaborated = unseparated + String(repeating: "y revisar el detalle adicional ", count: 40)
+        #expect(DictationPolishFidelity.violation(original: unseparated, candidate: elaborated) == .length)
 
         // Spoken-list standard Polish still blocks dropped numbers, dropped negations, reordering, and elaboration.
         #expect(DictationPolishFidelity.violation(

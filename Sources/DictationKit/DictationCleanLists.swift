@@ -18,7 +18,14 @@ public enum DictationCleanLists {
     private struct SpokenList {
         let editStart: String.Index
         var editEnd: String.Index
+        var trimsTrailingSeparator = false
         let cues: [Cue]
+    }
+
+    private struct BoundarySplit {
+        let leadStart: String.Index
+        let previousEnd: String.Index?
+        let trimPreviousTail: Bool
     }
 
     private static let maximumItems = 10
@@ -189,9 +196,12 @@ public enum DictationCleanLists {
                   !sequence.contains(where: { isProtected($0, in: text, claimed: claimed, excluded: excludedRanges) }),
                   hasNonEmptyBodies(sequence, end: lineEnd, in: text)
             else { index += 1; continue }
-            let (leadStart, prevEnd) = splitBoundary(before: sequence[0].range.lowerBound, after: lists.last, in: text)
-            if let prevEnd, !lists.isEmpty { lists[lists.count - 1].editEnd = prevEnd }
-            lists.append(SpokenList(editStart: leadStart, editEnd: lineEnd, cues: sequence))
+            let split = splitBoundary(before: sequence[0].range.lowerBound, after: lists.last, in: text)
+            if let prevEnd = split.previousEnd, !lists.isEmpty {
+                lists[lists.count - 1].editEnd = prevEnd
+                lists[lists.count - 1].trimsTrailingSeparator = split.trimPreviousTail
+            }
+            lists.append(SpokenList(editStart: split.leadStart, editEnd: lineEnd, cues: sequence))
             if stopAfterFirst { return lists }
             index = nextIndex
         }
@@ -200,16 +210,42 @@ public enum DictationCleanLists {
 
     private static func splitBoundary(
         before firstCue: String.Index, after previous: SpokenList?, in text: String
-    ) -> (leadStart: String.Index, previousEnd: String.Index?) {
+    ) -> BoundarySplit {
         guard let previous, let lastPrevCue = previous.cues.last else {
-            return (text.startIndex, nil)
+            return BoundarySplit(leadStart: text.startIndex, previousEnd: nil, trimPreviousTail: false)
         }
         let searchRange = lastPrevCue.bodyStart..<firstCue
-        guard let split = text[searchRange].lastIndex(where: { sentenceBoundaries.contains($0) }) else {
-            return (firstCue, previous.editEnd)
+        guard let split = lastSentenceBoundary(in: searchRange, of: text) else {
+            return BoundarySplit(leadStart: firstCue, previousEnd: firstCue, trimPreviousTail: true)
         }
         let afterSplit = text.index(after: split)
-        return (afterSplit, afterSplit)
+        return BoundarySplit(leadStart: afterSplit, previousEnd: afterSplit, trimPreviousTail: false)
+    }
+
+    private static func lastSentenceBoundary(in range: Range<String.Index>, of text: String) -> String.Index? {
+        var cursor = range.upperBound
+        while cursor > range.lowerBound {
+            cursor = text.index(before: cursor)
+            let ch = text[cursor]
+            guard sentenceBoundaries.contains(ch) else { continue }
+            if ch == ".", isNonSentenceDot(at: cursor, in: text) { continue }
+            return cursor
+        }
+        return nil
+    }
+
+    private static func isNonSentenceDot(at dot: String.Index, in text: String) -> Bool {
+        guard DictationCleanCommands.isNonSentencePeriod(at: dot, in: text) else { return false }
+        let after = text.index(after: dot)
+        if after < text.endIndex, text[after].isLetter || text[after].isNumber { return true }
+        guard dot > text.startIndex else { return false }
+        let prev = text.index(before: dot)
+        if text[prev].isLowercase {
+            if prev == text.startIndex { return false }
+            let beforePrev = text[text.index(before: prev)]
+            if !(beforePrev.isLetter || beforePrev.isNumber || beforePrev == ".") { return false }
+        }
+        return true
     }
 
     private static func render(_ list: SpokenList, trimLeadStart: Bool, in text: String) -> String {
@@ -219,8 +255,10 @@ public enum DictationCleanLists {
         bullets.reserveCapacity(list.cues.count)
         for offset in list.cues.indices {
             let cue = list.cues[offset]
-            let end = offset + 1 < list.cues.count ? list.cues[offset + 1].range.lowerBound : list.editEnd
-            let body = cleanedItemBody(text[cue.bodyStart..<end], isLast: offset + 1 == list.cues.count)
+            let isLast = offset + 1 == list.cues.count
+            let end = isLast ? list.editEnd : list.cues[offset + 1].range.lowerBound
+            let body = cleanedItemBody(
+                text[cue.bodyStart..<end], trimTrailingSeparator: !isLast || list.trimsTrailingSeparator)
             bullets.append("- " + capitalizingItem(body))
         }
         result.append(bullets.joined(separator: "\n"))
@@ -232,19 +270,33 @@ public enum DictationCleanLists {
         if trimLeading {
             while let first = lead.first, first == " " || first == "\t" { lead = lead.dropFirst() }
         }
-        while let last = lead.last, last == " " || last == "\t" { lead = lead.dropLast() }
+        lead = trimHorizontalTrailing(lead)
         guard let last = lead.last else { return "" }
         if last == "\n" { return String(lead) }
-        if last == "," || last == ";" { return String(lead.dropLast()) + ":\n" }
+        if last == "," || last == ";" || last == "\u{2014}" || (last == "-" && hasSpaceBeforeLast(lead)) {
+            let trimmed = trimHorizontalTrailing(lead.dropLast())
+            return trimmed.isEmpty ? "" : String(trimmed) + ":\n"
+        }
         if ".!?:".contains(last) || last == "\u{2026}" { return String(lead) + "\n" }
         return String(lead) + ":\n"
     }
 
-    private static func cleanedItemBody(_ raw: Substring, isLast: Bool) -> String {
+    private static func trimHorizontalTrailing(_ slice: Substring) -> Substring {
+        var result = slice
+        while let last = result.last, last == " " || last == "\t" { result = result.dropLast() }
+        return result
+    }
+
+    private static func hasSpaceBeforeLast(_ slice: Substring) -> Bool {
+        guard let prev = slice.dropLast().last else { return false }
+        return prev == " " || prev == "\t"
+    }
+
+    private static func cleanedItemBody(_ raw: Substring, trimTrailingSeparator: Bool) -> String {
         var slice = raw
         while let first = slice.first, first == " " || first == "\t" { slice = slice.dropFirst() }
         while let last = slice.last, last.isWhitespace { slice = slice.dropLast() }
-        if !isLast {
+        if trimTrailingSeparator {
             if let trimmed = strippingTrailingConjunction(slice) {
                 slice = trimmed
                 while let last = slice.last, last.isWhitespace { slice = slice.dropLast() }
@@ -281,7 +333,7 @@ public enum DictationCleanLists {
         for offset in cues.indices {
             let cue = cues[offset]
             let end = offset + 1 < cues.count ? cues[offset + 1].range.lowerBound : listEnd
-            let body = cleanedItemBody(text[cue.bodyStart..<end], isLast: offset + 1 == cues.count)
+            let body = cleanedItemBody(text[cue.bodyStart..<end], trimTrailingSeparator: offset + 1 < cues.count)
             if !body.contains(where: { $0.isLetter || $0.isNumber }) { return false }
         }
         return true

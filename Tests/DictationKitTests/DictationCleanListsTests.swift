@@ -132,6 +132,30 @@ struct DictationCleanListsTests {
             (
                 "Primero, a, segundo, b. Luego otra lista: primero, c, segundo, d.",
                 "- A\n- B.\nLuego otra lista:\n- C\n- D."
+            ),
+            (
+                "Para hoy \u{2014} primero, revisar logs, segundo, abrir PR",
+                "Para hoy:\n- Revisar logs\n- Abrir PR"
+            ),
+            (
+                "Wait - first, check logs, second, run tests",
+                "Wait:\n- Check logs\n- Run tests"
+            ),
+            (
+                "Primero, a, segundo, b, primero, c, segundo, d",
+                "- A\n- B\n- C\n- D"
+            ),
+            (
+                "Primero, a, segundo, visit example.com, primero, c, segundo, d",
+                "- A\n- Visit example.com\n- C\n- D"
+            ),
+            (
+                "Primero, a, segundo, check v1.2, primero, c, segundo, d",
+                "- A\n- Check v1.2\n- C\n- D"
+            ),
+            (
+                "Primero, a, segundo, check example.com. Luego otra lista: primero, c, segundo, d.",
+                "- A\n- Check example.com.\nLuego otra lista:\n- C\n- D."
             )
         ]
         for (input, expected) in cases {
@@ -241,6 +265,12 @@ struct DictationCleanListsTests {
             _ = DictationCleanLists.applying(to: prose16K)
         }
         #expect(elapsed < .seconds(2))
+
+        // Unseparated repeated lists on one line must stay linear in output size.
+        let unseparated = String(repeating: "primero, a, segundo, b, ", count: 320)
+        let outUnseparated = DictationCleanLists.applying(to: unseparated)
+        #expect(outUnseparated.count <= unseparated.count)
+        #expect(outUnseparated.components(separatedBy: "- A\n- B").count - 1 == 320)
     }
 
     @Test

@@ -64,8 +64,10 @@ public enum DictationPolishFidelity {
            before != after {
             return .language
         }
-        if allowsRestructuring || DictationCleanLists.containsSpokenListCue(in: original) {
+        if allowsRestructuring {
             candidate = strippingListMarkers(candidate)
+        } else if DictationCleanLists.containsSpokenListCue(in: original) {
+            candidate = strippingDashBullets(candidate)
         }
         if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
             return .numbers
@@ -365,6 +367,11 @@ public enum DictationPolishFidelity {
     static func strippingListMarkers(_ text: String) -> String {
         text.replacingOccurrences(
             of: #"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*\x{2022}])[ \t]+"#, with: "", options: .regularExpression)
+    }
+
+    /// Only "- " bullets: spoken list cues never authorize numbered or star markers.
+    static func strippingDashBullets(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?m)^[ \t]*-[ \t]+"#, with: "", options: .regularExpression)
     }
 
     /// "ni" and "nor" count once, because "ni pan ni agua" and "pan ni agua" negate the same.
