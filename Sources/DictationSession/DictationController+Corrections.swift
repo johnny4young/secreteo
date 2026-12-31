@@ -74,7 +74,11 @@ extension DictationController {
             lastText.clear()
         } else {
             lastInsertion = updated
-            if renewsPasteLast(sessionID) { lastText.remember(updated.text, app: destination?.name) }
+            if renewsPasteLast(sessionID) {
+                lastText.remember(
+                    updated.text, app: destination?.name,
+                    lists: lastText.lists.map { _ in .corrected(to: updated.text) })
+            }
         }
         correctionSummary = Self.correctionSummary(for: command, edit: edit, in: reference)
         learnableCorrection = DictationLearnableCorrection(
@@ -102,7 +106,9 @@ extension DictationController {
             spokenCommands: true,
             vocabulary: textPolicy.effectiveVocabulary,
             preservesCodeTokens: textPolicy.preservesCodeTokens,
-            writesAmounts: textPolicy.writesAmounts)
+            writesAmounts: textPolicy.writesAmounts,
+            // The replacement lands inside a sentence, where a list would break the line.
+            formatsLists: false)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame

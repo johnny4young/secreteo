@@ -67,6 +67,20 @@ struct DictationPolishDeliveryTests {
     }
 
     @Test
+    func polishStartsNoListThatCleanLeftInProse() async throws {
+        let harness = DictationControllerHarness(text: "ship it tomorrow")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var mayStartList: [Bool] = []
+        try await dictate(harness, dependencies(harness, recorder: Recorder()) { text in
+            mayStartList.append(PolishDictation.mayStartList)
+            return .polished(text)
+        })
+        try await eventually { harness.insertions.count == 1 }
+        #expect(mayStartList == [false])
+    }
+
+    @Test
     func aKeptDictationPastesCleanAndSaysWhy() async throws {
         let harness = DictationControllerHarness(text: "um don't ship it tomorrow")
         defer { harness.controller.cancel() }

@@ -142,3 +142,9 @@ Before ⌘C, Rewrite Selection checks that the same app and field still have foc
 ## G28. Another local server may not be local
 
 Secreteo can prove where a Polish request goes, not where the model runs. LM Studio with LM Link, or a proxy such as LiteLLM, answers at a loopback address and can run the model on another machine or in a cloud. Neither `/v1/models` nor LM Studio's documented `/api/v1/models` says so. A model whose own list marks it remote is refused; for the rest, the only guard is the one-time acceptance ([D24](DECISIONS.md#d24-polish-sends-text-only-to-a-loopback-address-and-keeps-no-journal)). Ollama is checked model by model.
+
+## G29. Spoken lists outside a plain multi-line field
+
+A spoken list goes without its line breaks into the terminal apps listed in `DictationProfilePreset.terminalBundleIdentifiers`; one that Polish, translation or a spoken correction changed goes there on one line. A terminal that is not on that list gets the list with line breaks. So does a terminal inside an editor, such as the one in VS Code, because it reports the editor as its app, unless that app has a Code / Terminal profile when the dictation starts. Paste Last does not read that profile. Copy keeps the line breaks, because Secreteo does not know where copied words go. Rewrite Selection starts no list in a listed terminal, but a recipe may still write one.
+
+A single-line field may join the items, and with text already on the caret's line the first bullet starts on that line.

@@ -200,7 +200,9 @@ extension DictationController {
         let writesAmounts = textPolicy.writesAmounts
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
             .polish(await PolishDictation.$writesAmounts.withValue(writesAmounts) {
-                await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                await PolishDictation.$mayStartList.withValue(false) {
+                    await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                }
             })
         }
         switch end {
@@ -495,6 +497,7 @@ extension DictationController {
     /// No paste: the text stays reachable for Copy in case speech was missed.
     func presentNoSpeech(_ text: String, id: UUID) {
         measurement?.finish(.noSpeech)
+        let lists = sessionListForms()
         let onEnd = dependencies?.onInternalSessionEnded
         completeSession(id: id)
         if closesInternalDelivery() {
@@ -507,7 +510,7 @@ extension DictationController {
         copyStatus = .idle
         recoveryText = text
         holdRecoveryForUpdate()
-        sessionLastText.remember(text)
+        sessionLastText.remember(text, lists: lists)
         phase = .noSpeech
         showPanel()
     }

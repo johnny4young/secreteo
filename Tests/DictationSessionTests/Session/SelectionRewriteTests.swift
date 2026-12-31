@@ -83,6 +83,31 @@ struct SelectionRewriteControllerTests {
     }
 
     @Test
+    func aRewriteStartsNoListInATerminal() async throws {
+        for (app, allowed) in [("com.apple.Terminal", false), ("com.apple.Notes", true)] {
+            var mayStartList: [Bool] = []
+            var routed = dependencies(Recorder()) { text, _ in
+                mayStartList.append(PolishDictation.mayStartList)
+                return .polished(text)
+            }
+            routed.capture = {
+                .success(CapturedSelection(
+                    text: "first, git pull, second, make test", applicationName: app, revalidate: { nil },
+                    destination: CapturedDictationDestination(name: app, bundleIdentifier: app, canRetry: false) { _ in
+                        .verified
+                    }))
+            }
+            let controller = SelectionRewriteController(presentsPanel: false)
+            defer { controller.cancel() }
+            controller.start(using: routed)
+            try await eventually { controller.phase == .choosing }
+            controller.choose(nil)
+            try await eventually { !mayStartList.isEmpty }
+            #expect(mayStartList == [allowed])
+        }
+    }
+
+    @Test
     func aRecipeReachesTheEngineAndAKeptRewriteKeepsTheChoicesOpen() async throws {
         let recorder = Recorder()
         let controller = SelectionRewriteController(presentsPanel: false)

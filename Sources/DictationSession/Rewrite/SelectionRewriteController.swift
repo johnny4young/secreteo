@@ -210,8 +210,14 @@ final class SelectionRewriteController {
         guard let dependencies else { return }
         chosenRecipeID = recipeID
         let text = original
+        // A line break in a terminal can run a command.
+        let mayStartList = !DictationProfilePreset.isTerminal(
+            bundleIdentifier: selection?.destination.bundleIdentifier)
         offerPreview {
-            switch await dependencies.polish(text, dependencies.protectedTerms(), instruction) {
+            let outcome = await PolishDictation.$mayStartList.withValue(mayStartList) {
+                await dependencies.polish(text, dependencies.protectedTerms(), instruction)
+            }
+            return switch outcome {
             case .polished(let rewritten): .text(rewritten)
             case .kept(let skip): .refused(Self.message(for: skip))
             }
