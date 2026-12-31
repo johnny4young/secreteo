@@ -508,6 +508,23 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("node-version-file: .nvmrc", text)
         self.assertIn("check-latest: true", text)
 
+    def test_centinela_pins_stay_aligned(self):
+        raw_pattern = re.compile(
+            r"""(?m)^[ \t]*(?:-[ \t]*)?uses:[ \t]+["']?centinela-dev/centinela(?:/|@|["']|[ \t]*$)"""
+        )
+        strict_pattern = re.compile(
+            r"""(?m)^[ \t]*(?:-[ \t]*)?uses:[ \t]+centinela-dev/centinela(?:/[^\s@]+)?@([0-9a-f]{40})[ \t]+#[ \t]*(v\d+\.\d+\.\d+)[ \t]*$"""
+        )
+        raw_count = 0
+        pins = []
+        for name in self.workflow_names():
+            text = self.workflow(name)
+            raw_count += len(raw_pattern.findall(text))
+            pins.extend(strict_pattern.findall(text))
+        self.assertEqual(len(pins), raw_count, f"Unpinned or malformed Centinela uses lines: {pins}")
+        self.assertGreaterEqual(len(pins), 3)
+        self.assertEqual(len(set(pins)), 1, f"Mismatched Centinela pins: {sorted(set(pins))}")
+
 
 class AssessmentTests(unittest.TestCase):
     def test_a_real_acceptance_passes(self):
