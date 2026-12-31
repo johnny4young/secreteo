@@ -8,6 +8,9 @@ import XCTest
 
 @MainActor
 final class DictateTextIntentTests: XCTestCase {
+    // Harness preferences live in the argument domain every suite reads first; this restores it.
+    override func setUp() async throws { _ = scratchSuite("dictate-text") }
+
     func testItIsNotReplayedAfterASlowLaunch() async {
         let previous = SecreteoAppIntentBridge.textDictationHandler
         defer { SecreteoAppIntentBridge.textDictationHandler = previous }
@@ -48,10 +51,9 @@ final class DictateTextIntentTests: XCTestCase {
     }
 
     func testItRefusesWhileARewriteWaitsForItsInstruction() async throws {
-        let suite = ScratchDefaults("DictateTextIntentTests-rewrite")
-        defer { suite.remove() }
-        suite.defaults.set(true, forKey: DictationController.defaultsKey)
-        let feature = try DictationFeature(usesTemporaryStore: true, arguments: [], defaults: suite.defaults)
+        let defaults = scratchDefaults("DictateTextIntentTests-rewrite")
+        defaults.set(true, forKey: DictationController.defaultsKey)
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: [], defaults: defaults)
         feature.selectionRewrite.start(using: SelectionRewriteController.Dependencies(
             admission: .open,
             capture: {
@@ -70,10 +72,9 @@ final class DictateTextIntentTests: XCTestCase {
     }
 
     func testAPauseEndsItEvenWithAutoStopOff() throws {
-        let suite = ScratchDefaults("DictateTextIntentTests-pause")
-        defer { suite.remove() }
-        suite.defaults.set(false, forKey: DictationAutoStop.defaultsKey)
-        let feature = try DictationFeature(usesTemporaryStore: true, arguments: [], defaults: suite.defaults)
+        let defaults = scratchDefaults("DictateTextIntentTests-pause")
+        defaults.set(false, forKey: DictationAutoStop.defaultsKey)
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: [], defaults: defaults)
         XCTAssertNotNil(feature.textDictationDependencies().makePauseDetector({}))
     }
 
@@ -130,8 +131,6 @@ final class DictateTextIntentTests: XCTestCase {
         typealias Case = (
             name: String, text: String, error: SecreteoDictationIntentError,
             prepare: (inout DictationSessionDependencies) -> Void, end: (DictationController) -> Void)
-        var isOwner = true
-        var checks = 0
         let finish: (DictationController) -> Void = { $0.finishAndInsert() }
         let cases: [Case] = [
             ("empty", "", .noSpeech, { _ in }, finish),
@@ -140,18 +139,9 @@ final class DictateTextIntentTests: XCTestCase {
             }, finish),
             ("cancel", "Draft.", .cancelled, { _ in }, { $0.cancel() }),
             ("sleep", "Draft.", .cancelled, { _ in }, { $0.lastText.onSystemSleep?() }),
-            ("failure", "Draft.", .failed, { _ in }, {
+            ("failure", "Draft.", .failed("boom"), { _ in }, {
                 $0.failSession(id: $0.activeSessionID!, message: "boom", keepsWords: true)
-            }),
-            ("ownership lost while listening", "Words.", .notOwner, {
-                $0.admission = DictationAdmission(
-                    acquire: { _ in .success(DictationLease(revalidate: { isOwner })) }, isEligible: { true })
-            }, { isOwner = false; $0.finishAndInsert() }),
-            ("ownership lost at delivery", "Words.", .notOwner, {
-                $0.admission = DictationAdmission(
-                    acquire: { _ in .success(DictationLease(revalidate: { checks += 1; return checks == 1 })) },
-                    isEligible: { true })
-            }, finish)
+            })
         ]
         for item in cases {
             let harness = DictationControllerHarness(text: item.text)
@@ -164,6 +154,45 @@ final class DictateTextIntentTests: XCTestCase {
             await assertFails(task, with: item.error, item.name)
             assertCleanIdle(harness, item.name)
         }
+    }
+
+    func testLosingOwnershipKeepsTheWordsInRecovery() async {
+        for checksBeforeLoss in [0, 1] {
+            var checks = 0
+            let harness = DictationControllerHarness(text: "Long talk.")
+            defer { harness.controller.cancel() }
+            var dependencies = harness.dependencies
+            dependencies.admission = DictationAdmission(
+                acquire: { _ in
+                    .success(DictationLease(revalidate: { checks += 1; return checks <= checksBeforeLoss }))
+                },
+                isEligible: { true })
+            let task = dictate(harness, using: dependencies)
+            await heard(harness)
+            harness.controller.finishAndInsert()
+            await assertFails(task, with: .notOwner)
+            XCTAssertEqual(harness.controller.phase, .recovery(.ownershipChanged))
+            XCTAssertEqual(harness.controller.recoveryText, "Long talk.")
+            XCTAssertTrue(harness.insertions.isEmpty)
+        }
+    }
+
+    func testAHandoffKeepsTheWordsInRecovery() async {
+        let harness = DictationControllerHarness(text: "Long talk.")
+        defer { harness.controller.cancel() }
+        var dependencies = harness.dependencies
+        dependencies.handoffGrace = .milliseconds(20)
+        let task = dictate(harness, using: dependencies)
+        await heard(harness)
+        harness.controller.ownershipIntentSeen()
+        await assertFails(task, with: .notOwner)
+        XCTAssertEqual(harness.controller.recoveryText, "Long talk.")
+    }
+
+    func testAFailureSaysItsReason() {
+        XCTAssertEqual(
+            String(localized: SecreteoDictationIntentError.failed("The microphone stopped.").localizedStringResource),
+            "The microphone stopped.")
     }
 
     func testCancellingTheShortcutCancelsOnlyItsOwnSession() async {
@@ -226,18 +255,79 @@ final class DictateTextIntentTests: XCTestCase {
         XCTAssertEqual(harness.controller.phase, .idle)
     }
 
+    func testTheNoSpeechDeadlineWaitsForAVoiceWithoutCaptionsYet() async throws {
+        let deadline = DeadlineSteps()
+        let harness = DictationControllerHarness(text: "")
+        var dependencies = harness.dependencies
+        dependencies.acquireRuntime = { LiveTranscriptionRuntime(engine: LateCaptionEngine(), lane: nil) {} }
+        dependencies.makePauseDetector = { onPause in
+            DictationPauseDetector(pause: 60, load: { { _ in .speech } }, onPause: onPause)
+        }
+        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
+            waitForNoSpeech: { _ in await deadline.wait() }))
+        await heard(harness)
+        let voice = await TestPolling.until { harness.controller.analysis.pause?.heardSpeech == true }
+        XCTAssertTrue(voice)
+        await deadline.expire()
+        XCTAssertNil(harness.controller.stopTask)
+        harness.controller.finishAndInsert()
+        let text = try await task.value
+        XCTAssertEqual(text, "All of it.")
+        deadline.finish()
+    }
+
+    func testANoisePreviewDoesNotHoldTheNoSpeechDeadline() async {
+        for noise in [".", "DDDDD"] {
+            let deadline = DeadlineSteps()
+            let harness = DictationControllerHarness(text: "")
+            var dependencies = harness.dependencies
+            dependencies.acquireRuntime = {
+                LiveTranscriptionRuntime(engine: PreviewEngine(preview: noise), lane: nil) {}
+            }
+            let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
+                waitForNoSpeech: { _ in await deadline.wait() }))
+            let shown = await TestPolling.until { harness.controller.partialText == noise }
+            XCTAssertTrue(shown, noise)
+            harness.now += 1
+            await deadline.expire(waitsAgain: false)
+            await assertFails(task, with: .noSpeech, noise)
+        }
+    }
+
+    func testPreparingDoesNotShortenTheCaptureLimit() async throws {
+        let model = PreparationGate()
+        let limit = DeadlineSteps()
+        let harness = DictationControllerHarness(text: "Long talk.")
+        var dependencies = harness.dependencies
+        let acquire = dependencies.acquireRuntime
+        dependencies.acquireRuntime = { await model.wait(); return try await acquire() }
+        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
+            waitForMaxCapture: { _ in await limit.wait() }))
+        let loading = await TestPolling.until { model.started && limit.waits == 1 }
+        XCTAssertTrue(loading)
+        model.release()
+        await heard(harness)
+        XCTAssertEqual(limit.waits, 2)
+        await limit.expire(1)
+        XCTAssertNil(harness.controller.stopTask, "the time spent preparing is not capture")
+        harness.controller.finishAndInsert()
+        let text = try await task.value
+        XCTAssertEqual(text, "Long talk.")
+        limit.finish()
+    }
+
     func testTheCaptureLimitReturnsWhatWasHeard() async throws {
-        let limit = PreparationGate()
+        let limit = DeadlineSteps()
         let harness = DictationControllerHarness(text: "Long talk.")
         let task = dictate(harness, session: DictateTextIntentSession(waitForMaxCapture: { _ in await limit.wait() }))
         await heard(harness)
-        limit.release()
+        await limit.expireCapture()
         let text = try await task.value
         XCTAssertEqual(text, "Long talk.")
     }
 
     func testAStalledTranscriptionTimesOut() async {
-        let (engine, limit, drain) = (PreparationGate(), PreparationGate(), PreparationGate())
+        let (engine, limit, drain) = (PreparationGate(), DeadlineSteps(), PreparationGate())
         defer { engine.release() }
         let harness = DictationControllerHarness(text: "")
         var dependencies = harness.dependencies
@@ -247,7 +337,7 @@ final class DictateTextIntentTests: XCTestCase {
         let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
             waitForMaxCapture: { _ in await limit.wait() }, waitForDrain: { _ in await drain.wait() }))
         await heard(harness)
-        limit.release()
+        await limit.expireCapture()
         let stalled = await TestPolling.until { engine.started && drain.started }
         XCTAssertTrue(stalled)
         drain.release()
@@ -257,13 +347,13 @@ final class DictateTextIntentTests: XCTestCase {
     }
 
     func testTheCaptureLimitAnswersEvenWhenItsSessionIsGone() async {
-        let limit = PreparationGate()
+        let limit = DeadlineSteps()
         let harness = DictationControllerHarness(text: "Replacement.")
         defer { harness.controller.cancel() }
         let task = dictate(harness, session: DictateTextIntentSession(waitForMaxCapture: { _ in await limit.wait() }))
         await heard(harness)
         let replacement = replace(harness)
-        limit.release()
+        await limit.expireCapture()
         await assertFails(task, with: .timedOut)
         XCTAssertEqual(harness.controller.activeSessionID, replacement)
     }
@@ -320,6 +410,85 @@ final class DictateTextIntentTests: XCTestCase {
         XCTAssertNil(controller.activeSessionID, name, line: line)
         XCTAssertEqual(controller.recoveryText + controller.confirmedText + controller.partialText, "", name, line: line)
         XCTAssertEqual(controller.lastText.current, "Untouched.", name, line: line)
+    }
+}
+
+/// A deadline that can be waited for again, expired one wait at a time.
+@MainActor
+private final class DeadlineSteps {
+    private(set) var waits = 0
+    private var pending: [Int: CheckedContinuation<Void, Never>] = [:]
+
+    func wait() async {
+        waits += 1
+        let index = waits
+        await withCheckedContinuation { pending[index] = $0 }
+    }
+
+    /// Expires one wait, the latest by default, and lets its timer act on it.
+    func expire(_ index: Int? = nil, waitsAgain: Bool = true) async {
+        let ready = await TestPolling.until { !self.pending.isEmpty }
+        XCTAssertTrue(ready)
+        let before = waits
+        pending.removeValue(forKey: index ?? waits)?.resume()
+        if index == nil, waitsAgain {
+            let again = await TestPolling.until { self.waits > before }
+            XCTAssertTrue(again, "the deadline must be checked again")
+        } else {
+            for _ in 0..<5 { await Task.yield() }
+        }
+    }
+
+    /// The first wait bounds preparing; the second is the capture's own.
+    func expireCapture() async {
+        let capturing = await TestPolling.until { self.waits == 2 }
+        XCTAssertTrue(capturing)
+        await expire(2)
+        finish()
+    }
+
+    func finish() {
+        pending.values.forEach { $0.resume() }
+        pending = [:]
+    }
+}
+
+/// Its only caption lands after the audio ends, as a last word does.
+private struct LateCaptionEngine: TranscriptionEngine {
+    let descriptor = EngineDescriptor(
+        id: "late-caption", displayName: "Late", realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
+
+    func transcribe(
+        _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
+    ) -> AsyncThrowingStream<TranscriptSegment, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                for await _ in audio {}
+                continuation.yield(TranscriptSegment(
+                    meetingID: hints.meetingID!, channel: .microphone, text: "All of it.", startTime: 0, endTime: 1))
+                continuation.finish()
+            }
+        }
+    }
+}
+
+private struct PreviewEngine: TranscriptionEngine {
+    let preview: String
+    let descriptor = EngineDescriptor(
+        id: "preview", displayName: "Preview", realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
+
+    func transcribe(
+        _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
+    ) -> AsyncThrowingStream<TranscriptSegment, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                continuation.yield(TranscriptSegment(
+                    meetingID: hints.meetingID!, channel: .microphone, text: preview,
+                    startTime: 0, endTime: 1, liveUpdateMode: .tokenPreview))
+                for await _ in audio {}
+                continuation.finish()
+            }
+        }
     }
 }
 

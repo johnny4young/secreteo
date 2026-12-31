@@ -498,7 +498,7 @@ extension DictationController {
         completeSession(id: id)
         if let ended, ended.answersCaller {
             _ = closesInternalDelivery()
-            ended.onInternalSessionEnded?(.failed)
+            ended.onInternalSessionEnded?(.failed(message))
             return
         }
         destination = nil

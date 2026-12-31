@@ -9182,22 +9182,6 @@
           }
         }
       }
-    },
-    "Dictation could not finish. Open Secreteo Settings to see why." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation could not finish. Open Secreteo Settings to see why."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo terminar el dictado. Abre los Ajustes de Secreteo para ver por qué."
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

@@ -136,7 +136,8 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
     case noSpeech
     case cancelled
     case timedOut
-    case failed
+    /// The reason the panel would have shown, already localized.
+    case failed(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -168,8 +169,8 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
             LocalizedStringResource("Dictation was cancelled.")
         case .timedOut:
             LocalizedStringResource("Dictation timed out before it could finish. Run the action again.")
-        case .failed:
-            LocalizedStringResource("Dictation could not finish. Open Secreteo Settings to see why.")
+        case .failed(let message):
+            LocalizedStringResource(stringLiteral: message)
         }
     }
 }

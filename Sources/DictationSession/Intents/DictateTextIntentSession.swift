@@ -1,4 +1,6 @@
+import DictationKit
 import Foundation
+import LiveSpeech
 
 /// How an internally delivered dictation session ended after controller teardown.
 enum DictationInternalSessionEnd: Equatable {
@@ -7,11 +9,11 @@ enum DictationInternalSessionEnd: Equatable {
     case noSpeech
     case ownershipLost
     case cancelled
-    case failed
+    case failed(String)
 }
 
 /// Runs a single headless dictation capture for `DictateTextIntent`, returning
-/// the cleaned text after the controller has returned to idle.
+/// the cleaned text once the session is torn down.
 @MainActor
 final class DictateTextIntentSession {
     typealias Wait = @MainActor (Duration) async throws -> Void
@@ -88,6 +90,10 @@ final class DictateTextIntentSession {
     private func noteListeningReady(on controller: DictationController) {
         listeningReady = true
         guard !hasResolved, continuation != nil, let sessionID = ownedSessionID else { return }
+        // Preparing had this long too; a permission prompt or a cold model never shortens the capture.
+        maxCaptureTask?.cancel()
+        maxCaptureTask = nil
+        startMaxCaptureTimer(on: controller, sessionID: sessionID)
         startNoSpeechTimer(on: controller, sessionID: sessionID)
     }
 
@@ -136,8 +142,8 @@ final class DictateTextIntentSession {
             resolve(.failure(.notOwner))
         case .cancelled:
             resolve(.failure(pendingTimeoutError ?? .cancelled))
-        case .failed:
-            resolve(.failure(.failed))
+        case .failed(let message):
+            resolve(.failure(.failed(message)))
         }
     }
 
@@ -174,18 +180,20 @@ final class DictateTextIntentSession {
         let timeout = noSpeechTimeout
         let wait = waitForNoSpeech
         noSpeechTask = Task { [weak self, weak controller] in
-            do { try await wait(timeout) } catch { return }
-            guard let self, let controller, !self.hasResolved, !Task.isCancelled else { return }
-            guard controller.activeSessionID == sessionID,
-                  controller.phase == .listening,
-                  controller.stopTask == nil,
-                  controller.confirmedText.isEmpty,
-                  controller.partialText.isEmpty
-            else { return }
-            self.pendingTimeoutError = .noSpeech
-            controller.finishAndInsert()
-            if !self.hasResolved {
-                self.startDrainTimer(on: controller, sessionID: sessionID)
+            while true {
+                do { try await wait(timeout) } catch { return }
+                guard let self, let controller, !self.hasResolved, !Task.isCancelled,
+                      controller.activeSessionID == sessionID, controller.phase == .listening,
+                      controller.stopTask == nil
+                else { return }
+                // A preview can still be withdrawn, so words only put this off.
+                if controller.hasHeardSpeech { continue }
+                self.pendingTimeoutError = .noSpeech
+                controller.finishAndInsert()
+                if !self.hasResolved {
+                    self.startDrainTimer(on: controller, sessionID: sessionID)
+                }
+                return
             }
         }
     }
@@ -235,5 +243,14 @@ final class DictateTextIntentSession {
         if !hasResolved {
             resolve(.failure(.timedOut))
         }
+    }
+}
+
+private extension DictationController {
+    /// The detector hears a voice over a second before its captions; a low signal previews as noise.
+    var hasHeardSpeech: Bool {
+        analysis.pause?.heardSpeech == true
+            || !TranscriptionTextFilter.isCharacterNoise(
+                DictationAssembler.text(confirmed: confirmedText, partial: partialText))
     }
 }

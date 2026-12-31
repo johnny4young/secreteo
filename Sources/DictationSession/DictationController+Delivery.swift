@@ -123,12 +123,8 @@ extension DictationController {
     ) {
         // Words kept from a handoff stay on screen even for a session that delivers internally.
         guard deliveryID == id, let dependencies else { return }
-        if dependencies.answersCaller || result != .refused(.ownershipChanged), closesInternalDelivery() {
-            switch result {
-            case .refused(.ownershipChanged): dependencies.onInternalSessionEnded?(.ownershipLost)
-            case .verified, .dispatched: dependencies.onInternalSessionEnded?(.delivered)
-            default: dependencies.onInternalSessionEnded?(.failed)
-            }
+        if result != .refused(.ownershipChanged), closesInternalDelivery() {
+            dependencies.onInternalSessionEnded?(.delivered)
             return
         }
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
@@ -147,6 +143,8 @@ extension DictationController {
             holdRecoveryForUpdate()
             phase = .recovery(failure)
             showPanel()
+            // Only lost ownership brings an internal session here.
+            dependencies.onInternalSessionEnded?(.ownershipLost)
             return
         }
         destination = nil
