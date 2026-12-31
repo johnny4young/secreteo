@@ -33,7 +33,7 @@ extension DictationController {
     var textMode: DictationTextMode { textPolicy.mode }
     var canChangeTextMode: Bool {
         isActive && activeSessionID != nil && !textPolicySealed && stopTask == nil
-            && stopIssuedSessionID != activeSessionID
+            && stopIssuedSessionID != activeSessionID && dependencies?.answersCaller != true
     }
 
     func selectTextMode(_ mode: DictationTextMode) {
@@ -155,6 +155,7 @@ extension DictationController {
             await microphone?.stop()
             playCue(.stop)
         }
+        dependencies.onStopRequested()
     }
 }
 
@@ -497,8 +498,12 @@ extension DictationController {
     func presentNoSpeech(_ text: String, id: UUID) {
         measurement?.finish(.noSpeech)
         let lists = sessionListForms()
+        let onEnd = dependencies?.onInternalSessionEnded
         completeSession(id: id)
-        if closesInternalDelivery() { return }
+        if closesInternalDelivery() {
+            onEnd?(.noSpeech)
+            return
+        }
         deliveryID = id
         destination = nil
         cancelFeedbackDismissal()

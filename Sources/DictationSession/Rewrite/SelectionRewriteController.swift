@@ -163,18 +163,9 @@ final class SelectionRewriteController {
     /// Redirects one dictation session to this rewrite: Clean mode, no history,
     /// statistics, Paste last or delivery notice, and the text becomes the recipe.
     func instructionDependencies(_ base: DictationSessionDependencies) -> DictationSessionDependencies {
-        var result = base
-        result.captureDestination = { [weak self] in
-            CapturedDictationDestination(name: L10n.text("Rewrite instruction"), canRetry: false) { [weak self] text in
-                self?.receiveInstruction(text)
-                return .verified
-            }
+        var result = base.deliveringInternally(named: L10n.text("Rewrite instruction")) { [weak self] text in
+            self?.receiveInstruction(text)
         }
-        result.locatePanelAnchor = { nil }
-        result.beginHistory = { nil }
-        result.recordStats = { _ in }
-        result.textModeOverride = .clean
-        result.deliversInternally = true
         result.sessionAdmitted = { [weak self] in self?.beginListening() }
         return result
     }
