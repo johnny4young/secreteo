@@ -201,9 +201,6 @@ final class DictateTextIntentSession {
             guard controller.activeSessionID == sessionID else { return }
             self.pendingTimeoutError = .timedOut
             switch controller.phase {
-            case .preparing:
-                self.resolve(.failure(.timedOut))
-                if controller.activeSessionID == sessionID { controller.cancel() }
             case .listening:
                 controller.finishAndInsert()
                 if !self.hasResolved {
@@ -212,7 +209,7 @@ final class DictateTextIntentSession {
             case .delivering:
                 self.startDrainTimer(on: controller, sessionID: sessionID)
             default:
-                break
+                self.timeoutAndCancel(on: controller, sessionID: sessionID)
             }
         }
     }
@@ -224,8 +221,17 @@ final class DictateTextIntentSession {
         drainTask = Task { [weak self, weak controller] in
             do { try await wait(timeout) } catch { return }
             guard let self, let controller, !self.hasResolved, !Task.isCancelled else { return }
-            self.resolve(.failure(.timedOut))
-            if controller.activeSessionID == sessionID { controller.cancel() }
+            self.timeoutAndCancel(on: controller, sessionID: sessionID)
+        }
+    }
+
+    private func timeoutAndCancel(on controller: DictationController, sessionID: UUID) {
+        pendingTimeoutError = .timedOut
+        if controller.activeSessionID == sessionID {
+            controller.cancel()
+        }
+        if !hasResolved {
+            resolve(.failure(.timedOut))
         }
     }
 }

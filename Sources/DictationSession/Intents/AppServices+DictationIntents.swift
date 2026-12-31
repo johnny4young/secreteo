@@ -164,6 +164,7 @@ extension DictationFeature {
         dependencies.keepsRecoveryOnHandoff = false
         dependencies.polishDictation = { _, _, _, _, _ in .kept(.failed) }
         dependencies.translateDictation = { _, _, _ in .kept(.unsupported) }
+        dependencies.triggersMayArm = { false }
         dependencies.makeSpaceMuteMonitor = { _ in nil }
         let pause = DictationAutoStop.pause(in: base.defaults)
         dependencies.makePauseDetector = { [weak self] onPause in

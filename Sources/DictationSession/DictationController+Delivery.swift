@@ -206,6 +206,7 @@ extension DictationController {
         recoveryText = ""
         endRecoveryHold()
         copyStatus = .idle
+        clearTranscript()
         phase = .idle
         panel.close()
     }

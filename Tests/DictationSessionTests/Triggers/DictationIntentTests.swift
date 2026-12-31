@@ -347,6 +347,7 @@ final class DictationIntentTests: XCTestCase {
         harness.controller.phase = .recovery(.ownershipChanged)
         harness.controller.recoveryText = "Saved recovery."
         XCTAssertEqual(harness.controller.preflightTextDictationIntent(using: harness.dependencies), .busy)
+        XCTAssertEqual(harness.controller.recoveryText, "Saved recovery.")
 
         harness.controller.phase = .idle
         harness.controller.recoveryText = ""
@@ -412,14 +413,40 @@ final class DictationIntentTests: XCTestCase {
         XCTAssertEqual(harness.loads, 0)
         XCTAssertEqual(harness.controller.phase, .idle)
         XCTAssertNil(harness.controller.activeSessionID)
+
+        // TOCTOU readiness refusal for accessibility must not flash a permission-failure panel.
+        var accessCalls = 0
+        var accessToctou = harness.dependencies
+        accessToctou.admission = DictationAdmission(
+            acquire: { _ in
+                accessCalls += 1
+                return accessCalls == 1 ? .success(DictationLease()) : .failure(.unavailable(.notReady("accessibility")))
+            },
+            isEligible: { true })
+        XCTAssertEqual(harness.controller.preflightTextDictationIntent(using: accessToctou), .accepted)
+        do {
+            _ = try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
+                makeIntentTestDependencies(
+                    base: accessToctou, onListeningReady: onReady, onText: onText, onEnd: onEnd)
+            }
+            XCTFail("TOCTOU accessibility refusal must throw unavailable")
+        } catch {
+            XCTAssertEqual(error as? SecreteoDictationIntentError, .unavailable)
+        }
+        XCTAssertEqual(harness.controller.phase, .idle, "headless refusal must not show accessibility failure UI")
+        XCTAssertNil(harness.controller.activeSessionID)
     }
 
     @MainActor
     func testDictateTextReturnsCleanTextWithVocabularyWithoutSideEffects() async throws {
-        let harness = DictationControllerHarness(text: "um send the report to sekretio please")
+        let harness = DictationControllerHarness(text: "um send the report to sekretio via foo bar please")
         defer { harness.controller.cancel() }
         harness.set("Secreteo", forKey: DictationController.vocabularyKey)
+        harness.set(
+            DictationTextRules.encode([DictationReplacement(trigger: "foo bar", replacement: "BazQux")]),
+            forKey: DictationController.replacementsKey)
         harness.set(true, forKey: DictationController.fillerFilterKey)
+        harness.set(true, forKey: SpaceMuteSetting.defaultsKey)
         harness.controller.lastText.remember("Keep this Paste last.")
 
         var canInsertCalls = 0
@@ -457,11 +484,15 @@ final class DictationIntentTests: XCTestCase {
 
         let result = try await task.value
         XCTAssertTrue(result.contains("Secreteo"), "personal vocabulary must apply: \(result)")
+        XCTAssertTrue(result.contains("BazQux"), "replacement rules must apply: \(result)")
         XCTAssertFalse(result.lowercased().contains("um "), "fillers must be cleaned: \(result)")
         XCTAssertEqual(modeChangeAllowedDuringSession, false)
         XCTAssertEqual(capturedDestinationCanRetry, false)
         XCTAssertEqual(harness.controller.phase, .idle)
         XCTAssertNil(harness.controller.activeSessionID)
+        XCTAssertTrue(harness.controller.confirmedText.isEmpty)
+        XCTAssertTrue(harness.controller.partialText.isEmpty)
+        XCTAssertFalse(harness.controller.spaceMute.unavailable)
         XCTAssertEqual(harness.controller.lastText.current, "Keep this Paste last.")
         XCTAssertEqual(canInsertCalls, 0)
         XCTAssertEqual(historyCalls, 0)
@@ -469,6 +500,16 @@ final class DictationIntentTests: XCTestCase {
         XCTAssertEqual(copyCalls, 0)
         XCTAssertEqual(spaceMuteCalls, 0)
         XCTAssertTrue(harness.insertions.isEmpty, "must never paste into frontmost app")
+
+        // Verify production dependency builder disables trigger arming for Space Mute.
+        let suite = ScratchDefaults("DictationIntentTests-triggers")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set(true, forKey: SpaceMuteSetting.defaultsKey)
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: [], defaults: defaults)
+        let built = feature.textDictationDependencies(
+            from: feature.unroutedDependencies(), onListeningReady: {}, onText: { _ in }, onEnd: { _ in })
+        XCTAssertFalse(built.triggersMayArm(), "text dictation must never arm Space Mute or mark it unavailable")
     }
 
     @MainActor
@@ -494,122 +535,101 @@ final class DictationIntentTests: XCTestCase {
         }
 
         // Speech gate noSpeech
+        let gateHarness = DictationControllerHarness(text: "Ghost words.")
+        defer { gateHarness.controller.cancel() }
+        gateHarness.controller.lastText.remember("Untouched.")
         do {
-            let harness = DictationControllerHarness(text: "Ghost words.")
-            defer { harness.controller.cancel() }
-            harness.controller.lastText.remember("Untouched.")
-            var base = harness.dependencies
+            var base = gateHarness.dependencies
             base.makeSpeechGate = { DictationSpeechGate { { _ in false } } }
             let task = Task { @MainActor in
-                try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
+                try await DictateTextIntentSession.run(on: gateHarness.controller) { onReady, onText, onEnd in
                     makeIntentTestDependencies(
                         base: base, onListeningReady: onReady, onText: onText, onEnd: onEnd)
                 }
             }
-            let heard = await TestPolling.until { !harness.controller.partialText.isEmpty }
+            let heard = await TestPolling.until { !gateHarness.controller.partialText.isEmpty }
             XCTAssertTrue(heard)
-            harness.now = harness.now.addingTimeInterval(1)
-            harness.controller.finishAndInsert()
+            gateHarness.now = gateHarness.now.addingTimeInterval(1)
+            gateHarness.controller.finishAndInsert()
             _ = try await task.value
             XCTFail("speech gate rejection must throw noSpeech")
         } catch {
             XCTAssertEqual(error as? SecreteoDictationIntentError, .noSpeech)
         }
+        assertCleanIdle(gateHarness.controller, lastText: "Untouched.")
 
         // Cancel
+        let cancelHarness = DictationControllerHarness(text: "Draft.")
+        defer { cancelHarness.controller.cancel() }
+        cancelHarness.controller.lastText.remember("Untouched.")
         do {
-            let harness = DictationControllerHarness(text: "Draft.")
             let task = Task { @MainActor in
-                try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
+                try await DictateTextIntentSession.run(on: cancelHarness.controller) { onReady, onText, onEnd in
                     makeIntentTestDependencies(
-                        base: harness.dependencies, onListeningReady: onReady, onText: onText, onEnd: onEnd)
+                        base: cancelHarness.dependencies, onListeningReady: onReady, onText: onText, onEnd: onEnd)
                 }
             }
-            let listening = await TestPolling.until { harness.controller.phase == .listening }
+            let listening = await TestPolling.until { cancelHarness.controller.phase == .listening }
             XCTAssertTrue(listening)
-            harness.controller.cancel()
+            cancelHarness.controller.cancel()
             _ = try await task.value
             XCTFail("cancel must throw cancelled")
         } catch {
             XCTAssertEqual(error as? SecreteoDictationIntentError, .cancelled)
         }
+        assertCleanIdle(cancelHarness.controller, lastText: "Untouched.")
 
         // Failure
+        let failHarness = DictationControllerHarness(text: "Draft.")
+        defer { failHarness.controller.cancel() }
+        failHarness.controller.lastText.remember("Untouched.")
         do {
-            let harness = DictationControllerHarness(text: "Draft.")
-            harness.controller.lastText.remember("Untouched.")
             let task = Task { @MainActor in
-                try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
+                try await DictateTextIntentSession.run(on: failHarness.controller) { onReady, onText, onEnd in
                     makeIntentTestDependencies(
-                        base: harness.dependencies, onListeningReady: onReady, onText: onText, onEnd: onEnd)
+                        base: failHarness.dependencies, onListeningReady: onReady, onText: onText, onEnd: onEnd)
                 }
             }
-            let listening = await TestPolling.until { harness.controller.phase == .listening }
-            XCTAssertTrue(listening)
-            if let id = harness.controller.activeSessionID {
-                harness.controller.failSession(id: id, message: "boom", keepsWords: true)
+            let heard = await TestPolling.until { !failHarness.controller.partialText.isEmpty }
+            XCTAssertTrue(heard)
+            if let id = failHarness.controller.activeSessionID {
+                failHarness.controller.failSession(id: id, message: "boom", keepsWords: true)
             }
             _ = try await task.value
             XCTFail("failure must throw failed")
         } catch {
             XCTAssertEqual(error as? SecreteoDictationIntentError, .failed)
         }
+        assertCleanIdle(failHarness.controller, lastText: "Untouched.")
 
         // Mid-capture ownership loss (refuseDelivery)
+        let midHarness = DictationControllerHarness(text: "Words.")
+        defer { midHarness.controller.cancel() }
+        midHarness.controller.lastText.remember("Untouched.")
         do {
-            let harness = DictationControllerHarness(text: "Words.")
-            harness.controller.lastText.remember("Untouched.")
             var valid = true
-            var base = harness.dependencies
+            var base = midHarness.dependencies
             base.admission = DictationAdmission(
                 acquire: { _ in .success(DictationLease(revalidate: { valid })) }, isEligible: { true })
             let task = Task { @MainActor in
-                try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
+                try await DictateTextIntentSession.run(on: midHarness.controller) { onReady, onText, onEnd in
                     makeIntentTestDependencies(
                         base: base, onListeningReady: onReady, onText: onText, onEnd: onEnd)
                 }
             }
-            let heard = await TestPolling.until { !harness.controller.partialText.isEmpty }
+            let heard = await TestPolling.until { !midHarness.controller.partialText.isEmpty }
             XCTAssertTrue(heard)
             valid = false
-            harness.now = harness.now.addingTimeInterval(1)
-            harness.controller.finishAndInsert()
+            midHarness.now = midHarness.now.addingTimeInterval(1)
+            midHarness.controller.finishAndInsert()
             _ = try await task.value
             XCTFail("ownership loss must throw notOwner")
         } catch {
             XCTAssertEqual(error as? SecreteoDictationIntentError, .notOwner)
         }
+        assertCleanIdle(midHarness.controller, lastText: "Untouched.")
 
         // Commit-time ownership loss (gate passes, dispatchesInsert fails)
-        do {
-            let harness = DictationControllerHarness(text: "Commit words.")
-            harness.controller.lastText.remember("Untouched.")
-            var revalidateCalls = 0
-            var base = harness.dependencies
-            base.admission = DictationAdmission(
-                acquire: { _ in
-                    .success(DictationLease(revalidate: {
-                        revalidateCalls += 1
-                        return revalidateCalls == 1
-                    }))
-                },
-                isEligible: { true })
-            let task = Task { @MainActor in
-                try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
-                    makeIntentTestDependencies(
-                        base: base, onListeningReady: onReady, onText: onText, onEnd: onEnd)
-                }
-            }
-            let heard = await TestPolling.until { !harness.controller.partialText.isEmpty }
-            XCTAssertTrue(heard)
-            harness.now = harness.now.addingTimeInterval(1)
-            harness.controller.finishAndInsert()
-            _ = try await task.value
-            XCTFail("commit-time ownership loss must throw notOwner")
-        } catch {
-            XCTAssertEqual(error as? SecreteoDictationIntentError, .notOwner)
-        }
-        // Separate check with a fresh harness for post-teardown state after commit-time loss.
         let commitHarness = DictationControllerHarness(text: "Commit words.")
         defer { commitHarness.controller.cancel() }
         commitHarness.controller.lastText.remember("Untouched.")
@@ -639,15 +659,14 @@ final class DictationIntentTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? SecreteoDictationIntentError, .notOwner)
         }
-        XCTAssertEqual(commitHarness.controller.phase, .idle)
-        XCTAssertTrue(commitHarness.controller.recoveryText.isEmpty)
-        XCTAssertEqual(commitHarness.controller.lastText.current, "Untouched.")
+        assertCleanIdle(commitHarness.controller, lastText: "Untouched.")
     }
 
     @MainActor
     func testDictateTextTaskCancellationAndToggleDuringPreparingVsListening() async throws {
         // Task cancellation stops the owned session cleanly
         let harness = DictationControllerHarness(text: "Long talk.")
+        defer { harness.controller.cancel() }
         let task = Task { @MainActor in
             try await DictateTextIntentSession.run(on: harness.controller) { onReady, onText, onEnd in
                 makeIntentTestDependencies(
@@ -666,8 +685,41 @@ final class DictationIntentTests: XCTestCase {
         }
         XCTAssertEqual(harness.controller.phase, .idle)
 
+        // Stale task cancellation must not cancel a replacement session.
+        let staleHarness = DictationControllerHarness(text: "Replacement.")
+        defer { staleHarness.controller.cancel() }
+        var firstOnEnd: (@MainActor (DictationInternalSessionEnd) -> Void)?
+        var staleFirstID: UUID?
+        let staleTask = Task { @MainActor in
+            try await DictateTextIntentSession.run(on: staleHarness.controller) { onReady, onText, onEnd in
+                firstOnEnd = onEnd
+                return makeIntentTestDependencies(
+                    base: staleHarness.dependencies, onListeningReady: onReady, onText: onText, onEnd: { _ in })
+            }
+        }
+        let firstListening = await TestPolling.until { staleHarness.controller.phase == .listening }
+        XCTAssertTrue(firstListening)
+        staleFirstID = staleHarness.controller.activeSessionID
+        staleHarness.controller.completeSession(id: staleFirstID!)
+        let secondID = staleHarness.controller.start(using: staleHarness.dependencies)
+        XCTAssertNotNil(secondID)
+        XCTAssertNotEqual(secondID, staleFirstID)
+        staleTask.cancel()
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(staleHarness.controller.activeSessionID, secondID, "stale cancel must not touch replacement")
+        firstOnEnd?(.cancelled)
+        do {
+            _ = try await staleTask.value
+            XCTFail("stale cancelled task must throw")
+        } catch {
+            XCTAssertEqual(error as? SecreteoDictationIntentError, .cancelled)
+        }
+        XCTAssertEqual(staleHarness.controller.activeSessionID, secondID)
+        staleHarness.controller.cancel()
+
         // Toggle during listening finishes and returns text
         let listenHarness = DictationControllerHarness(text: "Hello world.")
+        defer { listenHarness.controller.cancel() }
         let listenTask = Task { @MainActor in
             try await DictateTextIntentSession.run(on: listenHarness.controller) { onReady, onText, onEnd in
                 makeIntentTestDependencies(
@@ -684,7 +736,9 @@ final class DictationIntentTests: XCTestCase {
 
         // Toggle during preparing cancels and throws cancelled
         let prepGate = PreparationGate()
+        defer { prepGate.release() }
         let prepHarness = DictationControllerHarness(text: "Never heard.")
+        defer { prepHarness.controller.cancel() }
         var prepBase = prepHarness.dependencies
         prepBase.authorizeMicrophone = { await prepGate.wait(); return true }
         let prepTask = Task { @MainActor in
@@ -710,6 +764,7 @@ final class DictationIntentTests: XCTestCase {
     func testDictateTextAutoStopsOnPauseAndRespectsColdModelLoad() async throws {
         // Auto-stop pause fires and delivers text
         let harness = DictationControllerHarness(text: "Paused here.")
+        defer { harness.controller.cancel() }
         var pauseCallback: (@Sendable () -> Void)?
         var base = harness.dependencies
         base.makePauseDetector = { onPause in
@@ -729,9 +784,13 @@ final class DictationIntentTests: XCTestCase {
         let result = try await task.value
         XCTAssertEqual(result, "Paused here.")
 
-        // Cold model load longer than no-speech timeout does not abort before onListeningReady
+        // Cold model load must not start the no-speech timer before onListeningReady fires.
         let runtimeGate = PreparationGate()
+        defer { runtimeGate.release() }
+        let noSpeechGate = PreparationGate()
+        defer { noSpeechGate.release() }
         let coldHarness = DictationControllerHarness(text: "After compile.")
+        defer { coldHarness.controller.cancel() }
         var coldBase = coldHarness.dependencies
         let originalAcquire = coldBase.acquireRuntime
         coldBase.acquireRuntime = {
@@ -739,9 +798,12 @@ final class DictationIntentTests: XCTestCase {
             return try await originalAcquire()
         }
         let coldSession = DictateTextIntentSession(
-            noSpeechTimeout: .milliseconds(50),
-            maxCaptureTimeout: .seconds(5),
-            drainTimeout: .seconds(2))
+            noSpeechTimeout: .seconds(15),
+            maxCaptureTimeout: .seconds(60),
+            drainTimeout: .seconds(5),
+            waitForNoSpeech: { _ in await noSpeechGate.wait() },
+            waitForMaxCapture: { _ in try await Task.sleep(for: .seconds(60)) },
+            waitForDrain: { _ in try await Task.sleep(for: .seconds(5)) })
         let coldTask = Task { @MainActor in
             try await DictateTextIntentSession.run(
                 on: coldHarness.controller, session: coldSession
@@ -752,9 +814,11 @@ final class DictationIntentTests: XCTestCase {
         }
         let loading = await TestPolling.until { runtimeGate.started && coldHarness.controller.phase == .listening }
         XCTAssertTrue(loading)
-        try await Task.sleep(for: .milliseconds(120))
-        XCTAssertEqual(coldHarness.controller.phase, .listening, "no-speech timer waits for onListeningReady")
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertFalse(noSpeechGate.started, "no-speech timer must wait for onListeningReady")
         runtimeGate.release()
+        let timerArmed = await TestPolling.until { noSpeechGate.started }
+        XCTAssertTrue(timerArmed)
         let coldHeard = await TestPolling.until { !coldHarness.controller.partialText.isEmpty }
         XCTAssertTrue(coldHeard)
         coldHarness.now = coldHarness.now.addingTimeInterval(1)
@@ -766,29 +830,56 @@ final class DictationIntentTests: XCTestCase {
     @MainActor
     func testDictateTextEnforcesMaxCaptureAndStalledDrainDeadline() async {
         let harness = DictationControllerHarness(text: "Never ends.")
+        defer { harness.controller.cancel() }
         let neverEnds = PreparationGate()
+        defer { neverEnds.release() }
+        let maxCaptureGate = PreparationGate()
+        defer { maxCaptureGate.release() }
+        let drainGate = PreparationGate()
+        defer { drainGate.release() }
         var base = harness.dependencies
         base.acquireRuntime = {
             LiveTranscriptionRuntime(engine: StalledDrainEngine(release: neverEnds), lane: nil) {}
         }
+        var listeningReady = false
         let session = DictateTextIntentSession(
-            noSpeechTimeout: .seconds(10),
-            maxCaptureTimeout: .milliseconds(60),
-            drainTimeout: .milliseconds(60))
-        do {
-            _ = try await DictateTextIntentSession.run(
+            noSpeechTimeout: .seconds(15),
+            maxCaptureTimeout: .seconds(60),
+            drainTimeout: .seconds(5),
+            waitForNoSpeech: { _ in try await Task.sleep(for: .seconds(15)) },
+            waitForMaxCapture: { _ in await maxCaptureGate.wait() },
+            waitForDrain: { _ in await drainGate.wait() })
+        let runTask = Task { @MainActor in
+            try await DictateTextIntentSession.run(
                 on: harness.controller, session: session
             ) { onReady, onText, onEnd in
                 makeIntentTestDependencies(
-                    base: base, onListeningReady: onReady, onText: onText, onEnd: onEnd)
+                    base: base,
+                    onListeningReady: {
+                        listeningReady = true
+                        onReady()
+                    },
+                    onText: onText,
+                    onEnd: onEnd)
             }
+        }
+        let ready = await TestPolling.until { listeningReady && harness.controller.phase == .listening }
+        XCTAssertTrue(ready)
+        harness.now = harness.now.addingTimeInterval(1)
+        maxCaptureGate.release()
+        let stalled = await TestPolling.until { neverEnds.started && drainGate.started }
+        XCTAssertTrue(stalled, "max-capture must stop the stream and arm the bounded drain timer")
+        drainGate.release()
+        do {
+            _ = try await runTask.value
             XCTFail("stalled drain must throw timedOut")
         } catch {
             XCTAssertEqual(error as? SecreteoDictationIntentError, .timedOut)
         }
-        neverEnds.release()
         XCTAssertEqual(harness.controller.phase, .idle)
         XCTAssertNil(harness.controller.activeSessionID)
+        XCTAssertTrue(harness.controller.confirmedText.isEmpty)
+        XCTAssertTrue(harness.controller.partialText.isEmpty)
     }
 
     @MainActor
@@ -865,6 +956,18 @@ final class DictationIntentTests: XCTestCase {
 }
 
 @MainActor
+private func assertCleanIdle(
+    _ controller: DictationController, lastText: String, file: StaticString = #filePath, line: UInt = #line
+) {
+    XCTAssertEqual(controller.phase, .idle, file: file, line: line)
+    XCTAssertNil(controller.activeSessionID, file: file, line: line)
+    XCTAssertTrue(controller.recoveryText.isEmpty, file: file, line: line)
+    XCTAssertTrue(controller.confirmedText.isEmpty, file: file, line: line)
+    XCTAssertTrue(controller.partialText.isEmpty, file: file, line: line)
+    XCTAssertEqual(controller.lastText.current, lastText, file: file, line: line)
+}
+
+@MainActor
 private func makeIntentTestDependencies(
     base: DictationSessionDependencies,
     onListeningReady: @escaping @MainActor () -> Void,
@@ -887,6 +990,7 @@ private func makeIntentTestDependencies(
     deps.keepsRecoveryOnHandoff = false
     deps.polishDictation = { _, _, _, _, _ in .kept(.failed) }
     deps.translateDictation = { _, _, _ in .kept(.unsupported) }
+    deps.triggersMayArm = { false }
     deps.makeSpaceMuteMonitor = { _ in nil }
     deps.onListeningReady = onListeningReady
     deps.onInternalSessionEnded = onEnd

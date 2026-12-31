@@ -442,6 +442,11 @@ final class DictationController {
         partialText = ""
     }
 
+    func clearTranscript() {
+        confirmedText = ""
+        partialText = ""
+    }
+
     func retireStopBookkeeping() {
         retireSpaceMute()
         microphone = nil
@@ -528,6 +533,11 @@ extension DictationController {
 
     private func handleReadinessRefusal(_ missing: String, dependencies: DictationSessionDependencies) {
         dependencies.onReadinessRefusal(missing)
+        // Headless internal captures report the refusal to their caller without showing a panel.
+        if missing == "accessibility",
+           dependencies.deliversInternally && !dependencies.keepsRecoveryOnHandoff {
+            return
+        }
         // Words still offered for Copy outrank the notice, which would dismiss them with it.
         guard recoveryText.isEmpty else { showPanel(); return }
         if missing == "accessibility" {
