@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import DictationKit
 
 /// A session's destination and its delivery capability travel together. Names
@@ -91,10 +92,16 @@ extension TextInserter {
         security: FocusedFieldSecurity,
         hasReadback: Bool,
         processID: pid_t,
-        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+        bundleIdentifier: String? = nil,
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier,
+        isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
     ) -> Bool {
-        security == .regular && hasReadback && DictationCursorContextReader.isPermittedProcess(
-            elementPID: processID, ownProcessID: ownProcessID)
+        security == .regular
+            && hasReadback
+            && !isSecureEventInputEnabled()
+            && !DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
+            && DictationCursorContextReader.isPermittedProcess(
+                elementPID: processID, ownProcessID: ownProcessID)
     }
 
     /// The destination for a field already read: only a regular one takes text.
@@ -142,7 +149,10 @@ extension TextInserter {
         destination.lastInsertion = { recorded.value }
         destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }
         if shouldAttachCursorContext(
-            security: security, hasReadback: readback != nil, processID: application.processIdentifier) {
+            security: security,
+            hasReadback: readback != nil,
+            processID: application.processIdentifier,
+            bundleIdentifier: application.bundleIdentifier) {
             destination.cursorContextElement = DictationBrowserURLReader.AXElementBox(element: element)
         }
         destination.matchesCapturedFocus = { targetBox.value.validate() == nil }

@@ -201,5 +201,12 @@ struct PolishDictationTests {
             candidate: "Open DictationCapsuleView",
             rules: .init(contextTerms: ["DictationCapsuleView", "dictationcapsuleview"]))
         #expect(duplicateAttempt == .length)
+
+        // Curly apostrophes normalize identically to straight apostrophes (no spurious +1 segment delta).
+        let curlyApostrophe = DictationPolishFidelity.violation(
+            original: "ask o brien about everything tomorrow morning",
+            candidate: "Ask O\u{2019}Brien",
+            rules: .init(contextTerms: ["O\u{2019}Brien"]))
+        #expect(curlyApostrophe == .length)
     }
 }

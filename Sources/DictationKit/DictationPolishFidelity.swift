@@ -452,6 +452,7 @@ extension DictationPolishFidelity {
         }
     }
 
+    /// Counts case-insensitive collapses of newly introduced context terms into segment deltas.
     static func introducedContextSegmentDelta(
         original: String, candidate: String, contextTerms: [String]
     ) -> Int {
@@ -469,11 +470,13 @@ extension DictationPolishFidelity {
         return delta
     }
 
-    private static let camelBoundaryPattern = #"(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})"#
+    private static let camelBoundaryRegex = try? NSRegularExpression(
+        pattern: #"(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})"#)
 
     private static func segmentCount(of term: String) -> Int {
-        let chunks = term.split { !($0.isLetter || $0.isNumber || $0 == "'") }
-        guard let regex = try? NSRegularExpression(pattern: camelBoundaryPattern) else { return chunks.count }
+        let chunks = term.replacingOccurrences(of: "\u{2019}", with: "'")
+            .split { !($0.isLetter || $0.isNumber || $0 == "'") }
+        guard let regex = camelBoundaryRegex else { return chunks.count }
         return chunks.reduce(0) { total, chunk in
             let text = String(chunk)
             let range = NSRange(text.startIndex..., in: text)

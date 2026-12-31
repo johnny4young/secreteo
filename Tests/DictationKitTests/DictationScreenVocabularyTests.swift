@@ -87,6 +87,7 @@ struct DictationScreenVocabularyTests {
         let snippets = [
             "https://internal.example.com/reset?token=AbCdEfGh1234567890&user=john@example.com",
             "postgres://admin@localhost:5432/prod Authorization: Basic dXNlcjpwYXNzd29yZA==",
+            "Authorization: bearer MySecretToken Authorization: basic MyBasicPass",
             "aws=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY pat=\(longPat)",
             "contact admin@cognosos.com or Bearer sk-LiveSecretKey998877665544332211 for PostgreSQL"
         ]

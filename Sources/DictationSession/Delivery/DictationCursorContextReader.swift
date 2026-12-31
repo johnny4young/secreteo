@@ -1,4 +1,5 @@
 import ApplicationServices
+import Carbon.HIToolbox
 import DictationKit
 import Foundation
 
@@ -12,6 +13,17 @@ enum DictationCursorContextReader {
     static let deliveryAwaitBudget: Duration = .milliseconds(50)
 
     private static let authSchemes: Set<String> = ["bearer", "basic"]
+    private static let schemePunctuation = CharacterSet.punctuationCharacters.union(.symbols)
+    private static let authHeaderRegex = try? NSRegularExpression(
+        pattern: #"(?i)(?:^|[\s"'(\[:=])(?:bearer|basic)\s+[^\s]+"#)
+    private static let secretLabelRegex = try? NSRegularExpression(
+        pattern: #"(?i)\b(?:password|passwd|pwd|secret|token|api[-_]?key|x-api-key|authorization)\b"#
+            + #"\s*[:=]\s*["']?(?:(?:bearer|basic|token)\s+)?[^\s"',;)]+"#)
+    private static let bareSecretLabelRegex = try? NSRegularExpression(
+        pattern: #"(?i)\b(?:password|passwd|pwd|api[-_]?key|x-api-key)\s+[^\s"',;)]+"#)
+    private static let querySecretRegex = try? NSRegularExpression(
+        pattern: #"(?i)[?&](?:token|access_token|id_token|refresh_token|api[-_]?key|apikey|key|secret|"#
+            + #"client_secret|password|passwd|pwd|auth|signature|sig|code)=[^&\s#"')]+"#)
 
     static func isEnabled(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: defaultsKey)
@@ -53,15 +65,45 @@ enum DictationCursorContextReader {
         guard cursor < raw.endIndex else { return nil }
 
         let firstTokenEnd = raw[cursor...].firstIndex(where: isBoundaryWhitespace) ?? raw.endIndex
-        let firstToken = raw[cursor..<firstTokenEnd].lowercased()
+        let firstToken = String(raw[cursor..<firstTokenEnd])
         cursor = skipWhitespace(from: firstTokenEnd, in: raw)
 
-        if authSchemes.contains(firstToken), cursor < raw.endIndex {
+        if isAuthSchemeToken(firstToken), cursor < raw.endIndex {
             let argEnd = raw[cursor...].firstIndex(where: isBoundaryWhitespace) ?? raw.endIndex
             cursor = skipWhitespace(from: argEnd, in: raw)
         }
         guard cursor < raw.endIndex else { return nil }
         return String(raw[cursor...])
+    }
+
+    static func scrubSecrets(from text: String) -> String {
+        var cleaned = text
+        // Match labeled headers first so removing `bearer <tok>` never leaves `Authorization:` to swallow the next word.
+        let ordered = [secretLabelRegex, authHeaderRegex, bareSecretLabelRegex, querySecretRegex]
+        for regex in ordered.compactMap({ $0 }) {
+            let range = NSRange(cleaned.startIndex..., in: cleaned)
+            cleaned = regex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: " ")
+        }
+        return cleaned
+    }
+
+    static func boundedString(
+        _ value: String,
+        requestedLength: Int,
+        maximumLength: Int = maximumUTF16Length
+    ) -> String? {
+        let limit = min(requestedLength, maximumLength)
+        guard limit > 0, value.utf16.count <= limit else { return nil }
+        return value
+    }
+
+    static func surrogateSafeAdjustedSpan(_ span: NSRange, text: String) -> NSRange? {
+        let trimLead = DictationInsertion.SpanAnchors.hasLeadingSplitSurrogate(text) ? 1 : 0
+        let trimTrail = DictationInsertion.SpanAnchors.hasTrailingSplitSurrogate(text) ? 1 : 0
+        guard trimLead > 0 || trimTrail > 0 else { return span }
+        let adjustedLength = span.length - trimLead - trimTrail
+        guard adjustedLength > 0 else { return nil }
+        return NSRange(location: span.location + trimLead, length: adjustedLength)
     }
 
     static func extractTerms(
@@ -70,17 +112,20 @@ enum DictationCursorContextReader {
         maximumTerms limit: Int = maximumTerms,
         lexicon: DictationLexicon = .system
     ) -> [String] {
-        guard let snippet = trimEdgeFragment(raw, startsMidField: startsMidField) else { return [] }
+        guard let trimmed = trimEdgeFragment(raw, startsMidField: startsMidField) else { return [] }
+        let snippet = scrubSecrets(from: trimmed)
         return DictationScreenVocabulary.extractTerms(from: [snippet], maximumTerms: limit, lexicon: lexicon)
     }
 
     static func readTerms(
         processID: pid_t,
         element: AXUIElement,
-        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier,
+        isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
     ) -> [String] {
         let deadline = ContinuousClock.now + timeBudget
         guard isPermittedProcess(elementPID: processID, ownProcessID: ownProcessID),
+              !isSecureEventInputEnabled(),
               !Task.isCancelled,
               AXIsProcessTrusted() else { return [] }
         // WebKit hosts web text nodes in out-of-process helper PIDs, so reject only zero or own PID.
@@ -106,7 +151,7 @@ enum DictationCursorContextReader {
               let (activeSpan, raw) = readSurrogateSafeString(span, of: element, deadline: deadline) else {
             return []
         }
-        guard ContinuousClock.now < deadline, !Task.isCancelled,
+        guard ContinuousClock.now < deadline, !isSecureEventInputEnabled(), !Task.isCancelled,
               DictationScreenVocabularyReader.inspectedRegularRole(of: element) != nil else { return [] }
         return extractTerms(from: raw, startsMidField: activeSpan.location > 0)
     }
@@ -116,14 +161,11 @@ enum DictationCursorContextReader {
         of element: AXUIElement,
         deadline: ContinuousClock.Instant
     ) -> (NSRange, String)? {
-        guard let raw = copyString(initialSpan, of: element) else { return nil }
-        let trimLead = DictationInsertion.SpanAnchors.hasLeadingSplitSurrogate(raw) ? 1 : 0
-        let trimTrail = DictationInsertion.SpanAnchors.hasTrailingSplitSurrogate(raw) ? 1 : 0
-        guard trimLead > 0 || trimTrail > 0 else { return (initialSpan, raw) }
-        let adjustedLength = initialSpan.length - trimLead - trimTrail
-        guard adjustedLength > 0, ContinuousClock.now < deadline, !Task.isCancelled else { return nil }
-        let adjustedSpan = NSRange(location: initialSpan.location + trimLead, length: adjustedLength)
-        guard let trimmed = copyString(adjustedSpan, of: element) else { return nil }
+        guard let raw = copyString(initialSpan, of: element),
+              let adjustedSpan = surrogateSafeAdjustedSpan(initialSpan, text: raw) else { return nil }
+        guard adjustedSpan != initialSpan else { return (initialSpan, raw) }
+        guard ContinuousClock.now < deadline, !Task.isCancelled,
+              let trimmed = copyString(adjustedSpan, of: element) else { return nil }
         return (adjustedSpan, trimmed)
     }
 
@@ -139,8 +181,17 @@ enum DictationCursorContextReader {
         var value: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(
             element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &value) == .success,
-              let value, CFGetTypeID(value) == CFStringGetTypeID() else { return nil }
-        return value as? String
+              let value, CFGetTypeID(value) == CFStringGetTypeID(),
+              let text = value as? String else { return nil }
+        return boundedString(text, requestedLength: span.length)
+    }
+
+    private static func isAuthSchemeToken(_ token: String) -> Bool {
+        let trimmed = token.trimmingCharacters(in: schemePunctuation).lowercased()
+        if authSchemes.contains(trimmed) { return true }
+        let parts = trimmed.split(whereSeparator: { $0 == ":" || $0 == "=" })
+        guard let last = parts.last else { return false }
+        return authSchemes.contains(String(last).trimmingCharacters(in: schemePunctuation))
     }
 
     private static func isBoundaryWhitespace(_ character: Character) -> Bool {
