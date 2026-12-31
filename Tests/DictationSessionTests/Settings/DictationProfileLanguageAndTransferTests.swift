@@ -446,6 +446,15 @@ struct DictationProfileLanguageAndTransferTests {
             in: defaults, bundleIdentifier: "com.tinyspeck.slackmacgap")
         #expect(snap.insertMethod == .type)
         #expect(snap.pressReturnAfterInsert == true)
+
+        // Default `.paste` normalizes to nil, compares equal to nil, and is omitted from JSON.
+        #expect(
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.TextEdit", mode: .clean, insertMethod: .paste)
+                == DictationApplicationTextProfile(bundleIdentifier: "com.apple.TextEdit", mode: .clean))
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", insertMethod: .paste)
+        #expect(model.profiles.first { $0.bundleIdentifier == "com.tinyspeck.slackmacgap" }?.insertMethod == nil)
+        let storedJSON = defaults.string(forKey: DictationTextPreferences.profilesKey) ?? ""
+        #expect(!storedJSON.contains("insertMethod"))
     }
 
     @Test
@@ -473,13 +482,18 @@ struct DictationProfileLanguageAndTransferTests {
         let defaults = suite.defaults
         let json = """
         [
-          {"bundleIdentifier":"com.apple.Terminal","domain":" . ","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true}
+          {"bundleIdentifier":"com.apple.Terminal","domain":" . ","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true},
+          {"bundleIdentifier":"com.googlecode.iterm2","domain":"example.com","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true}
         ]
         """
         let profiles = try DictationTextPreferences.decodeProfiles(json)
-        #expect(profiles[0].domain == nil)
-        #expect(profiles[0].pressReturnAfterInsert == nil)
-        #expect(profiles[0].pressesReturnAfterInsert == false)
+        let terminal = try #require(profiles.first { $0.bundleIdentifier == "com.apple.Terminal" })
+        let iterm = try #require(profiles.first { $0.bundleIdentifier == "com.googlecode.iterm2" })
+        #expect(terminal.domain == nil)
+        #expect(terminal.pressReturnAfterInsert == nil)
+        #expect(terminal.pressesReturnAfterInsert == false)
+        #expect(iterm.pressReturnAfterInsert == nil)
+        #expect(iterm.pressesReturnAfterInsert == false)
 
         defaults.set(json, forKey: DictationTextPreferences.profilesKey)
         let snap = DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: "com.apple.Terminal")
@@ -488,7 +502,10 @@ struct DictationProfileLanguageAndTransferTests {
 
         let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
         model.setProfile(bundleIdentifier: "com.apple.Terminal", pressReturnAfterInsert: true)
-        #expect(model.profiles.first?.pressReturnAfterInsert == nil)
+        model.setProfile(
+            bundleIdentifier: "com.googlecode.iterm2", domain: "example.com", pressReturnAfterInsert: true)
+        #expect(model.profiles.first { $0.bundleIdentifier == "com.apple.Terminal" }?.pressReturnAfterInsert == nil)
+        #expect(model.profiles.first { $0.bundleIdentifier == "com.googlecode.iterm2" }?.pressReturnAfterInsert == nil)
     }
 
     @Test
@@ -529,5 +546,14 @@ struct DictationProfileLanguageAndTransferTests {
             pasteboard: board, deliveryPolicy: resolver)
         pinned.applyResolvedDomain("app.slack.com")
         #expect(resolvedHosts == [nil, "app.slack.com", nil, "app.slack.com"])
+
+        var regularTarget = TextInserter.Target(processID: 101, isTerminal: false, validate: { nil })
+        TextInserter.applyDeliveryPolicy((.type, true), to: &regularTarget)
+        #expect(regularTarget.insertMethod == .type)
+        #expect(regularTarget.pressReturnAfterInsert == true)
+        var terminalTarget = TextInserter.Target(processID: 101, isTerminal: true, validate: { nil })
+        TextInserter.applyDeliveryPolicy((.type, true), to: &terminalTarget)
+        #expect(terminalTarget.insertMethod == .type)
+        #expect(terminalTarget.pressReturnAfterInsert == false)
     }
 }

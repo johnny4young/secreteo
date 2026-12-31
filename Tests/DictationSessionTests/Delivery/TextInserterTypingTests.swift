@@ -487,6 +487,235 @@ final class TextInserterTypingTests: XCTestCase {
         XCTAssertEqual(returns, 0)
     }
 
+    func testTypingSegmentsKeepCombiningMarksAndZWJEmojiIntact() {
+        let combining = String(repeating: "a", count: 19) + "e\u{0301}"
+        XCTAssertEqual(
+            TextInserter.typingSegments(for: combining),
+            [.text(String(repeating: "a", count: 19)), .text("e\u{0301}")])
+
+        let family = "👨‍👩‍👧‍👦"
+        let families = String(repeating: family, count: 3)
+        XCTAssertEqual(
+            TextInserter.typingSegments(for: families),
+            [.text(family), .text(family), .text(family)])
+    }
+
+    func testMultilineTerminalFallsBackToPasteAndNeverPostsReturn() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        var pastes = 0
+        var pasted: String?
+        let target = TextInserter.Target(
+            processID: 101, isTerminal: true, validate: { nil }, insertMethod: .type)
+        let outcome = await TextInserter.insert(
+            "line 1\nline 2\n", into: target, pasteboard: board,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in
+                    pastes += 1
+                    pasted = board.string(forType: .string)
+                    return true
+                },
+                postUnicodeChunk: { _, _, _ in
+                    XCTFail("Multiline terminal text must fall back to paste")
+                    return true
+                },
+                postReturn: { _, _ in
+                    XCTFail("Terminal must never receive synthetic Return")
+                    return true
+                },
+                physicalModifiersHeld: { false },
+                userKeyDownCount: { 0 },
+                pauseBetweenChunks: {}),
+            clipboard: DictationClipboard())
+        XCTAssertEqual(outcome, .dispatched)
+        XCTAssertEqual(pastes, 1)
+        XCTAssertEqual(pasted, "line 1\nline 2")
+    }
+
+    func testInsertByTypingDirectlyRefusesInternalLineBreakOnTerminal() async {
+        let target = TextInserter.Target(
+            processID: 101, isTerminal: true, validate: { nil }, insertMethod: .type)
+        let outcome = await TextInserter.insertByTyping(
+            "line 1\nline 2", into: target,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in false },
+                postUnicodeChunk: { _, _, _ in XCTFail("Must not post chunk"); return true },
+                postReturn: { _, _ in XCTFail("Must not post Return"); return true },
+                physicalModifiersHeld: { false },
+                userKeyDownCount: { 0 },
+                pauseBetweenChunks: {}))
+        XCTAssertEqual(outcome, .refused(.eventUnavailable))
+    }
+
+    func testTypedDeliveryRefusesHeldModifierBeforeChunkZero() async {
+        var chunks = 0
+        var held = false
+        let target = TextInserter.Target(
+            processID: 101,
+            validate: {
+                held = true
+                return nil
+            },
+            insertMethod: .type)
+        let outcome = await TextInserter.insert(
+            "hello", into: target,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in false },
+                postUnicodeChunk: { _, _, _ in chunks += 1; return true },
+                postReturn: { _, _ in true },
+                physicalModifiersHeld: { held },
+                userKeyDownCount: { 0 },
+                pauseBetweenChunks: {}))
+        XCTAssertEqual(outcome, .refused(.modifiersStillPressed))
+        XCTAssertEqual(chunks, 0)
+    }
+
+    func testTrailingReturnSkippedOnHeldModifierOrUserKeyDownAfterVerify() async {
+        let text = "send me"
+        for (triggerModifier, triggerKeyDown) in [(true, false), (false, true)] {
+            var polls = 0
+            var held = false
+            var keyDowns: UInt32 = 4
+            var returns = 0
+            var verifiedCalls = 0
+            var readback = DictationTextReadback(
+                position: {
+                    defer { polls += 1 }
+                    if polls < 2 {
+                        return .init(selection: NSRange(location: 0, length: 0), characterCount: 0)
+                    }
+                    return .init(
+                        selection: NSRange(location: text.utf16.count, length: 0),
+                        characterCount: text.utf16.count)
+                },
+                string: { _ in
+                    if triggerModifier { held = true }
+                    if triggerKeyDown { keyDowns = 5 }
+                    return text
+                })
+            readback.pause = {}
+            let target = TextInserter.Target(
+                processID: 101, readback: readback, validate: { nil },
+                insertMethod: .type, pressReturnAfterInsert: true)
+            let outcome = await TextInserter.insert(
+                text, into: target,
+                effects: .init(
+                    waitForModifiers: { true },
+                    post: { _ in false },
+                    postUnicodeChunk: { _, _, _ in true },
+                    postReturn: { _, _ in returns += 1; return true },
+                    physicalModifiersHeld: { held },
+                    userKeyDownCount: { keyDowns },
+                    pauseBetweenChunks: {}),
+                onVerified: { _, _ in verifiedCalls += 1 })
+            XCTAssertEqual(outcome, .verified)
+            XCTAssertEqual(returns, 0)
+            XCTAssertEqual(verifiedCalls, 1)
+        }
+    }
+
+    func testPasteSkipsTrailingReturnOnUserKeyDownAfterVerify() async {
+        let text = "paste me"
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        var polls = 0
+        var keyDowns: UInt32 = 10
+        var returns = 0
+        var verifiedCalls = 0
+        var readback = DictationTextReadback(
+            position: {
+                defer { polls += 1 }
+                if polls < 2 {
+                    return .init(selection: NSRange(location: 0, length: 0), characterCount: 0)
+                }
+                return .init(
+                    selection: NSRange(location: text.utf16.count, length: 0),
+                    characterCount: text.utf16.count)
+            },
+            string: { _ in
+                keyDowns = 11
+                return text
+            })
+        readback.pause = {}
+        let target = TextInserter.Target(
+            processID: 101, readback: readback, validate: { nil },
+            pressReturnAfterInsert: true)
+        let outcome = await TextInserter.insert(
+            text, into: target, pasteboard: board,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in true },
+                postReturn: { _, _ in returns += 1; return true },
+                physicalModifiersHeld: { false },
+                userKeyDownCount: { keyDowns }),
+            clipboard: DictationClipboard(),
+            onVerified: { _, _ in verifiedCalls += 1 })
+        XCTAssertEqual(outcome, .verified)
+        XCTAssertEqual(returns, 0)
+        XCTAssertEqual(verifiedCalls, 1)
+    }
+
+    func testTypedDeliveryRefusesOverMaxLengthAndInterruptsOnDurationBudget() async {
+        let tooLong = String(repeating: "x", count: TextInserter.maxTypedCharactersUTF16 + 1)
+        let target = TextInserter.Target(processID: 101, validate: { nil }, insertMethod: .type)
+        let refused = await TextInserter.insert(
+            tooLong, into: target,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in false },
+                postUnicodeChunk: { _, _, _ in XCTFail("Must refuse before chunk 0"); return true },
+                postReturn: { _, _ in true },
+                physicalModifiersHeld: { false },
+                userKeyDownCount: { 0 },
+                pauseBetweenChunks: {}))
+        XCTAssertEqual(refused, .refused(.eventUnavailable))
+
+        let start = ContinuousClock.now
+        var clock = start
+        var chunks = 0
+        let interrupted = await TextInserter.insert(
+            String(repeating: "y", count: 45), into: target,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in false },
+                postUnicodeChunk: { _, _, _ in
+                    chunks += 1
+                    clock = start.advanced(by: TextInserter.maxTypingDuration)
+                    return true
+                },
+                postReturn: { _, _ in true },
+                physicalModifiersHeld: { false },
+                userKeyDownCount: { 0 },
+                pauseBetweenChunks: {},
+                now: { clock }))
+        XCTAssertEqual(interrupted, .refused(.typingInterrupted))
+        XCTAssertEqual(chunks, 1)
+    }
+
+    func testReadbackRejectsRegressionBackToBaselineAfterForwardProgress() async {
+        let baseline = DictationTextReadback.Position(selection: NSRange(location: 0, length: 0), characterCount: 0)
+        let positions: [DictationTextReadback.Position] = [
+            .init(selection: NSRange(location: 3, length: 0), characterCount: 3),
+            baseline,
+            .init(selection: NSRange(location: 5, length: 0), characterCount: 5)
+        ]
+        var polls = 0
+        var readback = DictationTextReadback(
+            position: {
+                defer { polls += 1 }
+                return positions[min(polls, positions.count - 1)]
+            },
+            string: { _ in "abcde" })
+        readback.pause = {}
+        let target = TextInserter.Target(processID: 101, readback: readback, validate: { nil }, insertMethod: .type)
+        let verified = await readback.verify("abcde", from: baseline, target: target, allowsIntermediateProgress: true)
+        XCTAssertFalse(verified)
+        XCTAssertEqual(polls, 2)
+    }
+
     private func chunkLength(_ segment: TextInserter.TypingSegment) -> Int {
         switch segment {
         case .text(let chunk): chunk.utf16.count

@@ -107,7 +107,8 @@ struct DictationTextReadback {
                 return observed.map { $0.utf16.elementsEqual(text.utf16) } ?? false
             }
             // Keep polling unchanged editors (also covers replacing a selection longer than the output).
-            if current != baseline {
+            // Once progress has advanced, regressing back to baseline fails immediately.
+            if current != baseline || previousDelta > 0 {
                 guard allowsIntermediateProgress,
                       current.selection.length == 0,
                       current.selection.location >= baseline.selection.location

@@ -139,7 +139,9 @@ enum TextInserter {
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
-        if target.insertMethod == .type {
+        // Fall back to paste for multiline terminal text so bracketed paste handles inner line breaks.
+        if target.insertMethod == .type,
+           !(target.isTerminal && sanitized.contains(where: \.isNewline)) {
             return await insertByTyping(sanitized, into: target, effects: effects, onVerified: onVerified)
         }
         // A posted event may not have read the clipboard yet. Do not replace it
@@ -189,12 +191,13 @@ enum TextInserter {
     private static func post(
         on loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
     ) async -> DictationDeliveryOutcome {
+        let baselineKeyDowns = context.effects.userKeyDownCount()
         guard postPasteEvent(to: target, effects: context.effects) else {
             context.clipboard.restore(loan, on: context.pasteboard)
             return .refused(.eventUnavailable)
         }
         context.clipboard.restoreLater(loan, on: context.pasteboard, after: restoreDelay)
-        let outcome = await verifyPosted(context, into: target)
+        let outcome = await verifyPosted(context, into: target, baselineKeyDowns: baselineKeyDowns)
         if outcome == .verified {
             context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
         }
@@ -231,7 +234,7 @@ enum TextInserter {
 
     @MainActor
     private static func verifyPosted(
-        _ context: DirectInsertContext, into target: Target
+        _ context: DirectInsertContext, into target: Target, baselineKeyDowns: UInt32
     ) async -> DictationDeliveryOutcome {
         await finalizeVerifiedOutcome(
             output: context.output,
@@ -239,6 +242,7 @@ enum TextInserter {
             into: target,
             effects: context.effects,
             allowsIntermediateProgress: false,
+            baselineKeyDowns: baselineKeyDowns,
             onVerified: context.onVerified)
     }
 
@@ -304,6 +308,7 @@ enum TextInserter {
         var physicalModifiersHeld: () -> Bool = TextInserter.physicalModifiersHeld
         var userKeyDownCount: () -> UInt32 = TextInserter.userKeyDownCount
         var pauseBetweenChunks: () async throws -> Void = { try await Task.sleep(for: .milliseconds(5)) }
+        var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
 
         static var live: Self {
             Self(

@@ -369,12 +369,14 @@ final class DictationTextSettingsModel {
 
 extension DictationTextSettingsModel {
     func setProfile(bundleIdentifier: String, domain: String? = nil, insertMethod: DictationInsertMethod?) {
-        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) { $0.insertMethod = insertMethod }
+        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) {
+            $0.insertMethod = insertMethod == .paste ? nil : insertMethod
+        }
     }
 
     func setProfile(bundleIdentifier: String, domain: String? = nil, pressReturnAfterInsert: Bool) {
         updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) {
-            let terminalApp = $0.domain == nil && DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
+            let terminalApp = DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
             $0.pressReturnAfterInsert = (pressReturnAfterInsert && !terminalApp) ? true : nil
         }
     }

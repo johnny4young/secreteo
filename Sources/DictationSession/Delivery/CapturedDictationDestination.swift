@@ -110,8 +110,7 @@ extension TextInserter {
         readback?.caretCase = preservesCode ? nil : caretCase
         let initialPolicy = deliveryPolicy(application.bundleIdentifier, nil)
         var target = pinnedTarget(for: application, element: element, readback: readback)
-        target.insertMethod = initialPolicy.0
-        target.pressReturnAfterInsert = target.isTerminal ? false : initialPolicy.1
+        applyDeliveryPolicy(initialPolicy, to: &target)
         let targetBox = PinnedTargetBox(target)
         let recorded = DictationInsertionRecord()
         let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
@@ -133,8 +132,7 @@ extension TextInserter {
                 bundleIdentifier: application.bundleIdentifier, activeDomain: host) ?? false
             targetBox.value.readback?.caretCase = sitePreservesCode ? nil : caretCase
             let sitePolicy = deliveryPolicy(application.bundleIdentifier, host)
-            targetBox.value.insertMethod = sitePolicy.0
-            targetBox.value.pressReturnAfterInsert = targetBox.value.isTerminal ? false : sitePolicy.1
+            applyDeliveryPolicy(sitePolicy, to: &targetBox.value)
         }
         destination.insertWithoutRestoringClipboard = { text in
             await insert(
@@ -201,8 +199,7 @@ extension TextInserter {
     ) -> CapturedDictationDestination {
         let initialPolicy = deliveryPolicy(application.bundleIdentifier, activeDomain)
         var target = sessionTarget(for: application)
-        target.insertMethod = initialPolicy.0
-        target.pressReturnAfterInsert = target.isTerminal ? false : initialPolicy.1
+        applyDeliveryPolicy(initialPolicy, to: &target)
         let targetBox = PinnedTargetBox(target)
         // A Reinsert click keys the panel, which this route then always refuses.
         var destination = CapturedDictationDestination(
@@ -212,10 +209,15 @@ extension TextInserter {
         }
         destination.applyResolvedDomain = { host in
             let sitePolicy = deliveryPolicy(application.bundleIdentifier, host)
-            targetBox.value.insertMethod = sitePolicy.0
-            targetBox.value.pressReturnAfterInsert = targetBox.value.isTerminal ? false : sitePolicy.1
+            applyDeliveryPolicy(sitePolicy, to: &targetBox.value)
         }
         return destination
+    }
+
+    @MainActor
+    static func applyDeliveryPolicy(_ policy: (DictationInsertMethod, Bool), to target: inout Target) {
+        target.insertMethod = policy.0
+        target.pressReturnAfterInsert = target.isTerminal ? false : policy.1
     }
 
     /// The route with no pinned element. The field read stays last: another app's panel or a password

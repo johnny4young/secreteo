@@ -343,6 +343,9 @@ extension EventTapThread {
             threadName: "com.johnny4young.secreteo.modifier-ptt",
             events: [.flagsChanged, .keyDown]
         ) { _, type, event in
+            if event.getIntegerValueField(.eventSourceUserData) == SpaceMuteSetting.syntheticEventTag {
+                return Response(passThrough: true, reenableTap: false)
+            }
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             let reenable = router.handleEvent(type: type, keyCode: keyCode, flags: event.flags.rawValue)
             return Response(passThrough: true, reenableTap: reenable)

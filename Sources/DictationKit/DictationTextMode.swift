@@ -66,8 +66,8 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
         self.translationTarget = translationTarget
         self.preservesCodeTokens = preservesCodeTokens == true ? true : nil
         self.language = language
-        self.insertMethod = insertMethod
-        let isTerminalApp = self.domain == nil && DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
+        self.insertMethod = insertMethod == .paste ? nil : insertMethod
+        let isTerminalApp = DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
         self.pressReturnAfterInsert = (pressReturnAfterInsert == true && !isTerminalApp) ? true : nil
     }
 

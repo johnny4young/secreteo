@@ -10,6 +10,8 @@ extension TextInserter {
     }
 
     static let maxTypedUTF16Units = 20
+    @MainActor static let maxTypedCharactersUTF16 = DictationTextReadback.maximumUTF16Length
+    static let maxTypingDuration: Duration = .seconds(10)
 
     /// Converts CRLF and bare CR to LF so each line break matches a single Return key event.
     static func normalizingLineBreaks(_ text: String) -> String {
@@ -31,11 +33,16 @@ extension TextInserter {
         return result
     }
 
-    /// Splits normalized text on line breaks and scalar boundaries without exceeding `maxUTF16Units`
-    /// or splitting a UTF-16 surrogate pair.
+    /// Splits normalized text on line breaks and grapheme cluster boundaries without exceeding
+    /// `maxUTF16Units` (falling back to scalar splitting only when a single cluster exceeds the limit).
     static func typingSegments(for text: String, maxUTF16Units: Int = maxTypedUTF16Units) -> [TypingSegment] {
+        normalizedTypingSegments(for: normalizingLineBreaks(text), maxUTF16Units: maxUTF16Units)
+    }
+
+    static func normalizedTypingSegments(
+        for normalized: String, maxUTF16Units: Int = maxTypedUTF16Units
+    ) -> [TypingSegment] {
         let limit = max(1, maxUTF16Units)
-        let normalized = normalizingLineBreaks(text)
         var segments: [TypingSegment] = []
         var chunk = ""
         var chunkUnits = 0
@@ -47,18 +54,30 @@ extension TextInserter {
             chunkUnits = 0
         }
 
-        for scalar in normalized.unicodeScalars {
-            if scalar == "\n" {
+        for character in normalized {
+            if character == "\n" {
                 flush()
                 segments.append(.lineBreak)
                 continue
             }
-            let scalarUnits = scalar.utf16.count
-            if chunkUnits > 0 && chunkUnits + scalarUnits > limit {
-                flush()
+            let clusterUnits = character.utf16.count
+            if clusterUnits <= limit {
+                if chunkUnits > 0 && chunkUnits + clusterUnits > limit {
+                    flush()
+                }
+                chunk.append(character)
+                chunkUnits += clusterUnits
+                continue
             }
-            chunk.unicodeScalars.append(scalar)
-            chunkUnits += scalarUnits
+            flush()
+            for scalar in character.unicodeScalars {
+                let scalarUnits = scalar.utf16.count
+                if chunkUnits > 0 && chunkUnits + scalarUnits > limit {
+                    flush()
+                }
+                chunk.unicodeScalars.append(scalar)
+                chunkUnits += scalarUnits
+            }
         }
         flush()
         return segments
@@ -97,6 +116,9 @@ extension TextInserter {
     }
 
     private static func postEventPair(_ keyDown: CGEvent, _ keyUp: CGEvent, to processID: pid_t, route: EventRoute) {
+        // Stamp synthetic typing so Secreteo's own session taps ignore these keystrokes.
+        keyDown.setIntegerValueField(.eventSourceUserData, value: SpaceMuteSetting.syntheticEventTag)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: SpaceMuteSetting.syntheticEventTag)
         switch route {
         case .process:
             keyDown.postToPid(processID)
@@ -133,36 +155,28 @@ extension TextInserter {
         onVerified: ((_ span: NSRange, _ output: String) -> Void)? = nil
     ) async -> DictationDeliveryOutcome {
         let normalized = normalizingLineBreaks(text)
+        guard normalized.utf16.count <= maxTypedCharactersUTF16 else { return .refused(.eventUnavailable) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
         let prepared = target.readback?.prepare(normalized, inTerminal: target.isTerminal) { target.validate() == nil }
             ?? (text: normalized, baseline: nil)
-        let output = normalizingLineBreaks(prepared.text)
+        let output = prepared.text == normalized ? normalized : normalizingLineBreaks(prepared.text)
         let baseline = prepared.baseline
+        guard output.utf16.count <= maxTypedCharactersUTF16 else { return .refused(.eventUnavailable) }
         guard !Task.isCancelled else { return .refused(.cancelled) }
         if let failure = failureBeforePosting(to: target, baseline: baseline) { return .refused(failure) }
         guard effects.isProcessLive(target.processID) else { return .refused(.eventUnavailable) }
 
-        let segments = typingSegments(for: output)
+        let segments = normalizedTypingSegments(for: output)
         guard !segments.isEmpty else { return .refused(.emptyText) }
-        let baselineKeyDowns = effects.userKeyDownCount()
+        // Never post kVK_Return for embedded line breaks inside a terminal.
+        if target.isTerminal && segments.contains(.lineBreak) { return .refused(.eventUnavailable) }
+        guard !effects.physicalModifiersHeld() else { return .refused(.modifiersStillPressed) }
 
-        for (index, segment) in segments.enumerated() {
-            if index > 0 {
-                do { try await effects.pauseBetweenChunks() } catch { return .refused(.typingInterrupted) }
-                guard !Task.isCancelled,
-                      effects.isProcessLive(target.processID),
-                      target.validate() == nil,
-                      effects.userKeyDownCount() == baselineKeyDowns,
-                      !effects.physicalModifiersHeld()
-                else { return .refused(.typingInterrupted) }
-            }
-            let sent: Bool = switch segment {
-            case .text(let chunk): effects.postUnicodeChunk(chunk, target.processID, target.route)
-            case .lineBreak: effects.postReturn(target.processID, target.route)
-            }
-            guard sent else {
-                return .refused(index == 0 ? .eventUnavailable : .typingInterrupted)
-            }
+        let baselineKeyDowns = effects.userKeyDownCount()
+        if let failure = await postSegments(
+            segments, into: target, effects: effects, baselineKeyDowns: baselineKeyDowns
+        ) {
+            return .refused(failure)
         }
 
         return await finalizeVerifiedOutcome(
@@ -171,7 +185,38 @@ extension TextInserter {
             into: target,
             effects: effects,
             allowsIntermediateProgress: true,
+            baselineKeyDowns: baselineKeyDowns,
             onVerified: onVerified)
+    }
+
+    @MainActor
+    private static func postSegments(
+        _ segments: [TypingSegment],
+        into target: Target,
+        effects: Effects,
+        baselineKeyDowns: UInt32
+    ) async -> DictationDeliveryOutcome.Refusal? {
+        let deadline = effects.now().advanced(by: maxTypingDuration)
+        for (index, segment) in segments.enumerated() {
+            if index > 0 {
+                do { try await effects.pauseBetweenChunks() } catch { return .typingInterrupted }
+                guard !Task.isCancelled,
+                      effects.now() < deadline,
+                      effects.isProcessLive(target.processID),
+                      target.validate() == nil,
+                      effects.userKeyDownCount() == baselineKeyDowns,
+                      !effects.physicalModifiersHeld()
+                else { return .typingInterrupted }
+            }
+            let sent: Bool = switch segment {
+            case .text(let chunk): effects.postUnicodeChunk(chunk, target.processID, target.route)
+            case .lineBreak: effects.postReturn(target.processID, target.route)
+            }
+            guard sent else {
+                return index == 0 ? .eventUnavailable : .typingInterrupted
+            }
+        }
+        return nil
     }
 
     @MainActor
@@ -181,6 +226,7 @@ extension TextInserter {
         into target: Target,
         effects: Effects,
         allowsIntermediateProgress: Bool,
+        baselineKeyDowns: UInt32? = nil,
         onVerified: ((_ span: NSRange, _ output: String) -> Void)?
     ) async -> DictationDeliveryOutcome {
         // Beyond post, no observation failure can make retry safe.
@@ -190,11 +236,14 @@ extension TextInserter {
             allowsIntermediateProgress: allowsIntermediateProgress
         ) else { return .dispatched }
         let outcome: DictationDeliveryOutcome = .verified
+        let noUserTyping = baselineKeyDowns.map { effects.userKeyDownCount() == $0 } ?? true
         if shouldPressReturn(
             requested: target.pressReturnAfterInsert, isTerminal: target.isTerminal, outcome: outcome),
            !Task.isCancelled,
            effects.isProcessLive(target.processID),
            target.validate() == nil,
+           !effects.physicalModifiersHeld(),
+           noUserTyping,
            effects.postReturn(target.processID, target.route) {
             return outcome
         }

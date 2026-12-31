@@ -219,8 +219,7 @@ struct DictationProfileSettings: View {
     }
 
     private func returnToggleButton(profile: DictationApplicationTextProfile, displayName: String) -> some View {
-        let terminalBlocked = profile.domain == nil
-            && DictationProfilePreset.isTerminal(bundleIdentifier: profile.bundleIdentifier)
+        let terminalBlocked = DictationProfilePreset.isTerminal(bundleIdentifier: profile.bundleIdentifier)
         let active = !terminalBlocked && profile.pressesReturnAfterInsert
         return Button {
             model.setProfile(

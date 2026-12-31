@@ -85,10 +85,7 @@ struct DictationRecoveryView: View {
         case .ownershipChanged:
             return L10n.text("Another app took over dictation, so nothing was inserted. Copy your text to keep it.")
         case .typingInterrupted:
-            return L10n.text(
-                // One-line UI copy.
-                // swiftlint:disable:next line_length
-                "Typing stopped partway through because focus changed or a key was pressed. Check your text before copying or discarding it.")
+            return Self.typingInterruptedMessage
         case .clipboardUnavailable:
             if offersDirectPaste {
                 return L10n.text(
@@ -115,13 +112,17 @@ struct DictationRecoveryView: View {
         case .modifiersStillPressed, .eventUnavailable, .cancelled, .emptyText:
             L10n.text("Delivery didn't complete. Copy your text to keep it.")
         case .typingInterrupted:
-            L10n.text(
-                // One-line UI copy.
-                // swiftlint:disable:next line_length
-                "Typing stopped partway through because focus changed or a key was pressed. Check your text before copying or discarding it.")
+            Self.typingInterruptedMessage
         case .secureField, .focusUnavailable, .ownershipChanged:
             nil
         }
+    }
+
+    private static var typingInterruptedMessage: String {
+        L10n.text(
+            // One-line UI copy.
+            // swiftlint:disable:next line_length
+            "Typing stopped partway through because focus changed or a key was pressed. Check your text before copying or discarding it.")
     }
 }
 

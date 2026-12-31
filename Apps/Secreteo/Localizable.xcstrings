@@ -9114,7 +9114,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pulsar Intro"
+            "value" : "Presionar Intro"
           }
         }
       }
@@ -9146,7 +9146,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La escritura se detuvo a la mitad porque cambió el foco o se pulsó una tecla. Revisa tu texto antes de copiarlo o descartarlo."
+            "value" : "La escritura se detuvo a la mitad porque cambió el foco o se presionó una tecla. Revisa tu texto antes de copiarlo o descartarlo."
           }
         }
       }
