@@ -32,7 +32,7 @@ public enum DictationPolishChunker {
 
     private static let trailingClosers: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", "\u{00BB}", ")", "]"]
     private static let abbreviations: Set<String> = [
-        "mr", "mrs", "ms", "dr", "sr", "sra", "vs", "etc", "e.g", "i.e"
+        "mr", "mrs", "ms", "dr", "dra", "sr", "sra", "st", "inc", "ltd", "jr", "vs", "etc"
     ]
 
     public static func meetsThreshold(
@@ -101,7 +101,8 @@ public enum DictationPolishChunker {
         return chunks
     }
 
-    /// Joins neighbours that have no rewrite yet, so releasing the key costs fewer requests.
+    /// Joins neighbours that have no rewrite yet, so releasing the key costs fewer requests,
+    /// and a tail too short to polish by itself, even to a chunk that is ready.
     static func coalescing(
         _ chunks: [Chunk],
         targetCharacters: Int = defaultTargetCharacters,
@@ -112,48 +113,47 @@ public enum DictationPolishChunker {
         for chunk in chunks {
             let ready = isReady(chunk)
             if !ready, !lastIsReady, let last = joined.last {
-                let text = last.text + resolvedSeparator(previous: last, next: chunk) + chunk.text
-                if text.count <= targetCharacters {
-                    joined[joined.count - 1] = Chunk(
-                        text: text,
-                        separatorAfter: chunk.separatorAfter,
-                        endsSentence: chunk.endsSentence,
-                        endsWithListItem: chunk.endsWithListItem,
-                        startsWithListItem: last.startsWithListItem)
+                let both = join(last, chunk)
+                if both.text.count <= targetCharacters {
+                    joined[joined.count - 1] = both
                     continue
                 }
             }
             joined.append(chunk)
             lastIsReady = ready
         }
+        if joined.count > 1, let tail = joined.last,
+           DictationPolishFidelity.words(in: tail.text).count < PolishDictation.minimumWords {
+            let both = join(joined[joined.count - 2], tail)
+            if both.text.count <= PolishDictation.maximumCharacters {
+                joined.removeLast(2)
+                joined.append(both)
+            }
+        }
         return joined
     }
 
-    public static func stitch(
-        _ chunks: [Chunk],
-        texts: [String],
-        protectedTerms: [String] = []
-    ) -> String {
+    private static func join(_ first: Chunk, _ second: Chunk) -> Chunk {
+        Chunk(
+            text: first.text + resolvedSeparator(previous: first, next: second) + second.text,
+            separatorAfter: second.separatorAfter,
+            endsSentence: second.endsSentence,
+            endsWithListItem: second.endsWithListItem,
+            startsWithListItem: first.startsWithListItem)
+    }
+
+    public static func stitch(_ chunks: [Chunk], texts: [String]) -> String {
         guard !chunks.isEmpty, chunks.count == texts.count else { return "" }
         var output = ""
         for index in chunks.indices {
-            let chunk = chunks[index]
-            var piece = texts[index].trimmingCharacters(in: .whitespacesAndNewlines)
+            let piece = texts[index].trimmingCharacters(in: .whitespacesAndNewlines)
             guard !piece.isEmpty else { continue }
-            if index > 0, !output.isEmpty {
-                let previousChunk = chunks[index - 1]
-                let separator = resolvedSeparator(previous: previousChunk, next: chunk)
-                if shouldCapitalizeStart(
-                    previousChunk: previousChunk,
-                    previousText: output,
-                    nextChunk: chunk,
-                    nextText: piece,
-                    protectedTerms: protectedTerms) {
-                    piece = capitalizingFirstLetter(piece)
-                }
-                output += separator
+            if output.isEmpty {
+                output = piece
+            } else {
+                output += resolvedSeparator(previous: chunks[index - 1], next: chunks[index])
+                output += restoringCapital(of: chunks[index].text, in: piece)
             }
-            output += piece
         }
         return output
     }
@@ -202,39 +202,16 @@ public enum DictationPolishChunker {
     }
 
     private static func resolvedSeparator(previous: Chunk, next: Chunk) -> String {
-        let base = previous.separatorAfter.isEmpty ? " " : previous.separatorAfter
-        if previous.endsWithListItem && !next.startsWithListItem && base != "\n\n" {
-            return "\n\n"
-        }
-        return base
+        let leavesList = previous.endsWithListItem && !next.startsWithListItem
+        return leavesList && previous.separatorAfter == "\n" ? "\n\n" : previous.separatorAfter
     }
 
-    private static func shouldCapitalizeStart(
-        previousChunk: Chunk,
-        previousText: String,
-        nextChunk: Chunk,
-        nextText: String,
-        protectedTerms: [String]
-    ) -> Bool {
-        guard !nextChunk.startsWithListItem else { return false }
-        let prevEnds = previousChunk.endsSentence || endsWithSentenceTerminator(previousText)
-        guard prevEnds, let first = nextText.first, first.isLetter, first.isLowercase else { return false }
-        let firstToken = String(nextText.prefix { !$0.isWhitespace })
-        let strippedToken = firstToken.trimmingCharacters(in: CharacterSet.punctuationCharacters)
-        if !DictationPolishFidelity.identifiers(in: firstToken).isEmpty { return false }
-        if firstToken.contains("://") || firstToken.contains("/") || firstToken.contains("@")
-            || firstToken.hasPrefix("#") || firstToken.contains(".") {
-            return false
-        }
-        let loweredProtected = Set(protectedTerms.compactMap { term -> String? in
-            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.first?.isLowercase == true ? trimmed : nil
-        })
-        if loweredProtected.contains(strippedToken) || loweredProtected.contains(firstToken) { return false }
-        if protectedTerms.contains(where: { $0.first?.isLowercase == true && nextText.hasPrefix($0) }) {
-            return false
-        }
-        return true
+    /// Gives back a capital the rewrite dropped from the chunk's own first word; any other casing is the model's.
+    private static func restoringCapital(of original: String, in piece: String) -> String {
+        let word = piece.prefix { $0.isLetter }
+        guard original.first?.isUppercase == true, !word.isEmpty, word.allSatisfy(\.isLowercase),
+              original.prefix(while: \.isLetter).lowercased() == word else { return piece }
+        return piece.prefix(1).uppercased() + piece.dropFirst()
     }
 
     private static func endsWithSentenceTerminator(_ text: String) -> Bool {
@@ -242,11 +219,6 @@ public enum DictationPolishChunker {
             return false
         }
         return last == "." || last == "!" || last == "?" || last == "\u{2026}"
-    }
-
-    private static func capitalizingFirstLetter(_ text: String) -> String {
-        guard let first = text.first else { return text }
-        return first.uppercased() + text.dropFirst()
     }
 
     private static func splitSegments(_ text: String) -> [RawSegment] {
@@ -303,6 +275,8 @@ public enum DictationPolishChunker {
             guard end == chars.count || chars[end].isWhitespace else { return nil }
             let slice = String(chars[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
             let (sep, nextIndex) = consumeSeparator(chars, from: end)
+            // A lowercase word goes on with the sentence: "at 5 p.m. tomorrow", "\"ready?\" and left".
+            if sep == " ", chars[nextIndex].isLowercase { return nil }
             if !slice.isEmpty {
                 segments.append(RawSegment(text: slice, separatorAfter: sep, endsSentence: true))
             }
@@ -363,6 +337,9 @@ public enum DictationPolishChunker {
         let token = String(chars[tokenStart..<index]).lowercased()
         let stripped = token.trimmingCharacters(in: CharacterSet(charactersIn: "\"'(\u{201C}\u{2018}\u{00AB}["))
         if abbreviations.contains(stripped) { return true }
+        // Initials: "U.S.", "p.m.", "p. m.".
+        let initials = stripped.split(separator: ".")
+        if !initials.isEmpty, initials.allSatisfy({ $0.count == 1 && $0.allSatisfy(\.isLetter) }) { return true }
         // Numbered list marker at start of line: e.g. "1. First item".
         if !stripped.isEmpty, stripped.count <= 2, stripped.allSatisfy(\.isNumber) {
             if chars[lineStart..<tokenStart].allSatisfy({ $0 == " " || $0 == "\t" }) {
@@ -390,18 +367,29 @@ public enum DictationPolishChunker {
         while remaining.count > maximumCharacters {
             let end = remaining.index(remaining.startIndex, offsetBy: maximumCharacters)
             let window = remaining[..<end]
-            let splitIndex = window.lastIndex { $0 == ";" || $0 == "\u{2014}" }
-                ?? window.lastIndex { $0 == "," }
+            // Only before whitespace, so "$1,500" stays whole.
+            func lastMark(_ marks: Set<Character>) -> String.Index? {
+                window.indices.last {
+                    guard marks.contains(window[$0]) else { return false }
+                    let next = remaining.index(after: $0)
+                    return next < remaining.endIndex && remaining[next].isWhitespace
+                }
+            }
+            let splitIndex = lastMark([";", "\u{2014}"])
+                ?? lastMark([","])
                 ?? window.lastIndex { $0.isWhitespace }
                 ?? end
             let includeDelimiter = splitIndex < end
                 && (remaining[splitIndex] == ";" || remaining[splitIndex] == "," || remaining[splitIndex] == "\u{2014}")
             let cutEnd = includeDelimiter ? remaining.index(after: splitIndex) : splitIndex
             let piece = String(remaining[..<cutEnd]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let rest = remaining[cutEnd...].drop { $0.isWhitespace }
+            let gap = remaining[cutEnd..<rest.startIndex]
             if !piece.isEmpty {
-                parts.append(RawSegment(text: piece, separatorAfter: " ", endsSentence: false))
+                let separator = gap.contains("\n") ? "\n" : gap.isEmpty ? "" : " "
+                parts.append(RawSegment(text: piece, separatorAfter: separator, endsSentence: false))
             }
-            remaining = remaining[cutEnd...].drop { $0.isWhitespace }
+            remaining = rest
         }
         let tail = String(remaining).trimmingCharacters(in: .whitespacesAndNewlines)
         if !tail.isEmpty {

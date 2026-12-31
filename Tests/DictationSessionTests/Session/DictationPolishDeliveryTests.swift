@@ -214,6 +214,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
 
         actor ChunkLog {
             var calls: [String] = []
@@ -278,6 +279,31 @@ struct DictationPolishDeliveryTests {
     }
 
     @Test
+    func aRecipeOverTheLimitKeepsTheCleanTextInsteadOfRunningPerChunk() async throws {
+        let longText = (1...35)
+            .map { "Verification step \($0) passed cleanly across every environment." }
+            .joined(separator: " ")
+        let harness = DictationControllerHarness(text: longText)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set("builtin.bullets", forKey: DictationTextPreferences.polishRecipeKey)
+        var deps = harness.dependencies
+        deps.polishChunk = { text, _ in .polished("- \(text)") }
+        deps.polishDictation = { text, _, _, recipe, _ in
+            await PolishDictation(polisher: BulletPolisher())(text, recipe: recipe)
+        }
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == [longText])
+        #expect(harness.controller.polishNotice
+            == "Pasted without polish: the dictation is too long to polish.")
+    }
+
+    private struct BulletPolisher: DictationTextPolishing {
+        func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String { "- \(text)" }
+    }
+
+    @Test
     func recipeModeSuppressesMidSessionChunking() async throws {
         let first = "First complete sentence with enough words to flush."
         let second = "Second trailing sentence here."
@@ -322,6 +348,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
         harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
 
         actor VocabProbe {
@@ -374,6 +401,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
@@ -406,6 +434,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
@@ -474,6 +503,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0)
         var firstDeps = harness.dependencies
         firstDeps.acquireRuntime = {
             LiveTranscriptionRuntime(engine: GatedBatchEngine(text: first, gate: batchGate)) {}

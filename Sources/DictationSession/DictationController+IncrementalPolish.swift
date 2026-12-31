@@ -24,12 +24,9 @@ extension DictationController {
               !textPolicySealed,
               screenVocabularyTask == nil,
               browserDomainTask == nil else { return }
-        let clean = textPolicy.applying(to: rawConfirmed)
-        let literalPhrases = textPolicy.literalPhrases(in: rawConfirmed)
-        incrementalPolish.update(
-            cleanText: clean,
-            literalPhrases: literalPhrases,
-            policy: currentPolishPolicyKey())
+        incrementalPolish.schedule(policy: currentPolishPolicyKey()) { [textPolicy] in
+            (textPolicy.applying(to: rawConfirmed), textPolicy.literalPhrases(in: rawConfirmed))
+        }
     }
 
     func handleIncrementalPolishPolicyChange() {

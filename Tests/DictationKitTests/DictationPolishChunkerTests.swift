@@ -57,17 +57,48 @@ struct DictationPolishChunkerTests {
         }
     }
 
-    @Test
-    func capitalizesSentenceStartAcrossChunkJoinsUnlessProtectedOrIdentifier() {
+    @Test(arguments: [
+        "We will all meet at the office at 5 p.m. tomorrow in the office. Then we leave.",
+        "Nos vemos en la oficina del centro a las 5 p. m. en punto. Luego salimos.",
+        "We read the whole report about the U.S. government last night. It was long.",
+        "She works for the company called Acme Inc. in the big city of St. Louis now.",
+        "I was thinking about the plan for today\u{2026} maybe we should wait.",
+        "She turned around and asked me \"are you ready to go?\" and then left.",
+        "We talked about phones for most of the day. iPhone sales went up again this year.",
+        "1. First we need to buy milk and bread today. Then we go home.\n2. Call the bank.",
+    ])
+    func unchangedChunksStitchBackToTheSameText(_ text: String) {
+        let chunks = DictationPolishChunker.chunk(text)
+        #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
+        #expect(chunks.dropFirst().allSatisfy { $0.text.first?.isLowercase == false })
+    }
+
+    @Test(arguments: [
+        String(repeating: "we paid $1,500 and 10,000 more ", count: 70) + "today.",
+        String(repeating: "\u{4ECA}\u{65E5}\u{306F}\u{3002}", count: 500),
+    ])
+    func longSentencesAreCutOnlyWhereTheTextHasAGap(_ text: String) {
+        let chunks = DictationPolishChunker.chunk(text)
+        #expect(chunks.count >= 2)
+        #expect(chunks.allSatisfy { $0.text.last != "," })
+        #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
+    }
+
+    @Test(arguments: [
+        ("Next we check metrics.", "next we check metrics.", "Next we check metrics."),
+        ("Iphone sales went up.", "iPhone sales went up.", "iPhone sales went up."),
+        ("Um npm is slow today.", "npm is slow today.", "npm is slow today."),
+        ("next we check metrics.", "next we check metrics.", "next we check metrics."),
+    ])
+    func aLaterChunkKeepsItsOwnCapitalAndTheRewritesOtherCasing(
+        _ original: String, _ rewrite: String, _ expected: String
+    ) {
         let chunks = [
-            DictationPolishChunker.Chunk(text: "We finished the first release yesterday.", separatorAfter: " ", endsSentence: true),
-            DictationPolishChunker.Chunk(text: "next we should check metrics.", separatorAfter: " ", endsSentence: true),
-            DictationPolishChunker.Chunk(text: "fooBar stays lowercase here.", separatorAfter: " ", endsSentence: true),
-            DictationPolishChunker.Chunk(text: "https://example.com stays exact.", separatorAfter: "", endsSentence: true),
+            DictationPolishChunker.Chunk(text: "We are done.", separatorAfter: " ", endsSentence: true),
+            DictationPolishChunker.Chunk(text: original, separatorAfter: "", endsSentence: true)
         ]
-        let stitched = DictationPolishChunker.stitch(
-            chunks, texts: chunks.map(\.text), protectedTerms: ["fooBar"])
-        #expect(stitched == "We finished the first release yesterday. Next we should check metrics. fooBar stays lowercase here. https://example.com stays exact.")
+        let stitched = DictationPolishChunker.stitch(chunks, texts: ["We are done.", rewrite])
+        #expect(stitched == "We are done. \(expected)")
     }
 
     @Test

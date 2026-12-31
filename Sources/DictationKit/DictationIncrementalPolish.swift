@@ -21,10 +21,6 @@ public struct DictationPolishPolicyKey: Equatable, Hashable, Sendable {
         self.vocabulary = vocabulary
         self.writesAmounts = writesAmounts
     }
-
-    public var protectedTerms: [String] {
-        replacements.map(\.replacement) + vocabulary
-    }
 }
 
 public struct DictationIncrementalPolishResult: Equatable, Sendable {
@@ -68,6 +64,11 @@ public final class DictationIncrementalPolish {
         let previousEntry: (chunk: DictationPolishChunker.Chunk, key: CacheKey)?
     }
 
+    private struct PendingUpdate {
+        let policy: DictationPolishPolicyKey
+        let prepare: @Sendable () -> (cleanText: String, literalPhrases: [String])
+    }
+
     private struct InFlight {
         let id: UUID
         let key: CacheKey
@@ -83,6 +84,9 @@ public final class DictationIncrementalPolish {
     private var generation = 0
     private var activePolisher: ChunkPolisher?
     private var perChunkTimeout: Duration = PolishDictation.timeout
+    private let streamsFrom: Int
+    private var preparing: Task<Void, Never>?
+    private var pendingUpdate: PendingUpdate?
     private var minWords: Int = DictationPolishChunker.defaultMinimumWords
     private var minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters
 
@@ -90,7 +94,10 @@ public final class DictationIncrementalPolish {
         activePolisher == nil && cache.isEmpty && inFlight == nil && queue.isEmpty
     }
 
-    public init() {}
+    /// Text up to `streamsFrom` characters waits for Stop and goes out whole, so a later sentence can still fix it.
+    public init(streamsFrom: Int = DictationPolishChunker.defaultTargetCharacters) {
+        self.streamsFrom = streamsFrom
+    }
 
     public func configure(
         polisher: @escaping ChunkPolisher,
@@ -105,13 +112,39 @@ public final class DictationIncrementalPolish {
         self.minCharacters = minCharacters
     }
 
+    /// Runs `prepare` off the main actor, then updates; text that arrives meanwhile replaces what waits.
+    public func schedule(
+        policy: DictationPolishPolicyKey,
+        prepare: @escaping @Sendable () -> (cleanText: String, literalPhrases: [String])
+    ) {
+        guard activePolisher != nil else { return }
+        pendingUpdate = PendingUpdate(policy: policy, prepare: prepare)
+        guard preparing == nil else { return }
+        preparing = Task { @MainActor [weak self] in
+            while let next = self?.pendingUpdate {
+                self?.pendingUpdate = nil
+                let input = await Task.detached(operation: next.prepare).value
+                guard !Task.isCancelled else { return }
+                self?.update(
+                    cleanText: input.cleanText, literalPhrases: input.literalPhrases, policy: next.policy)
+            }
+            self?.preparing = nil
+        }
+    }
+
+    private func stopPreparing() {
+        preparing?.cancel()
+        preparing = nil
+        pendingUpdate = nil
+    }
+
     /// Reconciles the latest confirmed clean prefix against cached/in-flight work.
     public func update(
         cleanText: String,
         literalPhrases: [String],
         policy nextPolicy: DictationPolishPolicyKey
     ) {
-        guard activePolisher != nil else { return }
+        guard activePolisher != nil, cleanText.count > streamsFrom else { return }
         if policy != nextPolicy {
             invalidateCacheAndInFlight()
             policy = nextPolicy
@@ -153,11 +186,13 @@ public final class DictationIncrementalPolish {
     }
 
     public func invalidate() {
+        stopPreparing()
         invalidateCacheAndInFlight()
         policy = nil
     }
 
     public func cancel() {
+        stopPreparing()
         invalidateCacheAndInFlight()
         policy = nil
         activePolisher = nil
@@ -172,28 +207,32 @@ public final class DictationIncrementalPolish {
         releaseDeadline: Duration = .seconds(5)
     ) async -> DictationIncrementalPolishResult {
         let polisher = activePolisher ?? fallbackPolisher
+        let deadline = ContinuousClock.now.advanced(by: releaseDeadline)
+        stopPreparing()
+        queue = []
         if policy != nextPolicy {
             invalidateCacheAndInFlight()
             policy = nextPolicy
         }
-        let chunks = DictationPolishChunker.coalescing(
-            DictationPolishChunker.chunk(cleanText, minWords: minWords, minCharacters: minCharacters)
-        ) { chunk in
-            let key = makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
-            return cache[key] != nil || inFlight?.key == key
+        let sentences = DictationPolishChunker.chunk(cleanText, minWords: minWords, minCharacters: minCharacters)
+        func key(for chunk: DictationPolishChunker.Chunk) -> CacheKey {
+            makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
         }
+        // Taken before waiting: a session that starts meanwhile bumps it and ends this release.
+        let startedGeneration = generation
+        await settleInFlight(neededBy: Set(sentences.map(key(for:))), deadline: deadline)
+        let chunks = DictationPolishChunker.coalescing(sentences) { cache[key(for: $0)] != nil }
         guard !chunks.isEmpty else {
             return DictationIncrementalPolishResult(
                 text: cleanText, chunkCount: 0, polishedChunkCount: 0,
                 reusedChunkCount: 0, fallbackReasons: [], firstSkip: nil)
         }
-        queue = []
         let context = FinishContext(
             policy: nextPolicy,
             polisher: polisher,
             preExistingKeys: Set(cache.keys),
-            generation: generation,
-            deadline: ContinuousClock.now.advanced(by: releaseDeadline))
+            generation: startedGeneration,
+            deadline: deadline)
         var resolvedTexts: [String] = []
         var polishedCount = 0
         var reusedCount = 0
@@ -203,11 +242,10 @@ public final class DictationIncrementalPolish {
         for index in chunks.indices {
             guard !Task.isCancelled, generation == context.generation else { break }
             let chunk = chunks[index]
-            let key = makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
             let previousContext = index > 0
                 ? DictationPolishChunker.contextTail(from: resolvedTexts[index - 1])
                 : nil
-            let step = await resolveChunk(key: key, previousContext: previousContext, context: context)
+            let step = await resolveChunk(key: key(for: chunk), previousContext: previousContext, context: context)
             guard !Task.isCancelled, generation == context.generation else { break }
             if step.reused { reusedCount += 1 }
             switch step.outcome {
@@ -225,10 +263,9 @@ public final class DictationIncrementalPolish {
                 text: cleanText, chunkCount: chunks.count, polishedChunkCount: 0,
                 reusedChunkCount: reusedCount, fallbackReasons: fallbackReasons, firstSkip: firstSkip ?? .failed)
         }
-        let stitched = DictationPolishChunker.stitch(
-            chunks, texts: resolvedTexts, protectedTerms: nextPolicy.protectedTerms)
         return DictationIncrementalPolishResult(
-            text: stitched, chunkCount: chunks.count, polishedChunkCount: polishedCount,
+            text: DictationPolishChunker.stitch(chunks, texts: resolvedTexts),
+            chunkCount: chunks.count, polishedChunkCount: polishedCount,
             reusedChunkCount: reusedCount, fallbackReasons: fallbackReasons, firstSkip: firstSkip)
     }
 
@@ -249,12 +286,7 @@ public final class DictationIncrementalPolish {
         if let cached = cache[key] {
             return (cached, context.preExistingKeys.contains(key))
         }
-        if let current = inFlight, current.key == key {
-            return await awaitInFlightChunk(
-                current, key: key, finishGeneration: context.generation, deadline: context.deadline)
-        }
         guard let polisher = context.polisher else { return (.kept(.failed), false) }
-        clearInFlight()
         let remaining = ContinuousClock.now.duration(to: context.deadline)
         guard !Task.isCancelled, remaining > .zero else { return (.kept(.timedOut), false) }
         let options = makeOptions(
@@ -270,19 +302,17 @@ public final class DictationIncrementalPolish {
         return (result, false)
     }
 
-    private func awaitInFlightChunk(
-        _ current: InFlight,
-        key: CacheKey,
-        finishGeneration: Int,
-        deadline: ContinuousClock.Instant
-    ) async -> (outcome: DictationPolishOutcome, reused: Bool) {
-        let remaining = ContinuousClock.now.duration(to: deadline)
-        guard let result = await awaitWithDeadline(current.task, limit: remaining) else {
-            if inFlight?.id == current.id { inFlight = nil }
-            return (.kept(.timedOut), false)
+    /// Waits for the running chunk when the final text still has it, so its work is not thrown away.
+    private func settleInFlight(neededBy keys: Set<CacheKey>, deadline: ContinuousClock.Instant) async {
+        if let current = inFlight, keys.contains(current.key) {
+            let settledGeneration = generation
+            let result = await awaitWithDeadline(current.task, limit: ContinuousClock.now.duration(to: deadline))
+            guard generation == settledGeneration else { return }
+            if let result { cache[current.key] = result }
         }
-        if generation == finishGeneration { cache[key] = result }
-        return (result, true)
+        clearInFlight()
+        // A model that was cold or busy while listening gets another try.
+        cache = cache.filter { !$0.value.mayPassOnRetry }
     }
 
     private func pumpQueue() {
@@ -402,5 +432,15 @@ public final class DictationIncrementalPolish {
     private func cancelInFlight() {
         generation += 1
         clearInFlight()
+    }
+}
+
+private extension DictationPolishOutcome {
+    /// False for a rewrite and for a rejection the same text would meet again.
+    var mayPassOnRetry: Bool {
+        switch self {
+        case .kept(.timedOut), .kept(.failed), .kept(.unavailable): true
+        case .polished, .kept: false
+        }
     }
 }

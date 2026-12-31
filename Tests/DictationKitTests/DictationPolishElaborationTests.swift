@@ -12,6 +12,9 @@ struct DictationPolishElaborationTests {
         ("¿Podemos enviar el informe hoy?", "Sí, podemos enviar el informe hoy."),
         ("¿Podemos enviar el informe hoy?", "¿Podemos enviar el informe hoy? Sí."),
         ("She asked \"Are we ready?\"", "She asked \"Yes, we are ready.\""),
+        ("is the build ready for testing today", "Is the build ready for testing today? Yes smoothly."),
+        ("Is the build ready? Did the tests pass today?", "The build is ready. Did the tests pass today?"),
+        ("What time is it? Are you coming to the office today?", "Are you coming to the office today?"),
         ("cuando llega el paquete", "El paquete llega mañana tarde."),
     ])
     func interrogativesMustNotBeAnswered(_ original: String, _ candidate: String) {
@@ -86,6 +89,11 @@ struct DictationPolishElaborationTests {
         ("it cost 20 US dollars and 50 US dollars today", "It cost US$20 and US$50 today."),
         ("we should deploy FastAPI and PostgreSQL today", "We should deploy FastAPI and PostgreSQL today."),
         ("send it to https://example.com/docs right away", "Send it to https://example.com/docs right away."),
+        ("open a pool request for the main brunch", "Open a pull request for the main branch."),
+        ("teh servre is brokn again", "The server is broken again."),
+        ("hay que aser el deploi manana", "Hay que hacer el deploy mañana."),
+        ("Can you? Can you send the report today?", "Can you send the report today?"),
+        ("can you send the report to jon its urgent", "Can you send the report to John? It's urgent."),
         ("when the bill passes run the unit tests", "When the build passes, run the unit tests."),
         ("the release costs twenty dollars today", "The release costs twenty dollars today."),
     ])
@@ -147,6 +155,10 @@ struct DictationPolishElaborationTests {
             original: "Yesterday we merged the authentication patch cleanly again.",
             candidate: "Yesterday we merged the authentication patch cleanly again.",
             context: context))
+        #expect(!DictationPolishFidelity.repeatsContextPrefix(
+            original: "I I think we should tell the client first.",
+            candidate: "I think we should tell the client first.",
+            context: "I think we should ship it on Friday."))
         #expect(!DictationPolishFidelity.repeatsContextPrefix(
             original: "We should test the login flow next.",
             candidate: "We should test the login flow next.",

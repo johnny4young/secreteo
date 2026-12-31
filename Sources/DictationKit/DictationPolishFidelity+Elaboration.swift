@@ -53,18 +53,19 @@ extension DictationPolishFidelity {
         let origSentences = splitSentences(original)
         let candSentences = splitSentences(candidate)
         let termRegex = compileTermsRegex(protectedTerms + literalPhrases)
-        let origKnowledge = contentKnowledge(of: original, termRegex: termRegex)
         let candTokens = contentTokens(of: candidate, termRegex: termRegex)
+        let added = addedWords(
+            in: candTokens, comparedTo: contentTokens(of: original, termRegex: termRegex))
         if isAnsweredQuestion(
             original: original, origSentences: origSentences,
-            candSentences: candSentences, origKnowledge: origKnowledge,
-            candTokens: candTokens, termRegex: termRegex) {
+            candSentences: candSentences, candTokens: candTokens,
+            added: added, termRegex: termRegex) {
             return .answeredQuestion
         }
         if hasAddedContent(
             candTokens: candTokens,
             sentenceDelta: candSentences.count - origSentences.count,
-            origKnowledge: origKnowledge) {
+            added: added) {
             return .addedContent
         }
         return nil
@@ -87,12 +88,12 @@ extension DictationPolishFidelity {
         let candidateWords = words(in: candidate).map(foldToken)
         let originalWords = words(in: original).map(foldToken)
         guard contextWords.count >= 3, candidateWords.count >= 3 else { return false }
-        if candidateWords.starts(with: contextWords), !originalWords.starts(with: contextWords) {
+        if candidateWords.starts(with: contextWords), !opens(originalWords, with: contextWords) {
             return true
         }
         if candidateWords.count >= 4, contextWords.count >= 4 {
             let prefix = Array(candidateWords.prefix(4))
-            if Array(originalWords.prefix(4)) == prefix { return false }
+            if opens(originalWords, with: prefix) { return false }
             for start in 0...(contextWords.count - 4) where Array(contextWords[start..<(start + 4)]) == prefix {
                 return true
             }
@@ -100,46 +101,55 @@ extension DictationPolishFidelity {
         return false
     }
 
+    /// True when `opening` is what `original` starts with once repeats and fillers are gone.
+    private static func opens(_ original: [String], with opening: [String]) -> Bool {
+        var rest = opening[...]
+        for word in original.prefix(opening.count + 4) where word == rest.first { rest.removeFirst() }
+        return rest.isEmpty
+    }
+
     private static func isAnsweredQuestion(
         original: String,
         origSentences: [SentenceInfo],
         candSentences: [SentenceInfo],
-        origKnowledge: Set<String>,
         candTokens: [ContentToken],
+        added: Set<String>,
         termRegex: NSRegularExpression?
     ) -> Bool {
-        let origQuestions = origSentences.filter(\.isQuestion).count
+        let origQuestions = origSentences.filter(\.isQuestion)
         let candQuestions = candSentences.filter(\.isQuestion).count
-        if origQuestions > 0 {
-            if candQuestions < origQuestions { return true }
-            let origNonQuestions = origSentences.count - origQuestions
-            let candNonQuestions = candSentences.count - candQuestions
-            let origEndedWithQuestion = origSentences.last?.isQuestion == true
-            if candNonQuestions > origNonQuestions || origEndedWithQuestion,
-               let firstQuestionIndex = candSentences.firstIndex(where: \.isQuestion) {
-                let trailingNonQuestions = candSentences[(firstQuestionIndex + 1)...].filter { !$0.isQuestion }
-                for sentence in trailingNonQuestions {
-                    let tokens = contentTokens(of: sentence.text, termRegex: termRegex)
-                    if tokens.contains(where: { !isKnown($0, in: origKnowledge) }) {
-                        return true
-                    }
-                }
+        let origStatements = origSentences.count - origQuestions.count
+        let candStatements = candSentences.count - candQuestions
+        if candQuestions < origQuestions.count {
+            // A repeated question may be merged, but not turned into a statement or lost.
+            let kept = knowledge(from: candTokens)
+            let asked = origQuestions.flatMap { contentTokens(of: $0.text, termRegex: termRegex) }
+            if candQuestions == 0 || candStatements > origStatements
+                || asked.contains(where: { !isKnown($0, in: kept) }) {
+                return true
             }
-            return false
+        }
+        if let firstQuestion = candSentences.firstIndex(where: \.isQuestion) {
+            guard candStatements > origStatements || origSentences.last?.isQuestion == true
+                || startsWithInterrogative(original) else { return false }
+            return candSentences[(firstQuestion + 1)...].contains { sentence in
+                !sentence.isQuestion && contentTokens(of: sentence.text, termRegex: termRegex)
+                    .contains { added.contains($0.folded) }
+            }
         }
         guard startsWithInterrogative(original), candSentences.last?.isDeclarative == true else { return false }
         // "When the build passes, run the tests" opens like a question without being one.
         if candSentences.count <= origSentences.count, startsWithInterrogative(candSentences[0].text) { return false }
-        return candTokens.contains { !isKnown($0, in: origKnowledge) }
+        return !added.isEmpty
     }
 
     private static func hasAddedContent(
         candTokens: [ContentToken],
         sentenceDelta: Int,
-        origKnowledge: Set<String>
+        added: Set<String>
     ) -> Bool {
         guard !candTokens.isEmpty else { return false }
-        let newCount = candTokens.filter { !isKnown($0, in: origKnowledge) }.count
+        let newCount = candTokens.filter { added.contains($0.folded) }.count
         guard newCount >= 2 else { return false }
         let ratio = Double(newCount) / Double(candTokens.count)
         return ratio > 0.35 || (sentenceDelta >= 1 && ratio > 0.25)
@@ -164,13 +174,31 @@ extension DictationPolishFidelity {
         return false
     }
 
-    private static func contentKnowledge(of text: String, termRegex: NSRegularExpression?) -> Set<String> {
-        var knowledge = Set<String>()
-        for token in contentTokens(of: text, termRegex: termRegex) {
-            knowledge.insert(token.folded)
-            if let lemma = token.lemma { knowledge.insert(lemma) }
+    private static func knowledge(from tokens: [ContentToken]) -> Set<String> {
+        Set(tokens.flatMap { [$0.folded, $0.lemma].compactMap(\.self) })
+    }
+
+    /// Content words the original lacks. One spelled like a word it lost is a correction, not an addition.
+    private static func addedWords(
+        in candidate: [ContentToken], comparedTo original: [ContentToken]
+    ) -> Set<String> {
+        let said = knowledge(from: original)
+        let kept = knowledge(from: candidate)
+        var lost = Set(original.filter { !isKnown($0, in: kept) }.map(\.folded)).sorted()
+        var added = Set<String>()
+        for word in Set(candidate.filter { !isKnown($0, in: said) }.map(\.folded)).sorted() {
+            if let match = lost.firstIndex(where: { isSpelledLike(word, $0) }) {
+                lost.remove(at: match)
+            } else {
+                added.insert(word)
+            }
         }
-        return knowledge
+        return added
+    }
+
+    private static func isSpelledLike(_ lhs: String, _ rhs: String) -> Bool {
+        let limit = max(lhs.count, rhs.count) / 2
+        return DictationVocabularyNormalizer.damerauLevenshteinDistance(lhs, rhs, limit: limit) <= limit
     }
 
     private static func contentTokens(of text: String, termRegex: NSRegularExpression?) -> [ContentToken] {
@@ -198,7 +226,7 @@ extension DictationPolishFidelity {
                   folded.contains(where: \.isLetter),
                   !folded.contains(where: \.isNumber),
                   !isCurrencyPrefix,
-                  !elaborationStopwords.contains(folded),
+                  !folded.split(separator: "'").allSatisfy({ elaborationStopwords.contains(String($0)) }),
                   !currencyWords.contains(folded),
                   NumberWords.values[folded] == nil,
                   !NumberWords.connectors.contains(folded) else { return true }

@@ -201,9 +201,8 @@ extension DictationController {
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
         let recipe = textPolicy.polishRecipe?.instruction
-        let useChunked = (dependencies.polishChunk != nil && recipe == nil)
-            || clean.count > PolishDictation.maximumCharacters
-        if useChunked {
+        // A recipe shapes the whole text: per chunk, an email would greet the reader several times.
+        if recipe == nil, dependencies.polishChunk != nil || clean.count > PolishDictation.maximumCharacters {
             return await polishChunked(clean, original: original, sessionID: sessionID, dependencies: dependencies)
         }
         let replacements = textPolicy.replacements
