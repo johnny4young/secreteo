@@ -113,7 +113,7 @@ public enum DictationPolishPrompt {
             </dictation>
             """
         guard let recipe, !recipe.isEmpty else {
-            let body = [vocabularyBlock, accentBlock, dictation, contextBlock]
+            let body = [vocabularyBlock, accentBlock, contextBlock, dictation]
                 .compactMap { $0 }
                 .joined(separator: "\n\n")
             return Value(
@@ -127,7 +127,7 @@ public enum DictationPolishPrompt {
             \(escape(String(recipe.prefix(maximumRecipeCharacters))))
             </recipe>
             """
-        let body = [recipeBlock, vocabularyBlock, accentBlock, dictation, contextBlock]
+        let body = [recipeBlock, vocabularyBlock, accentBlock, contextBlock, dictation]
             .compactMap { $0 }
             .joined(separator: "\n\n")
         let user = """
@@ -144,7 +144,11 @@ public enum DictationPolishPrompt {
 
     private static func formattedContext(_ raw: String?) -> String? {
         guard let raw else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sanitized = String(raw.unicodeScalars.filter { scalar in
+            scalar == "\n" || scalar == "\t"
+                || (!CharacterSet.controlCharacters.contains(scalar) && !bidiControls.contains(scalar))
+        })
+        let trimmed = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let capped = String(trimmed.suffix(DictationPolishChunker.maximumContextCharacters))
         return """
@@ -153,6 +157,11 @@ public enum DictationPolishPrompt {
             </context>
             """
     }
+
+    private static let bidiControls: Set<UnicodeScalar> = [
+        "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}",
+        "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", "\u{200E}", "\u{200F}"
+    ]
 
     private static func formattedVocabulary(_ raw: [String]) -> String? {
         var seen = Set<String>()

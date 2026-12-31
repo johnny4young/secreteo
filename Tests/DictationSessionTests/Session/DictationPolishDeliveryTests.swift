@@ -244,8 +244,9 @@ struct DictationPolishDeliveryTests {
 
     @Test
     func dictationOverTwoThousandCharactersChunksWithoutTooLongWithOrWithoutPolishChunk() async throws {
-        let sentence = "The release verification passed cleanly across every environment. "
-        let longText = String(repeating: sentence, count: 35).trimmingCharacters(in: .whitespaces)
+        let longText = (1...35)
+            .map { "Verification step \($0) passed cleanly across every environment." }
+            .joined(separator: " ")
         #expect(longText.count > PolishDictation.maximumCharacters)
 
         for usesChunkClosure in [false, true] {
@@ -306,8 +307,6 @@ struct DictationPolishDeliveryTests {
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
         try await eventually { harness.controller.confirmedText == first }
-        try? await Task.sleep(for: .milliseconds(40))
-        #expect(await counter.chunkCalls == 0)
 
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
@@ -394,6 +393,7 @@ struct DictationPolishDeliveryTests {
         #expect(harness.insertions == ["\(first.uppercased()) \(second)"])
         #expect(harness.controller.polishNotice == nil)
         #expect(harness.controller.hasAlternateText)
+        #expect(harness.controller.incrementalPolish.isIdle)
         let polishDiag = try #require(records.first?.diagnostics.polish)
         #expect(polishDiag.chunkCount == 2)
         #expect(polishDiag.fallbackReasons == ["timedOut"])
@@ -406,7 +406,9 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
+        deps.timingLog = { records.append($0) }
         deps.polishChunk = { text, _ in
             if text == second {
                 try? await Task.sleep(for: .seconds(30))
@@ -423,9 +425,87 @@ struct DictationPolishDeliveryTests {
         harness.controller.toggle(using: deps)
         try await eventually { harness.controller.isPolishing }
         harness.controller.skipPolish()
-        try await eventually { harness.insertions.count == 1 }
+        try await eventually { harness.insertions.count == 1 && records.count == 1 }
         #expect(harness.insertions == ["\(first) \(second)"])
         #expect(harness.controller.polishNotice == "Pasted without polish.")
+        #expect(harness.controller.incrementalPolish.isIdle)
+        let polishDiag = try #require(records.first?.diagnostics.polish)
+        #expect(polishDiag.fallbackReasons == ["skipped"])
+    }
+
+    @Test
+    func staleSessionBatchFinalizationDoesNotCancelNewSessionIncrementalPolish() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second trailing sentence here."
+        let batchGate = PreparationGate()
+
+        struct GatedBatchEngine: TranscriptionEngine {
+            let text: String
+            let gate: PreparationGate
+            let descriptor = EngineDescriptor(
+                id: "gated-batch", displayName: "Gated Batch",
+                realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
+            let supportsBatchFinalization = true
+
+            func transcribe(
+                _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
+            ) -> AsyncThrowingStream<TranscriptSegment, Error> {
+                let (stream, continuation) = AsyncThrowingStream.makeStream(of: TranscriptSegment.self)
+                let task = Task {
+                    var sent = false
+                    for await _ in audio where !sent {
+                        sent = true
+                        continuation.yield(TranscriptSegment(
+                            meetingID: hints.meetingID ?? MeetingID(), channel: .microphone,
+                            text: text, startTime: 0, endTime: 1))
+                    }
+                    continuation.finish()
+                }
+                continuation.onTermination = { _ in task.cancel() }
+                return stream
+            }
+
+            func transcribeFinalSamples(_ samples16kHz: [Float], hints: TranscriptionHints) async throws -> String? {
+                await gate.wait()
+                return text
+            }
+        }
+
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var firstDeps = harness.dependencies
+        firstDeps.acquireRuntime = {
+            LiveTranscriptionRuntime(engine: GatedBatchEngine(text: first, gate: batchGate)) {}
+        }
+        firstDeps.polishChunk = { text, _ in .polished(text) }
+
+        harness.controller.toggle(using: firstDeps)
+        try await eventually { harness.controller.partialText == first }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: firstDeps)
+        try await eventually { harness.controller.phase == .delivering }
+
+        // Cancel Session A while its batch pass is blocked, then start Session B.
+        harness.controller.cancel()
+        var secondDeps = harness.dependencies
+        actor SecondLog {
+            var calls: [String] = []
+            func append(_ text: String) { calls.append(text) }
+        }
+        let log = SecondLog()
+        secondDeps.polishChunk = { text, _ in
+            await log.append(text)
+            return .polished(text.uppercased())
+        }
+        harness.controller.toggle(using: secondDeps)
+        try await eventually { harness.controller.partialText == first }
+        // Let Session A's stale batch pass finish while Session B is active.
+        batchGate.release()
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == first }
+        #expect(await TestPolling.untilAsync { await log.calls == [first] })
     }
 
     private func eventually(_ condition: @MainActor () -> Bool) async throws {

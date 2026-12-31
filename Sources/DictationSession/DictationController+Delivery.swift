@@ -319,10 +319,7 @@ extension DictationController {
             text = textPolicy.applying(to: original)
             prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
         }
-        guard activeSessionID == sessionID, !Task.isCancelled else {
-            incrementalPolish.cancel()
-            return
-        }
+        guard deliveryContinues(sessionID: sessionID) else { return }
         guard DictationAssembler.hasLexicalContent(text) else {
             finishEmptyDelivery(sessionID: sessionID, measurement: measurement)
             return
@@ -335,6 +332,15 @@ extension DictationController {
         else { return }
         await commitDelivery(
             delivery, cleanText: text, destination: destination, sessionID: sessionID, dependencies: dependencies)
+    }
+
+    private func deliveryContinues(sessionID: UUID) -> Bool {
+        guard activeSessionID == sessionID else { return false }
+        if Task.isCancelled {
+            incrementalPolish.cancel()
+            return false
+        }
+        return true
     }
 
     private func admitDeliveryAfterGate(

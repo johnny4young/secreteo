@@ -105,7 +105,7 @@ extension DictationController {
     /// Skips polish or translation, whichever is running.
     func skipPolish() {
         guard isPolishing || isTranslating else { return }
-        if isPolishing { incrementalPolish.cancel() }
+        incrementalPolish.cancel()
         endPolish(nil)
     }
 
@@ -250,6 +250,7 @@ extension DictationController {
         case .ended:
             return nil
         case .finished(.chunkedPolish(let result)):
+            incrementalPolish.cancel()
             measurement?.notePolish(DictationSessionPolishDiagnostics(
                 chunkCount: result.chunkCount,
                 reusedChunkCount: result.reusedChunkCount,
@@ -269,6 +270,8 @@ extension DictationController {
             return DictationDeliveryText(text: clean)
         case .skipped:
             incrementalPolish.cancel()
+            measurement?.notePolish(DictationSessionPolishDiagnostics(
+                chunkCount: 0, reusedChunkCount: 0, fallbackReasons: ["skipped"], releaseToPasteSeconds: nil))
             polishNotice = L10n.text("Pasted without polish.")
         case .finished(.polish), .finished(.translation):
             polishNotice = L10n.text("Pasted without polish.")

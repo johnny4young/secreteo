@@ -92,4 +92,21 @@ struct DictationPolishChunkerTests {
         let stitched = DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text))
         #expect(stitched.contains("\n\n"))
     }
+
+    @Test
+    func scalesLinearlyOnNewlineHeavyAndRepeatedListMarkerInputs() {
+        let newlineHeavy = String(repeating: "a\n", count: 4_000)
+        let newlineElapsed = ContinuousClock.now.duration(to: {
+            _ = DictationPolishChunker.chunk(newlineHeavy)
+            return ContinuousClock.now
+        }())
+        #expect(newlineElapsed < .milliseconds(500))
+
+        let repeatedMarkers = String(repeating: "1. ", count: 2_000)
+        let markerElapsed = ContinuousClock.now.duration(to: {
+            _ = DictationPolishChunker.chunk(repeatedMarkers)
+            return ContinuousClock.now
+        }())
+        #expect(markerElapsed < .milliseconds(500))
+    }
 }

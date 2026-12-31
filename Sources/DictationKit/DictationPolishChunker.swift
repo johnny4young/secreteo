@@ -225,13 +225,15 @@ public enum DictationPolishChunker {
         let chars = Array(text)
         var segments: [RawSegment] = []
         var start = 0
+        var lineStart = 0
         var index = 0
 
         while index < chars.count {
-            if let nextStart = flushBreak(chars, start: start, index: &index, into: &segments) {
+            if let nextStart = flushBreak(chars, start: start, lineStart: &lineStart, index: &index, into: &segments) {
                 start = nextStart
                 continue
             }
+            if chars[index] == "\n" { lineStart = index + 1 }
             index += 1
         }
         if start < chars.count {
@@ -247,7 +249,7 @@ public enum DictationPolishChunker {
     }
 
     private static func flushBreak(
-        _ chars: [Character], start: Int, index: inout Int, into segments: inout [RawSegment]
+        _ chars: [Character], start: Int, lineStart: inout Int, index: inout Int, into segments: inout [RawSegment]
     ) -> Int? {
         if isParagraphBreak(chars, at: index) {
             appendSegment(chars, from: start, to: index, separator: "\n\n", into: &segments)
@@ -255,17 +257,19 @@ public enum DictationPolishChunker {
             while index < chars.count, chars[index] == "\n" || chars[index] == " " || chars[index] == "\t" {
                 index += 1
             }
+            lineStart = index
             return index
         }
-        if chars[index] == "\n", shouldBreakOnSingleNewline(chars, at: index, segmentStart: start) {
+        if chars[index] == "\n", shouldBreakOnSingleNewline(chars, at: index, lineStart: lineStart) {
             appendSegment(chars, from: start, to: index, separator: "\n", into: &segments)
             index += 1
             while index < chars.count, chars[index] == " " || chars[index] == "\t" {
                 index += 1
             }
+            lineStart = index
             return index
         }
-        if isSentenceTerminator(chars[index]), !isIgnoredPeriod(chars, at: index) {
+        if isSentenceTerminator(chars[index]), !isIgnoredPeriod(chars, at: index, lineStart: lineStart) {
             var end = index + 1
             while end < chars.count, trailingClosers.contains(chars[end]) { end += 1 }
             guard end == chars.count || chars[end].isWhitespace else { return nil }
@@ -273,6 +277,9 @@ public enum DictationPolishChunker {
             let (sep, nextIndex) = consumeSeparator(chars, from: end)
             if !slice.isEmpty {
                 segments.append(RawSegment(text: slice, separatorAfter: sep, endsSentence: true))
+            }
+            if sep.contains("\n") {
+                lineStart = nextIndex
             }
             index = nextIndex
             return nextIndex
@@ -303,25 +310,26 @@ public enum DictationPolishChunker {
         return next < chars.count && chars[next] == "\n"
     }
 
-    private static func shouldBreakOnSingleNewline(_ chars: [Character], at index: Int, segmentStart: Int) -> Bool {
-        guard index > segmentStart else { return false }
-        let previousLine = String(chars[segmentStart..<index]).components(separatedBy: "\n").last ?? ""
-        let rest = String(chars[(index + 1)...]).components(separatedBy: "\n").first ?? ""
-        if isListItemLine(previousLine) && !rest.trimmingCharacters(in: .whitespaces).isEmpty
-            && !isListItemLine(rest) {
-            return true
+    private static func shouldBreakOnSingleNewline(_ chars: [Character], at index: Int, lineStart: Int) -> Bool {
+        guard index > lineStart else { return false }
+        let previousLine = String(chars[lineStart..<index])
+        guard isListItemLine(previousLine) else { return false }
+        var nextLineEnd = index + 1
+        while nextLineEnd < chars.count, chars[nextLineEnd] != "\n" {
+            nextLineEnd += 1
         }
-        return false
+        let nextLine = String(chars[(index + 1)..<nextLineEnd])
+        return !nextLine.trimmingCharacters(in: .whitespaces).isEmpty && !isListItemLine(nextLine)
     }
 
-    private static func isIgnoredPeriod(_ chars: [Character], at index: Int) -> Bool {
+    private static func isIgnoredPeriod(_ chars: [Character], at index: Int, lineStart: Int) -> Bool {
         guard chars[index] == "." else { return false }
         // Ignore ellipses or multiple dots like "..".
         if index > 0, chars[index - 1] == "." { return true }
         if index + 1 < chars.count, chars[index + 1] == "." { return true }
         // Scan backward to whitespace/start to inspect the token preceding the period.
         var tokenStart = index
-        while tokenStart > 0, !chars[tokenStart - 1].isWhitespace {
+        while tokenStart > lineStart, !chars[tokenStart - 1].isWhitespace {
             tokenStart -= 1
         }
         let token = String(chars[tokenStart..<index]).lowercased()
@@ -329,9 +337,7 @@ public enum DictationPolishChunker {
         if abbreviations.contains(stripped) { return true }
         // Numbered list marker at start of line: e.g. "1. First item".
         if !stripped.isEmpty, stripped.count <= 2, stripped.allSatisfy(\.isNumber) {
-            let lineStart = (0..<tokenStart).reversed().first { chars[$0] == "\n" }.map { $0 + 1 } ?? 0
-            let before = chars[lineStart..<tokenStart]
-            if before.allSatisfy({ $0 == " " || $0 == "\t" }) {
+            if chars[lineStart..<tokenStart].allSatisfy({ $0 == " " || $0 == "\t" }) {
                 return true
             }
         }

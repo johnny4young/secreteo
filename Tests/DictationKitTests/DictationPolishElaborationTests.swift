@@ -10,6 +10,7 @@ struct DictationPolishElaborationTests {
         ("Wait for the checks. Did every single build pass?", "Wait for the checks. Did every single build pass? Yes smoothly."),
         ("Can we deploy the updated service build right now", "Yes, we can deploy the updated service build right now."),
         ("¿Podemos enviar el informe hoy?", "Sí, podemos enviar el informe hoy."),
+        ("¿Podemos enviar el informe hoy?", "¿Podemos enviar el informe hoy? Sí."),
         ("She asked \"Are we ready?\"", "She asked \"Yes, we are ready.\""),
         ("cuando llega el paquete", "El paquete llega mañana tarde."),
     ])
@@ -22,6 +23,25 @@ struct DictationPolishElaborationTests {
         #expect(DictationPolishFidelity.violation(
             original: "Should we ship today?",
             candidate: "Yes, we should definitely ship today.") == .length)
+    }
+
+    @Test
+    func currencyPrefixExclusionRequiresShortASCIICodeBeforeSymbolAndDigit() {
+        #expect(DictationPolishFidelity.violation(
+            original: "it cost 50 Canadian dollars today",
+            candidate: "It cost CA$50 today.") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "it cost 20 US dollars today",
+            candidate: "It cost US$20 today.") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "we paid R$50 for lunch today",
+            candidate: "We paid R$50 for lunch today.") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "we paid 20 dollars today",
+            candidate: "We paid 20 dollars R$50.") != .addedContent)
+        #expect(DictationPolishFidelity.violation(
+            original: "we paid 20 dollars today",
+            candidate: "We paid 20 dollars bonus$extra secret€.") == .addedContent)
     }
 
     @Test(arguments: [
@@ -62,6 +82,8 @@ struct DictationPolishElaborationTests {
         ("um so we don't ship it tomorrow", "So we do not ship it tomorrow."),
         ("it's going to work really well today", "It is going to work really well today."),
         ("eh pues vamos a revisar el informe mañana", "Vamos a revisar el informe mañana."),
+        ("revisamos el plan mañana temprano", "Revisamos si el plan mañana temprano."),
+        ("it cost 20 US dollars and 50 US dollars today", "It cost US$20 and US$50 today."),
         ("we should deploy FastAPI and PostgreSQL today", "We should deploy FastAPI and PostgreSQL today."),
         ("send it to https://example.com/docs right away", "Send it to https://example.com/docs right away."),
         ("the release costs twenty dollars today", "The release costs twenty dollars today."),
@@ -115,6 +137,10 @@ struct DictationPolishElaborationTests {
         #expect(DictationPolishFidelity.repeatsContextPrefix(
             original: "Now we should test the login flow.",
             candidate: "<context>Yesterday</context> Now we should test the login flow.",
+            context: context))
+        #expect(DictationPolishFidelity.repeatsContextPrefix(
+            original: "Now we should test the login flow.",
+            candidate: "<context role=\"x\">Yesterday</context > Now we should test the login flow.",
             context: context))
         #expect(!DictationPolishFidelity.repeatsContextPrefix(
             original: "Yesterday we merged the authentication patch cleanly again.",

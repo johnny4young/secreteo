@@ -42,6 +42,8 @@ extension DictationPolishFidelity {
         var isDeclarative: Bool { terminator == "." }
     }
 
+    private static let contextTagPattern = #"</?context\b[^>]*>"#
+
     static func elaborationViolation(
         original: String,
         candidate: String,
@@ -50,20 +52,19 @@ extension DictationPolishFidelity {
     ) -> Violation? {
         let origSentences = splitSentences(original)
         let candSentences = splitSentences(candidate)
-        let origKnowledge = contentKnowledge(
-            of: original, protectedTerms: protectedTerms, literalPhrases: literalPhrases)
+        let termRegex = compileTermsRegex(protectedTerms + literalPhrases)
+        let origKnowledge = contentKnowledge(of: original, termRegex: termRegex)
+        let candTokens = contentTokens(of: candidate, termRegex: termRegex)
         if isAnsweredQuestion(
             original: original, origSentences: origSentences,
             candSentences: candSentences, origKnowledge: origKnowledge,
-            protectedTerms: protectedTerms, literalPhrases: literalPhrases) {
+            candTokens: candTokens, termRegex: termRegex) {
             return .answeredQuestion
         }
         if hasAddedContent(
-            candidate: candidate,
+            candTokens: candTokens,
             sentenceDelta: candSentences.count - origSentences.count,
-            origKnowledge: origKnowledge,
-            protectedTerms: protectedTerms,
-            literalPhrases: literalPhrases) {
+            origKnowledge: origKnowledge) {
             return .addedContent
         }
         return nil
@@ -75,10 +76,11 @@ extension DictationPolishFidelity {
     ) -> Bool {
         let trimmedContext = context.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedContext.isEmpty else { return false }
-        let lowerCand = candidate.lowercased()
-        let lowerOrig = original.lowercased()
-        if (lowerCand.contains("<context>") && !lowerOrig.contains("<context>"))
-            || (lowerCand.contains("</context>") && !lowerOrig.contains("</context>")) {
+        let candHasTag = candidate.range(
+            of: contextTagPattern, options: [.regularExpression, .caseInsensitive]) != nil
+        let origHasTag = original.range(
+            of: contextTagPattern, options: [.regularExpression, .caseInsensitive]) != nil
+        if candHasTag && !origHasTag {
             return true
         }
         let contextWords = words(in: trimmedContext).map(foldToken)
@@ -103,8 +105,8 @@ extension DictationPolishFidelity {
         origSentences: [SentenceInfo],
         candSentences: [SentenceInfo],
         origKnowledge: Set<String>,
-        protectedTerms: [String],
-        literalPhrases: [String]
+        candTokens: [ContentToken],
+        termRegex: NSRegularExpression?
     ) -> Bool {
         let origQuestions = origSentences.filter(\.isQuestion).count
         let candQuestions = candSentences.filter(\.isQuestion).count
@@ -117,8 +119,7 @@ extension DictationPolishFidelity {
                let firstQuestionIndex = candSentences.firstIndex(where: \.isQuestion) {
                 let trailingNonQuestions = candSentences[(firstQuestionIndex + 1)...].filter { !$0.isQuestion }
                 for sentence in trailingNonQuestions {
-                    let tokens = contentTokens(
-                        of: sentence.text, protectedTerms: protectedTerms, literalPhrases: literalPhrases)
+                    let tokens = contentTokens(of: sentence.text, termRegex: termRegex)
                     if tokens.contains(where: { !isKnown($0, in: origKnowledge) }) {
                         return true
                     }
@@ -127,22 +128,14 @@ extension DictationPolishFidelity {
             return false
         }
         guard startsWithInterrogative(original), candSentences.last?.isDeclarative == true else { return false }
-        let candTokens = contentTokens(
-            of: candSentences.map(\.text).joined(separator: " "),
-            protectedTerms: protectedTerms,
-            literalPhrases: literalPhrases)
         return candTokens.contains { !isKnown($0, in: origKnowledge) }
     }
 
     private static func hasAddedContent(
-        candidate: String,
+        candTokens: [ContentToken],
         sentenceDelta: Int,
-        origKnowledge: Set<String>,
-        protectedTerms: [String],
-        literalPhrases: [String]
+        origKnowledge: Set<String>
     ) -> Bool {
-        let candTokens = contentTokens(
-            of: candidate, protectedTerms: protectedTerms, literalPhrases: literalPhrases)
         guard !candTokens.isEmpty else { return false }
         let newCount = candTokens.filter { !isKnown($0, in: origKnowledge) }.count
         guard newCount >= 2 else { return false }
@@ -169,22 +162,17 @@ extension DictationPolishFidelity {
         return false
     }
 
-    private static func contentKnowledge(
-        of text: String, protectedTerms: [String], literalPhrases: [String]
-    ) -> Set<String> {
+    private static func contentKnowledge(of text: String, termRegex: NSRegularExpression?) -> Set<String> {
         var knowledge = Set<String>()
-        for token in contentTokens(of: text, protectedTerms: protectedTerms, literalPhrases: literalPhrases) {
+        for token in contentTokens(of: text, termRegex: termRegex) {
             knowledge.insert(token.folded)
             if let lemma = token.lemma { knowledge.insert(lemma) }
         }
         return knowledge
     }
 
-    private static func contentTokens(
-        of text: String, protectedTerms: [String], literalPhrases: [String]
-    ) -> [ContentToken] {
-        var cleaned = strippingIdentifiers(from: text)
-        cleaned = strippingTerms(protectedTerms + literalPhrases, from: cleaned)
+    private static func contentTokens(of text: String, termRegex: NSRegularExpression?) -> [ContentToken] {
+        let cleaned = strippingTerms(using: termRegex, from: strippingIdentifiers(from: text))
         // Fresh tagger per call: NLTagger is not thread-safe.
         let tagger = NLTagger(tagSchemes: [.lemma])
         tagger.string = cleaned
@@ -196,9 +184,14 @@ extension DictationPolishFidelity {
             options: [.omitPunctuation, .omitWhitespace, .omitOther]
         ) { tag, range in
             let raw = String(cleaned[range])
+            let rawLower = raw.lowercased().precomposedStringWithCanonicalMapping
+            // Preserve accented affirmative "sí" so it does not collide with conjunction "si" ("if").
+            if rawLower == "s\u{00ED}" {
+                result.append(ContentToken(folded: "s\u{00ED}", lemma: "s\u{00ED}"))
+                return true
+            }
             let folded = foldToken(raw)
-            let isCurrencyPrefix = range.upperBound < cleaned.endIndex
-                && ["$", "\u{20AC}", "\u{00A3}"].contains(cleaned[range.upperBound])
+            let isCurrencyPrefix = isCurrencyCodePrefix(raw: raw, upperBound: range.upperBound, in: cleaned)
             guard !folded.isEmpty,
                   folded.contains(where: \.isLetter),
                   !folded.contains(where: \.isNumber),
@@ -215,17 +208,30 @@ extension DictationPolishFidelity {
         return result
     }
 
-    private static func strippingTerms(_ terms: [String], from text: String) -> String {
-        var cleaned = text
-        for term in terms.sorted(by: { $0.count > $1.count }) {
-            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            let pattern = "(?<![\\p{L}\\p{N}])"
-                + NSRegularExpression.escapedPattern(for: trimmed) + "(?![\\p{L}\\p{N}])"
-            cleaned = cleaned.replacingOccurrences(
-                of: pattern, with: " ", options: [.regularExpression, .caseInsensitive])
-        }
-        return cleaned
+    private static func isCurrencyCodePrefix(raw: String, upperBound: String.Index, in text: String) -> Bool {
+        guard raw.count <= 3,
+              raw.allSatisfy({ $0.isASCII && $0.isLetter }),
+              upperBound < text.endIndex,
+              ["$", "\u{20AC}", "\u{00A3}"].contains(text[upperBound]) else { return false }
+        let afterSymbol = text.index(after: upperBound)
+        return afterSymbol < text.endIndex && text[afterSymbol].isASCII && text[afterSymbol].isNumber
+    }
+
+    private static func compileTermsRegex(_ terms: [String]) -> NSRegularExpression? {
+        let escaped = terms
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .sorted { $0.count > $1.count }
+            .map(NSRegularExpression.escapedPattern(for:))
+        guard !escaped.isEmpty else { return nil }
+        let pattern = "(?<![\\p{L}\\p{N}])(?:" + escaped.joined(separator: "|") + ")(?![\\p{L}\\p{N}])"
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    private static func strippingTerms(using regex: NSRegularExpression?, from text: String) -> String {
+        guard let regex else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(in: text, range: range, withTemplate: " ")
     }
 
     private static func splitSentences(_ text: String) -> [SentenceInfo] {

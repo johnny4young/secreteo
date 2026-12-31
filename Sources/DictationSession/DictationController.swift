@@ -398,7 +398,6 @@ final class DictationController {
         releaseCancelKey()
         releaseSpeechGate()
         abandonPolish()
-        incrementalPolish.cancel()
         retryDeliveryTask?.cancel()
         retryDeliveryTask = nil
         deliveryID = nil
@@ -550,6 +549,7 @@ extension DictationController {
         // included, can still be cancelled without pasting, with Stop and the lease draining normally.
         if phase == .delivering, dispatched?.id == activeSessionID {
             dispatched?.slept = true
+            incrementalPolish.cancel()
             return
         }
         guard phase == .preparing || phase == .listening || phase == .delivering else { return }

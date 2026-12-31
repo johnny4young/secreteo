@@ -89,6 +89,7 @@ public final class DictationIncrementalPolish {
 
     private var policy: DictationPolishPolicyKey?
     private var cache: [CacheKey: DictationPolishOutcome] = [:]
+    private var lastChunkTexts: [String] = []
     private var queue: [PendingWork] = []
     private var inFlight: InFlight?
     private var generation = 0
@@ -96,6 +97,10 @@ public final class DictationIncrementalPolish {
     private var perChunkTimeout: Duration = PolishDictation.timeout
     private var minWords: Int = DictationPolishChunker.defaultMinimumWords
     private var minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters
+
+    public var isIdle: Bool {
+        activePolisher == nil && cache.isEmpty && inFlight == nil && queue.isEmpty
+    }
 
     public init() {}
 
@@ -139,11 +144,16 @@ public final class DictationIncrementalPolish {
             guard isFollowed || isClosedChunk else { continue }
             eligible.append((chunk, makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)))
         }
-        let eligibleKeys = Set(eligible.map(\.key))
-        cache = cache.filter { eligibleKeys.contains($0.key) }
-        if let current = inFlight, !eligibleKeys.contains(current.key) {
+        // When an earlier chunk changes mid-session, evict downstream cache/in-flight so stale context is dropped.
+        let firstChanged = eligible.indices.first {
+            $0 >= lastChunkTexts.count || eligible[$0].chunk.text != lastChunkTexts[$0]
+        } ?? eligible.count
+        let validKeys = Set(eligible.prefix(firstChanged).map(\.key))
+        cache = cache.filter { validKeys.contains($0.key) }
+        if let current = inFlight, !validKeys.contains(current.key) {
             cancelInFlight()
         }
+        lastChunkTexts = eligible.map(\.chunk.text)
         queue = []
         for index in eligible.indices {
             let entry = eligible[index]
@@ -199,12 +209,14 @@ public final class DictationIncrementalPolish {
         var firstSkip: DictationPolishSkip?
 
         for index in chunks.indices {
+            guard !Task.isCancelled, generation == context.generation else { break }
             let chunk = chunks[index]
             let key = makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
             let previousContext = index > 0
                 ? DictationPolishChunker.contextTail(from: resolvedTexts[index - 1])
                 : nil
             let step = await resolveChunk(key: key, previousContext: previousContext, context: context)
+            guard !Task.isCancelled, generation == context.generation else { break }
             if step.reused { reusedCount += 1 }
             switch step.outcome {
             case .polished(let text):
@@ -216,15 +228,16 @@ public final class DictationIncrementalPolish {
                 if firstSkip == nil { firstSkip = skip }
             }
         }
+        guard resolvedTexts.count == chunks.count else {
+            return DictationIncrementalPolishResult(
+                text: cleanText, chunkCount: chunks.count, polishedChunkCount: 0,
+                reusedChunkCount: reusedCount, fallbackReasons: fallbackReasons, firstSkip: firstSkip ?? .failed)
+        }
         let stitched = DictationPolishChunker.stitch(
             chunks, texts: resolvedTexts, protectedTerms: nextPolicy.protectedTerms)
         return DictationIncrementalPolishResult(
-            text: stitched,
-            chunkCount: chunks.count,
-            polishedChunkCount: polishedCount,
-            reusedChunkCount: reusedCount,
-            fallbackReasons: fallbackReasons,
-            firstSkip: firstSkip)
+            text: stitched, chunkCount: chunks.count, polishedChunkCount: polishedCount,
+            reusedChunkCount: reusedCount, fallbackReasons: fallbackReasons, firstSkip: firstSkip)
     }
 
     private struct FinishContext {
@@ -240,16 +253,16 @@ public final class DictationIncrementalPolish {
         previousContext: String?,
         context: FinishContext
     ) async -> (outcome: DictationPolishOutcome, reused: Bool) {
+        guard !Task.isCancelled, generation == context.generation else { return (.kept(.failed), false) }
         if let cached = cache[key] {
             return (cached, context.preExistingKeys.contains(key))
         }
         if let current = inFlight, current.key == key {
-            let outcome = await awaitInFlightChunk(
+            return await awaitInFlightChunk(
                 current, key: key, finishGeneration: context.generation, deadline: context.deadline)
-            return (outcome, true)
         }
         guard let polisher = context.polisher else { return (.kept(.failed), false) }
-        cancelInFlight()
+        clearInFlight()
         let remaining = ContinuousClock.now.duration(to: context.deadline)
         guard !Task.isCancelled, remaining > .zero else { return (.kept(.timedOut), false) }
         let options = makeOptions(
@@ -257,7 +270,7 @@ public final class DictationIncrementalPolish {
         let task = launchTask(
             text: key.text, options: options, writesAmounts: context.policy.writesAmounts, polisher: polisher)
         let taskID = UUID()
-        inFlight = InFlight(id: taskID, key: key, generation: context.generation, task: task)
+        inFlight = InFlight(id: taskID, key: key, generation: generation, task: task)
         let result = await awaitWithDeadline(task, limit: min(perChunkTimeout, remaining))
         if inFlight?.id == taskID { inFlight = nil }
         guard let result else {
@@ -273,14 +286,14 @@ public final class DictationIncrementalPolish {
         key: CacheKey,
         finishGeneration: Int,
         deadline: ContinuousClock.Instant
-    ) async -> DictationPolishOutcome {
+    ) async -> (outcome: DictationPolishOutcome, reused: Bool) {
         let remaining = ContinuousClock.now.duration(to: deadline)
         guard let result = await awaitWithDeadline(current.task, limit: remaining) else {
-            cancelInFlightIfMatching(current.id)
-            return .kept(.timedOut)
+            if inFlight?.id == current.id { clearInFlight() }
+            return (.kept(.timedOut), false)
         }
         if generation == finishGeneration { cache[key] = result }
-        return result
+        return (result, true)
     }
 
     private func pumpQueue() {
@@ -321,6 +334,7 @@ public final class DictationIncrementalPolish {
         writesAmounts: Bool,
         polisher: @escaping ChunkPolisher
     ) -> Task<DictationPolishOutcome?, Never> {
+        // Best-effort max-1 backend execution: relies on cooperative cancellation; late results are dropped.
         Task.detached {
             guard !Task.isCancelled else { return nil }
             let outcome = await PolishDictation.$writesAmounts.withValue(writesAmounts) {
@@ -380,18 +394,18 @@ public final class DictationIncrementalPolish {
         generation += 1
         queue = []
         cache = [:]
+        lastChunkTexts = []
+        inFlight?.task.cancel()
+        inFlight = nil
+    }
+
+    private func clearInFlight() {
         inFlight?.task.cancel()
         inFlight = nil
     }
 
     private func cancelInFlight() {
         generation += 1
-        inFlight?.task.cancel()
-        inFlight = nil
-    }
-
-    private func cancelInFlightIfMatching(_ id: UUID) {
-        guard inFlight?.id == id else { return }
-        cancelInFlight()
+        clearInFlight()
     }
 }
