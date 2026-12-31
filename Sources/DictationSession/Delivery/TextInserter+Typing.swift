@@ -236,14 +236,13 @@ extension TextInserter {
             allowsIntermediateProgress: allowsIntermediateProgress
         ) else { return .dispatched }
         let outcome: DictationDeliveryOutcome = .verified
-        let noUserTyping = baselineKeyDowns.map { effects.userKeyDownCount() == $0 } ?? true
         if shouldPressReturn(
             requested: target.pressReturnAfterInsert, isTerminal: target.isTerminal, outcome: outcome),
            !Task.isCancelled,
            effects.isProcessLive(target.processID),
            target.validate() == nil,
            !effects.physicalModifiersHeld(),
-           noUserTyping,
+           baselineKeyDowns.map({ effects.userKeyDownCount() == $0 }) ?? true,
            effects.postReturn(target.processID, target.route) {
             return outcome
         }

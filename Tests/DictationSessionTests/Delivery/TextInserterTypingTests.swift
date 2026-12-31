@@ -716,6 +716,58 @@ final class TextInserterTypingTests: XCTestCase {
         XCTAssertEqual(polls, 2)
     }
 
+    func testTrailingReturnSkippedOnUserKeyDownDuringFinalValidate() async {
+        let text = "hi"
+        var shouldBump = false
+        var postStringChecks = 0
+        var polls = 0
+        var keyDowns: UInt32 = 4
+        var returns = 0
+        var verifiedCalls = 0
+        var readback = DictationTextReadback(
+            position: {
+                defer { polls += 1 }
+                if polls < 2 {
+                    return .init(selection: NSRange(location: 0, length: 0), characterCount: 0)
+                }
+                return .init(
+                    selection: NSRange(location: text.utf16.count, length: 0),
+                    characterCount: text.utf16.count)
+            },
+            string: { _ in
+                shouldBump = true
+                return text
+            })
+        readback.pause = {}
+        let target = TextInserter.Target(
+            processID: 101,
+            readback: readback,
+            validate: {
+                if shouldBump {
+                    postStringChecks += 1
+                    // Third post-string validate() is the final check inside finalizeVerifiedOutcome before Return.
+                    if postStringChecks == 3 { keyDowns = 5 }
+                }
+                return nil
+            },
+            insertMethod: .type,
+            pressReturnAfterInsert: true)
+        let outcome = await TextInserter.insert(
+            text, into: target,
+            effects: .init(
+                waitForModifiers: { true },
+                post: { _ in false },
+                postUnicodeChunk: { _, _, _ in true },
+                postReturn: { _, _ in returns += 1; return true },
+                physicalModifiersHeld: { false },
+                userKeyDownCount: { keyDowns },
+                pauseBetweenChunks: {}),
+            onVerified: { _, _ in verifiedCalls += 1 })
+        XCTAssertEqual(outcome, .verified)
+        XCTAssertEqual(returns, 0)
+        XCTAssertEqual(verifiedCalls, 1)
+    }
+
     private func chunkLength(_ segment: TextInserter.TypingSegment) -> Int {
         switch segment {
         case .text(let chunk): chunk.utf16.count
