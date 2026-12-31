@@ -43,6 +43,7 @@ The [release dry run](RELEASING.md#dry-run) proves the Sparkle, hook and relaunc
 Delivery logic has only run against scratch pasteboards and injected events. These remain open:
 
 - A session-route paste verifies that the system-wide focused element belongs to the frontmost app's PID. Legitimate out-of-process XPC/ViewBridge fields (such as Open/Save panels) therefore fail closed to recovery instead of pasting blindly.
+- Caret and text reads in another app run off the main thread with 250 ms each, but the checks that the same regular field still has focus run on it, so an app that answers slowly can still hold up the interface for up to 100 ms per request.
 - The pasteboard offers no atomic compare and replace, so another app's write in the instant between the check and the replacement is lost.
 - Unverified pastes return the clipboard on a fixed 1.5 second timer, so an editor that stalls longer pastes the restored contents; verified pastes accelerate restoration to 50 ms after AX readback confirms delivery. Terminals are never verified, so they always wait the 1.5 seconds; a shorter delay needs a measurement in each terminal under load.
 - Terminal emulators use context-only AX readback (skipping baseline equality checks and post-paste verification polling so live TUI redraws neither refuse delivery nor stall for 750 ms). As a result, terminal deliveries report as dispatched rather than verified, so spoken correction and edit learning do not run in terminals, and a correction phrase is pasted as text.
