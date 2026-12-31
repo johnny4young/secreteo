@@ -68,7 +68,7 @@ struct LocalServerPolishSettings: View {
                     if preset == .custom { customURLDraft = dictation.polishLocalServerCustomURL }
                 }
                 .onChange(of: dictation.polishLocalServerCustomURL) { _, saved in
-                    if preset == .custom && !urlFieldFocused { customURLDraft = saved }
+                    if preset == .custom && !urlFieldFocused && !saved.isEmpty { customURLDraft = saved }
                 }
                 .accessibilityLabel(Text("Server URL"))
                 .accessibilityIdentifier("settings-dictation-polish-custom-url")
@@ -159,7 +159,10 @@ struct LocalServerPolishSettings: View {
             dictation.commitCustomLocalServerURL("")
             return
         }
-        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else { return }
+        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else {
+            dictation.commitCustomLocalServerURL(trimmed)
+            return
+        }
         customURLDraft = normalized.absoluteString
         dictation.commitCustomLocalServerURL(normalized.absoluteString)
     }

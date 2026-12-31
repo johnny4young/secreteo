@@ -47,7 +47,14 @@ public enum LocalOpenAIServerCatalog {
         guard let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
             return .failure(.unsupportedScheme)
         }
-        guard let host = components.host, !host.isEmpty else { return .failure(.missingHost) }
+        guard let encodedHost = components.percentEncodedHost,
+              !encodedHost.isEmpty,
+              !encodedHost.contains("%"),
+              let host = components.host,
+              !host.isEmpty
+        else {
+            return .failure(components.host?.isEmpty == false ? .notLoopback : .missingHost)
+        }
         if components.rangeOfPort != nil {
             guard let port = components.port, (1...65535).contains(port) else {
                 return .failure(.invalidPort)
@@ -58,14 +65,17 @@ public enum LocalOpenAIServerCatalog {
               components.query == nil,
               components.fragment == nil
         else { return .failure(.disallowedURLComponents) }
-        guard DataEgressDestination.scope(forHost: host) == .localDevice else {
-            return .failure(.notLoopback)
-        }
+        guard isCanonicalLoopbackHost(host),
+              DataEgressDestination.scope(forHost: host) == .localDevice
+        else { return .failure(.notLoopback) }
+        guard hasSafePath(components.percentEncodedPath) else { return .failure(.invalidURL) }
+        if !host.contains(":") { components.host = host.lowercased() }
         components.path = normalizedBasePath(components.path)
         guard let normalized = components.url else { return .failure(.invalidURL) }
         return .success(normalized)
     }
 
+    /// Discovers models on a loopback server. `.ollama` always queries `OllamaService.baseURL`.
     public static func models(
         for preset: LocalOpenAIServerPreset,
         endpoint: URL
@@ -84,13 +94,12 @@ public enum LocalOpenAIServerCatalog {
         guard DataEgressDestination(url: endpoint).scope == .localDevice else {
             throw DataEgressGatewayError.invalidMetadata("local server discovery requires a loopback destination")
         }
-        if preset == .custom {
-            switch try await probeOllamaTags(for: endpoint, timeout: discoveryTimeout, session: session) {
-            case .ollamaModels(let listed):
-                return listed
-            case .notOllama:
-                break
-            }
+        // Probe `/api/tags` on every non-Ollama preset so discovery matches gateway locality enforcement.
+        switch try await probeOllamaTags(for: endpoint, timeout: discoveryTimeout, session: session) {
+        case .ollamaModels(let listed):
+            return listed
+        case .notOllama:
+            break
         }
         return try await fetchOpenAIModels(endpoint: endpoint, session: session)
     }
@@ -139,7 +148,9 @@ public enum LocalOpenAIServerCatalog {
     static func parseOpenAIModels(_ data: Data) throws -> [OllamaService.Model] {
         let payload: OpenAIModelsPayload
         do {
-            payload = try JSONDecoder().decode(OpenAIModelsPayload.self, from: data)
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            payload = try decoder.decode(OpenAIModelsPayload.self, from: data)
         } catch {
             throw DataEgressGatewayError.unreadableModelList
         }
@@ -148,14 +159,17 @@ public enum LocalOpenAIServerCatalog {
         }
         var seen = Set<String>()
         var result: [OllamaService.Model] = []
-        let candidates = (payload.data ?? []).map { ($0.id, $0.type) }
-            + (payload.models ?? []).map { ($0.name ?? $0.model, nil) }
-        for (rawID, rawType) in candidates {
+        let candidates = (payload.data ?? []).map { ($0.id, $0.type, false) }
+            + (payload.models ?? []).map { entry in
+                let aliasedRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
+                return (entry.name ?? entry.model, nil, aliasedRemote)
+            }
+        for (rawID, rawType, aliasedRemote) in candidates {
             guard let id = rawID?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !id.isEmpty,
                   seen.insert(id).inserted
             else { continue }
-            let isRemote = OllamaService.isRemoteModelName(id)
+            let isRemote = aliasedRemote || OllamaService.isRemoteModelName(id)
             let kind = rawType?.lowercased()
             let isEmbeddingOnly = !isRemote && (
                 kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id))
@@ -213,8 +227,54 @@ public enum LocalOpenAIServerCatalog {
         let type: String?
     }
 
+    private static func isCanonicalLoopbackHost(_ rawHost: String) -> Bool {
+        let lower = rawHost.lowercased()
+        if lower == "::1" || lower == "[::1]" { return true }
+        if isCanonicalLoopbackIPv4(lower) { return true }
+        guard !lower.hasSuffix("..") else { return false }
+        let dnsHost = lower.hasSuffix(".") ? String(lower.dropLast()) : lower
+        if dnsHost == "localhost" { return true }
+        guard dnsHost.hasSuffix(".localhost") else { return false }
+        return dnsHost.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(isValidDNSLabel)
+    }
+
+    private static func isCanonicalLoopbackIPv4(_ host: String) -> Bool {
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard octets.count == 4, octets.first == "127" else { return false }
+        return octets.allSatisfy { octet in
+            guard !octet.isEmpty,
+                  octet.allSatisfy({ ("0"..."9").contains($0) }),
+                  octet.count == 1 || octet.first != "0",
+                  let value = Int(octet)
+            else { return false }
+            return value >= 0 && value <= 255
+        }
+    }
+
+    private static func isValidDNSLabel(_ label: Substring) -> Bool {
+        guard !label.isEmpty,
+              label.count <= 63,
+              let first = label.first, let last = label.last,
+              first != "-", last != "-"
+        else { return false }
+        return label.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+    }
+
+    private static func hasSafePath(_ percentEncodedPath: String) -> Bool {
+        let lowerEncoded = percentEncodedPath.lowercased()
+        guard !lowerEncoded.contains("%2f"),
+              !lowerEncoded.contains("%5c"),
+              let decoded = percentEncodedPath.removingPercentEncoding,
+              !decoded.contains("\\")
+        else { return false }
+        let segments = decoded.split(separator: "/", omittingEmptySubsequences: false)
+        return !segments.contains { $0 == "." || $0 == ".." }
+    }
+
     private struct AlternativeModelEntry: Decodable {
         let name: String?
         let model: String?
+        let remoteHost: String?
+        let remoteModel: String?
     }
 }

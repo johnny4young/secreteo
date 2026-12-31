@@ -56,18 +56,27 @@ final class LocalServerModelLibrary {
     private(set) var models: [OllamaService.Model]?
     private(set) var hasChecked = false
     private(set) var isChecking = false
+    @ObservationIgnored private var activePreset: LocalOpenAIServerPreset?
     @ObservationIgnored private var activeEndpoint: URL?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var latestRead = 0
+
+    func cancel() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        latestRead += 1
+        isChecking = false
+    }
 
     func refresh(
         preset: LocalOpenAIServerPreset,
         endpoint: URL?,
         using access: LocalServerModelsAccess
     ) {
-        if endpoint != activeEndpoint {
+        if preset != activePreset || endpoint != activeEndpoint {
             refreshTask?.cancel()
             refreshTask = nil
+            activePreset = preset
             activeEndpoint = endpoint
             models = nil
             hasChecked = false
@@ -83,7 +92,9 @@ final class LocalServerModelLibrary {
         isChecking = true
         refreshTask = Task {
             let listed = await access.models(preset, endpoint)
-            guard read == latestRead, !Task.isCancelled, activeEndpoint == endpoint else { return }
+            guard read == latestRead, !Task.isCancelled, activePreset == preset, activeEndpoint == endpoint else {
+                return
+            }
             models = listed
             hasChecked = true
             isChecking = false

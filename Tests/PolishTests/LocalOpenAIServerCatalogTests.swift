@@ -54,7 +54,21 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             ("http://127.0.0.1:8080/v1#", .disallowedURLComponents),
             ("https://api.example.com/v1", .notLoopback),
             ("http://192.168.1.20:1234/v1", .notLoopback),
-            ("http://127.0.0.1.example.com/v1", .notLoopback)
+            ("http://127.0.0.1.example.com/v1", .notLoopback),
+            ("http://127.+0.+0.+1:8080/v1", .notLoopback),
+            ("http://127.0.0.-0:8080/v1", .notLoopback),
+            ("http://127.010.0.1:8080/v1", .notLoopback),
+            ("http://0127.0.0.1:8080/v1", .notLoopback),
+            ("http://127.0.0.1.:8080/v1", .notLoopback),
+            ("http://.localhost:8080/v1", .notLoopback),
+            ("http://a..localhost:8080/v1", .notLoopback),
+            ("http://foo.localhost..:8080/v1", .notLoopback),
+            ("http://%6c%6f%63%61%6c%68%6f%73%74:8080/v1", .notLoopback),
+            ("http://127.0.0.1:8080/v1/../admin", .invalidURL),
+            ("http://127.0.0.1:8080/v1/./models", .invalidURL),
+            ("http://127.0.0.1:8080/v1/..%2f..%2fadmin", .invalidURL),
+            ("http://127.0.0.1:8080/v1/%2e%2e/admin", .invalidURL),
+            ("http://127.0.0.1:8080/v1/..%5cadmin", .invalidURL)
         ]
         for (raw, expected) in cases {
             switch LocalOpenAIServerCatalog.validateEndpoint(raw) {
@@ -95,10 +109,19 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         XCTAssertTrue(parsed[4].isRemote)
         XCTAssertFalse(parsed[4].isEmbeddingOnly)
 
-        let alternative = Data(#"{"models":[{"name":"llama-3.2-3b"},{"model":"mlx-qwen"},{"name":"llama-3.2-3b"}]}"#.utf8)
-        XCTAssertEqual(
-            try LocalOpenAIServerCatalog.parseOpenAIModels(alternative).map(\.name),
-            ["llama-3.2-3b", "mlx-qwen"])
+        let alternative = Data(
+            """
+            {"models":[
+              {"name":"llama-3.2-3b"},
+              {"model":"mlx-qwen"},
+              {"name":"llama-3.2-3b"},
+              {"name":"aliased-host","remote_host":"https://ollama.com"},
+              {"model":"aliased-model","remote_model":"gemma4"}
+            ]}
+            """.utf8)
+        let altParsed = try LocalOpenAIServerCatalog.parseOpenAIModels(alternative)
+        XCTAssertEqual(altParsed.map(\.name), ["llama-3.2-3b", "mlx-qwen", "aliased-host", "aliased-model"])
+        XCTAssertEqual(altParsed.map(\.isRemote), [false, false, true, true])
 
         XCTAssertEqual(try LocalOpenAIServerCatalog.parseOpenAIModels(Data(#"{"data":[]}"#.utf8)), [])
         XCTAssertThrowsError(try LocalOpenAIServerCatalog.parseOpenAIModels(Data(#"{"error":"denied"}"#.utf8)))
@@ -106,17 +129,51 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
     }
 
     func testModelsForPresetsUseExpectedPathsAndTimeouts() async throws {
-        CatalogStubProtocol.reset(responses: [
-            "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen2.5-7b-instruct"}]}"#.utf8))
-        ])
         let session = makeSession()
         defer { session.invalidateAndCancel() }
 
-        let lmModels = try await LocalOpenAIServerCatalog.models(
-            for: .lmStudio, endpoint: try XCTUnwrap(LocalOpenAIServerPreset.lmStudio.defaultEndpoint), session: session)
-        XCTAssertEqual(lmModels.map(\.name), ["qwen2.5-7b-instruct"])
-        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models"])
-        XCTAssertEqual(CatalogStubProtocol.seenTimeouts.withLock { $0 }, [0.5])
+        for (preset, expectedPort) in [
+            (LocalOpenAIServerPreset.lmStudio, 1234),
+            (LocalOpenAIServerPreset.llamaOrMLX, 8080)
+        ] {
+            CatalogStubProtocol.reset(responses: [
+                "/api/tags": .http(status: 404, body: Data()),
+                "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen2.5-7b-instruct"}]}"#.utf8))
+            ])
+            let endpoint = try XCTUnwrap(preset.defaultEndpoint)
+            XCTAssertEqual(endpoint.port, expectedPort)
+            let models = try await LocalOpenAIServerCatalog.models(for: preset, endpoint: endpoint, session: session)
+            XCTAssertEqual(models.map(\.name), ["qwen2.5-7b-instruct"])
+            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/api/tags", "/v1/models"])
+            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.port) }, [expectedPort, expectedPort])
+            XCTAssertEqual(CatalogStubProtocol.seenTimeouts.withLock { $0 }, [0.5, 0.5])
+        }
+
+        CatalogStubProtocol.reset(responses: [
+            "/api/tags": .http(status: 200, body: Data(#"{"models":[{"name":"qwen3:8b"}]}"#.utf8))
+        ])
+        let ollamaModels = try await LocalOpenAIServerCatalog.models(
+            for: .ollama, endpoint: try XCTUnwrap(LocalOpenAIServerPreset.ollama.defaultEndpoint), session: session)
+        XCTAssertEqual(ollamaModels.map(\.name), ["qwen3:8b"])
+        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.port) }, [11434])
+    }
+
+    func testNamedPresetsProbeOllamaTagsToMatchGatewayEnforcement() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        for preset in [LocalOpenAIServerPreset.lmStudio, .llamaOrMLX] {
+            CatalogStubProtocol.reset(responses: [
+                "/api/tags": .http(
+                    status: 200,
+                    body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
+                "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"aliased:latest"}]}"#.utf8))
+            ])
+            let models = try await LocalOpenAIServerCatalog.models(
+                for: preset, endpoint: try XCTUnwrap(preset.defaultEndpoint), session: session)
+            XCTAssertEqual(models.map(\.isRemote), [true], preset.rawValue)
+            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/api/tags"], preset.rawValue)
+        }
     }
 
     func testCustomEndpointProbesOllamaTagsThenFallsBackOnlyOnNotFoundStatus() async throws {

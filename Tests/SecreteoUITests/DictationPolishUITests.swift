@@ -331,7 +331,27 @@ final class DictationPolishUITests: SecreteoUITestCase {
         defer { finishUITestApplication(cloudApp) }
         let remoteWarning = cloudApp.control(withIdentifier: "settings-dictation-polish-local-remote-selected")
         XCTAssertTrue(cloudApp.revealInSettings(remoteWarning, tab: .polish))
+        let cloudModel = cloudApp.control(withIdentifier: "settings-dictation-polish-local-model")
+        XCTAssertTrue(renderedText(of: cloudModel).contains("gemma4:cloud (Cloud)"))
         XCTAssertTrue(cloudApp.control(withIdentifier: "settings-dictation-polish-local-cloud-hidden").exists)
+
+        let cloudOnlyApp = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
+            arguments: ["-seed-local-server-cloud-only"])
+        defer { finishUITestApplication(cloudOnlyApp) }
+        let cloudOnlyEmpty = cloudOnlyApp.control(withIdentifier: "settings-dictation-polish-local-empty")
+        XCTAssertTrue(cloudOnlyApp.revealInSettings(cloudOnlyEmpty, tab: .polish))
+        XCTAssertFalse(cloudOnlyApp.control(withIdentifier: "settings-dictation-polish-local-model").exists)
+        XCTAssertTrue(cloudOnlyApp.control(withIdentifier: "settings-dictation-polish-local-cloud-hidden").exists)
+
+        let embeddingsApp = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
+            arguments: ["-seed-local-server-embeddings-only"])
+        defer { finishUITestApplication(embeddingsApp) }
+        let embeddingsEmpty = embeddingsApp.control(withIdentifier: "settings-dictation-polish-local-empty")
+        XCTAssertTrue(embeddingsApp.revealInSettings(embeddingsEmpty, tab: .polish))
+        XCTAssertFalse(embeddingsApp.control(withIdentifier: "settings-dictation-polish-local-model").exists)
+        XCTAssertTrue(embeddingsApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
 
         let checkingApp = try XCUIApplication.launchSettings(
             #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,

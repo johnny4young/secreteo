@@ -150,7 +150,10 @@ extension DictationFeature {
     func polishEngineBinding(capability: FoundationModelsCapability) -> Binding<DictationPolishEngine> {
         Binding(
             get: { self.polishEngine(capability: capability) },
-            set: { self.store([DictationPolishEngine.defaultsKey: $0.rawValue]) })
+            set: {
+                if $0 != .ollama { self.localServerLibrary.cancel() }
+                self.store([DictationPolishEngine.defaultsKey: $0.rawValue])
+            })
     }
 
     var polishOllamaModelBinding: Binding<String> {
@@ -165,7 +168,10 @@ extension DictationFeature {
     var polishLocalServerPresetBinding: Binding<LocalOpenAIServerPreset> {
         Binding(
             get: { self.polishLocalServerPreset },
-            set: { self.store([DictationPolishEngine.localServerPresetKey: $0.rawValue]) })
+            set: {
+                if $0 == .ollama { self.localServerLibrary.cancel() }
+                self.store([DictationPolishEngine.localServerPresetKey: $0.rawValue])
+            })
     }
 
     var polishLocalServerCustomURL: String {
@@ -174,15 +180,26 @@ extension DictationFeature {
     }
 
     func commitCustomLocalServerURL(_ raw: String) {
+        let previous = DictationPolishEngine.customLocalServerURLString(in: defaults)
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             store([DictationPolishEngine.localServerCustomURLKey: ""])
-            refreshLocalServerModels()
+            if previous.isEmpty {
+                localServerLibrary.refresh(preset: .custom, endpoint: nil, using: environment.localServer)
+            }
             return
         }
-        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else { return }
-        store([DictationPolishEngine.localServerCustomURLKey: normalized.absoluteString])
-        refreshLocalServerModels()
+        // Clear any prior saved URL on rejected input so runtime routing matches the inline error state.
+        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else {
+            store([DictationPolishEngine.localServerCustomURLKey: ""])
+            if previous.isEmpty {
+                localServerLibrary.refresh(preset: .custom, endpoint: nil, using: environment.localServer)
+            }
+            return
+        }
+        let normalizedString = normalized.absoluteString
+        store([DictationPolishEngine.localServerCustomURLKey: normalizedString])
+        if previous == normalizedString { refreshLocalServerModels() }
     }
 
     func polishLocalServerModelBinding(for preset: LocalOpenAIServerPreset) -> Binding<String> {
@@ -198,6 +215,7 @@ extension DictationFeature {
     func refreshLocalServerModels() {
         let preset = polishLocalServerPreset
         guard preset != .ollama else {
+            localServerLibrary.cancel()
             refreshOllamaModels()
             return
         }

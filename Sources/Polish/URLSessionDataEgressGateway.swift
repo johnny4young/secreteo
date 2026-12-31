@@ -89,9 +89,14 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
             throw DataEgressGatewayError.invalidMetadata(
                 "destination is not an HTTP endpoint")
         }
-        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-           components.user != nil || components.password != nil
-            || components.query != nil || components.fragment != nil {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw DataEgressGatewayError.invalidMetadata("destination could not be parsed")
+        }
+        guard components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil
+        else {
             throw DataEgressGatewayError.invalidMetadata(
                 "destination must not contain credentials, query, or fragment")
         }

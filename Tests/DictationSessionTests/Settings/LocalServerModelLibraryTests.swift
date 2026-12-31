@@ -65,4 +65,81 @@ struct LocalServerModelLibraryTests {
         #expect(!library.isChecking)
         #expect(!called.withLock { $0 })
     }
+
+    @Test
+    func switchingPresetOnSameEndpointResetsCachedModelsAndCancelsStaleProbe() async throws {
+        let sharedEndpoint = try #require(LocalOpenAIServerPreset.llamaOrMLX.defaultEndpoint)
+        let firstStarted = Mutex(false)
+        let (releaseFirst, finishFirst) = AsyncStream.makeStream(of: Void.self)
+        let access = LocalServerModelsAccess(models: { preset, _ in
+            if preset == .llamaOrMLX {
+                firstStarted.withLock { $0 = true }
+                for await _ in releaseFirst {}
+                return [.init(name: "stale-llama", parameterSize: "", bytes: 0)]
+            }
+            return [.init(name: "fresh-custom", parameterSize: "", bytes: 0)]
+        })
+        let library = LocalServerModelLibrary()
+
+        library.refresh(preset: .llamaOrMLX, endpoint: sharedEndpoint, using: access)
+        for _ in 0..<100 where !firstStarted.withLock({ $0 }) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        library.refresh(preset: .custom, endpoint: sharedEndpoint, using: access)
+        #expect(library.models == nil)
+        for _ in 0..<100 where !library.hasChecked {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(library.models?.map(\.name) == ["fresh-custom"])
+
+        finishFirst.finish()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(library.models?.map(\.name) == ["fresh-custom"])
+    }
+
+    @Test
+    func cancelStopsInFlightProbeAndDropsLateResult() async throws {
+        let endpoint = try #require(LocalOpenAIServerPreset.lmStudio.defaultEndpoint)
+        let started = Mutex(false)
+        let (release, finish) = AsyncStream.makeStream(of: Void.self)
+        let access = LocalServerModelsAccess(models: { _, _ in
+            started.withLock { $0 = true }
+            for await _ in release {}
+            return [.init(name: "late-model", parameterSize: "", bytes: 0)]
+        })
+        let library = LocalServerModelLibrary()
+
+        library.refresh(preset: .lmStudio, endpoint: endpoint, using: access)
+        for _ in 0..<100 where !started.withLock({ $0 }) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        library.cancel()
+        #expect(!library.isChecking)
+        finish.finish()
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(library.models == nil)
+        #expect(!library.hasChecked)
+    }
+
+}
+
+@Suite(.serialized, .exclusiveArgumentDomain)
+@MainActor
+struct LocalServerCustomURLCommitTests {
+    @Test
+    func invalidCustomURLCommitClearsSavedURL() throws {
+        let suite = ScratchDefaults("LocalServerCustomURLCommitTests")
+        defer { suite.remove() }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: [],
+            defaults: suite.defaults,
+            environment: .disposable(permissionsAreMissing: false))
+        feature.commitCustomLocalServerURL("http://127.0.0.1:9000/v1")
+        #expect(feature.polishLocalServerCustomURL == "http://127.0.0.1:9000/v1")
+
+        feature.commitCustomLocalServerURL("https://api.example.com/v1")
+        #expect(feature.polishLocalServerCustomURL.isEmpty)
+        #expect(DictationPolishEngine.localServerEndpoint(for: .custom, in: suite.defaults) == nil)
+    }
 }

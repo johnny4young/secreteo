@@ -13,6 +13,7 @@ struct DictationPolishSettings: View {
         let engine = dictation.polishEngine(capability: capability)
         let preset = dictation.polishLocalServerPreset
         let resolvedEndpoint = DictationPolishEngine.localServerEndpoint(for: preset, in: dictation.defaults)
+        let refreshKey = LocalServerRefreshKey(engine: engine, preset: preset, endpoint: resolvedEndpoint)
         SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-polish-engine", label: Text("Polish With"),
@@ -27,14 +28,12 @@ struct DictationPolishSettings: View {
         .onChange(of: dictation.settingsActivations) {
             if engine == .ollama { dictation.refreshLocalServerModels() }
         }
-        .onChange(of: engine, initial: true) {
-            if engine == .ollama { dictation.refreshLocalServerModels() }
-        }
-        .onChange(of: preset) {
-            if engine == .ollama { dictation.refreshLocalServerModels() }
-        }
-        .onChange(of: resolvedEndpoint) {
-            if engine == .ollama && preset != .ollama { dictation.refreshLocalServerModels() }
+        .onChange(of: refreshKey, initial: true) { _, key in
+            if key.engine == .ollama {
+                dictation.refreshLocalServerModels()
+            } else {
+                dictation.localServerLibrary.cancel()
+            }
         }
         switch engine {
         case .appleOnDevice:
@@ -225,6 +224,12 @@ struct DictationPolishSettings: View {
             if copiedCommand == command { copiedCommand = nil }
         }
     }
+}
+
+private struct LocalServerRefreshKey: Equatable {
+    let engine: DictationPolishEngine
+    let preset: LocalOpenAIServerPreset
+    let endpoint: URL?
 }
 
 private struct OllamaRecommendedModelsSection: View {
