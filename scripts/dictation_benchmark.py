@@ -11,6 +11,7 @@ from pathlib import Path
 import random
 import re
 import sys
+import unicodedata
 
 sys.path.append(str(Path(__file__).resolve().parent))  # after the standard library: -I leaves this folder out
 
@@ -21,6 +22,8 @@ from materialize_dictation_corpus import fingerprint, publish_json
 STAGES = ('raw', 'postRule')
 VOCABULARY_STAGES = ('raw', 'postRule', 'postPolish')
 VOCABULARY_CANDIDATE_THRESHOLD = 0.99
+FINAL_TEXT_STAGES = ('postRule', 'postPolish')
+FINAL_TEXT_NORMALIZATIONS = ('strict', 'normalized')
 STATUSES = ('completed', 'cancelled', 'refused', 'failed', 'timed-out')
 DELIVERY = ('not-attempted', 'refused', 'dispatched-unverified', 'verified', 'failed')
 PHASES = ('ready', 'speechOnset', 'speechEnd', 'firstRenderedPartial', 'stop',
@@ -53,6 +56,19 @@ METRIC_REGISTRY = {
                          'falseInsertions': 'declared-vocabulary-terms-present-in-hypothesis-when-absent-from-reference',
                          'pairedConditions': ['withoutVocabulary', 'withVocabulary'],
                          'candidateThreshold': VOCABULARY_CANDIDATE_THRESHOLD},
+    'zeroEdit': {'stages': list(FINAL_TEXT_STAGES),
+                 'normalizations': list(FINAL_TEXT_NORMALIZATIONS),
+                 'unit': 'fraction',
+                 'numerator': 'completed-attempts-matching-any-accepted-text',
+                 'denominator': 'all-planned-cases-including-failed-attempts',
+                 'missing': 'count-as-miss-never-excluded'},
+    'editShare': {'stages': list(FINAL_TEXT_STAGES),
+                  'normalizations': list(FINAL_TEXT_NORMALIZATIONS),
+                  'unit': 'character-edit-ratio',
+                  'numerator': 'minimum-levenshtein-character-edits-against-accepted-texts',
+                  'denominator': 'length-of-closest-accepted-text-for-speech-cases',
+                  'missing': 'failed-or-missing-hypothesis-counts-as-full-deletion',
+                  'emptyReference': 'null-and-excluded-from-denominator'},
     'interval': None, 'candidateThreshold': None,
     'qualification': 'never-population-qualified',
 }
@@ -472,6 +488,192 @@ def summarize_vocabulary_comparison(
         'metricRegistryDigest': fingerprint(METRIC_REGISTRY),
         'cases': len(case_ids),
         'stages': stage_reports,
+    }
+
+
+def normalize_final_text(text, variant):
+    """Normalize final text under either strict NFC or folded alphanumeric comparison."""
+    require(isinstance(text, str), 'invalid final text')
+    nfc = unicodedata.normalize('NFC', text)
+    if variant == 'strict':
+        return ' '.join(nfc.split())
+    if variant == 'normalized':
+        cleaned = ''.join(ch if ch.isalnum() else ' ' for ch in nfc.lower())
+        return ' '.join(cleaned.split())
+    raise corpus.CorpusError('unsupported final-text normalization')
+
+
+def _levenshtein(reference, hypothesis):
+    """Unit-cost Levenshtein character distance with O(min(n, m)) memory."""
+    if len(reference) < len(hypothesis):
+        reference, hypothesis = hypothesis, reference
+    if not hypothesis:
+        return len(reference)
+    prev = list(range(len(hypothesis) + 1))
+    for i, ref_ch in enumerate(reference, 1):
+        curr = [i]
+        for j, hyp_ch in enumerate(hypothesis, 1):
+            cost = 0 if ref_ch == hyp_ch else 1
+            curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def score_final_text_case(accepted_texts, hypothesis, *, status='completed', normalization='strict'):
+    """Score zero-edit match and character edit share against accepted references."""
+    require(normalization in FINAL_TEXT_NORMALIZATIONS, 'unsupported final-text normalization')
+    require(status in STATUSES, 'unsupported attempt status')
+    require(isinstance(accepted_texts, (list, tuple)) and bool(accepted_texts)
+            and all(isinstance(t, str) for t in accepted_texts), 'invalid acceptedTexts')
+    require(hypothesis is None or isinstance(hypothesis, str), 'invalid final-text hypothesis')
+    unique_refs = list(dict.fromkeys(normalize_final_text(t, normalization) for t in accepted_texts))
+    # Failed, cancelled, timed-out, or missing attempts score as empty output so they stay in denominators.
+    if status == 'completed' and hypothesis is not None:
+        norm_hyp = normalize_final_text(hypothesis, normalization)
+        failed = False
+    else:
+        norm_hyp = ''
+        failed = True
+    best_edits, best_len, best_ref = min(
+        (_levenshtein(ref, norm_hyp), len(ref), ref) for ref in unique_refs
+    )
+    return {
+        'normalization': normalization,
+        'status': status,
+        'failed': failed,
+        'zeroEdit': (not failed) and best_edits == 0,
+        'characterEdits': best_edits,
+        'referenceCharacters': best_len,
+        'editShare': ratio(best_edits, best_len) if best_len > 0 else None,
+        'matchedReference': best_ref,
+    }
+
+
+def _summarize_final_text_bucket(bucket_records, stages, normalizations, seed, iterations):
+    stage_reports = {}
+    for stage in stages:
+        norm_reports = {}
+        for norm in normalizations:
+            scored = [
+                score_final_text_case(
+                    rec['acceptedTexts'],
+                    rec['hypotheses'][stage],
+                    status=rec.get('status', 'completed'),
+                    normalization=norm,
+                )
+                for rec in bucket_records
+            ]
+            exact_matches = sum(1 for item in scored if item['zeroEdit'])
+            zero_samples = [1 if item['zeroEdit'] else 0 for item in scored]
+            zero_lo, zero_hi = _bootstrap_interval(
+                zero_samples,
+                lambda draw: sum(draw) / len(draw),
+                seed=seed, iterations=iterations,
+            )
+            speech_scored = [item for item in scored if item['referenceCharacters'] > 0]
+            total_edits = sum(item['characterEdits'] for item in speech_scored)
+            total_ref_chars = sum(item['referenceCharacters'] for item in speech_scored)
+            case_shares = [item['editShare'] for item in speech_scored]
+            edit_samples = [(item['characterEdits'], item['referenceCharacters']) for item in speech_scored]
+            edit_lo, edit_hi = _bootstrap_interval(
+                edit_samples,
+                lambda draw: ratio(sum(x[0] for x in draw), sum(x[1] for x in draw)),
+                seed=seed + 1, iterations=iterations,
+            )
+            norm_reports[norm] = {
+                'zeroEdit': {
+                    'exactMatches': exact_matches,
+                    'cases': len(scored),
+                    'rate': ratio(exact_matches, len(scored)),
+                    'ci95Lower': zero_lo,
+                    'ci95Upper': zero_hi,
+                },
+                'editShare': {
+                    'edits': total_edits,
+                    'referenceCharacters': total_ref_chars,
+                    'rate': ratio(total_edits, total_ref_chars),
+                    'ci95Lower': edit_lo,
+                    'ci95Upper': edit_hi,
+                    'caseMacroMean': (sum(case_shares) / len(case_shares)) if case_shares else None,
+                    'scoredCases': len(speech_scored),
+                },
+                'failedAttempts': sum(1 for item in scored if item['failed']),
+            }
+        stage_reports[stage] = norm_reports
+    return {
+        'cases': len(bucket_records),
+        'failedAttempts': sum(1 for rec in bucket_records if rec.get('status', 'completed') != 'completed'),
+        'stages': stage_reports,
+    }
+
+
+def summarize_final_text(
+    records,
+    *,
+    stages=None,
+    normalizations=FINAL_TEXT_NORMALIZATIONS,
+    seed=0,
+    iterations=2000,
+):
+    """Aggregate zeroEdit and editShare overall and by language:mode with bootstrap 95% CIs."""
+    require(isinstance(records, (list, tuple)) and bool(records), 'final-text records must be non-empty')
+    require(isinstance(normalizations, (list, tuple)) and bool(normalizations)
+            and len(set(normalizations)) == len(normalizations)
+            and all(n in FINAL_TEXT_NORMALIZATIONS for n in normalizations),
+            'unsupported final-text normalizations')
+    require(type(seed) is int and type(iterations) is int and iterations >= 1,
+            'invalid bootstrap parameters')
+    seen_ids = set()
+    for rec in records:
+        require(isinstance(rec, dict), 'invalid final-text record')
+        case_id = rec.get('caseID')
+        language = rec.get('language')
+        mode = rec.get('mode')
+        accepted = rec.get('acceptedTexts')
+        hypotheses = rec.get('hypotheses')
+        status = rec.get('status', 'completed')
+        require(isinstance(case_id, str) and bool(case_id.strip()) and case_id not in seen_ids,
+                'invalid or duplicate final-text caseID')
+        seen_ids.add(case_id)
+        require(isinstance(language, str) and bool(language.strip())
+                and isinstance(mode, str) and bool(mode.strip()),
+                'invalid final-text language or mode')
+        require(isinstance(accepted, (list, tuple)) and bool(accepted)
+                and all(isinstance(t, str) for t in accepted),
+                'invalid acceptedTexts')
+        require(isinstance(hypotheses, dict), 'invalid final-text hypotheses')
+        require(status in STATUSES, 'unsupported attempt status')
+    if stages is None:
+        resolved_stages = ['postRule']
+        if all('postPolish' in rec['hypotheses'] for rec in records):
+            resolved_stages.append('postPolish')
+    else:
+        require(isinstance(stages, (list, tuple)) and bool(stages)
+                and len(set(stages)) == len(stages)
+                and all(stage in FINAL_TEXT_STAGES for stage in stages),
+                'unsupported final-text stages')
+        resolved_stages = list(stages)
+    for rec in records:
+        for stage in resolved_stages:
+            require(stage in rec['hypotheses'], 'missing required final-text stage')
+            hyp = rec['hypotheses'][stage]
+            require(hyp is None or isinstance(hyp, str), 'invalid final-text hypothesis')
+    buckets = defaultdict(list)
+    for rec in records:
+        buckets[f"{rec['language']}:{rec['mode']}"].append(rec)
+    return {
+        'kind': 'dictation-final-text-report',
+        'schemaVersion': 1,
+        'metricRegistryDigest': fingerprint(METRIC_REGISTRY),
+        'stages': list(resolved_stages),
+        'normalizations': list(normalizations),
+        'seed': seed,
+        'iterations': iterations,
+        'overall': _summarize_final_text_bucket(records, resolved_stages, normalizations, seed, iterations),
+        'byLanguageAndMode': {
+            key: _summarize_final_text_bucket(buckets[key], resolved_stages, normalizations, seed, iterations)
+            for key in sorted(buckets)
+        },
     }
 
 
