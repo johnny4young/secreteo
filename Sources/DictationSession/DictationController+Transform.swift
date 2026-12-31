@@ -32,8 +32,10 @@ extension DictationController {
     var isLoadingModel: Bool { loadingModelSessionID != nil && loadingModelSessionID == activeSessionID }
     var textMode: DictationTextMode { textPolicy.mode }
     var canChangeTextMode: Bool {
-        isActive && activeSessionID != nil && !textPolicySealed && stopTask == nil
-            && stopIssuedSessionID != activeSessionID
+        let locksMode = dependencies?.deliversInternally == true
+            && dependencies?.keepsRecoveryOnHandoff == false
+        return isActive && activeSessionID != nil && !textPolicySealed && stopTask == nil
+            && stopIssuedSessionID != activeSessionID && !locksMode
     }
 
     func selectTextMode(_ mode: DictationTextMode) {
@@ -494,8 +496,12 @@ extension DictationController {
     /// No paste: the text stays reachable for Copy in case speech was missed.
     func presentNoSpeech(_ text: String, id: UUID) {
         measurement?.finish(.noSpeech)
+        let onEnd = dependencies?.onInternalSessionEnded
         completeSession(id: id)
-        if closesInternalDelivery() { return }
+        if closesInternalDelivery() {
+            onEnd?(.noSpeech)
+            return
+        }
         deliveryID = id
         destination = nil
         cancelFeedbackDismissal()

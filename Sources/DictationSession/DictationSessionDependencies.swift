@@ -114,6 +114,12 @@ struct DictationSessionDependencies {
     /// with no Paste last, history, statistics or delivery notice.
     var textModeOverride: DictationTextMode?
     var deliversInternally = false
+    /// False for headless internal deliveries that never show recovery UI or keep Paste last.
+    var keepsRecoveryOnHandoff = true
+    /// Called once the recognizer is bound and pause detection is armed.
+    var onListeningReady: @MainActor () -> Void = {}
+    /// Called after controller teardown when an internal session ends on any path.
+    var onInternalSessionEnded: (@MainActor (DictationInternalSessionEnd) -> Void)?
     /// Delay before a one-shot readback checks whether the user manually fixed the last insertion.
     var waitForEditLearning: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// Translation only: the text, its language when known, and the target language.

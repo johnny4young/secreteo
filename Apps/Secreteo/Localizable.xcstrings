@@ -9086,6 +9086,118 @@
           }
         }
       }
+    },
+    "Dictate Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate Text"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictar texto"
+          }
+        }
+      }
+    },
+    "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captura un dictado local en modo Limpio con tu vocabulario y devuelve el texto sin pegarlo en otra app."
+          }
+        }
+      }
+    },
+    "Shortcuts dictation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortcuts dictation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictado de Atajos"
+          }
+        }
+      }
+    },
+    "No speech was heard. Run the action again to dictate." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No speech was heard. Run the action again to dictate."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se detectó voz. Ejecuta la acción de nuevo para dictar."
+          }
+        }
+      }
+    },
+    "Dictation was cancelled." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation was cancelled."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado fue cancelado."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish. Run the action again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish. Run the action again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar. Ejecuta la acción de nuevo."
+          }
+        }
+      }
+    },
+    "Dictation could not finish. Open Secreteo Settings to see why." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation could not finish. Open Secreteo Settings to see why."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo terminar el dictado. Abre los Ajustes de Secreteo para ver por qué."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

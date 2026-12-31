@@ -214,12 +214,13 @@ final class DictationController {
         start(using: services.makeDictationSessionDependencies())
     }
 
-    private func start(using dependencies: DictationSessionDependencies) {
+    @discardableResult
+    func start(using dependencies: DictationSessionDependencies) -> UUID? {
         // A global trigger cannot silently replace refused or interrupted words
         // waiting in recovery. A dispatched result was already sent: a new
         // dictation replaces it and never re-sends the old output.
-        if holdsProtectedRecovery { showPanel(); return }
-        guard phase != .delivering, let lease = acquireLeaseForStart(using: dependencies) else { return }
+        if holdsProtectedRecovery { showPanel(); return nil }
+        guard phase != .delivering, let lease = acquireLeaseForStart(using: dependencies) else { return nil }
         discardPreviousDelivery()
         adopt(lease)
         self.dependencies = dependencies
@@ -235,7 +236,7 @@ final class DictationController {
             self.dependencies = nil
             measurement?.finish(.permissionDenied)
             presentPermissionFailure(Self.accessibilityRequiredMessage, dependencies: dependencies)
-            return
+            return nil
         }
         dependencies.sessionAdmitted()
         // Capture the destination BEFORE the non-activating panel appears —
@@ -279,6 +280,7 @@ final class DictationController {
             capture.end()
             await lease.releaseAfterDelivery()
         }
+        return sessionID
     }
 
     private func runSession(
@@ -354,6 +356,7 @@ final class DictationController {
             let runtime = try await awaitRuntime(acquisition, id: id, measurement: measurement)
             try await ensureRecognizerLanguageBound(sessionID: id, dependencies: dependencies)
             analysis.pause?.arm()
+            dependencies.onListeningReady()
             syncSpaceMuteForActiveSession()
             let hints = dependencies.transcriptionHints(language: sessionLanguage)
             try await consumeCaptions(
@@ -387,6 +390,7 @@ final class DictationController {
 
     /// Esc or the panel's cancel control: throw everything away.
     func cancel() {
+        let onEnd = dependencies?.onInternalSessionEnded
         cancelEditLearning()
         cancelScreenVocabularyRead()
         cancelBrowserDomainRead()
@@ -430,6 +434,7 @@ final class DictationController {
         feed = nil
         phase = .idle
         panel.close()
+        onEnd?(.cancelled)
     }
 
     func applyFinalizedBatchTranscript(_ text: String) {
@@ -469,7 +474,7 @@ extension DictationController {
         modifierTrigger.resetSessionState()
     }
 
-    private var holdsProtectedRecovery: Bool {
+    var holdsProtectedRecovery: Bool {
         switch phase {
         case .recovery: true
         case .failed: !recoveryText.isEmpty
@@ -481,16 +486,25 @@ extension DictationController {
     ///   and Paste last, since nothing else can bring those words back.
     func failSession(id: UUID, message: String, autoDismiss: Bool = true, keepsWords: Bool = false) {
         guard activeSessionID == id else { return }
+        let onEnd = dependencies?.onInternalSessionEnded
+        let dropsRecovery = dependencies?.deliversInternally == true
+            && dependencies?.keepsRecoveryOnHandoff == false
         let wait: @MainActor (Duration) async throws -> Void = sessionFeedbackWait
             ?? { try await Task.sleep(for: $0) }
         let heard = keepsWords ? heardWords() : nil
         completeSession(id: id)
+        if dropsRecovery {
+            _ = closesInternalDelivery()
+            onEnd?(.failed)
+            return
+        }
         destination = nil
         if heard != nil { deliveryID = id }
         keepAfterFailure(heard)
         phase = .failed(message)
         if heard != nil { showPanel() }
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
+        onEnd?(.failed)
     }
 
     private static var accessibilityRequiredMessage: String {
@@ -546,9 +560,12 @@ extension DictationController {
             return
         }
         guard phase == .preparing || phase == .listening || phase == .delivering else { return }
+        let dropsRecovery = dependencies?.deliversInternally == true
+            && dependencies?.keepsRecoveryOnHandoff == false
         let heard = heardWords()
         let recoveryDependencies = heard == nil ? nil : dependencies
         cancel()
+        if dropsRecovery { return }
         // Copy uses the session's sink; its destination and retry token stay cancelled.
         dependencies = recoveryDependencies
         recoveryText = heard ?? ""
