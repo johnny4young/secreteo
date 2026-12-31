@@ -148,7 +148,7 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
             return "permissions: \(octal)"
         }
         let target = DictationMCPConfigRenderer.shellQuote(resolvedDatabaseURL.path)
-        return "permissions: \(octal) (expected 0600; run: chmod 600 \(target))"
+        return "permissions: \(octal) (expected 0600; run: chmod 600 -- \(target))"
     }
 
     private func schemaLines() -> [String] {
@@ -267,10 +267,10 @@ enum DictationMCPDoctor {
 
     private static func inspectFile(at databaseURL: URL) -> FileInspection {
         let manager = FileManager.default
-        // Follow symlinks so permissions reflect the backing file while output keeps the logical path.
+        // Follow symlinks so permissions and sidecars reflect the backing file while output keeps the logical path.
         let resolvedURL = databaseURL.resolvingSymlinksInPath()
-        let hasWAL = manager.fileExists(atPath: databaseURL.path + "-wal")
-        let hasSHM = manager.fileExists(atPath: databaseURL.path + "-shm")
+        let hasWAL = manager.fileExists(atPath: resolvedURL.path + "-wal")
+        let hasSHM = manager.fileExists(atPath: resolvedURL.path + "-shm")
         guard manager.fileExists(atPath: resolvedURL.path) else {
             return FileInspection(
                 resolvedURL: resolvedURL, exists: false, isRegularFile: false,
@@ -338,7 +338,7 @@ enum DictationMCPConfigRenderer {
     }()
 
     static func render(client: DictationMCPClient, executable: URL, databaseURL: URL?) -> String? {
-        let commandPath = executable.standardizedFileURL.path
+        let commandPath = commandPath(for: executable)
         let dbPath = databaseURL?.standardizedFileURL.path
         switch client {
         case .claudeCode:
@@ -359,6 +359,14 @@ enum DictationMCPConfigRenderer {
             else { return nil }
             return String(data: data, encoding: .utf8)
         }
+    }
+
+    private static func commandPath(for executable: URL) -> String {
+        // Preserve bare executable names resolved through PATH instead of prefixing the current directory.
+        if executable.baseURL != nil, !executable.relativePath.contains("/") {
+            return executable.relativePath
+        }
+        return executable.standardizedFileURL.path
     }
 
     static func shellQuote(_ value: String) -> String {

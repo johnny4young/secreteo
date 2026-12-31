@@ -222,9 +222,13 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertFalse(report.permissionsOK)
         XCTAssertFalse(report.isHealthy)
         XCTAssertEqual(report.permissions, 0o644)
+        XCTAssertTrue(report.hasWAL)
+        XCTAssertTrue(report.hasSHM)
         XCTAssertTrue(rendered.contains(linkURL.path), "displays logical path")
+        XCTAssertTrue(rendered.contains("wal=present"), rendered)
+        XCTAssertTrue(rendered.contains("shm=present"), rendered)
         XCTAssertTrue(rendered.contains("0644"), rendered)
-        XCTAssertTrue(rendered.contains("chmod 600"), rendered)
+        XCTAssertTrue(rendered.contains("chmod 600 -- "), rendered)
         XCTAssertTrue(rendered.contains("'"), "quotes chmod path containing spaces")
     }
 
@@ -358,6 +362,19 @@ final class DictationMCPDoctorTests: XCTestCase {
         let rendered = try XCTUnwrap(
             DictationMCPConfigRenderer.render(client: .claudeCode, executable: relative, databaseURL: nil))
         XCTAssertEqual(rendered, "claude mcp add secreteo -- \(relative.standardizedFileURL.path)")
+
+        let bare = URL(fileURLWithPath: "secreteo-mcp")
+        let bareRendered = try XCTUnwrap(
+            DictationMCPConfigRenderer.render(client: .claudeCode, executable: bare, databaseURL: nil))
+        XCTAssertEqual(bareRendered, "claude mcp add secreteo -- secreteo-mcp")
+
+        let bareJSON = try XCTUnwrap(
+            DictationMCPConfigRenderer.render(client: .json, executable: bare, databaseURL: nil))
+        let bareObject = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(bareJSON.utf8)) as? [String: Any])
+        let bareServer = try XCTUnwrap(
+            (bareObject["mcpServers"] as? [String: Any])?["secreteo"] as? [String: Any])
+        XCTAssertEqual(bareServer["command"] as? String, "secreteo-mcp")
     }
 
     func testCLIArgumentErrorsReturnUsageExitCode() async {
