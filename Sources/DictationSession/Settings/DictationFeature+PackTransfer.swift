@@ -261,22 +261,28 @@ extension DictationFeature {
         }
     }
 
-    /// Writes owner-only (`0o600`) bytes via a unique sibling temp file, `fsync`, and atomic `rename`.
+    /// Writes owner-only (`0o600`) bytes via a short sibling temp file, `fsync`, and atomic `rename`.
     nonisolated private static func writePrivateAtomicFile(_ data: Data, to url: URL) throws {
         let directory = url.deletingLastPathComponent()
-        let tempURL = directory.appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
-        let descriptor = Darwin.open(
-            tempURL.path,
-            O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC,
-            S_IRUSR | S_IWUSR)
+        let template = directory.appendingPathComponent(".secreteo-pack-XXXXXX").path
+        var buffer = Array(template.utf8CString)
+        let descriptor = buffer.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress) }
         guard descriptor >= 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        guard let tempPath = String(bytes: buffer.dropLast().map { UInt8(bitPattern: $0) }, encoding: .utf8) else {
+            Darwin.close(descriptor)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EINVAL))
         }
         var closed = false
         var renamed = false
         defer {
             if !closed { Darwin.close(descriptor) }
-            if !renamed { Darwin.unlink(tempURL.path) }
+            if !renamed { Darwin.unlink(tempPath) }
+        }
+        guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0,
+              fchmod(descriptor, S_IRUSR | S_IWUSR) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         try data.withUnsafeBytes { rawBuffer in
             guard let base = rawBuffer.baseAddress else { return }
@@ -298,7 +304,7 @@ extension DictationFeature {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         closed = true
-        guard Darwin.rename(tempURL.path, url.path) == 0 else {
+        guard Darwin.rename(tempPath, url.path) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         renamed = true

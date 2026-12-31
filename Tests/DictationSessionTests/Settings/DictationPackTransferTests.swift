@@ -110,6 +110,27 @@ struct DictationPackTransferTests {
     }
 
     @Test
+    func exportPackSupports240ByteFilenameWithOwnerOnlyPermissions() async throws {
+        let suite = ScratchDefaults("DictationPackLongFilenameTests")
+        defer { suite.remove() }
+        suite.defaults.set("SwiftUI", forKey: DictationController.vocabularyKey)
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let longName = String(repeating: "a", count: 235) + ".json"
+        #expect(longName.utf8.count == 240)
+        let url = dir.appendingPathComponent(longName)
+        let message = await feature.exportPack(
+            metadata: .init(name: "Long"),
+            selection: .init(vocabulary: ["SwiftUI"]),
+            to: url)
+        #expect(message == "Pack exported.")
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(perms == 0o600)
+    }
+
+    @Test
     func hasExportablePackReactsToCustomRecipeCreationAndDeletion() throws {
         let suite = ScratchDefaults("DictationPackExportableTests")
         defer { suite.remove() }

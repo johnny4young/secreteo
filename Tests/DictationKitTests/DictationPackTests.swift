@@ -316,4 +316,45 @@ struct DictationPackTests {
             _ = try DictationPack.Metadata(name: tooLong).validated()
         }
     }
+
+    @Test
+    func preservesZWJEmojiInMetadataReplacementsAndRecipes() throws {
+        let dev = "👩\u{200D}💻"
+        let family = "👨\u{200D}👩\u{200D}👧\u{200D}👦"
+        let flag = "🏳\u{FE0F}\u{200D}🌈"
+        let pack = DictationPack(
+            metadata: .init(name: "Team \(dev)", description: "Icons \(family) \(flag)", languages: ["en"], author: dev),
+            vocabulary: ["SwiftUI"],
+            replacements: [DictationReplacement(trigger: "dev", replacement: "\(dev) coder")],
+            recipes: [DictationRecipe(id: "emoji-recipe", name: "Friendly \(flag)", instruction: "Keep \(family)")]
+        )
+        let decoded = try DictationPack.decode(try pack.encode())
+        #expect(decoded.metadata?.name == "Team \(dev)")
+        #expect(decoded.metadata?.description == "Icons \(family) \(flag)")
+        #expect(decoded.replacements == [DictationReplacement(trigger: "dev", replacement: "\(dev) coder")])
+        #expect(decoded.recipes == [
+            DictationRecipe(id: "emoji-recipe", name: "Friendly \(flag)", instruction: "Keep \(family)")
+        ])
+
+        // ZWJ remains disallowed in recipe identifiers.
+        let badID = try JSONSerialization.data(withJSONObject: [
+            "format": "secreteo-pack/1",
+            "recipes": [["id": "bad\(dev)id", "name": "Ok", "instruction": "Ok."]]
+        ] as [String: Any])
+        let badMerged = try DictationPack.decode(badID).merging(intoVocabulary: "", replacements: [], recipes: [])
+        #expect(badMerged.newRecipes.isEmpty)
+        #expect(badMerged.skipped.invalidRecipes == 1)
+    }
+
+    @Test
+    func decodeStopsEarlyOnOversizedEmptyStringArray() throws {
+        let huge = Array(repeating: "", count: DictationPack.maximumRawVocabularyCount + 500)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "format": "secreteo-pack/1",
+            "vocabulary": huge
+        ] as [String: Any])
+        #expect(throws: DictationPack.Failure.invalidFormat) {
+            _ = try DictationPack.decode(data)
+        }
+    }
 }

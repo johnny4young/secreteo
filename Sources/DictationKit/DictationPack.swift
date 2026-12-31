@@ -99,10 +99,6 @@ public struct DictationPack: Equatable, Sendable {
         } catch {
             throw Failure.invalidFormat
         }
-        guard raw.vocabulary?.count ?? 0 <= maximumRawVocabularyCount,
-              raw.replacements?.count ?? 0 <= maximumRawReplacementsCount,
-              raw.recipes?.count ?? 0 <= maximumRawRecipesCount
-        else { throw Failure.invalidFormat }
         guard raw.hasFormat else {
             return try decodeLegacy(data: data, raw: raw)
         }
@@ -365,9 +361,10 @@ extension DictationPack {
 
     static func isDisallowedControlScalar(_ scalar: Unicode.Scalar, allowingNewlines: Bool) -> Bool {
         let value = scalar.value
+        if value == 0x200D { return false }
         if allowingNewlines, value == 0x0A || value == 0x0D { return false }
         if CharacterSet.controlCharacters.contains(scalar) { return true }
-        return (0x200B...0x200D).contains(value)
+        return (0x200B...0x200C).contains(value)
             || value == 0xFEFF
             || (0x202A...0x202E).contains(value)
             || (0x2066...0x2069).contains(value)
@@ -479,7 +476,9 @@ extension DictationPack {
             let name = item.name.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
             let instruction = item.instruction.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let hasControlID = hasDisallowedControlScalar(id, allowingNewlines: false)
+            let hasControlID = id.unicodeScalars.contains {
+                $0.value == 0x200D || isDisallowedControlScalar($0, allowingNewlines: false)
+            }
             if id.isEmpty || id.count > maximumRecipeIDLength || hasControlID {
                 invalid += 1
                 continue
@@ -621,8 +620,30 @@ private struct PackRawPayload: Decodable {
         }
         format = hasFormat ? try container.decode(String.self, forKey: .format) : nil
         metadata = try container.decodeIfPresent(PackRawMetadata.self, forKey: .metadata)
-        vocabulary = try container.decodeIfPresent([String].self, forKey: .vocabulary)
-        replacements = try container.decodeIfPresent([DictationReplacement].self, forKey: .replacements)
-        recipes = try container.decodeIfPresent([DictationRecipe].self, forKey: .recipes)
+        vocabulary = try Self.decodeBoundedArray(
+            String.self, from: container, forKey: .vocabulary,
+            limit: DictationPack.maximumRawVocabularyCount)
+        replacements = try Self.decodeBoundedArray(
+            DictationReplacement.self, from: container, forKey: .replacements,
+            limit: DictationPack.maximumRawReplacementsCount)
+        recipes = try Self.decodeBoundedArray(
+            DictationRecipe.self, from: container, forKey: .recipes,
+            limit: DictationPack.maximumRawRecipesCount)
+    }
+
+    private static func decodeBoundedArray<T: Decodable>(
+        _ type: T.Type,
+        from container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys,
+        limit: Int
+    ) throws -> [T]? {
+        guard container.contains(key), try !container.decodeNil(forKey: key) else { return nil }
+        var array = try container.nestedUnkeyedContainer(forKey: key)
+        var items: [T] = []
+        while !array.isAtEnd {
+            guard items.count < limit else { throw DictationPack.Failure.invalidFormat }
+            items.append(try array.decode(T.self))
+        }
+        return items
     }
 }
