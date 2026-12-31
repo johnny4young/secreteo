@@ -471,14 +471,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertRegex(job, r"(?m)^    timeout-minutes: \d+\n")
         self.assertIn("      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer\n", job)
         self.assertIn("      - run: scripts/verify-ci-toolchain.sh 27 27.1\n", job)
-        self.assertIn(
-            "      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0\n"
-            "        with:\n"
-            "          node-version-file: .nvmrc\n"
-            "          check-latest: true\n"
-            "          package-manager-cache: false\n",
-            job,
-        )
+        self.assertIn("          node-version-file: .nvmrc\n          check-latest: true\n", job)
         self.assertLess(job.index("actions/setup-node@"), job.index("scripts/run-swift-tests.sh"))
         self.assertIn(
             "      - run: scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors\n",

@@ -22,7 +22,7 @@ Hosted CI is green on the final head, no mechanical review threads are open, and
 
 For PR evidence from UI tests, dispatch only the UI lanes, because the macOS runners are shared across repositories: `gh workflow run nightly.yml --ref <branch> -f ui_only=true`.
 
-GitHub's `macos-15` runner image enters deprecation on **2027-08-02**, with brownouts proposed for **2027-11-01 to 2027-11-24** and retirement on **2027-11-29** (`actions/runner-images#15456`). Decide how to replace `verify-macos-15` before **2027-08-02**. `unit-xcode-27` uses the GA `xcode-27` label (there is no `macos-27` label; `actions/runner-images#15397`) to prove Xcode 27.1 / Swift 6.4 compatibility before migrating PR or release lanes.
+`unit-xcode-27` uses the GA `xcode-27` label (there is no `macos-27` label; `actions/runner-images#15397`) to prove Xcode 27.1 / Swift 6.4 compatibility before migrating PR or release lanes. The runner image behind `verify-macos-15` is being retired; the deadline and options are in [RELEASING.md](RELEASING.md).
 
 ### Build caches
 
