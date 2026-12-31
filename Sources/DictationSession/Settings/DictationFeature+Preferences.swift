@@ -154,12 +154,55 @@ extension DictationFeature {
     }
 
     var polishOllamaModelBinding: Binding<String> {
+        polishLocalServerModelBinding(for: .ollama)
+    }
+
+    var polishLocalServerPreset: LocalOpenAIServerPreset {
+        _ = preferenceRevision
+        return DictationPolishEngine.localServerPreset(in: defaults)
+    }
+
+    var polishLocalServerPresetBinding: Binding<LocalOpenAIServerPreset> {
         Binding(
+            get: { self.polishLocalServerPreset },
+            set: { self.store([DictationPolishEngine.localServerPresetKey: $0.rawValue]) })
+    }
+
+    var polishLocalServerCustomURL: String {
+        _ = preferenceRevision
+        return DictationPolishEngine.customLocalServerURLString(in: defaults)
+    }
+
+    func commitCustomLocalServerURL(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            store([DictationPolishEngine.localServerCustomURLKey: ""])
+            refreshLocalServerModels()
+            return
+        }
+        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else { return }
+        store([DictationPolishEngine.localServerCustomURLKey: normalized.absoluteString])
+        refreshLocalServerModels()
+    }
+
+    func polishLocalServerModelBinding(for preset: LocalOpenAIServerPreset) -> Binding<String> {
+        let key = DictationPolishEngine.localServerModelKey(for: preset)
+        return Binding(
             get: {
                 _ = self.preferenceRevision
-                return DictationPolishEngine.ollamaModel(in: self.defaults) ?? ""
+                return DictationPolishEngine.localServerModel(for: preset, in: self.defaults) ?? ""
             },
-            set: { self.store([DictationPolishEngine.ollamaModelKey: $0]) })
+            set: { self.store([key: $0]) })
+    }
+
+    func refreshLocalServerModels() {
+        let preset = polishLocalServerPreset
+        guard preset != .ollama else {
+            refreshOllamaModels()
+            return
+        }
+        let endpoint = DictationPolishEngine.localServerEndpoint(for: preset, in: defaults)
+        localServerLibrary.refresh(preset: preset, endpoint: endpoint, using: environment.localServer)
     }
 
     var panelSurfaceBinding: Binding<DictationPanelSurface> {

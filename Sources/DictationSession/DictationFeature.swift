@@ -81,6 +81,7 @@ public final class DictationFeature: AppServices {
     let appleSpeechAssets = AppleSpeechAssetPreparation()
     let modelList = DictationModelList()
     let ollamaLibrary = OllamaModelLibrary()
+    let localServerLibrary = LocalServerModelLibrary()
     private(set) var speechModelIsInstalled = false
     private(set) var detectorIsInstalled = false
     public private(set) var isEnabled: Bool

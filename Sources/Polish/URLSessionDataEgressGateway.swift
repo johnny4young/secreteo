@@ -44,16 +44,26 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
 
     /// Refuses Ollama cloud/remote or missing models right before the POST body leaves the process.
     private func enforceModelLocality(for url: URL, modelID: String) async throws {
-        guard url.port == OllamaService.baseURL.port,
-              let serviceBase = Self.serviceBaseURL(for: url)
-        else { return }
         let listed: [OllamaService.Model]
-        do {
-            listed = try await OllamaService.models(baseURL: serviceBase, session: session)
-        } catch where error is URLError || error is CancellationError {
-            throw error
-        } catch {
-            throw DataEgressGatewayError.unreadableModelList
+        if url.port == OllamaService.baseURL.port {
+            guard let serviceBase = LocalOpenAIServerCatalog.ollamaServiceBaseURL(for: url) else {
+                throw DataEgressGatewayError.unreadableModelList
+            }
+            do {
+                listed = try await OllamaService.models(baseURL: serviceBase, session: session)
+            } catch where error is URLError || error is CancellationError {
+                throw error
+            } catch {
+                throw DataEgressGatewayError.unreadableModelList
+            }
+        } else {
+            switch try await LocalOpenAIServerCatalog.probeOllamaTags(
+                for: url, timeout: LocalOpenAIServerCatalog.ollamaTagsProbeTimeout, session: session) {
+            case .notOllama:
+                return
+            case .ollamaModels(let models):
+                listed = models
+            }
         }
         guard let model = OllamaService.model(named: modelID, in: listed) else {
             throw DataEgressGatewayError.modelNotInstalled(modelID)
@@ -61,14 +71,6 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         guard !model.isRemote else {
             throw DataEgressGatewayError.remoteModelRefused(modelID)
         }
-    }
-
-    private static func serviceBaseURL(for url: URL) -> URL? {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        components.path = ""
-        components.query = nil
-        components.fragment = nil
-        return components.url
     }
 
     private struct PostedModel: Decodable {
@@ -86,6 +88,12 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         else {
             throw DataEgressGatewayError.invalidMetadata(
                 "destination is not an HTTP endpoint")
+        }
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           components.user != nil || components.password != nil
+            || components.query != nil || components.fragment != nil {
+            throw DataEgressGatewayError.invalidMetadata(
+                "destination must not contain credentials, query, or fragment")
         }
         guard metadata.destination == DataEgressDestination(url: url)
         else {

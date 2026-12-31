@@ -1,0 +1,220 @@
+import Foundation
+
+/// Supported local loopback OpenAI-compatible server presets for Polish and Rewrite.
+public enum LocalOpenAIServerPreset: String, CaseIterable, Sendable, Identifiable {
+    case ollama
+    case lmStudio
+    case llamaOrMLX
+    case custom
+
+    public var id: String { rawValue }
+
+    public var defaultEndpoint: URL? {
+        switch self {
+        case .ollama: OllamaService.openAIEndpoint
+        case .lmStudio: URL(string: "http://127.0.0.1:1234/v1")
+        case .llamaOrMLX: URL(string: "http://127.0.0.1:8080/v1")
+        case .custom: nil
+        }
+    }
+}
+
+/// Validates loopback OpenAI-compatible endpoints and discovers available models without leaving this Mac.
+public enum LocalOpenAIServerCatalog {
+    public enum EndpointValidationError: Error, Equatable, Sendable {
+        case empty
+        case invalidURL
+        case unsupportedScheme
+        case missingHost
+        case invalidPort
+        case disallowedURLComponents
+        case notLoopback
+    }
+
+    enum OllamaTagsProbeResult: Sendable, Equatable {
+        case ollamaModels([OllamaService.Model])
+        case notOllama
+    }
+
+    private static let discoveryTimeout: TimeInterval = 0.5
+    static let ollamaTagsProbeTimeout: TimeInterval = 3
+    private static let notOllamaStatuses: Set<Int> = [404, 405, 501]
+
+    public static func validateEndpoint(_ raw: String) -> Result<URL, EndpointValidationError> {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.empty) }
+        guard var components = URLComponents(string: trimmed) else { return .failure(.invalidURL) }
+        guard let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return .failure(.unsupportedScheme)
+        }
+        guard let host = components.host, !host.isEmpty else { return .failure(.missingHost) }
+        if components.rangeOfPort != nil {
+            guard let port = components.port, (1...65535).contains(port) else {
+                return .failure(.invalidPort)
+            }
+        }
+        guard components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil
+        else { return .failure(.disallowedURLComponents) }
+        guard DataEgressDestination.scope(forHost: host) == .localDevice else {
+            return .failure(.notLoopback)
+        }
+        components.path = normalizedBasePath(components.path)
+        guard let normalized = components.url else { return .failure(.invalidURL) }
+        return .success(normalized)
+    }
+
+    public static func models(
+        for preset: LocalOpenAIServerPreset,
+        endpoint: URL
+    ) async throws -> [OllamaService.Model] {
+        try await models(for: preset, endpoint: endpoint, session: LoopbackURLSession.session)
+    }
+
+    static func models(
+        for preset: LocalOpenAIServerPreset,
+        endpoint: URL,
+        session: URLSession
+    ) async throws -> [OllamaService.Model] {
+        if preset == .ollama {
+            return try await OllamaService.models(baseURL: OllamaService.baseURL, session: session)
+        }
+        guard DataEgressDestination(url: endpoint).scope == .localDevice else {
+            throw DataEgressGatewayError.invalidMetadata("local server discovery requires a loopback destination")
+        }
+        if preset == .custom {
+            switch try await probeOllamaTags(for: endpoint, timeout: discoveryTimeout, session: session) {
+            case .ollamaModels(let listed):
+                return listed
+            case .notOllama:
+                break
+            }
+        }
+        return try await fetchOpenAIModels(endpoint: endpoint, session: session)
+    }
+
+    /// Preserves any non-root path prefix while stripping trailing `/chat/completions` and `/v1` segments.
+    static func ollamaServiceBaseURL(for endpoint: URL) -> URL? {
+        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
+        components.query = nil
+        components.fragment = nil
+        var path = trimTrailingSlashes(components.path)
+        path = strippingTrailingSegment("/chat/completions", from: path)
+        path = strippingTrailingSegment("/v1", from: path)
+        components.path = path
+        return components.url
+    }
+
+    static func probeOllamaTags(
+        for endpoint: URL,
+        timeout: TimeInterval,
+        session: URLSession = LoopbackURLSession.session
+    ) async throws -> OllamaTagsProbeResult {
+        guard let baseURL = ollamaServiceBaseURL(for: endpoint) else {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
+        request.timeoutInterval = timeout
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let data: Data
+        let http: HTTPURLResponse
+        do {
+            (data, http) = try await LoopbackURLSession.perform(
+                request, session: session, maximumBytes: URLSessionDataEgressGateway.maximumResponseBytes)
+        } catch is DataEgressGatewayError {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        if notOllamaStatuses.contains(http.statusCode) { return .notOllama }
+        guard http.statusCode == 200 else { throw DataEgressGatewayError.unreadableModelList }
+        do {
+            return .ollamaModels(try OllamaService.parseModels(data))
+        } catch {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+    }
+
+    static func parseOpenAIModels(_ data: Data) throws -> [OllamaService.Model] {
+        let payload: OpenAIModelsPayload
+        do {
+            payload = try JSONDecoder().decode(OpenAIModelsPayload.self, from: data)
+        } catch {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        guard payload.data != nil || payload.models != nil else {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        var seen = Set<String>()
+        var result: [OllamaService.Model] = []
+        let candidates = (payload.data ?? []).map { ($0.id, $0.type) }
+            + (payload.models ?? []).map { ($0.name ?? $0.model, nil) }
+        for (rawID, rawType) in candidates {
+            guard let id = rawID?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !id.isEmpty,
+                  seen.insert(id).inserted
+            else { continue }
+            let isRemote = OllamaService.isRemoteModelName(id)
+            let kind = rawType?.lowercased()
+            let isEmbeddingOnly = !isRemote && (
+                kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id))
+            result.append(OllamaService.Model(
+                name: id, parameterSize: "", bytes: 0, isRemote: isRemote, isEmbeddingOnly: isEmbeddingOnly))
+        }
+        return result
+    }
+
+    private static func fetchOpenAIModels(
+        endpoint: URL,
+        session: URLSession
+    ) async throws -> [OllamaService.Model] {
+        var request = URLRequest(url: endpoint.appendingPathComponent("models"))
+        request.timeoutInterval = discoveryTimeout
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let data: Data
+        let http: HTTPURLResponse
+        do {
+            (data, http) = try await LoopbackURLSession.perform(
+                request, session: session, maximumBytes: URLSessionDataEgressGateway.maximumResponseBytes)
+        } catch is DataEgressGatewayError {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        guard http.statusCode == 200 else { throw DataEgressGatewayError.unreadableModelList }
+        return try parseOpenAIModels(data)
+    }
+
+    private static func normalizedBasePath(_ rawPath: String) -> String {
+        var path = trimTrailingSlashes(rawPath)
+        path = strippingTrailingSegment("/chat/completions", from: path)
+        if path.isEmpty { return "/v1" }
+        return path.hasPrefix("/") ? path : "/" + path
+    }
+
+    private static func trimTrailingSlashes(_ value: String) -> String {
+        var result = value
+        while result.hasSuffix("/") { result.removeLast() }
+        return result
+    }
+
+    private static func strippingTrailingSegment(_ segment: String, from path: String) -> String {
+        guard path.lowercased().hasSuffix(segment) else { return path }
+        return trimTrailingSlashes(String(path.dropLast(segment.count)))
+    }
+
+    private struct OpenAIModelsPayload: Decodable {
+        let data: [OpenAIModelEntry]?
+        let models: [AlternativeModelEntry]?
+    }
+
+    private struct OpenAIModelEntry: Decodable {
+        let id: String?
+        let type: String?
+    }
+
+    private struct AlternativeModelEntry: Decodable {
+        let name: String?
+        let model: String?
+    }
+}

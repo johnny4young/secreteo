@@ -9,7 +9,7 @@ Secreteo is a set of SwiftPM libraries, one thin app target that XcodeGen genera
 | `Apps/Secreteo` | The app target: `@main`, plist, catalogs, assets and the Sparkle wrapper. `project.yml` generates its project | `AppUI`, `secreteo-mcp`, Sparkle |
 | `AppUI` | Composition root, status item, menu rows, Settings window, onboarding window, launch at login, single-instance lock, move to Applications | `DictationSession` |
 | `DictationSession` | Session controller, capture, speech gate and measurement; text delivery; triggers; the panel, Settings panes, history window, menu dashboard, onboarding steps and App Intents | `DictationKit`, `DictationOwnership`, `DictationStore`, `LiveSpeech`, `MicCapture`, `Polish`, `SpeechCore`, `LocalModelStore` |
-| `Polish` | The prompt, Apple Foundation Models, the Ollama client and the loopback-only gateway | `DictationKit` |
+| `Polish` | The prompt, Apple Foundation Models, the Ollama and local loopback OpenAI-compatible server catalog, and the loopback-only gateway | `DictationKit` |
 | `DictationKit` | The dictation domain, pure text rules and the on-device sentence embedding the app and the MCP server share | `SpeechCore` |
 | `DictationStore` | The GRDB database: history, search, sentence vectors and statistics | `DictationKit`, `SpeechCore`, GRDB |
 | `DictationAgents` | The read-only MCP server and its dictation tools | `DictationKit`, `DictationStore`, `SpeechCore` |

@@ -20,7 +20,7 @@ A Portavoz version that does not know the shared store downloads the model again
 
 ## G5. No Polish without a provider
 
-A Mac with neither Apple Foundation Models (macOS 26 or later) nor Ollama has no Polish or Rewrite.
+A Mac with neither Apple Foundation Models (macOS 26 or later) nor a local loopback OpenAI-compatible server (Ollama, LM Studio, `llama-server`, `mlx_lm.server`, or a custom loopback URL) has no Polish or Rewrite.
 
 ## G6. Things that do not transfer from Portavoz
 

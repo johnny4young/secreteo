@@ -173,6 +173,77 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             [OllamaService.baseURL.appendingPathComponent("api/tags")])
     }
 
+    func testURLWithUserInfoQueryOrFragmentIsRejectedBeforeAnyRequest() async throws {
+        let userInfo = ["demo", "placeholder"].joined(separator: ":")
+        let disallowed = [
+            "http://\(userInfo)@127.0.0.1:1234/v1",
+            "http://demo@127.0.0.1:1234/v1",
+            "http://127.0.0.1:1234/v1?x=1",
+            "http://127.0.0.1:1234/v1#"
+        ]
+        for raw in disallowed {
+            EgressStubProtocol.reset()
+            let (request, metadata) = try polishRequest(endpoint: try XCTUnwrap(URL(string: raw)))
+            await assertRejected(
+                request, metadata,
+                with: .invalidMetadata("destination must not contain credentials, query, or fragment"))
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0 }, [], raw)
+        }
+    }
+
+    func testNonDefaultLoopbackPortProceedsWhenTagsReturnsNotOllama() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:1234/v1"))
+        let body = Data(#"{"choices":[]}"#.utf8)
+        for status in [404, 405, 501] {
+            EgressStubProtocol.reset(
+                reply: .http(status: 200, headers: [:], body: body),
+                tagsReply: .http(status: status, headers: [:], body: Data()))
+            let (request, metadata) = try polishRequest(endpoint: endpoint)
+            let response = try await perform(request, metadata)
+            XCTAssertEqual(response.statusCode, 200, "HTTP \(status)")
+            XCTAssertEqual(
+                EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
+                ["/api/tags", "/v1/chat/completions"])
+        }
+    }
+
+    func testNonDefaultPortRefusesAliasedRemoteModelAndPreservesPathPrefix() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
+        EgressStubProtocol.reset(tagsReply: .http(
+            status: 200,
+            headers: [:],
+            body: Data(#"{"models":[{"name":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#.utf8)))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
+        XCTAssertEqual(
+            EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
+            ["/ollama/api/tags"])
+    }
+
+    func testNonDefaultPortFailsClosedOnTagsRedirect() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:1234/v1"))
+        EgressStubProtocol.reset(tagsReply: .redirect(to: try XCTUnwrap(URL(string: "https://example.com/api/tags"))))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        await assertRejected(request, metadata, with: .unreadableModelList)
+        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+    }
+
+    func testIPv6LoopbackNonDefaultPortSucceeds() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://[::1]:1234/v1"))
+        EgressStubProtocol.reset(
+            reply: .http(status: 200, headers: [:], body: Data(#"{"choices":[]}"#.utf8)),
+            tagsReply: .http(status: 404, headers: [:], body: Data()))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        let response = try await perform(request, metadata)
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(
+            EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
+            ["/api/tags", "/v1/chat/completions"])
+    }
+
     private func perform(_ request: URLRequest, _ metadata: DataEgressRequest) async throws -> DataEgressResponse {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [EgressStubProtocol.self]
@@ -235,7 +306,7 @@ private final class EgressStubProtocol: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let isTags = url.path == "/api/tags"
+        let isTags = url.path.hasSuffix("/api/tags")
         let alreadyRedirected = Self.requestedURLs.withLock { urls in
             let seen = urls.contains(url)
             urls.append(url)

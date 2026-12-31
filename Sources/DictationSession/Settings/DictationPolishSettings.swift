@@ -11,6 +11,8 @@ struct DictationPolishSettings: View {
     var body: some View {
         let capability = currentCapability()
         let engine = dictation.polishEngine(capability: capability)
+        let preset = dictation.polishLocalServerPreset
+        let resolvedEndpoint = DictationPolishEngine.localServerEndpoint(for: preset, in: dictation.defaults)
         SettingsRow(Text("Polish With"), hidesTitleFromAccessibility: true) {
             SettingsSegments(
                 identifier: "settings-dictation-polish-engine", label: Text("Polish With"),
@@ -18,15 +20,21 @@ struct DictationPolishSettings: View {
                 options: [
                     .init(
                         value: DictationPolishEngine.appleOnDevice, title: Text("Apple Intelligence"), suffix: "apple"),
-                    .init(value: .ollama, title: Text("Ollama"), suffix: "ollama")
+                    .init(value: .ollama, title: Text("Local Server"), suffix: "ollama")
                 ])
         }
-        // The window is kept when closed, so Ollama may have started or pulled a model since.
+        // The window is kept when closed, so the local server may have started or changed models since.
         .onChange(of: dictation.settingsActivations) {
-            if engine == .ollama { dictation.refreshOllamaModels() }
+            if engine == .ollama { dictation.refreshLocalServerModels() }
         }
         .onChange(of: engine, initial: true) {
-            if engine == .ollama { dictation.refreshOllamaModels() }
+            if engine == .ollama { dictation.refreshLocalServerModels() }
+        }
+        .onChange(of: preset) {
+            if engine == .ollama { dictation.refreshLocalServerModels() }
+        }
+        .onChange(of: resolvedEndpoint) {
+            if engine == .ollama && preset != .ollama { dictation.refreshLocalServerModels() }
         }
         switch engine {
         case .appleOnDevice:
@@ -50,7 +58,20 @@ struct DictationPolishSettings: View {
                 }
             }
         case .ollama:
-            ollamaRows
+            SettingsRow(Text("Server"), hidesTitleFromAccessibility: true) {
+                SettingsMenu(
+                    identifier: "settings-dictation-polish-local-server",
+                    label: Text("Server"),
+                    selection: dictation.polishLocalServerPresetBinding,
+                    options: LocalOpenAIServerPreset.allCases.map {
+                        .init(value: $0, title: $0.localizedTitle)
+                    })
+            }
+            if preset == .ollama {
+                ollamaRows
+            } else {
+                LocalServerPolishSettings(dictation: dictation, preset: preset)
+            }
         }
     }
 
@@ -123,7 +144,7 @@ struct DictationPolishSettings: View {
         }
     }
 
-    nonisolated private static func isRemote(_ saved: String, in models: [OllamaService.Model]) -> Bool {
+    nonisolated static func isRemote(_ saved: String, in models: [OllamaService.Model]) -> Bool {
         OllamaService.isRemoteModelName(saved) || OllamaService.model(named: saved, in: models)?.isRemote == true
     }
 
