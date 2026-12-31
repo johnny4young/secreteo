@@ -32,23 +32,13 @@ struct DictationTextReadback {
     var context: ((NSRange) -> String?)?
     /// Opt-in: reads more of the text before the caret to match the first word's case.
     var caretCase: DictationCaretCase?
-    var readPosition: (@MainActor () async -> AXReadbackWorker.ReadOutcome<Position>)?
-    var readString: (@MainActor (NSRange) async -> AXReadbackWorker.ReadOutcome<String>)?
-    var readContext: (@MainActor (NSRange) async -> AXReadbackWorker.ReadOutcome<String>)?
+    /// Off-main counterparts for another app's field. Nil, as in the reads above, means unknown, never empty.
+    var readPosition: (@MainActor () async -> Position?)?
+    var readString: (@MainActor (NSRange) async -> String?)?
 
-    func positionOutcome() async -> AXReadbackWorker.ReadOutcome<Position> {
+    func currentPosition() async -> Position? {
         if let readPosition { return await readPosition() }
-        return position().map(AXReadbackWorker.ReadOutcome.value) ?? .empty
-    }
-
-    func stringOutcome(_ range: NSRange) async -> AXReadbackWorker.ReadOutcome<String> {
-        if let readString { return await readString(range) }
-        return string(range).map(AXReadbackWorker.ReadOutcome.value) ?? .empty
-    }
-
-    func contextOutcome(_ range: NSRange) async -> AXReadbackWorker.ReadOutcome<String> {
-        if let readContext { return await readContext(range) }
-        return context?(range).map(AXReadbackWorker.ReadOutcome.value) ?? .empty
+        return position()
     }
 
     func baseline(for text: String) -> Position? {
@@ -61,47 +51,19 @@ struct DictationTextReadback {
     /// A terminal redraws its grid at any time, so it gives caret context but no baseline to verify against.
     func prepare(
         _ text: String, inTerminal: Bool = false, admits: () -> Bool
-    ) -> (text: String, baseline: Position?) {
-        guard Self.admitsLength(of: text), let value = position(), value.isValid else { return (text, nil) }
-        guard let context, admits() else {
-            return (text, inTerminal ? nil : baseline(for: text, at: value))
-        }
-        let start = value.selection.location
-        let end = start + value.selection.length
-        let beforeLength = min(caretCase == nil ? Self.contextLength : DictationCaretCase.contextLength, start)
-        let afterLength = min(Self.contextLength, value.characterCount - end)
-        let before = beforeLength == 0 ? "" : context(NSRange(location: start - beforeLength, length: beforeLength))
-        let after = afterLength == 0 ? "" : context(NSRange(location: end, length: afterLength))
-        let cased = before.flatMap { preceding in
-            caretCase?.adapt(text, after: preceding, atFieldStart: beforeLength == start)
-        } ?? text
-        let output = DictationCaretJoin.join(cased, after: before, before: after, inTerminal: inTerminal)
-        return (output, inTerminal ? nil : baseline(for: output, at: value))
-    }
-
-    /// Async counterpart to `prepare`; revalidates `admits` after every suspension
-    /// and never treats timeout or cancellation as empty field context.
-    func prepareAsync(
-        _ text: String, inTerminal: Bool = false, admits: () -> Bool
     ) async -> (text: String, baseline: Position?) {
-        guard Self.admitsLength(of: text), !Task.isCancelled else { return (text, nil) }
-        guard case .value(let value) = await positionOutcome(), !Task.isCancelled, value.isValid else {
-            return (text, nil)
-        }
-        guard readContext != nil || context != nil else {
+        guard Self.admitsLength(of: text), let value = await currentPosition(), value.isValid
+        else { return (text, nil) }
+        guard context != nil else {
             return (text, inTerminal ? nil : baseline(for: text, at: value))
         }
-        guard admits(), !Task.isCancelled else { return (text, nil) }
         let start = value.selection.location
         let end = start + value.selection.length
         let beforeLength = min(caretCase == nil ? Self.contextLength : DictationCaretCase.contextLength, start)
         let afterLength = min(Self.contextLength, value.characterCount - end)
-        guard let before = await readContextChunk(
-            location: start - beforeLength, length: beforeLength, admits: admits
-        ) else { return (text, nil) }
-        guard let after = await readContextChunk(
-            location: end, length: afterLength, admits: admits
-        ) else { return (text, nil) }
+        let before = await contextText(
+            NSRange(location: start - beforeLength, length: beforeLength), admits: admits)
+        let after = await contextText(NSRange(location: end, length: afterLength), admits: admits)
         let cased = before.flatMap { preceding in
             caretCase?.adapt(text, after: preceding, atFieldStart: beforeLength == start)
         } ?? text
@@ -109,19 +71,12 @@ struct DictationTextReadback {
         return (output, inTerminal ? nil : baseline(for: output, at: value))
     }
 
-    /// Returns `nil` when the read timed out, was cancelled, or `admits()` failed.
-    private func readContextChunk(
-        location: Int, length: Int, admits: () -> Bool
-    ) async -> String?? {
-        guard length > 0 else { return .some("") }
-        let chunk: String?
-        switch await contextOutcome(NSRange(location: location, length: length)) {
-        case .value(let text): chunk = text
-        case .empty: chunk = nil
-        case .timedOut, .cancelled: return nil
-        }
-        guard !Task.isCancelled, admits(), !Task.isCancelled else { return nil }
-        return .some(chunk)
+    /// Empty at the field's edge; nil when the field was not admitted or did not answer.
+    private func contextText(_ span: NSRange, admits: () -> Bool) async -> String? {
+        guard span.length > 0 else { return "" }
+        guard !Task.isCancelled, admits() else { return nil }
+        if let readString { return await readString(span) }
+        return context?(span)
     }
 
     private static func admitsLength(of text: String) -> Bool {
@@ -148,23 +103,20 @@ struct DictationTextReadback {
         for _ in 0..<30 {
             guard !Task.isCancelled, now() < deadline, target.validate() == nil,
                   !Task.isCancelled, now() < deadline else { return false }
-            let positionResult = await positionOutcome()
-            guard !Task.isCancelled, now() < deadline else { return false }
-            guard case .value(let current) = positionResult, current.isValid else { return false }
+            guard let current = await currentPosition(), current.isValid,
+                  !Task.isCancelled, now() < deadline else { return false }
             if current == expected {
                 // Metadata IPC may have serviced a secure-field/focus change.
                 // Revalidate before asking the server for any actual text.
                 guard target.validate() == nil, !Task.isCancelled, now() < deadline else { return false }
-                let stringResult = await stringOutcome(span)
+                let observed = if let readString { await readString(span) } else { string(span) }
                 guard !Task.isCancelled, now() < deadline,
-                      case .value(let observed) = stringResult,
-                      target.validate() == nil, !Task.isCancelled, now() < deadline else { return false }
-                guard await positionOutcome() == .value(expected),
-                      !Task.isCancelled, now() < deadline,
+                      target.validate() == nil, !Task.isCancelled, now() < deadline,
+                      await currentPosition() == expected, !Task.isCancelled, now() < deadline,
                       target.validate() == nil, !Task.isCancelled, now() < deadline else { return false }
                 // Exact code units: typographic substitutions and normalization
                 // are not confirmation of the literal output we sent.
-                return observed.utf16.elementsEqual(text.utf16)
+                return observed.map { $0.utf16.elementsEqual(text.utf16) } ?? false
             }
             // A still-unchanged editor may simply not have serviced Paste yet.
             // Any other shape is ambiguous; never read a different span.

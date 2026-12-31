@@ -144,14 +144,9 @@ enum TextInserter {
         guard await clipboard.waitForRestoration(on: pasteboard) else { return .refused(.cancelled) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
 
-        let prepared: (text: String, baseline: DictationTextReadback.Position?)
-        if let readback = target.readback {
-            prepared = await readback.prepareAsync(sanitized, inTerminal: target.isTerminal) {
-                target.validate() == nil
-            }
-        } else {
-            prepared = (text: sanitized, baseline: nil)
-        }
+        let prepared = await target.readback?.prepare(sanitized, inTerminal: target.isTerminal) {
+            target.validate() == nil
+        } ?? (text: sanitized, baseline: nil)
         let output = prepared.text
         let baseline = prepared.baseline
         guard !Task.isCancelled else { return .refused(.cancelled) }
@@ -169,14 +164,13 @@ enum TextInserter {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
         // Saving the clipboard can block, so the target is asked after a run loop turn.
-        // Keep the board held through async pre-post validation so concurrent callers wait.
-        let prePostFailure: DictationDeliveryOutcome.Refusal? = await clipboard.holding(pasteboard) {
+        let failure: DictationDeliveryOutcome.Refusal? = await clipboard.holding(pasteboard) {
             guard await letRunLoopTurn() else { return .cancelled }
             return await failureBeforeBorrowedPost(loan: loan, to: target, context: context)
         }
-        if let prePostFailure {
+        if let failure {
             clipboard.restore(loan, on: pasteboard)
-            return .refused(prePostFailure)
+            return .refused(failure)
         }
         return await post(on: loan, to: target, context: context)
     }
@@ -284,15 +278,9 @@ enum TextInserter {
         guard !Task.isCancelled else { return .cancelled }
         if let failure { return failure }
         if let baseline {
-            let outcome = await target.readback?.positionOutcome()
+            let current = await target.readback?.currentPosition()
             guard !Task.isCancelled else { return .cancelled }
-            let current: DictationTextReadback.Position
-            switch outcome {
-            case .value(let value): current = value
-            case .cancelled: return .cancelled
-            case .timedOut, .empty, nil: return .focusUnavailable
-            }
-            guard current.isValid else { return .focusUnavailable }
+            guard let current, current.isValid else { return .focusUnavailable }
             guard current == baseline else { return .targetChanged }
             // Readback is another AX call that can service a focus transition.
             let finalFailure = target.validate()
