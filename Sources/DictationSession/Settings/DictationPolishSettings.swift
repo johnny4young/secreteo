@@ -2,11 +2,12 @@ import AppKit
 import Polish
 import SwiftUI
 
-/// The engine Polish and Rewrite use. Both run on this Mac.
+/// The engine Polish and Rewrite use.
 struct DictationPolishSettings: View {
     let dictation: DictationFeature
     @State private var appleIntelligenceRefresh = 0
     @State private var copiedCommand: String?
+    @State private var serverToAccept: LocalOpenAIServerPreset?
 
     var body: some View {
         let capability = currentCapability()
@@ -61,10 +62,25 @@ struct DictationPolishSettings: View {
                 SettingsMenu(
                     identifier: "settings-dictation-polish-local-server",
                     label: Text("Server"),
-                    selection: dictation.polishLocalServerPresetBinding,
+                    selection: Binding(
+                        get: { preset },
+                        set: { if !dictation.choosePolishLocalServer($0) { serverToAccept = $0 } }),
                     options: LocalOpenAIServerPreset.allCases.map {
                         .init(value: $0, title: $0.localizedTitle)
                     })
+            }
+            .confirmationDialog(
+                Text("Use a server other than Ollama?"),
+                isPresented: Binding(get: { serverToAccept != nil }, set: { if !$0 { serverToAccept = nil } }),
+                titleVisibility: .visible,
+                presenting: serverToAccept
+            ) { server in
+                Button("Use Server") { dictation.acceptPolishLocalServer(server) }
+                    .accessibilityIdentifier("settings-dictation-polish-server-accept")
+                Button("Cancel", role: .cancel) {}
+                    .accessibilityIdentifier("settings-dictation-polish-server-decline")
+            } message: { _ in
+                Text("The server you choose decides where the model runs, so your text may leave this Mac.")
             }
             if preset == .ollama {
                 ollamaRows

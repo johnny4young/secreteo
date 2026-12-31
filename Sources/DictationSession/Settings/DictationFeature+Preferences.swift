@@ -157,15 +157,22 @@ extension DictationFeature {
         polishLocalServerModelBinding(for: .ollama)
     }
 
+    /// A stored server nobody accepted shows as Ollama, so Settings never contacts it.
     var polishLocalServerPreset: LocalOpenAIServerPreset {
         _ = preferenceRevision
-        return DictationPolishEngine.localServerPreset(in: defaults)
+        let stored = DictationPolishEngine.localServerPreset(in: defaults)
+        return DictationPolishEngine.isAccepted(stored, in: defaults) ? stored : .ollama
     }
 
-    var polishLocalServerPresetBinding: Binding<LocalOpenAIServerPreset> {
-        Binding(
-            get: { self.polishLocalServerPreset },
-            set: { self.store([DictationPolishEngine.localServerPresetKey: $0.rawValue]) })
+    /// False when the user has to accept the server first. The current one then stays.
+    func choosePolishLocalServer(_ preset: LocalOpenAIServerPreset) -> Bool {
+        guard DictationPolishEngine.isAccepted(preset, in: defaults) else { return false }
+        store([DictationPolishEngine.localServerPresetKey: preset.rawValue])
+        return true
+    }
+
+    func acceptPolishLocalServer(_ preset: LocalOpenAIServerPreset) {
+        store(DictationPolishEngine.acceptance(of: preset))
     }
 
     var polishLocalServerCustomURL: String {

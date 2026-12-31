@@ -259,9 +259,42 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testAnotherServerIsAcceptedOnceBeforeItIsUsed() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""dictationPolishEngine":"ollama""#, arguments: ["-seed-ollama-models", "-seed-local-server-models"])
+        defer { finishUITestApplication(app) }
+        let serverMenu = app.control(withIdentifier: "settings-dictation-polish-local-server")
+        XCTAssertTrue(app.revealInSettings(serverMenu, tab: .polish))
+        let accept = app.control(withIdentifier: "settings-dictation-polish-server-accept")
+        let decline = app.control(withIdentifier: "settings-dictation-polish-server-decline")
+        let modelMenu = app.control(withIdentifier: "settings-dictation-polish-local-model")
+
+        serverMenu.click()
+        app.menuItems["LM Studio"].click()
+        XCTAssertTrue(accept.waitForStableFrame(timeout: 5))
+        attachScreenshot(named: "pr-settings-polish-server-acceptance")
+        decline.click()
+        XCTAssertTrue(accept.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(renderedText(of: serverMenu).contains("Ollama"))
+        XCTAssertFalse(modelMenu.exists)
+
+        serverMenu.click()
+        app.menuItems["LM Studio"].click()
+        XCTAssertTrue(accept.waitForStableFrame(timeout: 5))
+        accept.click()
+        XCTAssertTrue(modelMenu.waitForExistence(timeout: 5))
+        XCTAssertTrue(renderedText(of: serverMenu).contains("LM Studio"))
+
+        serverMenu.click()
+        app.menuItems["llama-server / mlx_lm"].click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: serverMenu).contains("llama-server") })
+        XCTAssertFalse(accept.exists)
+    }
+
+    @MainActor
     func testLocalOpenAIServerPresetsAndModelSelection() throws {
         let app = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
+            #""dictationPolishEngine":"ollama","dictationPolishOtherServersAccepted":true,"dictationPolishLocalServerPreset":"lmStudio""#,
             arguments: ["-seed-local-server-models"])
         defer { finishUITestApplication(app) }
         let serverMenu = app.control(withIdentifier: "settings-dictation-polish-local-server")
@@ -322,14 +355,14 @@ final class DictationPolishUITests: SecreteoUITestCase {
     @MainActor
     func testLocalOpenAIServerStates() throws {
         let missingApp = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#)
+            #""dictationPolishEngine":"ollama","dictationPolishOtherServersAccepted":true,"dictationPolishLocalServerPreset":"lmStudio""#)
         defer { finishUITestApplication(missingApp) }
         let missing = missingApp.control(withIdentifier: "settings-dictation-polish-local-missing")
         XCTAssertTrue(missingApp.revealInSettings(missing, tab: .polish))
         XCTAssertTrue(missingApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
 
         let unusableApp = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"llamaOrMLX""#,
+            #""dictationPolishEngine":"ollama","dictationPolishOtherServersAccepted":true,"dictationPolishLocalServerPreset":"llamaOrMLX""#,
             arguments: ["-seed-local-server-unusable-models"])
         defer { finishUITestApplication(unusableApp) }
         let empty = unusableApp.control(withIdentifier: "settings-dictation-polish-local-empty")
@@ -339,7 +372,7 @@ final class DictationPolishUITests: SecreteoUITestCase {
         XCTAssertTrue(unusableApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
 
         let cloudApp = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio","dictationPolishLocalServerModel.lmStudio":"gemma4:cloud""#,
+            #""dictationPolishEngine":"ollama","dictationPolishOtherServersAccepted":true,"dictationPolishLocalServerPreset":"lmStudio","dictationPolishLocalServerModel.lmStudio":"gemma4:cloud""#,
             arguments: ["-seed-local-server-cloud-models"])
         defer { finishUITestApplication(cloudApp) }
         let remoteWarning = cloudApp.control(withIdentifier: "settings-dictation-polish-local-remote-selected")
@@ -349,7 +382,7 @@ final class DictationPolishUITests: SecreteoUITestCase {
         XCTAssertTrue(cloudApp.control(withIdentifier: "settings-dictation-polish-local-cloud-hidden").exists)
 
         let checkingApp = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
+            #""dictationPolishEngine":"ollama","dictationPolishOtherServersAccepted":true,"dictationPolishLocalServerPreset":"lmStudio""#,
             arguments: ["-seed-local-server-checking"])
         defer { finishUITestApplication(checkingApp) }
         let checking = checkingApp.control(withIdentifier: "settings-dictation-polish-local-checking")

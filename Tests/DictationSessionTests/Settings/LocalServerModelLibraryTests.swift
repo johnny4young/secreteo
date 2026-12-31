@@ -143,3 +143,43 @@ struct LocalServerCustomURLCommitTests {
         #expect(DictationPolishEngine.localServerEndpoint(for: .custom, in: suite.defaults) == nil)
     }
 }
+
+@Suite(.serialized, .exclusiveArgumentDomain)
+@MainActor
+struct LocalServerAcceptanceTests {
+    @Test
+    func decliningKeepsTheServerAndAcceptingOnceCoversTheOthers() async throws {
+        let suite = ScratchDefaults("LocalServerAcceptanceTests")
+        defer { suite.remove() }
+        let asked = Mutex<[LocalOpenAIServerPreset]>([])
+        var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
+        environment.localServer = LocalServerModelsAccess(models: { preset, _ in
+            asked.withLock { $0.append(preset) }
+            return []
+        })
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: [], defaults: suite.defaults, environment: environment)
+
+        for preset in [LocalOpenAIServerPreset.lmStudio, .llamaOrMLX, .custom] {
+            #expect(!feature.choosePolishLocalServer(preset))
+            #expect(feature.polishLocalServerPreset == .ollama)
+        }
+        #expect(feature.choosePolishLocalServer(.ollama))
+
+        // A stored server nobody accepted is not even asked for its models.
+        feature.store([DictationPolishEngine.localServerPresetKey: LocalOpenAIServerPreset.lmStudio.rawValue])
+        feature.refreshLocalServerModels()
+        #expect(feature.polishLocalServerPreset == .ollama)
+        #expect(!feature.localServerLibrary.isChecking)
+
+        feature.acceptPolishLocalServer(.lmStudio)
+        #expect(feature.polishLocalServerPreset == .lmStudio)
+        feature.refreshLocalServerModels()
+        for _ in 0..<100 where !feature.localServerLibrary.hasChecked {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(asked.withLock { $0 } == [.lmStudio])
+        #expect(feature.choosePolishLocalServer(.llamaOrMLX))
+        #expect(feature.polishLocalServerPreset == .llamaOrMLX)
+    }
+}

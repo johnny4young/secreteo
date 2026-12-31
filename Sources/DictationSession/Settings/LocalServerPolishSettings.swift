@@ -100,7 +100,7 @@ struct LocalServerPolishSettings: View {
                     savedTitle: DictationPolishSettings.title(ofSaved: model.wrappedValue, in: listedModels))
             }
             if savedIsRemote {
-                Text("Polish only uses models on this Mac.")
+                Text("This model runs outside this Mac.")
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-polish-local-remote-selected")

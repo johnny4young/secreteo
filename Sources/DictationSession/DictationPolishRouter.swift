@@ -2,7 +2,7 @@ import DictationKit
 import Foundation
 import Polish
 
-/// The engine Polish and Rewrite use. Only engines on this Mac.
+/// The engine Polish and Rewrite use: Apple's model or a server at a loopback address.
 enum DictationPolishEngine: String, CaseIterable, Sendable {
     case appleOnDevice
     case ollama
@@ -12,6 +12,7 @@ enum DictationPolishEngine: String, CaseIterable, Sendable {
     static let localServerPresetKey = "dictationPolishLocalServerPreset"
     static let localServerCustomURLKey = "dictationPolishLocalServerCustomURL"
     static let localServerModelPrefix = "dictationPolishLocalServerModel."
+    static let otherServersAcceptedKey = "dictationPolishOtherServersAccepted"
 
     static func current(in defaults: UserDefaults, capability: FoundationModelsCapability) -> Self {
         defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? capability.defaultPolishEngine
@@ -20,6 +21,15 @@ enum DictationPolishEngine: String, CaseIterable, Sendable {
     static func localServerPreset(in defaults: UserDefaults) -> LocalOpenAIServerPreset {
         defaults.string(forKey: localServerPresetKey)
             .flatMap(LocalOpenAIServerPreset.init(rawValue:)) ?? .ollama
+    }
+
+    /// Any server but Ollama can run the model on another machine, so the user accepts that once.
+    static func isAccepted(_ preset: LocalOpenAIServerPreset, in defaults: UserDefaults) -> Bool {
+        preset == .ollama || defaults.bool(forKey: otherServersAcceptedKey)
+    }
+
+    static func acceptance(of preset: LocalOpenAIServerPreset) -> [String: Any] {
+        [otherServersAcceptedKey: true, localServerPresetKey: preset.rawValue]
     }
 
     static func localServerModelKey(for preset: LocalOpenAIServerPreset) -> String {
@@ -50,6 +60,7 @@ enum DictationPolishEngine: String, CaseIterable, Sendable {
 struct DictationPolishSelection: Sendable {
     let engine: DictationPolishEngine
     let localServerPreset: LocalOpenAIServerPreset
+    let localServerIsAccepted: Bool
     let localServerModel: String?
     let localServerEndpoint: URL?
     let foundationModelsCapability: FoundationModelsCapability
@@ -61,6 +72,7 @@ struct DictationPolishSelection: Sendable {
         return Self(
             engine: DictationPolishEngine.current(in: defaults, capability: capability),
             localServerPreset: preset,
+            localServerIsAccepted: DictationPolishEngine.isAccepted(preset, in: defaults),
             localServerModel: DictationPolishEngine.localServerModel(for: preset, in: defaults),
             localServerEndpoint: DictationPolishEngine.localServerEndpoint(for: preset, in: defaults),
             foundationModelsCapability: capability)
@@ -114,6 +126,10 @@ struct DictationPolishRouter: DictationTextPolishing {
 
     private func resolveLocalServer(_ current: DictationPolishSelection) throws -> any DictationTextPolishing {
         let isOllama = current.localServerPreset == .ollama
+        guard current.localServerIsAccepted else {
+            throw DictationPolishUnavailable(reason: L10n.text(
+                "Choose a local server in Settings to polish dictations."))
+        }
         guard let endpoint = current.localServerEndpoint else {
             throw DictationPolishUnavailable(reason: L10n.text(
                 "Enter a valid local server URL in Settings to polish dictations."))
@@ -128,12 +144,14 @@ struct DictationPolishRouter: DictationTextPolishing {
                 ? L10n.text("Polish only uses Ollama on this Mac.")
                 : L10n.text("Polish only uses local servers on this Mac."))
         }
-        guard !OllamaService.isRemoteModelName(model) else { throw Self.remoteModelRefusal }
+        guard !OllamaService.isRemoteModelName(model) else { throw Self.remoteModelRefusal(isOllama: isOllama) }
         return makeLocalServer(current.localServerPreset, endpoint, model)
     }
 
-    private static var remoteModelRefusal: DictationPolishUnavailable {
-        DictationPolishUnavailable(reason: L10n.text("Polish only uses models on this Mac."))
+    private static func remoteModelRefusal(isOllama: Bool) -> DictationPolishUnavailable {
+        DictationPolishUnavailable(reason: isOllama
+            ? L10n.text("Polish only uses models on this Mac.")
+            : L10n.text("This model runs outside this Mac."))
     }
 
     /// An unreachable engine or gateway refusal becomes a short reason; cancellation and
@@ -144,7 +162,7 @@ struct DictationPolishRouter: DictationTextPolishing {
         if let gatewayError = error as? DataEgressGatewayError {
             switch gatewayError {
             case .remoteModelRefused:
-                return Self.remoteModelRefusal
+                return Self.remoteModelRefusal(isOllama: isOllama)
             case .modelNotInstalled(let model):
                 return DictationPolishUnavailable(reason: isOllama
                     ? L10n.format("Ollama model “%@” is not installed.", model)

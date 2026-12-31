@@ -170,6 +170,42 @@ final class DictationPolishRouterTests: XCTestCase {
         }
     }
 
+    func testAStoredServerGetsNothingUntilItIsAcceptedAndTheAcceptanceSurvivesARelaunch() async throws {
+        for preset in [LocalOpenAIServerPreset.lmStudio, .llamaOrMLX, .custom] {
+            let suite = ScratchDefaults("polish-acceptance")
+            defer { suite.remove() }
+            suite.defaults.set("ollama", forKey: DictationPolishEngine.defaultsKey)
+            suite.defaults.set(preset.rawValue, forKey: DictationPolishEngine.localServerPresetKey)
+            suite.defaults.set("qwen", forKey: DictationPolishEngine.localServerModelKey(for: preset))
+            suite.defaults.set("http://127.0.0.1:9000/v1", forKey: DictationPolishEngine.localServerCustomURLKey)
+            let gateway = BodyCapturingGateway()
+
+            await assertUnavailable(
+                storedRouter(suite, gateway), "Choose a local server in Settings to polish dictations.")
+            let refused = await gateway.bodies
+            XCTAssertEqual(refused, [], preset.rawValue)
+
+            await MainActor.run {
+                DictationFeature.store(
+                    DictationPolishEngine.acceptance(of: preset), in: suite.defaults, temporary: false)
+            }
+            let polished = try await storedRouter(suite, gateway).polish("hola qué tal")
+            XCTAssertEqual(polished, "Hello.", preset.rawValue)
+            let sent = await gateway.bodies
+            XCTAssertEqual(sent.count, 1, preset.rawValue)
+        }
+    }
+
+    private func storedRouter(_ suite: ScratchDefaults, _ gateway: BodyCapturingGateway) -> DictationPolishRouter {
+        DictationPolishRouter(
+            selection: { DictationPolishSelection.current(in: suite.reopened()) },
+            makeApple: { FixedPolisher(text: "apple") },
+            makeLocalServer: { preset, endpoint, model in
+                DictationPolishRouter.liveLocalServer(
+                    preset: preset, endpoint: endpoint, model: model, gateway: gateway)
+            })
+    }
+
     func testLegacyOllamaPrefsMigrateAndPerPresetModelsStayIsolated() {
         let suite = ScratchDefaults("polish-presets")
         defer { suite.remove() }
@@ -266,6 +302,7 @@ final class DictationPolishRouterTests: XCTestCase {
                 DictationPolishSelection(
                     engine: selected.engine,
                     localServerPreset: localServerPreset,
+                    localServerIsAccepted: true,
                     localServerModel: localServerModel,
                     localServerEndpoint: localServerEndpoint,
                     foundationModelsCapability: capability)
