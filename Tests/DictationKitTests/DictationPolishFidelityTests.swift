@@ -292,4 +292,22 @@ struct DictationPolishFidelityTests {
             original: "primero, ir, segundo, volver",
             candidate: "- Ir a la oficina principal ahora mismo\n- Volver después con el equipo") == .length)
     }
+
+    @Test
+    func bulletsAreNeverAddedOrDropped() {
+        func violation(
+            _ original: String, _ candidate: String, mayStartList: Bool = true
+        ) -> DictationPolishFidelity.Violation? {
+            DictationPolishFidelity.violation(original: original, candidate: candidate, mayStartList: mayStartList)
+        }
+        let spoken = "first, call Ana, second, call Luis, third, call Marta"
+        let written = "- Call Ana\n- Call Luis\n- Call Marta"
+        #expect(violation(spoken, written) == nil)
+        #expect(violation(spoken, "- Call Ana\n- Call Luis") == .length)
+        #expect(violation(spoken, "- Call Ana\n- Call Luis\n- Call Marta", mayStartList: false) != nil)
+        #expect(violation(written, "- Call Ana.\n- Call Luis.\n- Call Marta.", mayStartList: false) == nil)
+        #expect(violation(written, "- Call Ana\n- Call Luis", mayStartList: false) == .list)
+        #expect(violation("number 1, check 5 logs, number 2, run tests", "- Check 5 logs\n- Run tests") == nil)
+        #expect(violation("check the logs and run the tests", "- Check the logs\n- Run the tests") == .list)
+    }
 }

@@ -102,7 +102,8 @@ extension DictationController {
             spokenCommands: true,
             vocabulary: textPolicy.effectiveVocabulary,
             preservesCodeTokens: textPolicy.preservesCodeTokens,
-            writesAmounts: textPolicy.writesAmounts)
+            writesAmounts: textPolicy.writesAmounts,
+            formatsLists: textPolicy.formatsLists)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame

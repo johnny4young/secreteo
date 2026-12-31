@@ -138,18 +138,6 @@ struct DictationCleanListsTests {
                 "Wait:\n- Check logs\n- Run tests"
             ),
             (
-                "Primero, a, segundo, b, primero, c, segundo, d",
-                "- A\n- B\n- C\n- D"
-            ),
-            (
-                "Primero, a, segundo, visit example.com, primero, c, segundo, d",
-                "- A\n- Visit example.com\n- C\n- D"
-            ),
-            (
-                "Primero, a, segundo, check v1.2, primero, c, segundo, d",
-                "- A\n- Check v1.2\n- C\n- D"
-            ),
-            (
                 "Primero, a, segundo, check example.com. Luego otra lista: primero, c, segundo, d.",
                 "- A\n- Check example.com.\nLuego otra lista:\n- C\n- D."
             )
@@ -205,6 +193,8 @@ struct DictationCleanListsTests {
         #expect(DictationTextRules.apply(
             input, replacements: [], removeFillers: false, spokenCommands: true,
             preservesCodeTokens: true) == input)
+        #expect(DictationTextRules.apply(
+            input, replacements: [], removeFillers: false, spokenCommands: true, formatsLists: false) == input)
 
         // Claimed trigger anywhere in the sequence fails closed for the whole list.
         #expect(DictationTextRules.apply(
@@ -266,11 +256,13 @@ struct DictationCleanListsTests {
         }
         #expect(elapsed < .seconds(2))
 
-        // Unseparated repeated lists on one line must stay linear in output size.
+        // A count that restarts inside a sentence is ambiguous, and reading it must stay linear.
         let unseparated = String(repeating: "primero, a, segundo, b, ", count: 320)
         let outUnseparated = DictationCleanLists.applying(to: unseparated)
-        #expect(outUnseparated.count <= unseparated.count)
-        #expect(outUnseparated.components(separatedBy: "- A\n- B").count - 1 == 320)
+        #expect(outUnseparated == unseparated)
+
+        let hostile = String(repeating: "first, a, ", count: 6_400)
+        #expect(clock.measure { _ = DictationCleanLists.applying(to: hostile) } < .seconds(1))
     }
 
     @Test
@@ -279,5 +271,68 @@ struct DictationCleanListsTests {
             + "sexto, f, s\u{E9}ptimo, g, octavo, h, noveno, i, d\u{E9}cimo, j"
         let expected = "- A\n- B\n- C\n- D\n- E\n- F\n- G\n- H\n- I\n- J"
         #expect(DictationCleanLists.applying(to: ten) == expected)
+        for eleventh in [", und\u{E9}cimo, k", ", eleventh, k"] {
+            #expect(DictationCleanLists.applying(to: ten + eleventh) == ten + eleventh)
+        }
+    }
+
+    @Test(arguments: [
+        ("First, https://a.com/x, second, b@c.com", "- https://a.com/x\n- b@c.com"),
+        ("First, localhost:3000, second, src/main.swift", "- localhost:3000\n- src/main.swift"),
+        ("Number 1, 500 units, number 2, 300 units", "- 500 units\n- 300 units"),
+        ("primero, comprar leche y, segundo, comprar pan", "- Comprar leche\n- Comprar pan"),
+        ("primero, revisar el eje Y, segundo, publicar", "- Revisar el eje Y\n- Publicar"),
+        ("Primero \u{2014} revisar logs \u{2014} segundo \u{2014} correr pruebas.", "- Revisar logs\n- Correr pruebas."),
+        ("First: check logs: second: run tests.", "- Check logs\n- Run tests."),
+        ("First - check logs - second - run tests", "- Check logs\n- Run tests"),
+        ("First, . Check logs. Second, run tests", "- Check logs.\n- Run tests"),
+        ("First,, check logs, second,, run tests", "- Check logs\n- Run tests"),
+        ("First, edit .gitignore, second, .env", "- Edit .gitignore\n- .env"),
+        ("First:\ncheck logs,\nsecond:\nrun tests", "- Check logs\n- Run tests")
+    ])
+    func keepsItemWordsAndDropsOnlyTheirSeparators(_ input: String, _ expected: String) {
+        #expect(DictationCleanLists.applying(to: input) == expected)
+    }
+
+    @Test(arguments: [
+        (
+            "First, check the logs. Second, run the tests. Then we go home. The weather is nice.",
+            "- Check the logs.\n- Run the tests.\nThen we go home. The weather is nice."
+        ),
+        ("Primero, llamar a Ana, segundo, ver a Dr. Ruiz. \u{BF}Vienes?", "- Llamar a Ana\n- Ver a Dr. Ruiz.\n\u{BF}Vienes?"),
+        ("First, wait\u{2026} then go, second, rest\u{2026} then eat", "- Wait\u{2026} then go\n- Rest\u{2026} then eat"),
+        ("First, tag v1.2, second, open a.com. Thanks", "- Tag v1.2\n- Open a.com.\nThanks"),
+        ("First, check logs. Second, run tests.\nThanks", "- Check logs.\n- Run tests.\nThanks"),
+        (
+            "Primero, revisar logs, segundo, abrir PR, y por \u{FA}ltimo, avisar a Ana",
+            "- Revisar logs\n- Abrir PR\n- Avisar a Ana"
+        ),
+        ("First, check. Second, run. Finally, ship. Thanks.", "- Check.\n- Run.\n- Ship.\nThanks.")
+    ])
+    func endsTheListWithItsLastItem(_ input: String, _ expected: String) {
+        #expect(DictationCleanLists.applying(to: input) == expected)
+    }
+
+    @Test(arguments: [
+        "Number 1,500, number 2,300.",
+        "Item 1,200 units, item 2,300 units",
+        "Punto 1,5, punto 2,5",
+        "Point 1:30, point 2:30",
+        "First, check, second, run, fourth, ship",
+        "First, check. Second, run. Fourth, ship.",
+        "First, check, second, run, third open the PR",
+        "first, check, second, run and third, open the PR",
+        "first, check, second, run, thirdly, ship",
+        "primero, revisar, segundo, probar, en tercer lugar, publicar",
+        "First, check, second, run, finally we ship",
+        "First, check, finally, ship",
+        "Number 1, check, number 2, run, number 11, ship",
+        "Primero, a, segundo, b, primero, c, segundo, d",
+        "First, check the logs. They are long. Second, run the tests. They are slow.",
+        "First, check the logs,\nall of them, second, run the tests"
+    ])
+    func leavesAmbiguousCountsAsSpoken(_ input: String) {
+        #expect(DictationCleanLists.applying(to: input) == input)
+        #expect(!DictationCleanLists.containsSpokenListCue(in: input))
     }
 }

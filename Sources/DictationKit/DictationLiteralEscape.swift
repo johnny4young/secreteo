@@ -49,7 +49,7 @@ struct DictationLiteralEscape {
     /// `insertions`, whose characters are never used as marks: icon fonts share that range.
     init(
         _ rawText: String, triggers: (String) -> [Range<String.Index>], insertions: [String] = [],
-        preservesCodeTokens: Bool, lexicon: DictationLexicon
+        preservesCodeTokens: Bool, formatsLists: Bool = false, lexicon: DictationLexicon
     ) {
         let source = rawText.precomposedStringWithCanonicalMapping
         let full = NSRange(source.startIndex..., in: source)
@@ -61,16 +61,18 @@ struct DictationLiteralEscape {
         let used = Set(([source] + insertions).flatMap(\.unicodeScalars).filter { Self.marks.contains($0.value) })
         var freeMarks = Self.marks.lazy.compactMap(Unicode.Scalar.init).filter { !used.contains($0) }.makeIterator()
         let owned = triggers(source)
+        let listCues = formatsLists ? Self.listCues(after: matches, in: source) : [:]
         var masked = ""
         var copied = source.startIndex
-        for match in matches {
+        for (offset, match) in matches.enumerated() {
             guard let word = Range(match.range, in: source), word.lowerBound >= copied else { continue }
             // The few words before it, without the pauses a recognizer writes.
             let head = DictationTextRules.droppingFillerWords(String(source[copied..<word.lowerBound].suffix(80)))
                 .trimmingCharacters(in: CharacterSet(charactersIn: " \t,:"))
             let previous = DictationCleanCommands.previousWord(before: head.endIndex, in: head) ?? ""
             guard let (end, kind) = Self.phrase(
-                    at: word.upperBound, in: source, preservesCodeTokens: preservesCodeTokens, lexicon: lexicon),
+                    at: word.upperBound, in: source, listCueLength: listCues[offset] ?? 0,
+                    preservesCodeTokens: preservesCodeTokens, lexicon: lexicon),
                   let keepsWord = Self.keepsWord(
                     after: ["and", "y"].contains(previous) && !phrases.isEmpty ? "" : previous, kind,
                     hasPause: match.range(withName: "pause").length > 0),
@@ -99,6 +101,31 @@ struct DictationLiteralEscape {
         return result
     }
 
+    /// The length of the list cue after each match, by its position in `matches`. A cue counts only when it would open
+    /// an item without the word, since "literal primero" is also plain emphasis.
+    private static func listCues(after matches: [NSTextCheckingResult], in source: String) -> [Int: Int] {
+        let nsSource = source as NSString
+        var stripped = ""
+        var copied = 0
+        var offsets: [Int: Int] = [:]
+        for (offset, match) in matches.enumerated() {
+            let word = match.range
+            stripped += nsSource.substring(with: NSRange(location: copied, length: word.location - copied))
+            // "Write literal first" asks for the word even though "first" opens no clause there.
+            let previous = DictationCleanCommands.previousWord(before: stripped.endIndex, in: stripped) ?? ""
+            if verbs.contains(previous) { stripped += ", " }
+            offsets[stripped.utf16.count] = offset
+            copied = word.location + word.length
+        }
+        stripped += nsSource.substring(from: copied)
+        var lengths: [Int: Int] = [:]
+        for cue in DictationCleanLists.cueRanges(in: stripped) {
+            let range = NSRange(cue, in: stripped)
+            if let offset = offsets[range.location] { lengths[offset] = range.length }
+        }
+        return lengths
+    }
+
     private enum Kind { case deletion, amount, other }
 
     /// Whether "literal" stays in front of the kept phrase; nil when it is prose and the phrase is formatted as usual.
@@ -111,13 +138,15 @@ struct DictationLiteralEscape {
 
     /// Where the longest command, address, mention or amount at `start` ends; nil when an ordinary word follows.
     private static func phrase(
-        at start: String.Index, in text: String, preservesCodeTokens: Bool, lexicon: DictationLexicon
+        at start: String.Index, in text: String, listCueLength: Int, preservesCodeTokens: Bool,
+        lexicon: DictationLexicon
     ) -> (end: String.Index, kind: Kind)? {
         let ends = wordEnds(from: start, in: text)
         guard let last = ends.last else { return nil }
         let phrase = String(text[start..<last])
         let full = NSRange(phrase.startIndex..., in: phrase)
-        var lengths = [commandExpression?.firstMatch(in: phrase, options: .anchored, range: full)?.range.length ?? 0]
+        var lengths = [commandExpression?.firstMatch(in: phrase, options: .anchored, range: full)?.range.length ?? 0,
+                       listCueLength]
         if let match = deletionExpression?.firstMatch(in: phrase, options: .anchored, range: full) {
             return (text.utf16.index(start, offsetBy: match.range.length), .deletion)
         }

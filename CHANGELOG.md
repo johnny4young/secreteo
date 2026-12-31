@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 📝 **Spoken ordinal lists become bulleted lists**: Clean and Polish now format explicit Spanish and English enumerations (such as `primero, … segundo, …`, `first, … second, …`, and `punto uno, … punto dos, …`) as `- ` bullet lines while leaving prose, Literal mode, and Code / Terminal mode untouched.
+- 📝 **Spoken ordinal lists become bulleted lists**: Clean and Polish now format explicit Spanish and English enumerations (such as `primero, … segundo, …`, `first, … second, …`, and `punto uno, … punto dos, …`) as `- ` bullet lines while leaving prose, Literal mode, Code / Terminal mode, and terminal apps untouched.
 - 🩺 **MCP setup checks**: `secreteo-mcp --doctor` reports why an agent cannot read your history and how to fix it, and `--print-config` prints the setup for Claude Code, Cursor or any client that takes JSON.
 - ⚡ **Smoother delivery to slow apps**: Reading the caret and the text around it no longer holds up the panel or menu bar while a dictation is pasted into an app that answers slowly.
 - ⚠️ **Catches more macOS Dictation shortcut conflicts**: Settings › Dictation › Triggers now also warns when macOS's **Press 🌐 key to** setting starts Dictation, not only when Dictation's own shortcut is set.

@@ -1,35 +1,27 @@
 import Foundation
 
-/// Formats explicit ES/EN spoken ordinal and labeled-number sequences into
-/// `"- "` bulleted lists while leaving prose and partial cues untouched.
+/// Formats explicit ES/EN spoken ordinal and labeled-number sequences into `"- "` bulleted lists.
+/// Anything ambiguous (a skipped rank, an extra cue, an item over several lines) stays as spoken.
 public enum DictationCleanLists {
-    private enum Family: Equatable {
-        case ordinal
-        case labeledNumber
-    }
+    private enum Family { case ordinal, labeledNumber, closing }
 
+    /// A cue that opens a clause. One that cannot be an item still counts, because it makes a list ambiguous.
     private struct Cue {
         let family: Family
+        /// Zero when the cue continues a sequence that this pass cannot write.
         let rank: Int
         let range: Range<String.Index>
-        let bodyStart: String.Index
-        let opensClause: Bool
+        /// Nil when no delimiter follows the cue.
+        let bodyStart: String.Index?
+        let followsConjunction: Bool
     }
 
     private struct SpokenList {
-        let editStart: String.Index
-        var editEnd: String.Index
-        var trimsTrailingSeparator = false
         let cues: [Cue]
+        let bodies: [Range<String.Index>]
+        let end: String.Index
     }
 
-    private struct BoundarySplit {
-        let leadStart: String.Index
-        let previousEnd: String.Index?
-        let trimPreviousTail: Bool
-    }
-
-    private static let maximumItems = 10
     private static let ordinalRanks: [String: Int] = [
         "primero": 1, "first": 1,
         "segundo": 2, "second": 2,
@@ -57,18 +49,24 @@ public enum DictationCleanLists {
     private static let conjunctions: Set<String> = ["y", "and"]
     private static let cueDelimiters: Set<Character> = [",", ";", ":", "\u{2014}"]
     private static let clauseBoundaries: Set<Character> = [",", ";", ":", ".", "!", "?", "\u{2026}", "\u{2014}", "\n"]
-    private static let sentenceBoundaries: Set<Character> = [".", "!", "?", "\u{2026}", "\n"]
-    private static let trimPunctuation = CharacterSet(charactersIn: ".,;:!?")
+    private static let sentenceEnds: Set<Character> = [".", "!", "?", "\u{2026}"]
+    private static let closingMarks: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", "\u{BB}", ")", "]"]
 
     private static let cueExpression: NSRegularExpression? = {
-        let ordinals = ordinalRanks.keys.sorted { $0.count > $1.count }
-            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-        let cardinals = cardinalRanks.keys.sorted { $0.count > $1.count }
-            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
-        let labels = "punto|n\u{FA}mero|numero|number|point|item"
-        let pattern = "(?<![\\p{L}\\p{N}])(?:(?<labeled>(?:\(labels))[ \\t]+(?<cardinal>\(cardinals)))"
-            + "|(?<ordinal>\(ordinals)))(?![\\p{L}\\p{N}])"
-        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+        func alternatives(_ words: some Collection<String>) -> String {
+            words.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        }
+        let ordinals = alternatives(ordinalRanks.keys)
+        let numbers = alternatives(cardinalRanks.keys)
+            + #"|\d{1,3}|once|doce|trece|catorce|quince|eleven|twelve|thirteen|fourteen|fifteen"#
+        let unsupported = #"eleventh|twelfth|\p{L}+teenth|(?:und|duod)[e\x{E9}]cimo|d[e\x{E9}]cimo\p{L}+"#
+            + "|(?:\(ordinals))ly|en[ \\t]+(?:primer|tercer|\(ordinals))[ \\t]+lugar"
+            + #"|(?:primer|segund|tercer|cuart|quint|sext|s[e\x{E9}]ptim|octav|noven|d[e\x{E9}]cim)a"#
+        return try? NSRegularExpression(
+            pattern: #"(?<![\p{L}\p{N}])(?:(?:punto|n[u\x{FA}]mero|number|point|item)[ \t]+(?<cardinal>"#
+                + numbers + ")|(?<ordinal>\(ordinals))|(?<unsupported>\(unsupported))"
+                + #"|finally|lastly|por[ \t]+[u\x{FA}]ltimo|finalmente)(?![\p{L}\p{N}])"#,
+            options: [.caseInsensitive])
     }()
 
     public static func applying(
@@ -81,271 +79,238 @@ public enum DictationCleanLists {
         let exclusions = excludedRanges.isEmpty
             ? []
             : DictationCleanCommands.mapRanges(excludedRanges, from: rawText, to: text)
-        let lists = findLists(in: text, claimed: claimed, excludedRanges: exclusions, stopAfterFirst: false)
+        let lists = findLists(in: text) { cue in
+            claimed(String(text[cue])) || exclusions.contains { $0.overlaps(cue) }
+        }
         guard !lists.isEmpty else { return rawText }
         var output = ""
-        output.reserveCapacity(text.count)
+        output.reserveCapacity(text.utf8.count)
         var cursor = text.startIndex
-        for (offset, list) in lists.enumerated() {
-            if cursor < list.editStart { output.append(contentsOf: text[cursor..<list.editStart]) }
-            if offset > 0, !output.isEmpty, !output.hasSuffix("\n") { output.append("\n") }
-            output.append(render(list, trimLeadStart: offset > 0, in: text))
-            cursor = list.editEnd
+        for list in lists {
+            output += formatLeadIn(text[cursor..<list.cues[0].range.lowerBound])
+            output += list.bodies.map { "- " + capitalizingItem(text[$0]) }.joined(separator: "\n")
+            cursor = skippingHorizontalWhitespace(from: list.end, in: text)
+            if cursor < text.endIndex, text[cursor] != "\n" { output += "\n" }
         }
-        if cursor < text.endIndex { output.append(contentsOf: text[cursor...]) }
-        return output
+        return output + text[cursor...]
     }
 
     public static func containsSpokenListCue(in text: String) -> Bool {
-        guard !text.isEmpty else { return false }
-        let normalized = text.precomposedStringWithCanonicalMapping
-        return !findLists(
-            in: normalized, claimed: { _ in false }, excludedRanges: [], stopAfterFirst: true
-        ).isEmpty
+        !findLists(in: text.precomposedStringWithCanonicalMapping).isEmpty
+    }
+
+    /// The cues that open the items of every list in `text`, which must be precomposed.
+    static func cueRanges(in text: String) -> [Range<String.Index>] {
+        findLists(in: text).flatMap { $0.cues.map(\.range) }
     }
 
     private static func findLists(
-        in text: String,
-        claimed: (String) -> Bool,
-        excludedRanges: [Range<String.Index>],
-        stopAfterFirst: Bool
+        in text: String, isProtected: (Range<String.Index>) -> Bool = { _ in false }
     ) -> [SpokenList] {
-        guard let expression = cueExpression else { return [] }
-        let matches = expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
-        guard matches.count >= 2 else { return [] }
-        let codeSpans = text.contains("`") ? DictationSpokenQuantities.codeSpans(in: text) : []
-        var cues: [Cue] = []
-        cues.reserveCapacity(matches.count)
-        var lineStart = text.startIndex
-        var scanCursor = text.startIndex
-        var codeIndex = 0
-        for match in matches {
-            guard let range = Range(match.range, in: text) else { continue }
-            if let newline = text[scanCursor..<range.lowerBound].lastIndex(of: "\n") {
-                lineStart = text.index(after: newline)
-            }
-            scanCursor = range.lowerBound
-            while codeIndex < codeSpans.count, codeSpans[codeIndex].upperBound <= range.lowerBound {
-                codeIndex += 1
-            }
-            let inCodeSpan = codeIndex < codeSpans.count && codeSpans[codeIndex].overlaps(range)
-            if !inCodeSpan, let cue = parseCue(match, range: range, lineStart: lineStart, in: text) {
-                cues.append(cue)
-            }
-        }
-        guard cues.count >= 2 else { return [] }
-        return assembleLists(
-            from: cues, in: text, claimed: claimed, excludedRanges: excludedRanges, stopAfterFirst: stopAfterFirst)
-    }
-
-    private static func parseCue(
-        _ match: NSTextCheckingResult, range: Range<String.Index>, lineStart: String.Index, in text: String
-    ) -> Cue? {
-        guard !isOnExistingListLine(range.lowerBound, lineStart: lineStart, in: text),
-              let bodyStart = delimiterEnd(after: range.upperBound, in: text) else { return nil }
-        let opensClause = endsAtClauseBoundary(text[lineStart..<range.lowerBound])
-        if let cardinalRange = Range(match.range(withName: "cardinal"), in: text),
-           let rank = cardinalRanks[text[cardinalRange].lowercased()] {
-            return Cue(family: .labeledNumber, rank: rank, range: range, bodyStart: bodyStart, opensClause: opensClause)
-        }
-        if let ordinalRange = Range(match.range(withName: "ordinal"), in: text),
-           let rank = ordinalRanks[text[ordinalRange].lowercased()] {
-            return Cue(family: .ordinal, rank: rank, range: range, bodyStart: bodyStart, opensClause: opensClause)
-        }
-        return nil
-    }
-
-    private static func assembleLists(
-        from cues: [Cue],
-        in text: String,
-        claimed: (String) -> Bool,
-        excludedRanges: [Range<String.Index>],
-        stopAfterFirst: Bool
-    ) -> [SpokenList] {
+        let cues = cues(in: text)
         var lists: [SpokenList] = []
         var index = 0
-        var lineEnd = text.firstIndex(of: "\n") ?? text.endIndex
         while index < cues.count {
-            // "Ana llegó primero, Pedro, segundo" ranks people, so item 1 must open its clause too.
-            guard cues[index].rank == 1, cues[index].opensClause else { index += 1; continue }
+            guard cues[index].rank == 1, !cues[index].followsConjunction, let firstBody = cues[index].bodyStart else {
+                index += 1
+                continue
+            }
             var sequence = [cues[index]]
-            var nextIndex = index + 1
-            while nextIndex < cues.count, sequence.count < maximumItems {
-                let candidate = cues[nextIndex]
-                guard candidate.family == sequence[0].family,
-                      candidate.rank == sequence.count + 1,
-                      let previous = sequence.last,
-                      hasClauseBoundary(from: previous.bodyStart, to: candidate.range.lowerBound, in: text)
-                else { break }
-                sequence.append(candidate)
-                nextIndex += 1
+            var lastBody = firstBody
+            index += 1
+            while index < cues.count, let body = cues[index].bodyStart, sequence[sequence.count - 1].family != .closing,
+                  cues[index].family == .closing
+                    ? sequence.count >= 2
+                    : cues[index].family == sequence[0].family && cues[index].rank == sequence.count + 1 {
+                sequence.append(cues[index])
+                lastBody = body
+                index += 1
             }
-            let lastBodyStart = sequence[sequence.count - 1].bodyStart
-            while lineEnd < lastBodyStart, lineEnd < text.endIndex {
-                lineEnd = text[text.index(after: lineEnd)...].firstIndex(of: "\n") ?? text.endIndex
+            let end = sentenceEnd(from: lastBody, in: text)
+            // Another cue inside the last item, or one that continues the count later, leaves the list in doubt.
+            let isComplete = index == cues.count || (cues[index].range.lowerBound >= end && cues[index].rank == 1)
+            if isComplete, sequence.count >= 2, !sequence.contains(where: { isProtected($0.range) }),
+               let bodies = itemBodies(of: sequence, end: end, in: text) {
+                lists.append(SpokenList(cues: sequence, bodies: bodies, end: end))
             }
-            guard sequence.count >= 2,
-                  !sequence.contains(where: { isProtected($0, in: text, claimed: claimed, excluded: excludedRanges) }),
-                  hasNonEmptyBodies(sequence, end: lineEnd, in: text)
-            else { index += 1; continue }
-            let split = splitBoundary(before: sequence[0].range.lowerBound, after: lists.last, in: text)
-            if let prevEnd = split.previousEnd, !lists.isEmpty {
-                lists[lists.count - 1].editEnd = prevEnd
-                lists[lists.count - 1].trimsTrailingSeparator = split.trimPreviousTail
-            }
-            lists.append(SpokenList(editStart: split.leadStart, editEnd: lineEnd, cues: sequence))
-            if stopAfterFirst { return lists }
-            index = nextIndex
+            while index < cues.count, cues[index].range.lowerBound < end { index += 1 }
         }
         return lists
     }
 
-    private static func splitBoundary(
-        before firstCue: String.Index, after previous: SpokenList?, in text: String
-    ) -> BoundarySplit {
-        guard let previous, let lastPrevCue = previous.cues.last else {
-            return BoundarySplit(leadStart: text.startIndex, previousEnd: nil, trimPreviousTail: false)
-        }
-        let searchRange = lastPrevCue.bodyStart..<firstCue
-        guard let split = lastSentenceBoundary(in: searchRange, of: text) else {
-            return BoundarySplit(leadStart: firstCue, previousEnd: firstCue, trimPreviousTail: true)
-        }
-        let afterSplit = text.index(after: split)
-        return BoundarySplit(leadStart: afterSplit, previousEnd: afterSplit, trimPreviousTail: false)
-    }
-
-    private static func lastSentenceBoundary(in range: Range<String.Index>, of text: String) -> String.Index? {
-        var cursor = range.upperBound
-        while cursor > range.lowerBound {
-            cursor = text.index(before: cursor)
-            let ch = text[cursor]
-            guard sentenceBoundaries.contains(ch) else { continue }
-            if ch == ".", isNonSentenceDot(at: cursor, in: text) { continue }
-            return cursor
-        }
-        return nil
-    }
-
-    private static func isNonSentenceDot(at dot: String.Index, in text: String) -> Bool {
-        guard DictationCleanCommands.isNonSentencePeriod(at: dot, in: text) else { return false }
-        let after = text.index(after: dot)
-        if after < text.endIndex, text[after].isLetter || text[after].isNumber { return true }
-        guard dot > text.startIndex else { return false }
-        let prev = text.index(before: dot)
-        if text[prev].isLowercase {
-            if prev == text.startIndex { return false }
-            let beforePrev = text[text.index(before: prev)]
-            if !(beforePrev.isLetter || beforePrev.isNumber || beforePrev == ".") { return false }
-        }
-        return true
-    }
-
-    private static func render(_ list: SpokenList, trimLeadStart: Bool, in text: String) -> String {
-        var result = formatLeadIn(
-            text[list.editStart..<list.cues[0].range.lowerBound], trimLeading: trimLeadStart)
-        var bullets: [String] = []
-        bullets.reserveCapacity(list.cues.count)
-        for offset in list.cues.indices {
-            let cue = list.cues[offset]
-            let isLast = offset + 1 == list.cues.count
-            let end = isLast ? list.editEnd : list.cues[offset + 1].range.lowerBound
-            let body = cleanedItemBody(
-                text[cue.bodyStart..<end], trimTrailingSeparator: !isLast || list.trimsTrailingSeparator)
-            bullets.append("- " + capitalizingItem(body))
-        }
-        result.append(bullets.joined(separator: "\n"))
-        return result
-    }
-
-    private static func formatLeadIn(_ raw: Substring, trimLeading: Bool) -> String {
-        var lead = raw
-        if trimLeading {
-            while let first = lead.first, first == " " || first == "\t" { lead = lead.dropFirst() }
-        }
-        lead = trimHorizontalTrailing(lead)
-        guard let last = lead.last else { return "" }
-        if last == "\n" { return String(lead) }
-        if last == "," || last == ";" || last == "\u{2014}" || (last == "-" && hasSpaceBeforeLast(lead)) {
-            let trimmed = trimHorizontalTrailing(lead.dropLast())
-            return trimmed.isEmpty ? "" : String(trimmed) + ":\n"
-        }
-        if ".!?:".contains(last) || last == "\u{2026}" { return String(lead) + "\n" }
-        return String(lead) + ":\n"
-    }
-
-    private static func trimHorizontalTrailing(_ slice: Substring) -> Substring {
-        var result = slice
-        while let last = result.last, last == " " || last == "\t" { result = result.dropLast() }
-        return result
-    }
-
-    private static func hasSpaceBeforeLast(_ slice: Substring) -> Bool {
-        guard let prev = slice.dropLast().last else { return false }
-        return prev == " " || prev == "\t"
-    }
-
-    private static func cleanedItemBody(_ raw: Substring, trimTrailingSeparator: Bool) -> String {
-        var slice = raw
-        while let first = slice.first, first == " " || first == "\t" { slice = slice.dropFirst() }
-        while let last = slice.last, last.isWhitespace { slice = slice.dropLast() }
-        if trimTrailingSeparator {
-            if let trimmed = strippingTrailingConjunction(slice) {
-                slice = trimmed
-                while let last = slice.last, last.isWhitespace { slice = slice.dropLast() }
+    private static func cues(in text: String) -> [Cue] {
+        let matches = cueExpression?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        guard matches.count >= 2 else { return [] }
+        let codeSpans = text.contains("`") ? DictationSpokenQuantities.codeSpans(in: text) : []
+        var codeIndex = 0
+        var lineStart = text.startIndex
+        var scanned = text.startIndex
+        var cues: [Cue] = []
+        for match in matches {
+            guard let range = Range(match.range, in: text) else { continue }
+            if let newline = text[scanned..<range.lowerBound].lastIndex(of: "\n") {
+                lineStart = text.index(after: newline)
             }
-            while let last = slice.last, last == "," || last == ";" { slice = slice.dropLast() }
-            while let last = slice.last, last.isWhitespace { slice = slice.dropLast() }
+            scanned = range.lowerBound
+            while codeIndex < codeSpans.count, codeSpans[codeIndex].upperBound <= range.lowerBound { codeIndex += 1 }
+            if codeIndex < codeSpans.count, codeSpans[codeIndex].overlaps(range) { continue }
+            if let cue = cue(match, range: range, lineStart: lineStart, in: text) { cues.append(cue) }
         }
-        return String(slice)
+        return cues
     }
 
-    private static func strippingTrailingConjunction(_ slice: Substring) -> Substring? {
-        guard let lastWordStart = slice.lastIndex(where: { $0.isWhitespace || $0 == "," || $0 == ";" }) else {
+    /// Nil unless the cue opens a clause: "Ana llegó primero, Pedro, segundo" ranks people.
+    private static func cue(
+        _ match: NSTextCheckingResult, range: Range<String.Index>, lineStart: String.Index, in text: String
+    ) -> Cue? {
+        guard !isOnExistingListLine(range.lowerBound, lineStart: lineStart, in: text) else { return nil }
+        let head = text[lineStart..<range.lowerBound]
+        let clause = strippingConjunction(head)
+        let bodyStart = bodyStart(after: range.upperBound, in: text)
+        // "run the tests and third, open the PR" has a cue, but no pause that ends the item before it.
+        let isJoined = clause.map { !endsAtClauseBoundary($0) && bodyStart != nil } ?? false
+        guard isJoined || endsAtClauseBoundary(clause ?? head) else { return nil }
+        let family: Family
+        let rank: Int?
+        if let cardinal = Range(match.range(withName: "cardinal"), in: text) {
+            (family, rank) = (.labeledNumber, cardinalRanks[text[cardinal].lowercased()])
+        } else if let ordinal = Range(match.range(withName: "ordinal"), in: text) {
+            (family, rank) = (.ordinal, ordinalRanks[text[ordinal].lowercased()])
+        } else {
+            (family, rank) = (match.range(withName: "unsupported").length > 0 ? .ordinal : .closing, nil)
+        }
+        return Cue(
+            family: family, rank: isJoined ? 0 : rank ?? 0, range: range, bodyStart: isJoined ? nil : bodyStart,
+            followsConjunction: clause != nil)
+    }
+
+    /// Nil when an item is empty or spans lines, or when the text after the list may belong to its last item.
+    private static func itemBodies(
+        of cues: [Cue], end: String.Index, in text: String
+    ) -> [Range<String.Index>]? {
+        var bodies: [Range<String.Index>] = []
+        for (offset, cue) in cues.enumerated() {
+            guard let start = cue.bodyStart else { return nil }
+            let isLast = offset + 1 == cues.count
+            let limit = isLast ? end : cues[offset + 1].range.lowerBound
+            guard start < limit else { return nil }
+            let body = isLast ? trimmingTrailing(text[start..<limit]) : strippingSeparators(text[start..<limit])
+            guard body.contains(where: { $0.isLetter || $0.isNumber || $0.unicodeScalars.contains(where: isMark) }),
+                  !body.contains("\n") else { return nil }
+            bodies.append(body.startIndex..<body.endIndex)
+        }
+        let rest = text[skippingHorizontalWhitespace(from: end, in: text)...]
+        guard let next = rest.first, next != "\n" else { return bodies }
+        return bodies.dropLast().contains { sentenceEnd(from: $0.lowerBound, in: text) < $0.upperBound } ? nil : bodies
+    }
+
+    /// `literal` keeps a phrase as one private-use character, which is a word here.
+    private static func isMark(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.generalCategory == .privateUse }
+
+    /// Where the sentence that holds `start` ends, or its line when no text follows the sentence.
+    private static func sentenceEnd(from start: String.Index, in text: String) -> String.Index {
+        var cursor = start
+        while cursor < text.endIndex, text[cursor] != "\n" {
+            guard sentenceEnds.contains(text[cursor]) else {
+                cursor = text.index(after: cursor)
+                continue
+            }
+            let mark = cursor
+            while cursor < text.endIndex, sentenceEnds.contains(text[cursor]) || closingMarks.contains(text[cursor]) {
+                cursor = text.index(after: cursor)
+            }
+            let next = skippingHorizontalWhitespace(from: cursor, in: text)
+            guard next > cursor, next < text.endIndex else { continue }
+            if text[mark] == "." ? !isAbbreviation(at: mark, in: text) : !text[next].isLowercase { return cursor }
+        }
+        return cursor
+    }
+
+    /// A lone lowercase letter ends a sentence ("plan b."), unlike an initial ("J.").
+    private static func isAbbreviation(at dot: String.Index, in text: String) -> Bool {
+        guard DictationCleanCommands.isNonSentencePeriod(at: dot, in: text) else { return false }
+        let tail = text[..<dot].suffix(2)
+        guard let letter = tail.last, letter.isLowercase else { return true }
+        return tail.count == 2 && tail.first.map { $0.isLetter || $0.isNumber || $0 == "." } == true
+    }
+
+    private static func formatLeadIn(_ raw: Substring) -> String {
+        let lead = trimmingTrailing(raw, where: { $0 == " " || $0 == "\t" })
+        guard let last = lead.last, last != "\n" else { return String(lead) }
+        if last != ":", !sentenceEnds.contains(last) {
+            let trimmed = trimmingTrailing(lead.dropLast())
+            return trimmed.isEmpty ? "" : trimmed + ":\n"
+        }
+        return lead + "\n"
+    }
+
+    private static func trimmingTrailing(
+        _ slice: Substring, where matches: (Character) -> Bool = \.isWhitespace
+    ) -> Substring {
+        slice.lastIndex { !matches($0) }.map { slice[...$0] } ?? slice.prefix(0)
+    }
+
+    /// The item without the pause and the conjunction that lead to the next cue.
+    private static func strippingSeparators(_ raw: Substring) -> Substring {
+        func trimmed(_ slice: Substring) -> Substring {
+            var result = trimmingTrailing(slice)
+            while let last = result.last, cueDelimiters.contains(last) || endsWithSpacedDash(result) {
+                result = trimmingTrailing(result.dropLast())
+            }
+            return result
+        }
+        let item = trimmed(raw)
+        return strippingConjunction(item).map(trimmed) ?? item
+    }
+
+    /// Nil without a final "y" or "and". A capital one is a name ("eje Y").
+    private static func strippingConjunction(_ raw: Substring) -> Substring? {
+        let slice = trimmingTrailing(raw)
+        let word = slice.suffix(4).reversed().prefix(while: \.isLetter)
+        let start = slice.index(slice.endIndex, offsetBy: -word.count)
+        let isSentenceStart = start == slice.startIndex || endsAtClauseBoundary(slice[..<start])
+        let spelled = String(slice[start...])
+        return conjunctions.contains(isSentenceStart ? spelled.lowercased() : spelled) ? slice[..<start] : nil
+    }
+
+    private static func endsWithSpacedDash(_ slice: Substring) -> Bool {
+        slice.last == "-" && slice.suffix(2).first?.isWhitespace == true
+    }
+
+    /// True for an empty head too: the cue then starts its line.
+    private static func endsAtClauseBoundary(_ rawHead: Substring) -> Bool {
+        let head = trimmingTrailing(rawHead)
+        return head.last.map { clauseBoundaries.contains($0) || endsWithSpacedDash(head) } ?? true
+    }
+
+    private static func capitalizingItem(_ body: Substring) -> String {
+        guard let first = body.first, first.isLowercase else { return String(body) }
+        let word = trimmingTrailing(body.prefix { !$0.isWhitespace }) { ".,;:!?".contains($0) }
+        // Addresses, paths, identifiers and names such as "iOS" keep their spelling.
+        if word.contains(where: { $0.isUppercase || "./:@_".contains($0) }) { return String(body) }
+        return first.uppercased() + body.dropFirst()
+    }
+
+    /// Where the item starts after the cue's delimiter and any pause left behind it; nil without a delimiter.
+    private static func bodyStart(after cueEnd: String.Index, in text: String) -> String.Index? {
+        func isSpace(_ index: String.Index) -> Bool { index == text.endIndex || text[index].isWhitespace }
+        var cursor = skippingHorizontalWhitespace(from: cueEnd, in: text)
+        guard cursor < text.endIndex else { return nil }
+        let next = text.index(after: cursor)
+        let isDash = text[cursor] == "-" && (cursor > cueEnd || isSpace(next))
+        guard isDash || cueDelimiters.contains(text[cursor]) else { return nil }
+        // "Number 1,500" and "point 1:30" are figures.
+        if cursor == cueEnd, next < text.endIndex, text[next].isNumber, text[text.index(before: cueEnd)].isNumber {
             return nil
         }
-        let word = slice[slice.index(after: lastWordStart)...].lowercased()
-        guard conjunctions.contains(word) else { return nil }
-        return slice[...lastWordStart]
-    }
-
-    private static func capitalizingItem(_ body: String) -> String {
-        guard let first = body.first, first.isLowercase else { return body }
-        let firstWord = body.prefix { !$0.isWhitespace && $0 != "," && $0 != ";" && $0 != ":" }
-        let trimmedWord = firstWord.trimmingCharacters(in: trimPunctuation)
-        if firstWord.dropFirst().contains(where: \.isUppercase)
-            || firstWord.hasPrefix("http://") || firstWord.hasPrefix("https://")
-            || firstWord.hasPrefix("www.") || firstWord.contains("@")
-            || firstWord.contains("/") || trimmedWord.contains(".") {
-            return body
+        cursor = next
+        while cursor < text.endIndex {
+            let after = text.index(after: cursor)
+            guard isSpace(cursor) || cueDelimiters.contains(text[cursor])
+                    || (".-".contains(text[cursor]) && isSpace(after)) else { break }
+            cursor = after
         }
-        return String(first).uppercased() + body.dropFirst()
-    }
-
-    private static func hasNonEmptyBodies(_ cues: [Cue], end listEnd: String.Index, in text: String) -> Bool {
-        for offset in cues.indices {
-            let cue = cues[offset]
-            let end = offset + 1 < cues.count ? cues[offset + 1].range.lowerBound : listEnd
-            let body = cleanedItemBody(text[cue.bodyStart..<end], trimTrailingSeparator: offset + 1 < cues.count)
-            if !body.contains(where: { $0.isLetter || $0.isNumber }) { return false }
-        }
-        return true
-    }
-
-    private static func delimiterEnd(after index: String.Index, in text: String) -> String.Index? {
-        let cursor = skippingHorizontalWhitespace(from: index, in: text)
-        guard cursor < text.endIndex else { return nil }
-        let ch = text[cursor]
-        if cueDelimiters.contains(ch) {
-            return skippingHorizontalWhitespace(from: text.index(after: cursor), in: text)
-        }
-        if ch == "-" {
-            let afterDash = text.index(after: cursor)
-            let hasSpaceBefore = cursor > index
-            let hasSpaceAfter = afterDash < text.endIndex && (text[afterDash] == " " || text[afterDash] == "\t")
-            guard hasSpaceBefore || hasSpaceAfter else { return nil }
-            return skippingHorizontalWhitespace(from: afterDash, in: text)
-        }
-        return nil
+        return cursor
     }
 
     private static func skippingHorizontalWhitespace(from index: String.Index, in text: String) -> String.Index {
@@ -354,22 +319,6 @@ public enum DictationCleanLists {
             cursor = text.index(after: cursor)
         }
         return cursor
-    }
-
-    private static func hasClauseBoundary(
-        from previousBodyStart: String.Index, to cueStart: String.Index, in text: String
-    ) -> Bool {
-        let head = trimHorizontalTrailing(text[previousBodyStart..<cueStart])
-        if head.isEmpty { return false }
-        return endsAtClauseBoundary(head)
-            || strippingTrailingConjunction(head).map(endsAtClauseBoundary) == true
-    }
-
-    /// True for an empty head too: the cue then starts its line.
-    private static func endsAtClauseBoundary(_ rawHead: Substring) -> Bool {
-        let head = trimHorizontalTrailing(rawHead)
-        guard let last = head.last else { return true }
-        return clauseBoundaries.contains(last) || (last == "-" && hasSpaceBeforeLast(head))
     }
 
     private static func isOnExistingListLine(
@@ -390,11 +339,5 @@ public enum DictationCleanLists {
         guard digits > 0, cursor < index, text[cursor] == "." || text[cursor] == ")" else { return false }
         let after = text.index(after: cursor)
         return after < index && (text[after] == " " || text[after] == "\t")
-    }
-
-    private static func isProtected(
-        _ cue: Cue, in text: String, claimed: (String) -> Bool, excluded: [Range<String.Index>]
-    ) -> Bool {
-        claimed(String(text[cue.range])) || excluded.contains { $0.overlaps(cue.range) }
     }
 }

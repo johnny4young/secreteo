@@ -199,7 +199,9 @@ extension DictationController {
         let writesAmounts = textPolicy.writesAmounts
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
             .polish(await PolishDictation.$writesAmounts.withValue(writesAmounts) {
-                await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                await PolishDictation.$mayStartList.withValue(false) {
+                    await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                }
             })
         }
         switch end {
