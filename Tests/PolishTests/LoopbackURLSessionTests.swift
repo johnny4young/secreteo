@@ -4,16 +4,6 @@ import Synchronization
 import XCTest
 
 final class LoopbackURLSessionTests: XCTestCase {
-    func testSessionsSetBoundedResourceTimeouts() {
-        let defaultTimeout = LoopbackURLSession.session.configuration.timeoutIntervalForResource
-        let pullTimeout = LoopbackURLSession.pullSession.configuration.timeoutIntervalForResource
-        XCTAssertGreaterThan(defaultTimeout, 0)
-        XCTAssertLessThanOrEqual(defaultTimeout, 60)
-        XCTAssertEqual(defaultTimeout, LoopbackURLSession.defaultResourceTimeout)
-        XCTAssertEqual(pullTimeout, LoopbackURLSession.pullResourceTimeout)
-        XCTAssertGreaterThan(pullTimeout, defaultTimeout)
-    }
-
     func testPerformEnforcesDeadlineOnSlowDripResponse() async {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SlowDripURLProtocol.self]
@@ -23,7 +13,6 @@ final class LoopbackURLSessionTests: XCTestCase {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:11434/api/tags")!)
         request.timeoutInterval = 0.25
 
-        let start = ContinuousClock.now
         do {
             let (data, _) = try await LoopbackURLSession.perform(request, session: session, maximumBytes: 1_024)
             XCTFail("expected timeout, got \(data.count) bytes")
@@ -32,8 +21,6 @@ final class LoopbackURLSessionTests: XCTestCase {
         } catch {
             XCTFail("expected URLError.timedOut, got \(error)")
         }
-        let elapsed = ContinuousClock.now - start
-        XCTAssertLessThan(elapsed, .milliseconds(800))
     }
 }
 

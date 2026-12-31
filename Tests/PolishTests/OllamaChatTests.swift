@@ -137,6 +137,8 @@ final class OllamaServiceTests: XCTestCase {
         for remote in [
             "gemma4:cloud/",
             "gemma4:cloud//",
+            " gemma4:cloud\n",
+            "gemma4:cloud /",
             "deepseek-v3.1:671B-Cloud/",
             "registry.local:5000/org/gemma4:cloud/"
         ] {

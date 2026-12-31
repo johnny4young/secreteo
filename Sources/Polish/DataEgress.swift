@@ -27,43 +27,21 @@ public struct DataEgressDestination: Equatable, Sendable {
     }
 
     private static func isLoopbackDomain(_ host: String) -> Bool {
-        var trimmed = Substring(host)
-        if trimmed.last == "." { trimmed = trimmed.dropLast() }
-        guard !trimmed.isEmpty, trimmed.utf8.count <= 253 else { return false }
-        if trimmed == "localhost" { return true }
-        let suffix = ".localhost"
-        guard trimmed.hasSuffix(suffix) else { return false }
-        let prefix = trimmed.dropLast(suffix.count)
-        guard !prefix.isEmpty else { return false }
-        return prefix.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(isValidDomainLabel)
+        var labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if labels.last?.isEmpty == true { labels.removeLast() }
+        return labels.last == "localhost" && labels.allSatisfy(isDomainLabel)
     }
 
-    private static func isValidDomainLabel(_ label: Substring) -> Bool {
-        let bytes = Array(label.utf8)
-        guard !bytes.isEmpty, bytes.count <= 63 else { return false }
-        let hyphen = UInt8(ascii: "-")
-        guard bytes.first != hyphen, bytes.last != hyphen else { return false }
-        return bytes.allSatisfy { byte in
-            (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "z"))
-                || (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
-                || byte == hyphen
-        }
+    private static func isDomainLabel(_ label: Substring) -> Bool {
+        (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+            && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
     }
 
+    /// Canonical decimal octets only: resolvers read `010` as octal and other spellings as names.
     private static func isLoopbackIPv4(_ host: String) -> Bool {
         let octets = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard octets.count == 4, octets.first == "127" else { return false }
-        return octets.allSatisfy(isStrictDecimalOctet)
-    }
-
-    private static func isStrictDecimalOctet(_ octet: Substring) -> Bool {
-        let bytes = octet.utf8
-        guard !bytes.isEmpty, bytes.count <= 3 else { return false }
-        if bytes.count > 1, bytes.first == UInt8(ascii: "0") { return false }
-        guard bytes.allSatisfy({ $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }),
-              let value = Int(octet)
-        else { return false }
-        return value <= 255
+        return octets.count == 4 && octets.first == "127"
+            && octets.allSatisfy { octet in UInt8(octet).map { String($0) == octet } == true }
     }
 }
 

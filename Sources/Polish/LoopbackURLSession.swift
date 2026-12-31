@@ -2,13 +2,7 @@ import Foundation
 
 /// The only session Polish uses. It connects straight to this Mac and keeps no cookies, cache or credentials.
 enum LoopbackURLSession {
-    static let defaultResourceTimeout: TimeInterval = 60
-    static let pullResourceTimeout: TimeInterval = 3_600
-
-    static let session: URLSession = makeSession(resourceTimeout: defaultResourceTimeout)
-    static let pullSession: URLSession = makeSession(resourceTimeout: pullResourceTimeout)
-
-    private static func makeSession(resourceTimeout: TimeInterval) -> URLSession {
+    static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         // Empty, not nil: nil follows the system proxy, which would receive the dictated text.
         configuration.connectionProxyDictionary = [:]
@@ -17,31 +11,26 @@ enum LoopbackURLSession {
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForResource = resourceTimeout
         return URLSession(configuration: configuration)
-    }
+    }()
 
-    /// Reads an HTTP response without following redirects, enforces a wall-clock deadline,
-    /// and rejects payloads larger than `maximumBytes`.
+    /// Reads an HTTP response without following redirects and rejects payloads larger than `maximumBytes`.
+    /// The request's timeout bounds the whole exchange, so a slow drip cannot outlive it.
     static func perform(
         _ request: URLRequest,
         session: URLSession,
-        maximumBytes: Int,
-        timeout: TimeInterval? = nil
+        maximumBytes: Int
     ) async throws -> (data: Data, response: HTTPURLResponse) {
-        let deadline = timeout ?? (request.timeoutInterval > 0 ? request.timeoutInterval : defaultResourceTimeout)
-        return try await withThrowingTaskGroup(of: (data: Data, response: HTTPURLResponse).self) { group in
+        try await withThrowingTaskGroup(of: (data: Data, response: HTTPURLResponse).self) { group in
             group.addTask {
                 try await readBoundedResponse(request, session: session, maximumBytes: maximumBytes)
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(deadline))
+                try await Task.sleep(for: .seconds(request.timeoutInterval))
                 throw URLError(.timedOut)
             }
             defer { group.cancelAll() }
-            guard let result = try await group.next() else {
-                throw URLError(.timedOut)
-            }
+            guard let result = try await group.next() else { throw URLError(.timedOut) }
             return result
         }
     }
@@ -67,7 +56,6 @@ enum LoopbackURLSession {
             data.reserveCapacity(min(Int(clamping: http.expectedContentLength), maximumBytes))
         }
         for try await byte in bytes {
-            try Task.checkCancellation()
             guard data.count < maximumBytes else {
                 throw DataEgressGatewayError.responseTooLarge(
                     actualBytes: maximumBytes + 1,
