@@ -448,6 +448,12 @@ final class DictationPolishUITests: SecreteoUITestCase {
         }
     }
 
+    /// Synthesized input is global, so it must never reach another app.
+    @MainActor
+    private func requireForeground(_ app: XCUIApplication) throws {
+        guard app.state == .runningForeground else { throw XCTSkip("The app is not in front") }
+    }
+
     private func recRow(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-\(index)" }
     private func recSelected(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-selected-\(index)" }
     private func recUse(_ index: Int) -> String { "settings-dictation-polish-ollama-rec-use-\(index)" }
