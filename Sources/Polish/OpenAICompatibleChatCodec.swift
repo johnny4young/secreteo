@@ -71,8 +71,7 @@ enum OpenAICompatibleChatCodec {
 
     static func responseContent(data: Data, statusCode: Int) throws -> String {
         guard (200..<300).contains(statusCode) else {
-            let body = String(data: data.prefix(300), encoding: .utf8) ?? ""
-            throw PolishProviderError.providerFailed("HTTP \(statusCode): \(body)")
+            throw PolishProviderError.providerFailed("HTTP \(statusCode)")
         }
         return try parseContent(data)
     }

@@ -131,7 +131,7 @@ Rewrite Selection is a card in the same language: `SelectionRewriteView` draws o
 
 ## Agents and Shortcuts
 
-- `secreteo-mcp` opens the enclosing app's database read-only on its first call, and reads only while the user lets agents and Shortcuts read the history. The consent is a column of the database, checked in the same read as the rows.
+- `secreteo-mcp` opens the enclosing app's database read-only on its first call, and reads only while the user lets agents and Shortcuts read the history. The consent is a column of the database, checked in the same read as the rows. `--doctor` opens it the same way and reads only the consent, never a dictation. A read-only open never writes the database, but SQLite may recreate a missing `-shm` file.
 - A search adds meaning to words as the history window does, comparing the query against vectors the app saved; the helper never writes one.
 - The helper loads Apple's embedding on its first search and keeps it, about 14 MiB of footprint that unloading would not return. Reading 10,000 saved vectors takes about 90 ms per search in Release.
 - The App Intents live in `DictationSession/Intents` and reach the app through a chain of `AppIntentsPackage` types, including `DictateTextIntent` for text-returning Shortcuts captures in Clean mode via `DictateTextIntentSession`.

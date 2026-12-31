@@ -555,3 +555,72 @@ struct MultiprocessTests {
         #expect(relaunched?.generation == 5)
     }
 }
+
+struct OwnershipFilesHardeningTests {
+    @Test func prepareDirectoryRefusesSymlinkWithoutModifyingTargetPermissions() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        let target = scratch.root.deletingLastPathComponent().appendingPathComponent("target", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        #expect(chmod(target.path, 0o755) == 0)
+        let link = scratch.root.deletingLastPathComponent().appendingPathComponent("link-store")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        #expect(!OwnershipFiles(root: link).prepareDirectory())
+        var targetInfo = stat()
+        #expect(lstat(target.path, &targetInfo) == 0)
+        #expect(targetInfo.st_mode & 0o777 == 0o755)
+    }
+
+    @Test func prepareDirectoryRefusesDifferentOwnerUID() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+
+        #expect(!scratch.files.prepareDirectory(expectedOwnerUID: geteuid() &+ 1))
+    }
+
+    @Test func prepareDirectoryTightensOwnedDirectoryPermissions() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        #expect(chmod(scratch.root.path, 0o755) == 0)
+
+        #expect(scratch.files.prepareDirectory())
+        var info = stat()
+        #expect(lstat(scratch.root.path, &info) == 0)
+        #expect(info.st_mode & 0o777 == 0o700)
+    }
+
+    @Test func heldLockRefusesPathReplacedByLinkToItself() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        guard case .held(let lock) = scratch.files.tryLock(scratch.files.captureLock) else {
+            Issue.record("expected the lock")
+            return
+        }
+        defer { lock.release() }
+        let moved = scratch.root.appendingPathComponent("moved.lock")
+        try FileManager.default.moveItem(at: scratch.files.captureLock, to: moved)
+        try FileManager.default.createSymbolicLink(at: scratch.files.captureLock, withDestinationURL: moved)
+
+        #expect(!lock.namesCurrentFile)
+    }
+
+    @Test func readRefusesSymlinkStateFile() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        let target = scratch.root.appendingPathComponent("real.json")
+        let valid = try OwnershipState(owner: ownerID, generation: 1, previous: nil, intent: nil).encoded()
+        try valid.write(to: target)
+        try FileManager.default.createSymbolicLink(at: scratch.files.stateFile, withDestinationURL: target)
+
+        #expect(scratch.files.read() == .failure(.ioError))
+    }
+
+    @Test func readRefusesFIFOWithoutBlocking() throws {
+        let scratch = try Scratch()
+        defer { scratch.cleanUp() }
+        #expect(mkfifo(scratch.files.stateFile.path, 0o600) == 0)
+
+        #expect(scratch.files.read() == .failure(.ioError))
+    }
+}
