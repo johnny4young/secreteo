@@ -490,9 +490,7 @@ struct DictationProfileLanguageAndTransferTests {
         let terminal = try #require(profiles.first { $0.bundleIdentifier == "com.apple.Terminal" })
         let iterm = try #require(profiles.first { $0.bundleIdentifier == "com.googlecode.iterm2" })
         #expect(terminal.domain == nil)
-        #expect(terminal.pressReturnAfterInsert == nil)
         #expect(terminal.pressesReturnAfterInsert == false)
-        #expect(iterm.pressReturnAfterInsert == nil)
         #expect(iterm.pressesReturnAfterInsert == false)
 
         defaults.set(json, forKey: DictationTextPreferences.profilesKey)
@@ -504,8 +502,8 @@ struct DictationProfileLanguageAndTransferTests {
         model.setProfile(bundleIdentifier: "com.apple.Terminal", pressReturnAfterInsert: true)
         model.setProfile(
             bundleIdentifier: "com.googlecode.iterm2", domain: "example.com", pressReturnAfterInsert: true)
-        #expect(model.profiles.first { $0.bundleIdentifier == "com.apple.Terminal" }?.pressReturnAfterInsert == nil)
-        #expect(model.profiles.first { $0.bundleIdentifier == "com.googlecode.iterm2" }?.pressReturnAfterInsert == nil)
+        #expect(model.profiles.count == 2)
+        #expect(model.profiles.allSatisfy { !$0.pressesReturnAfterInsert })
     }
 
     @Test
@@ -530,14 +528,12 @@ struct DictationProfileLanguageAndTransferTests {
         #expect(slackSnap.insertMethod == .type)
         #expect(slackSnap.pressReturnAfterInsert == true)
 
-        var resolvedHosts: [String?] = []
+        var policies: [String] = []
         let board = NSPasteboard(name: .init("com.johnny4young.secreteo.policy-test." + UUID().uuidString))
         defer { board.releaseGlobally() }
-        let resolver: @MainActor (String?, String?) -> (DictationInsertMethod, Bool) = { bundleID, host in
-            resolvedHosts.append(host)
-            let snap = DictationTextPreferences.snapshot(
-                in: defaults, bundleIdentifier: bundleID, activeDomain: host)
-            return (snap.insertMethod, snap.pressReturnAfterInsert)
+        let resolver: TextInserter.DeliveryPolicy = { _, host in
+            policies.append(host ?? "app")
+            return (.paste, false)
         }
         let session = TextInserter.sessionDestination(for: .current, pasteboard: board, deliveryPolicy: resolver)
         session.applyResolvedDomain("app.slack.com")
@@ -545,15 +541,11 @@ struct DictationProfileLanguageAndTransferTests {
             for: .current, element: AXUIElementCreateSystemWide(), security: .regular,
             pasteboard: board, deliveryPolicy: resolver)
         pinned.applyResolvedDomain("app.slack.com")
-        #expect(resolvedHosts == [nil, "app.slack.com", nil, "app.slack.com"])
+        #expect(policies == ["app", "app.slack.com", "app", "app.slack.com"])
 
-        var regularTarget = TextInserter.Target(processID: 101, isTerminal: false, validate: { nil })
-        TextInserter.applyDeliveryPolicy((.type, true), to: &regularTarget)
-        #expect(regularTarget.insertMethod == .type)
-        #expect(regularTarget.pressReturnAfterInsert == true)
-        var terminalTarget = TextInserter.Target(processID: 101, isTerminal: true, validate: { nil })
-        TextInserter.applyDeliveryPolicy((.type, true), to: &terminalTarget)
-        #expect(terminalTarget.insertMethod == .type)
-        #expect(terminalTarget.pressReturnAfterInsert == false)
+        var target = TextInserter.Target(processID: 101, validate: { nil })
+        target.apply((.type, true))
+        #expect(target.insertMethod == .type)
+        #expect(target.pressReturnAfterInsert)
     }
 }

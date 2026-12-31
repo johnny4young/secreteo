@@ -198,7 +198,13 @@ enum TextInserter {
             return .refused(.eventUnavailable)
         }
         context.clipboard.restoreLater(loan, on: context.pasteboard, after: restoreDelay)
-        let outcome = await verifyPosted(context, into: target, baselineKeyDowns: baselineKeyDowns)
+        let outcome = await finalizeVerifiedOutcome(
+            output: context.output,
+            baseline: context.baseline,
+            into: target,
+            effects: context.effects,
+            baselineKeyDowns: baselineKeyDowns,
+            onVerified: context.onVerified)
         if outcome == .verified {
             context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
         }
@@ -231,20 +237,6 @@ enum TextInserter {
     @MainActor
     private static func postPasteEvent(to target: Target, effects: Effects) -> Bool {
         target.route == .session ? effects.postToSession() : effects.post(target.processID)
-    }
-
-    @MainActor
-    private static func verifyPosted(
-        _ context: DirectInsertContext, into target: Target, baselineKeyDowns: UInt32
-    ) async -> DictationDeliveryOutcome {
-        await finalizeVerifiedOutcome(
-            output: context.output,
-            baseline: context.baseline,
-            into: target,
-            effects: context.effects,
-            allowsIntermediateProgress: false,
-            baselineKeyDowns: baselineKeyDowns,
-            onVerified: context.onVerified)
     }
 
     /// Explicit recovery paste when the user accepts losing an uncapturable clipboard.
@@ -321,12 +313,7 @@ enum TextInserter {
                     else { return false }
                     return !application.isTerminated
                 },
-                postToSession: TextInserter.postSessionCommandV,
-                postUnicodeChunk: TextInserter.postUnicodeChunk,
-                postReturn: TextInserter.postReturnKey,
-                physicalModifiersHeld: TextInserter.physicalModifiersHeld,
-                userKeyDownCount: TextInserter.userKeyDownCount,
-                pauseBetweenChunks: { try await Task.sleep(for: .milliseconds(5)) })
+                postToSession: TextInserter.postSessionCommandV)
         }
     }
 

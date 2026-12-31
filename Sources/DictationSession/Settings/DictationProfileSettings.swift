@@ -220,30 +220,22 @@ struct DictationProfileSettings: View {
 
     private func returnToggleButton(profile: DictationApplicationTextProfile, displayName: String) -> some View {
         let terminalBlocked = DictationProfilePreset.isTerminal(bundleIdentifier: profile.bundleIdentifier)
-        let active = !terminalBlocked && profile.pressesReturnAfterInsert
+        let active = profile.pressesReturnAfterInsert
         return Button {
             model.setProfile(
                 bundleIdentifier: profile.bundleIdentifier,
                 domain: profile.domain,
                 pressReturnAfterInsert: !profile.pressesReturnAfterInsert)
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "return")
-                    .font(.system(size: 10, weight: .semibold))
-                Text("Press Return")
-                    .font(.system(size: 11, weight: .medium))
+            toggleChip(active: active) {
+                HStack(spacing: 4) {
+                    Image(systemName: "return")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("Press Return")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .padding(.horizontal, 7)
             }
-            .foregroundStyle(active ? SecreteoDesign.onAccent : SecreteoDesign.secondaryText)
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(
-                active ? SecreteoDesign.accent : SecreteoDesign.control,
-                in: RoundedRectangle(cornerRadius: 5))
-            .overlay {
-                RoundedRectangle(cornerRadius: 5)
-                    .strokeBorder(active ? SecreteoDesign.accent : SecreteoDesign.controlBorder)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 5))
             .opacity(terminalBlocked ? 0.55 : 1)
         }
         .buttonStyle(.secreteoPress(active ? .onAccent : .ink, radius: 5))
@@ -302,18 +294,11 @@ struct DictationProfileSettings: View {
                 domain: profile.domain,
                 preservesCodeTokens: !profile.keepsCodeTokens)
         } label: {
-            Image(systemName: "chevron.left.forwardslash.chevron.right")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(active ? SecreteoDesign.onAccent : SecreteoDesign.secondaryText)
-                .frame(width: 24, height: 20)
-                .background(
-                    active ? SecreteoDesign.accent : SecreteoDesign.control,
-                    in: RoundedRectangle(cornerRadius: 5))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(active ? SecreteoDesign.accent : SecreteoDesign.controlBorder)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 5))
+            toggleChip(active: active) {
+                Image(systemName: "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .frame(width: 24)
+            }
         }
         .buttonStyle(.secreteoPress(active ? .onAccent : .ink, radius: 5))
         .settingsFocusRing(radius: 5)
@@ -321,6 +306,20 @@ struct DictationProfileSettings: View {
         .accessibilityLabel(L10n.text("Code") + ": " + displayName)
         .accessibilityValue(profile.keepsCodeTokens ? Text("On") : Text("Off"))
         .accessibilityIdentifier("settings-dictation-profile-code-" + profile.id)
+    }
+
+    private func toggleChip(active: Bool, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .foregroundStyle(active ? SecreteoDesign.onAccent : SecreteoDesign.secondaryText)
+            .frame(height: 20)
+            .background(
+                active ? SecreteoDesign.accent : SecreteoDesign.control,
+                in: RoundedRectangle(cornerRadius: 5))
+            .overlay {
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(active ? SecreteoDesign.accent : SecreteoDesign.controlBorder)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 5))
     }
 
     private func syncSelectedBrowser() {

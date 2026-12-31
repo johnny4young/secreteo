@@ -102,7 +102,6 @@ enum DictationTextPreferences {
     ) -> DictationTextPreferenceSnapshot {
         let profile = DictationBrowserDomain.matchingProfile(
             in: profiles(in: defaults), bundleIdentifier: bundleIdentifier, activeHost: activeDomain)
-        let isTerminal = DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
         return DictationTextPreferenceSnapshot(
             mode: profile?.mode ?? globalMode(in: defaults),
             removeFillers: DictationController.fillerFilterEnabled(in: defaults),
@@ -117,7 +116,7 @@ enum DictationTextPreferences {
             recipes: recipes(in: defaults),
             translationTarget: profile?.translationTarget ?? globalTranslationTarget(in: defaults),
             insertMethod: profile?.effectiveInsertMethod ?? .paste,
-            pressReturnAfterInsert: isTerminal ? false : (profile?.pressesReturnAfterInsert ?? false))
+            pressReturnAfterInsert: profile?.pressesReturnAfterInsert ?? false)
     }
 
     /// `nil` when the saved list cannot be read; writing it back would erase it.

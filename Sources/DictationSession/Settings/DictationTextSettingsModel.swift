@@ -376,8 +376,7 @@ extension DictationTextSettingsModel {
 
     func setProfile(bundleIdentifier: String, domain: String? = nil, pressReturnAfterInsert: Bool) {
         updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) {
-            let terminalApp = DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
-            $0.pressReturnAfterInsert = (pressReturnAfterInsert && !terminalApp) ? true : nil
+            $0.pressReturnAfterInsert = pressReturnAfterInsert ? true : nil
         }
     }
 }

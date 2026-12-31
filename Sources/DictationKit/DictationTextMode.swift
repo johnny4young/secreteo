@@ -39,12 +39,14 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
     public var language: DictationLanguageChoice?
     /// Nil uses paste-and-restore; `.type` posts Unicode key events without touching the clipboard.
     public var insertMethod: DictationInsertMethod?
-    /// When true on a non-terminal target, sends Return after verified insertion.
+    /// Sends Return after a verified insertion; terminals never verify, so it has no effect there.
     public var pressReturnAfterInsert: Bool?
     public var id: String { domain.map { "\(bundleIdentifier)#\($0)" } ?? bundleIdentifier }
     public var keepsCodeTokens: Bool { preservesCodeTokens == true }
     public var effectiveInsertMethod: DictationInsertMethod { insertMethod ?? .paste }
-    public var pressesReturnAfterInsert: Bool { pressReturnAfterInsert == true }
+    public var pressesReturnAfterInsert: Bool {
+        pressReturnAfterInsert == true && !DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
+    }
 
     public init(
         bundleIdentifier: String, domain: String? = nil, mode: DictationTextMode, polishRecipeID: String? = nil,
@@ -67,8 +69,7 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
         self.preservesCodeTokens = preservesCodeTokens == true ? true : nil
         self.language = language
         self.insertMethod = insertMethod == .paste ? nil : insertMethod
-        let isTerminalApp = DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
-        self.pressReturnAfterInsert = (pressReturnAfterInsert == true && !isTerminalApp) ? true : nil
+        self.pressReturnAfterInsert = pressReturnAfterInsert == true ? true : nil
     }
 
     public init(from decoder: Decoder) throws {

@@ -303,7 +303,9 @@ final class TextInsertionTargetTests: XCTestCase {
                 effects: .init(
                     waitForModifiers: { true },
                     post: { _ in true },
-                    postReturn: { _, _ in returns += 1; return true }),
+                    postReturn: { _, _ in returns += 1; return true },
+                    physicalModifiersHeld: { false },
+                    userKeyDownCount: { 0 }),
                 clipboard: DictationClipboard(),
                 onVerified: { _, _ in verifiedCalls += 1 })
             XCTAssertEqual(outcome, expectedOutcome)

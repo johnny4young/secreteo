@@ -13,36 +13,15 @@ extension TextInserter {
     @MainActor static let maxTypedCharactersUTF16 = DictationTextReadback.maximumUTF16Length
     static let maxTypingDuration: Duration = .seconds(10)
 
-    /// Converts CRLF and bare CR to LF so each line break matches a single Return key event.
+    /// Editors store each typed line break as LF, which readback compares exactly.
     static func normalizingLineBreaks(_ text: String) -> String {
-        guard text.utf8.contains(0x0D) else { return text }
-        var result = ""
-        result.reserveCapacity(text.utf8.count)
-        var previousWasCR = false
-        for scalar in text.unicodeScalars {
-            if scalar == "\r" {
-                result.append("\n")
-                previousWasCR = true
-            } else if scalar == "\n" && previousWasCR {
-                previousWasCR = false
-            } else {
-                result.unicodeScalars.append(scalar)
-                previousWasCR = false
-            }
-        }
-        return result
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }
 
-    /// Splits normalized text on line breaks and grapheme cluster boundaries without exceeding
-    /// `maxUTF16Units` (falling back to scalar splitting only when a single cluster exceeds the limit).
-    static func typingSegments(for text: String, maxUTF16Units: Int = maxTypedUTF16Units) -> [TypingSegment] {
-        normalizedTypingSegments(for: normalizingLineBreaks(text), maxUTF16Units: maxUTF16Units)
-    }
-
-    static func normalizedTypingSegments(
-        for normalized: String, maxUTF16Units: Int = maxTypedUTF16Units
-    ) -> [TypingSegment] {
-        let limit = max(1, maxUTF16Units)
+    /// Splits normalized text on line breaks and grapheme cluster boundaries, falling back to
+    /// scalars only when a single cluster exceeds the chunk limit.
+    static func typingSegments(for normalized: String) -> [TypingSegment] {
+        let limit = maxTypedUTF16Units
         var segments: [TypingSegment] = []
         var chunk = ""
         var chunkUnits = 0
@@ -141,12 +120,6 @@ extension TextInserter {
         CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
     }
 
-    static func shouldPressReturn(
-        requested: Bool, isTerminal: Bool, outcome: DictationDeliveryOutcome
-    ) -> Bool {
-        requested && !isTerminal && outcome == .verified
-    }
-
     @MainActor
     static func insertByTyping(
         _ text: String,
@@ -155,19 +128,18 @@ extension TextInserter {
         onVerified: ((_ span: NSRange, _ output: String) -> Void)? = nil
     ) async -> DictationDeliveryOutcome {
         let normalized = normalizingLineBreaks(text)
-        guard normalized.utf16.count <= maxTypedCharactersUTF16 else { return .refused(.eventUnavailable) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
         let prepared = await target.readback?.prepare(normalized, inTerminal: target.isTerminal) {
             target.validate() == nil
         } ?? (text: normalized, baseline: nil)
-        let output = prepared.text == normalized ? normalized : normalizingLineBreaks(prepared.text)
+        let output = prepared.text
         let baseline = prepared.baseline
         guard output.utf16.count <= maxTypedCharactersUTF16 else { return .refused(.eventUnavailable) }
         guard !Task.isCancelled else { return .refused(.cancelled) }
         if let failure = await failureBeforePosting(to: target, baseline: baseline) { return .refused(failure) }
         guard effects.isProcessLive(target.processID) else { return .refused(.eventUnavailable) }
 
-        let segments = normalizedTypingSegments(for: output)
+        let segments = typingSegments(for: output)
         guard !segments.isEmpty else { return .refused(.emptyText) }
         // Never post kVK_Return for embedded line breaks inside a terminal.
         if target.isTerminal && segments.contains(.lineBreak) { return .refused(.eventUnavailable) }
@@ -185,7 +157,6 @@ extension TextInserter {
             baseline: baseline,
             into: target,
             effects: effects,
-            allowsIntermediateProgress: true,
             baselineKeyDowns: baselineKeyDowns,
             onVerified: onVerified)
     }
@@ -226,28 +197,24 @@ extension TextInserter {
         baseline: DictationTextReadback.Position?,
         into target: Target,
         effects: Effects,
-        allowsIntermediateProgress: Bool,
-        baselineKeyDowns: UInt32? = nil,
+        baselineKeyDowns: UInt32,
         onVerified: ((_ span: NSRange, _ output: String) -> Void)?
     ) async -> DictationDeliveryOutcome {
         // Beyond post, no observation failure can make retry safe.
         guard let baseline, let readback = target.readback else { return .dispatched }
-        guard await readback.verify(
-            output, from: baseline, target: target,
-            allowsIntermediateProgress: allowsIntermediateProgress
-        ) else { return .dispatched }
-        let outcome: DictationDeliveryOutcome = .verified
-        if shouldPressReturn(
-            requested: target.pressReturnAfterInsert, isTerminal: target.isTerminal, outcome: outcome),
+        guard await readback.verify(output, from: baseline, target: target) else { return .dispatched }
+        if target.pressReturnAfterInsert,
+           !target.isTerminal,
            !Task.isCancelled,
            effects.isProcessLive(target.processID),
            target.validate() == nil,
            !effects.physicalModifiersHeld(),
-           baselineKeyDowns.map({ effects.userKeyDownCount() == $0 }) ?? true,
+           effects.userKeyDownCount() == baselineKeyDowns,
            effects.postReturn(target.processID, target.route) {
-            return outcome
+            // The submitted field no longer holds the text that edit learning would watch.
+            return .verified
         }
         onVerified?(NSRange(location: baseline.selection.location, length: output.utf16.count), output)
-        return outcome
+        return .verified
     }
 }

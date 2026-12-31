@@ -52,16 +52,22 @@ extension TextInserter {
         var route: EventRoute = .process
         var insertMethod: DictationInsertMethod = .paste
         var pressReturnAfterInsert: Bool = false
+
+        mutating func apply(_ policy: (insertMethod: DictationInsertMethod, pressReturn: Bool)) {
+            insertMethod = policy.insertMethod
+            pressReturnAfterInsert = policy.pressReturn
+        }
     }
+
+    /// Resolves how a profile delivers text from its bundle identifier and active browser domain.
+    typealias DeliveryPolicy = @MainActor (String?, String?) -> (insertMethod: DictationInsertMethod, pressReturn: Bool)
 
     @MainActor
     static func captureDestination(
         pasteboard: NSPasteboard = .general, matching expectedApplication: NSRunningApplication? = nil,
         caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false,
         startDomainResolution: @MainActor (pid_t, String?, AXUIElement?) -> Task<String?, Never>? = { _, _, _ in nil },
-        deliveryPolicy: @escaping @MainActor (String?, String?) -> (DictationInsertMethod, Bool) = { _, _ in
-            (.paste, false)
-        }
+        deliveryPolicy: @escaping DeliveryPolicy = { _, _ in (.paste, false) }
     ) -> CapturedDictationDestination {
         let application = NSWorkspace.shared.frontmostApplication
         guard canInsert(promptIfNeeded: false), let application,
@@ -95,9 +101,7 @@ extension TextInserter {
         for application: NSRunningApplication, element: AXUIElement, security: FocusedFieldSecurity,
         pasteboard: NSPasteboard, caretCase: DictationCaretCase? = nil, capturesEditAnchors: Bool = false,
         startDomainResolution: @MainActor (pid_t, String?, AXUIElement?) -> Task<String?, Never>? = { _, _, _ in nil },
-        deliveryPolicy: @escaping @MainActor (String?, String?) -> (DictationInsertMethod, Bool) = { _, _ in
-            (.paste, false)
-        }
+        deliveryPolicy: @escaping DeliveryPolicy = { _, _ in (.paste, false) }
     ) -> CapturedDictationDestination {
         guard security == .regular else {
             return .unavailable(name: application.localizedName,
@@ -108,10 +112,8 @@ extension TextInserter {
         let preservesCode = caretCase?.preservesCodeTokens(
             bundleIdentifier: application.bundleIdentifier, activeDomain: nil) ?? false
         readback?.caretCase = preservesCode ? nil : caretCase
-        let initialPolicy = deliveryPolicy(application.bundleIdentifier, nil)
-        var target = pinnedTarget(for: application, element: element, readback: readback)
-        applyDeliveryPolicy(initialPolicy, to: &target)
-        let targetBox = PinnedTargetBox(target)
+        let targetBox = PinnedTargetBox(pinnedTarget(for: application, element: element, readback: readback))
+        targetBox.value.apply(deliveryPolicy(application.bundleIdentifier, nil))
         let recorded = DictationInsertionRecord()
         let recordInsertion: @MainActor (NSRange, String) -> Void = { span, output in
             guard let readback = targetBox.value.readback else { return }
@@ -131,8 +133,7 @@ extension TextInserter {
             let sitePreservesCode = caretCase?.preservesCodeTokens(
                 bundleIdentifier: application.bundleIdentifier, activeDomain: host) ?? false
             targetBox.value.readback?.caretCase = sitePreservesCode ? nil : caretCase
-            let sitePolicy = deliveryPolicy(application.bundleIdentifier, host)
-            applyDeliveryPolicy(sitePolicy, to: &targetBox.value)
+            targetBox.value.apply(deliveryPolicy(application.bundleIdentifier, host))
         }
         destination.insertWithoutRestoringClipboard = { text in
             await insert(
@@ -193,14 +194,10 @@ extension TextInserter {
     @MainActor
     static func sessionDestination(
         for application: NSRunningApplication, activeDomain: String? = nil, pasteboard: NSPasteboard,
-        deliveryPolicy: @escaping @MainActor (String?, String?) -> (DictationInsertMethod, Bool) = { _, _ in
-            (.paste, false)
-        }
+        deliveryPolicy: @escaping DeliveryPolicy = { _, _ in (.paste, false) }
     ) -> CapturedDictationDestination {
-        let initialPolicy = deliveryPolicy(application.bundleIdentifier, activeDomain)
-        var target = sessionTarget(for: application)
-        applyDeliveryPolicy(initialPolicy, to: &target)
-        let targetBox = PinnedTargetBox(target)
+        let targetBox = PinnedTargetBox(sessionTarget(for: application))
+        targetBox.value.apply(deliveryPolicy(application.bundleIdentifier, activeDomain))
         // A Reinsert click keys the panel, which this route then always refuses.
         var destination = CapturedDictationDestination(
             name: application.localizedName, processID: application.processIdentifier,
@@ -208,16 +205,9 @@ extension TextInserter {
             await insert(text, into: targetBox.value, pasteboard: pasteboard)
         }
         destination.applyResolvedDomain = { host in
-            let sitePolicy = deliveryPolicy(application.bundleIdentifier, host)
-            applyDeliveryPolicy(sitePolicy, to: &targetBox.value)
+            targetBox.value.apply(deliveryPolicy(application.bundleIdentifier, host))
         }
         return destination
-    }
-
-    @MainActor
-    static func applyDeliveryPolicy(_ policy: (DictationInsertMethod, Bool), to target: inout Target) {
-        target.insertMethod = policy.0
-        target.pressReturnAfterInsert = target.isTerminal ? false : policy.1
     }
 
     /// The route with no pinned element. The field read stays last: another app's panel or a password
