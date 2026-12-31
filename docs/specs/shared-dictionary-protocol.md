@@ -14,7 +14,7 @@ Local, owner-only, consent-gated bidirectional sync for Personal Vocabulary and 
 - Folder: `<accountHome>/Library/Application Support/com.johnny4young.shared-dictionary/`, where `<accountHome>` comes from `getpwuid_r(getuid(), ...)` (ignoring `CFFIXED_USER_HOME`). If lookup fails, fail closed.
 - Sandboxed processes fail closed as `sandboxed` without touching the folder.
 - Folder permissions: created with `0700`, opened with `O_DIRECTORY | O_NOFOLLOW` (rejecting symlinks), checked with `fstat` as owned by the user, repaired to `0700` when the mode differs, and marked `isExcludedFromBackup = true` (best effort).
-- Lock file: `dictionary.lock`, opened per operation with `O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, checked with `fstat` (`S_ISREG`), repaired to `0600` if needed, locked with `flock(fd, LOCK_EX | LOCK_NB)` polled up to 1 s, and identity-verified (`fstat` dev+ino matches `lstat` dev+ino). `ENOTSUP`/`EOPNOTSUPP` fails closed as `lockUnsupported`.
+- Lock file: `dictionary.lock`, opened per operation with `O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, checked with `fstat` (`S_ISREG`), repaired to `0600` if needed, locked with `flock(fd, LOCK_EX | LOCK_NB)` polled up to 1 s, and identity-verified (`fstat` dev+ino matches `lstat` dev+ino). `ENOTSUP`/`EOPNOTSUPP` fails closed as `lockUnsupported`. A busy lock is retried up to five times, 5 s apart.
 - State file: `dictionary.json`, maximum size 5 MiB (`5 * 1_024 * 1_024` bytes).
   - Read: `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`, `fstat` must report `S_ISREG`, repair `0600` if group/other bits are set, bounded read up to `maximumBytes + 1`. Missing (`ENOENT`) reads as an empty v1 document. Empty zero-byte files, symlinks, FIFOs, oversized files, and invalid JSON fail closed as `corruptFile` without overwriting.
   - Write: remove stale `dictionary.json.*.tmp` files while holding the lock, create a unique temp file with `O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, write all bytes, flush with `F_FULLFSYNC` (falling back to `fsync`), close, and atomically `rename` over `dictionary.json`.
@@ -53,7 +53,7 @@ Local, owner-only, consent-gated bidirectional sync for Personal Vocabulary and 
 - Canonical keys:
   - Vocabulary `key`: `precomposedStringWithCanonicalMapping.lowercased()`.
   - Replacement `key`: `precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)`.
-- Timestamps: UTC ISO-8601 with millisecond precision (`YYYY-MM-DDTHH:MM:SS.sssZ`). Participants emit monotonic timestamps (`max(nowMs, previousMs + 1)`) for every local add, edit, or tombstone.
+- Timestamps: UTC ISO-8601 with millisecond precision (`YYYY-MM-DDTHH:MM:SS.sssZ`). Participants emit monotonic timestamps (`max(nowMs, previousMs + 1)`) for every local add, edit, or tombstone. A write that lands late, for example after a failed one, carries the time of the last local edit, not the time of the write.
 - Unknown metadata preservation: participants preserve `metadata` and any unknown top-level fields on entries across read -> merge -> write. When a winning live update does not supply `metadata` (for example, Secreteo editing casing), retain the losing entry's `metadata` and unknown top-level fields.
 - Output arrays are sorted ascending by `key` with sorted JSON keys so unchanged documents stay byte-stable.
 
@@ -67,13 +67,13 @@ For each canonical `key`:
    - If one entry is a tombstone and the other is live, the tombstone wins (prevents resurrection).
    - If both are live, break ties lexicographically ascending on `term` (vocabulary) or `(trigger, replacement)` (replacements) so both peers converge identically regardless of merge order.
 4. A live entry with `updatedAt > deletedAt` revives the key and clears `deletedAt`.
-5. Pruning: when writing, drop tombstones whose `deletedAt` is strictly older than 90 days (`90 * 86_400` seconds) relative to `now`.
+5. Pruning: when writing, drop tombstones whose `deletedAt` is strictly older than 90 days (`90 * 86_400` seconds) relative to `now`. Pruning affects only what is written: a participant applies an expired tombstone it reads to its own entries first.
 
 ## Cap and Failure Safety
 
 - Secreteo enforces its local caps (100 vocabulary terms, 500 replacements, and character limits) after applying tombstones so deletions free slots before new remote additions are merged.
-- Entries that exceed a participant's local cap or character limits are not stored locally and are never recorded in that participant's sync baseline, so it never emits tombstones for them.
+- Entries that exceed a participant's local cap or character limits are not stored locally and are never recorded in that participant's sync baseline, so it never emits tombstones for them. While a shared replacement is too long for a participant, that participant keeps its own text for the key and publishes nothing for it.
 - If a participant's local replacement list is unreadable, it freezes the replacement channel completely (emitting no replacement additions, edits, or tombstones and leaving shared replacements and the replacement baseline untouched) while vocabulary continues syncing. Resetting that list clears the replacement baseline first, so the reset brings the shared replacements back instead of tombstoning them.
 - If local entries change while a write is in flight, the entries just published become the baseline and the sync runs again. A term added and removed in that window gets a tombstone, and one removed and added back gets a newer `updatedAt`.
-- Turning sharing off clears the local sync baseline so re-enabling later performs a non-destructive merge rather than tombstoning offline deletions.
+- Turning sharing off stops a queued or waiting sync before its next filesystem step, up to the final `rename`. It also clears the local sync baseline so re-enabling later performs a non-destructive merge rather than tombstoning offline deletions.
 - Manual one-way import (`Import Dictionary…`) also accepts `portavoz-settings` v1 files, extracting only `settings.vocabulary`, JSON-encoded `settings.glossary` canonical terms, and legacy JSON-encoded `settings.replacements` while ignoring unrelated settings keys.

@@ -129,11 +129,6 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         return try decode(data)
     }
 
-    /// Validates a single vocabulary term against backup length and character rules.
-    public static func validatedVocabularyTerm(_ term: String) -> String? {
-        canonicalVocabulary([term]).first
-    }
-
     /// Validates a single replacement rule against backup length and character rules.
     public static func validatedReplacement(_ rule: DictationReplacement) -> DictationReplacement? {
         canonicalReplacements([rule]).first

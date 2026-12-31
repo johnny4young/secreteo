@@ -372,15 +372,11 @@ extension DictationSharedDictionary {
 
     /// Deterministically merges two documents using per-key LWW timestamps.
     /// Same-millisecond conflicts favor tombstones, and equal live timestamps break lexicographically.
-    public func merging(with other: Self, pruningOlderThan now: Date? = nil) -> Self {
-        var merged = Self(
+    public func merging(with other: Self) -> Self {
+        Self(
             version: max(version, other.version),
             vocabulary: vocabulary + other.vocabulary,
             replacements: replacements + other.replacements)
-        if let now {
-            merged = merged.pruned(now: now)
-        }
-        return merged
     }
 
     /// Drops tombstones whose `deletedAt` is strictly older than the 90-day retention window.

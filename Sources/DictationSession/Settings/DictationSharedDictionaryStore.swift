@@ -10,6 +10,8 @@ enum SharedDictionaryUnavailableReason: Error, Equatable, Sendable {
     case corruptFile
     case newerVersion(Int)
     case ioError
+    /// Sharing was turned off before the write landed.
+    case cancelled
 }
 
 /// Owner-only, locked, atomic file store for the dictionary shared with Portavoz.
@@ -54,11 +56,15 @@ struct DictationSharedDictionaryStore: Sendable {
     }
 
     /// Acquires the exclusive lock, reads the current document, applies `transform`, and writes back if changed.
+    /// Only the file drops the tombstones that expired by `now`; the result keeps them so the caller can apply them.
+    /// Once `isActive` is false, no further step touches the folder.
     func update(
         _ transform: (DictationSharedDictionary) -> DictationSharedDictionary,
-        shouldWrite: () -> Bool = { true }
+        now: Date? = nil,
+        isActive: () -> Bool = { true }
     ) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
         guard !isSandboxed else { return .failure(.sandboxed) }
+        guard isActive() else { return .failure(.cancelled) }
         let dirfd: Int32
         switch openVerifiedDirectory() {
         case .opened(let descriptor): dirfd = descriptor
@@ -66,7 +72,7 @@ struct DictationSharedDictionaryStore: Sendable {
         }
         defer { close(dirfd) }
         let lockDescriptor: Int32
-        switch acquireLock(dirfd: dirfd) {
+        switch acquireLock(dirfd: dirfd, isActive: isActive) {
         case .opened(let descriptor): lockDescriptor = descriptor
         case .failed(let reason): return .failure(reason)
         }
@@ -81,7 +87,8 @@ struct DictationSharedDictionaryStore: Sendable {
         case .failure(let reason): return .failure(reason)
         }
         let next = transform(current)
-        if next != current, shouldWrite(), let failure = writeUnlocked(next, dirfd: dirfd) {
+        let stored = now.map { next.pruned(now: $0) } ?? next
+        if stored != current, let failure = writeUnlocked(stored, dirfd: dirfd, isActive: isActive) {
             return .failure(failure)
         }
         return .success(next)
@@ -131,10 +138,11 @@ struct DictationSharedDictionaryStore: Sendable {
         try? folder.setResourceValues(values)
     }
 
-    private func acquireLock(dirfd: Int32) -> DescriptorResult {
+    private func acquireLock(dirfd: Int32, isActive: () -> Bool) -> DescriptorResult {
         let deadline = Date().addingTimeInterval(lockTimeoutSeconds)
         let flags = O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW
         while true {
+            guard isActive() else { return .failed(.cancelled) }
             let descriptor = openat(dirfd, Self.lockFileName, flags, 0o600)
             guard descriptor >= 0 else {
                 return .failed(errno == ELOOP ? .corruptFile : .ioError)
@@ -239,8 +247,10 @@ struct DictationSharedDictionaryStore: Sendable {
 
     private func writeUnlocked(
         _ document: DictationSharedDictionary,
-        dirfd: Int32
+        dirfd: Int32,
+        isActive: () -> Bool
     ) -> SharedDictionaryUnavailableReason? {
+        guard isActive() else { return .cancelled }
         removeStaleTemporaries(dirfd: dirfd)
         let data: Data
         do {
@@ -254,6 +264,10 @@ struct DictationSharedDictionaryStore: Sendable {
         guard descriptor >= 0 else { return .ioError }
         let ready = fchmod(descriptor, 0o600) == 0 && writeAll(data, to: descriptor) && flush(descriptor)
         let closed = close(descriptor) == 0
+        guard isActive() else {
+            unlinkat(dirfd, temporaryName, 0)
+            return .cancelled
+        }
         guard ready, closed, renameat(dirfd, temporaryName, dirfd, Self.fileName) == 0 else {
             unlinkat(dirfd, temporaryName, 0)
             return .ioError

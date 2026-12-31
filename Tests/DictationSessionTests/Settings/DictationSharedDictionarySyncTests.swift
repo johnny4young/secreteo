@@ -38,6 +38,13 @@ struct DictationSharedDictionarySyncTests {
         return info.st_mode & 0o777
     }
 
+    /// Holds the store's lock as another process would, until the descriptor is closed.
+    private func holdLock(of store: DictationSharedDictionaryStore) throws -> Int32 {
+        let descriptor = open(store.lockFile.path, O_RDWR | O_CLOEXEC)
+        try #require(descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        return descriptor
+    }
+
     /// Runs one sync and calls `edit` after it wrote the shared file, before its result reaches the feature.
     private func sync(_ feature: DictationFeature, root: URL, duringFlight edit: () -> Void) async throws {
         let entered = DispatchSemaphore(value: 0)
@@ -484,7 +491,7 @@ struct DictationSharedDictionarySyncTests {
     }
 
     @Test
-    func storeRejectsHardlinksStripsSpecialBitsAndHonorsShouldWrite() throws {
+    func storeRejectsHardlinksAndStripsSpecialBits() throws {
         let parent = try makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: parent) }
 
@@ -508,12 +515,6 @@ struct DictationSharedDictionarySyncTests {
         #expect(lstat(store.stateFile.path, &fileStat) == 0)
         #expect((dirStat.st_mode & 0o7777) == 0o700)
         #expect((fileStat.st_mode & 0o7777) == 0o600)
-
-        // shouldWrite == false skips writing back to disk.
-        let beforeData = try Data(contentsOf: store.stateFile)
-        let extra = DictationSharedDictionary(vocabulary: [.init(term: "Skipped", updatedAt: Date())])
-        _ = store.update({ $0.merging(with: extra) }, shouldWrite: { false })
-        #expect(try Data(contentsOf: store.stateFile) == beforeData)
 
         // Hardlinked state file (st_nlink > 1) fails closed.
         let hardlink = parent.appendingPathComponent("hardlink.json")
@@ -637,6 +638,194 @@ struct DictationSharedDictionarySyncTests {
         #expect(feature.storedReplacements == [rule])
         let final = try DictationSharedDictionaryStore(root: root, isSandboxed: false).read().get()
         #expect(final.replacements.map(\.isTombstone) == [false])
+    }
+
+    @Test
+    func peerRuleTooLongForSecreteoIsNeverOverwrittenOrDeleted() async throws {
+        let suite = ScratchDefaults("SharedDictTooLongPeer")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        feature.store([
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "k8s", replacement: "Kubernetes")
+            ])
+        ])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        // Sorts after the local text, so the local rule would win a timestamp tie.
+        let tooLong = String(repeating: "Z", count: DictationDictionaryBackup.maximumReplacementCharacters + 1)
+        let peerRule = DictationSharedDictionary(replacements: [
+            .init(trigger: "k8s", replacement: tooLong, updatedAt: base.addingTimeInterval(10))
+        ])
+        _ = try peerStore.update { $0.merging(with: peerRule) }.get()
+        clock.withLock { $0 = base.addingTimeInterval(20) }
+        await feature.scheduleSharedDictionarySync()?.value
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.storedReplacements?.map(\.replacement) == ["Kubernetes"])
+        #expect(try peerStore.read().get().replacements.map(\.replacement) == [tooLong])
+
+        feature.store([DictationController.replacementsKey: "[]"])
+        await feature.scheduleSharedDictionarySync()?.value
+        let final = try peerStore.read().get().replacements
+        #expect(final.map(\.replacement) == [tooLong])
+        #expect(final.map(\.isTombstone) == [false])
+    }
+
+    @Test
+    func expiredPeerTombstoneStillDeletesTheLocalEntry() async throws {
+        let suite = ScratchDefaults("SharedDictExpiredTombstone")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        feature.store([
+            DictationController.vocabularyKey: "Alpha, Gone",
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "gone", replacement: "Gone")
+            ])
+        ])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        let deletedAt = base.addingTimeInterval(10)
+        let deletion = DictationSharedDictionary(
+            vocabulary: [.init(term: "Gone", updatedAt: base, deletedAt: deletedAt)],
+            replacements: [.init(trigger: "gone", replacement: "Gone", updatedAt: base, deletedAt: deletedAt)])
+        _ = try peerStore.update { $0.merging(with: deletion) }.get()
+
+        clock.withLock { $0 = deletedAt.addingTimeInterval(91 * 86_400) }
+        await feature.scheduleSharedDictionarySync()?.value
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.customVocabularyTerms == ["Alpha"])
+        #expect(feature.storedReplacements == [])
+        let final = try peerStore.read().get()
+        #expect(final.vocabulary.map(\.key) == ["alpha"])
+        #expect(final.replacements.isEmpty)
+    }
+
+    @Test
+    func editPublishedAfterAFailedSyncKeepsItsOwnTime() async throws {
+        let suite = ScratchDefaults("SharedDictLateEdit")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        feature.store([DictationController.vocabularyKey: "fastapi"])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        clock.withLock { $0 = base.addingTimeInterval(10) }
+        feature.sharedDictionary.store = DictationSharedDictionaryStore(
+            root: root, isSandboxed: false, flush: { _ in false })
+        feature.store([DictationController.vocabularyKey: "FASTAPI"])
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.sharedDictionary.status == .unavailable(.ioError))
+
+        let peerEdit = DictationSharedDictionary(
+            vocabulary: [.init(term: "FastAPI", updatedAt: base.addingTimeInterval(20))])
+        _ = try peerStore.update { $0.merging(with: peerEdit) }.get()
+        clock.withLock { $0 = base.addingTimeInterval(30) }
+        feature.sharedDictionary.store = peerStore
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.customVocabularyTerms == ["FastAPI"])
+        #expect(try peerStore.read().get().vocabulary.map(\.term) == ["FastAPI"])
+    }
+
+    @Test
+    func turningSharingOffStopsTheStoreAtEveryStep() throws {
+        let parent = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let seeded = DictationSharedDictionary(vocabulary: [.init(term: "Alpha", updatedAt: Date())])
+
+        // A queued sync does not even create the folder.
+        let untouched = DictationSharedDictionaryStore(
+            root: parent.appendingPathComponent("untouched", isDirectory: true), isSandboxed: false)
+        #expect(untouched.update({ _ in seeded }, isActive: { false }) == .failure(.cancelled))
+        #expect(!FileManager.default.fileExists(atPath: untouched.root.path))
+
+        // One waiting for the lock gives up instead of reading when it gets it.
+        let root = parent.appendingPathComponent("store", isDirectory: true)
+        let store = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        _ = try store.update { _ in seeded }.get()
+        let written = try Data(contentsOf: store.stateFile)
+        let holder = try holdLock(of: store)
+        var checks = 0
+        #expect(store.update({ $0 }, isActive: {
+            checks += 1
+            return checks < 4
+        }) == .failure(.cancelled))
+        close(holder)
+
+        // One that already wrote its temporary file does not replace the shared one.
+        func temporaries() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".tmp") }
+        }
+        let extra = DictationSharedDictionary(vocabulary: [.init(term: "Late", updatedAt: Date())])
+        #expect(store.update(
+            { $0.merging(with: extra) },
+            isActive: { (try? temporaries().isEmpty) == true }) == .failure(.cancelled))
+        #expect(try Data(contentsOf: store.stateFile) == written)
+        #expect(try temporaries().isEmpty)
+    }
+
+    @Test
+    func busyLockIsRetriedUntilSharingIsTurnedOff() async throws {
+        let suite = ScratchDefaults("SharedDictBusyRetry")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { Date(timeIntervalSince1970: 1_777_000_000) }))
+        let store = DictationSharedDictionaryStore(root: root, isSandboxed: false, lockTimeoutSeconds: 0)
+        _ = store.read()
+        feature.sharedDictionary.store = store
+        feature.sharedDictionary.retryDelay = .milliseconds(1)
+        feature.store([DictationController.vocabularyKey: "Alpha"])
+
+        var holder = try holdLock(of: store)
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.sharedDictionary.status == .unavailable(.lockBusy))
+        close(holder)
+        await feature.sharedDictionary.retryTask?.value
+        #expect(feature.sharedDictionary.status == .synced)
+        #expect(try store.read().get().vocabulary.map(\.term) == ["Alpha"])
+
+        holder = try holdLock(of: store)
+        defer { close(holder) }
+        feature.sharedDictionary.retryDelay = .seconds(60)
+        await feature.scheduleSharedDictionarySync()?.value
+        let retry = try #require(feature.sharedDictionary.retryTask)
+        feature.disableSharedDictionary()
+        #expect(retry.isCancelled)
+        #expect(feature.sharedDictionary.retryTask == nil)
     }
 
     @Test
