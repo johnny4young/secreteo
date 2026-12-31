@@ -26,6 +26,7 @@ final class DictationPauseDetector: Sendable {
         var offered: TimeInterval = 0
         var armedAt: TimeInterval?
         var reported = false
+        var heardSpeech = false
     }
 
     private let continuation: AsyncStream<AudioChunk>.Continuation
@@ -59,6 +60,7 @@ final class DictationPauseDetector: Sendable {
                     switch heard {
                     case .speech:
                         lastSpeechEnd = end
+                        clock.withLock { $0.heardSpeech = true }
                     case .reset:
                         // The pause is counted again from here, and still only after speech.
                         if lastSpeechEnd != nil { lastSpeechEnd = end }
@@ -90,6 +92,9 @@ final class DictationPauseDetector: Sendable {
             dropped.withLock { $0 = true }
         }
     }
+
+    /// Speech so far, ahead of the captions. False also when the detector could not run.
+    var heardSpeech: Bool { clock.withLock { $0.heardSpeech } }
 
     var isArmed: Bool { clock.withLock { $0.armedAt != nil } }
 

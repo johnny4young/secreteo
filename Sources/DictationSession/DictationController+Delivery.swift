@@ -65,6 +65,8 @@ extension DictationController {
     /// False when nothing was sent.
     @discardableResult
     func pasteLastDictation(using dependencies: DictationSessionDependencies, alternate: Bool = false) -> Bool {
+        // Pasting older text would close the card with the only copy of a Shortcut's words.
+        if holdsProtectedRecovery, holdsCallerWords { showPanel(); return false }
         guard !isActive, retryDeliveryTask == nil,
               case .success(let lease) = dependencies.admission.acquire(dependencies.admissionKind)
         else { return false }
@@ -122,12 +124,17 @@ extension DictationController {
         id: UUID, canLearnEdits: Bool = false, replays: Bool = false
     ) {
         // Words kept from a handoff stay on screen even for a session that delivers internally.
-        guard deliveryID == id, let dependencies,
-              result == .refused(.ownershipChanged) || !closesInternalDelivery() else { return }
+        guard deliveryID == id, let dependencies else { return }
+        if result != .refused(.ownershipChanged), closesInternalDelivery() {
+            dependencies.onInternalSessionEnded?(.delivered)
+            return
+        }
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
         cancelFeedbackDismissal()
         copyStatus = .idle
-        if renewsPasteLast(id), replays {
+        if holdsCallerWords {
+            // Only recovery keeps these.
+        } else if renewsPasteLast(id), replays {
             sessionLastText.renew(text, app: destination?.name)
         } else if renewsPasteLast(id) {
             sessionLastText.remember(
@@ -140,6 +147,8 @@ extension DictationController {
             holdRecoveryForUpdate()
             phase = .recovery(failure)
             showPanel()
+            // Only lost ownership brings an internal session here.
+            dependencies.onInternalSessionEnded?(.ownershipLost)
             return
         }
         destination = nil
@@ -195,6 +204,7 @@ extension DictationController {
         recoveryText = ""
         endRecoveryHold()
         copyStatus = .idle
+        clearTranscript()
         phase = .idle
         panel.close()
     }
@@ -385,12 +395,14 @@ extension DictationController {
         sessionID: UUID, measurement: DictationSessionMeasurementRecorder?
     ) {
         guard activeSessionID == sessionID else { return }
+        let onEnd = dependencies?.onInternalSessionEnded
         measurement?.finish(.empty)
         completeSession(id: sessionID)
         destination = nil
         dependencies = nil
         phase = .idle
         panel.close()
+        onEnd?(.empty)
     }
 
     private func batchFinalizeHints(from hints: TranscriptionHints) -> TranscriptionHints {
