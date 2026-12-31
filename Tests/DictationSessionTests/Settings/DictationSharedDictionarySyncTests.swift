@@ -315,12 +315,26 @@ struct DictationSharedDictionarySyncTests {
         #expect(suite.defaults.string(forKey: DictationController.replacementsKey) == unreadable)
         #expect(feature.customVocabularyTerms == ["LocalTerm", "PeerTerm"])
 
+        // Unreadable replacements and failed syncs must keep pending revive markers intact.
         guard case .success(let updated) = peerStore.read() else {
             Issue.record("Failed to read updated shared doc")
             return
         }
         #expect(updated.replacements.count == 1)
         #expect(updated.replacements.first?.isTombstone == false)
+
+        feature.sharedDictionary.pendingReviveVocabularyKeys.insert("localterm")
+        feature.sharedDictionary.pendingReviveReplacementKeys.insert("keep rule")
+        await feature.syncSharedDictionaryNow()
+        #expect(!feature.sharedDictionary.pendingReviveVocabularyKeys.contains("localterm"))
+        #expect(feature.sharedDictionary.pendingReviveReplacementKeys.contains("keep rule"))
+
+        try Data("{".utf8).write(to: peerStore.stateFile)
+        feature.sharedDictionary.pendingReviveVocabularyKeys.insert("localterm")
+        await feature.syncSharedDictionaryNow()
+        #expect(feature.sharedDictionaryStatus == .unavailable(.corruptFile))
+        #expect(feature.sharedDictionary.pendingReviveVocabularyKeys.contains("localterm"))
+        #expect(feature.sharedDictionary.pendingReviveReplacementKeys.contains("keep rule"))
     }
 
     @Test

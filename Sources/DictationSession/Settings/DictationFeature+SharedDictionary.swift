@@ -263,13 +263,14 @@ extension DictationFeature {
             return
         }
 
-        sharedDictionary.pendingReviveVocabularyKeys.subtract(reviveVocab)
-        sharedDictionary.pendingReviveReplacementKeys.subtract(reviveRules)
-
         switch result {
         case .failure(let reason):
             sharedDictionaryStatus = .unavailable(reason)
         case .success(let merged):
+            sharedDictionary.pendingReviveVocabularyKeys.subtract(reviveVocab)
+            if !freezeReplacements {
+                sharedDictionary.pendingReviveReplacementKeys.subtract(reviveRules)
+            }
             applyMergedSharedDictionary(
                 merged,
                 localVocabulary: localVocabulary,

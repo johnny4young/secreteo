@@ -316,7 +316,7 @@ struct DictationSharedDictionaryStore: Sendable {
     }
 
     private func removeStaleTemporaries(dirfd: Int32) {
-        let duplicated = dup(dirfd)
+        let duplicated = fcntl(dirfd, F_DUPFD_CLOEXEC, 0)
         guard duplicated >= 0 else { return }
         guard let directory = fdopendir(duplicated) else {
             close(duplicated)
