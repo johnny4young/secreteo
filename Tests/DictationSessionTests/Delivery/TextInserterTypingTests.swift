@@ -100,11 +100,11 @@ final class TextInserterTypingTests: XCTestCase {
         let interruptions: [(String, @MainActor (TypingProbe) -> Void)] = [
             ("focus change", { $0.refusal = .targetChanged }),
             ("secure field", { $0.refusal = .secureField }),
-            ("physical key", { $0.keyDowns += 1 }),
+            ("physical key or click", { $0.inputs += 1 }),
             ("held modifier", { $0.modifiersHeld = true }),
             ("app quit", { $0.isLive = false }),
             ("failed event", { $0.postsChunks = false }),
-            ("time budget", { $0.now = $0.now.advanced(by: TextInserter.maxTypingDuration) })
+            ("time budget", { $0.now = $0.now.advanced(by: TextInserter.typingBudget(forSegments: 3)) })
         ]
         for (name, interrupt) in interruptions {
             let probe = TypingProbe()
@@ -115,6 +115,32 @@ final class TextInserterTypingTests: XCTestCase {
             XCTAssertEqual(outcome, .refused(.typingInterrupted), name)
             XCTAssertEqual(probe.events, ["text:20"], name)
         }
+    }
+
+    func testClicksCountAsUserInputLikeKeys() {
+        for type in [CGEventType.keyDown, .leftMouseDown, .rightMouseDown] {
+            XCTAssertEqual(TextInserter.userInputCount { $0 == type ? 1 : 0 }, 1, "\(type.rawValue)")
+        }
+    }
+
+    func testTypingSurvivesAnUnansweredFocusCheck() async {
+        let probe = TypingProbe()
+        probe.onChunk = { if probe.events.count == 2 { probe.unanswered = 1 } }
+        let outcome = await TextInserter.insert(
+            String(repeating: "a", count: 65), into: target(probe: probe), effects: probe.effects)
+        XCTAssertEqual(outcome, .dispatched)
+        XCTAssertEqual(probe.events, ["text:20", "text:20", "text:20", "text:5"])
+    }
+
+    func testTypingBudgetGrowsWithLongText() async {
+        let probe = TypingProbe()
+        probe.onChunk = { probe.now = probe.now.advanced(by: .milliseconds(25)) }
+        let chunks = 600
+        let outcome = await TextInserter.insert(
+            String(repeating: "a", count: chunks * TextInserter.maxTypedUTF16Units),
+            into: target(), effects: probe.effects)
+        XCTAssertEqual(outcome, .dispatched)
+        XCTAssertEqual(probe.events.count, chunks)
     }
 
     func testTypingRefusesBeforeTheFirstChunkWithTheOriginalReason() async {
@@ -192,7 +218,7 @@ final class TextInserterTypingTests: XCTestCase {
         defer { board.releaseGlobally() }
         let actions: [(String, @MainActor (TypingProbe) -> Void)] = [
             ("focus change", { $0.refusal = .targetChanged }),
-            ("physical key", { $0.keyDowns += 1 }),
+            ("physical key or click", { $0.inputs += 1 }),
             ("held modifier", { $0.modifiersHeld = true })
         ]
         for method in DictationInsertMethod.allCases {
@@ -256,7 +282,7 @@ final class TextInserterTypingTests: XCTestCase {
         isTerminal: Bool = false, pressReturn: Bool = false
     ) -> TextInserter.Target {
         TextInserter.Target(
-            processID: 101, readback: readback, isTerminal: isTerminal, validate: { probe?.refusal },
+            processID: 101, readback: readback, isTerminal: isTerminal, validate: { probe?.answerFocus() },
             insertMethod: .type, pressReturnAfterInsert: pressReturn)
     }
 
@@ -304,7 +330,9 @@ final class TextInserterTypingTests: XCTestCase {
 private final class TypingProbe {
     var events: [String] = []
     var refusal: DictationDeliveryOutcome.Refusal?
-    var keyDowns: UInt32 = 4
+    /// How many focus checks the app leaves without an answer.
+    var unanswered = 0
+    var inputs: UInt32 = 4
     var modifiersHeld = false
     var isLive = true
     var postsChunks = true
@@ -312,6 +340,12 @@ private final class TypingProbe {
     var now = ContinuousClock.now
     var onChunk: () -> Void = {}
     var onPaste: () -> Void = {}
+
+    func answerFocus() -> DictationDeliveryOutcome.Refusal? {
+        guard unanswered > 0 else { return refusal }
+        unanswered -= 1
+        return .focusUnavailable
+    }
 
     var effects: TextInserter.Effects {
         TextInserter.Effects(
@@ -333,7 +367,7 @@ private final class TypingProbe {
                 return self.postsReturn
             },
             physicalModifiersHeld: { self.modifiersHeld },
-            userKeyDownCount: { self.keyDowns },
+            userInputCount: { self.inputs },
             pauseBetweenChunks: {},
             now: { self.now })
     }

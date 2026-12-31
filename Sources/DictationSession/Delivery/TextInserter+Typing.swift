@@ -11,7 +11,13 @@ extension TextInserter {
 
     static let maxTypedUTF16Units = 20
     @MainActor static let maxTypedCharactersUTF16 = DictationTextReadback.maximumUTF16Length
-    static let maxTypingDuration: Duration = .seconds(10)
+    /// Lets Secreteo's own trigger tap ignore typed text. Hold Space to Mute tags the user's events differently.
+    static let typedEventTag: Int64 = 0x5345_4352_5459_5045
+
+    /// Many times what a responsive app needs, so only an app that stopped keeping up runs out.
+    static func typingBudget(forSegments count: Int) -> Duration {
+        max(.seconds(10), .milliseconds(50) * count)
+    }
 
     /// Editors store each typed line break as LF, which readback compares exactly.
     static func normalizingLineBreaks(_ text: String) -> String {
@@ -95,9 +101,8 @@ extension TextInserter {
     }
 
     private static func postEventPair(_ keyDown: CGEvent, _ keyUp: CGEvent, to processID: pid_t, route: EventRoute) {
-        // Stamp synthetic typing so Secreteo's own session taps ignore these keystrokes.
-        keyDown.setIntegerValueField(.eventSourceUserData, value: SpaceMuteSetting.syntheticEventTag)
-        keyUp.setIntegerValueField(.eventSourceUserData, value: SpaceMuteSetting.syntheticEventTag)
+        keyDown.setIntegerValueField(.eventSourceUserData, value: typedEventTag)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: typedEventTag)
         switch route {
         case .process:
             keyDown.postToPid(processID)
@@ -116,8 +121,11 @@ extension TextInserter {
         return !flags.isDisjoint(with: held)
     }
 
-    static func userKeyDownCount() -> UInt32 {
-        CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
+    /// Physical key presses and clicks so far; either can move the caret away from the text being typed.
+    static func userInputCount(
+        of counter: (CGEventType) -> UInt32 = { CGEventSource.counterForEventType(.hidSystemState, eventType: $0) }
+    ) -> UInt32 {
+        [.keyDown, .leftMouseDown, .rightMouseDown].reduce(0) { $0 &+ counter($1) }
     }
 
     @MainActor
@@ -145,9 +153,9 @@ extension TextInserter {
         if target.isTerminal && segments.contains(.lineBreak) { return .refused(.eventUnavailable) }
         guard !effects.physicalModifiersHeld() else { return .refused(.modifiersStillPressed) }
 
-        let baselineKeyDowns = effects.userKeyDownCount()
+        let baselineInputs = effects.userInputCount()
         if let failure = await postSegments(
-            segments, into: target, effects: effects, baselineKeyDowns: baselineKeyDowns
+            segments, into: target, effects: effects, baselineInputs: baselineInputs
         ) {
             return .refused(failure)
         }
@@ -157,7 +165,7 @@ extension TextInserter {
             baseline: baseline,
             into: target,
             effects: effects,
-            baselineKeyDowns: baselineKeyDowns,
+            baselineInputs: baselineInputs,
             onVerified: onVerified)
     }
 
@@ -166,17 +174,21 @@ extension TextInserter {
         _ segments: [TypingSegment],
         into target: Target,
         effects: Effects,
-        baselineKeyDowns: UInt32
+        baselineInputs: UInt32
     ) async -> DictationDeliveryOutcome.Refusal? {
-        let deadline = effects.now().advanced(by: maxTypingDuration)
+        let deadline = effects.now().advanced(by: typingBudget(forSegments: segments.count))
         for (index, segment) in segments.enumerated() {
             if index > 0 {
                 do { try await effects.pauseBetweenChunks() } catch { return .typingInterrupted }
-                guard !Task.isCancelled,
+                // One slow Accessibility answer must not strand a partial text.
+                let failure = await retryingUnanswered(
+                    pause: { try await effects.pauseBetweenChunks() }, { target.validate() },
+                    isUnanswered: { $0 == .focusUnavailable })
+                guard failure == nil,
+                      !Task.isCancelled,
                       effects.now() < deadline,
                       effects.isProcessLive(target.processID),
-                      target.validate() == nil,
-                      effects.userKeyDownCount() == baselineKeyDowns,
+                      effects.userInputCount() == baselineInputs,
                       !effects.physicalModifiersHeld()
                 else { return .typingInterrupted }
             }
@@ -197,7 +209,7 @@ extension TextInserter {
         baseline: DictationTextReadback.Position?,
         into target: Target,
         effects: Effects,
-        baselineKeyDowns: UInt32,
+        baselineInputs: UInt32,
         onVerified: ((_ span: NSRange, _ output: String) -> Void)?
     ) async -> DictationDeliveryOutcome {
         // Beyond post, no observation failure can make retry safe.
@@ -209,7 +221,7 @@ extension TextInserter {
            effects.isProcessLive(target.processID),
            target.validate() == nil,
            !effects.physicalModifiersHeld(),
-           effects.userKeyDownCount() == baselineKeyDowns,
+           effects.userInputCount() == baselineInputs,
            effects.postReturn(target.processID, target.route) {
             // The submitted field no longer holds the text that edit learning would watch.
             return .verified

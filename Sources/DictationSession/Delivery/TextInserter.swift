@@ -192,7 +192,7 @@ enum TextInserter {
     private static func post(
         on loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
     ) async -> DictationDeliveryOutcome {
-        let baselineKeyDowns = context.effects.userKeyDownCount()
+        let baselineInputs = context.effects.userInputCount()
         guard postPasteEvent(to: target, effects: context.effects) else {
             context.clipboard.restore(loan, on: context.pasteboard)
             return .refused(.eventUnavailable)
@@ -203,7 +203,7 @@ enum TextInserter {
             baseline: context.baseline,
             into: target,
             effects: context.effects,
-            baselineKeyDowns: baselineKeyDowns,
+            baselineInputs: baselineInputs,
             onVerified: context.onVerified)
         if outcome == .verified {
             context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
@@ -299,7 +299,7 @@ enum TextInserter {
         var postUnicodeChunk: (String, pid_t, EventRoute) -> Bool = TextInserter.postUnicodeChunk
         var postReturn: (pid_t, EventRoute) -> Bool = TextInserter.postReturnKey
         var physicalModifiersHeld: () -> Bool = TextInserter.physicalModifiersHeld
-        var userKeyDownCount: () -> UInt32 = TextInserter.userKeyDownCount
+        var userInputCount: () -> UInt32 = { TextInserter.userInputCount() }
         var pauseBetweenChunks: () async throws -> Void = { try await Task.sleep(for: .milliseconds(5)) }
         var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
 

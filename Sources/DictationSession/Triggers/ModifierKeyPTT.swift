@@ -343,7 +343,7 @@ extension EventTapThread {
             threadName: "com.johnny4young.secreteo.modifier-ptt",
             events: [.flagsChanged, .keyDown]
         ) { _, type, event in
-            if event.getIntegerValueField(.eventSourceUserData) == SpaceMuteSetting.syntheticEventTag {
+            if event.getIntegerValueField(.eventSourceUserData) == TextInserter.typedEventTag {
                 return Response(passThrough: true, reenableTap: false)
             }
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)

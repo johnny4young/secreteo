@@ -336,7 +336,7 @@ final class ModifierKeyGestureTests: XCTestCase {
         router.invalidate()
     }
 
-    func testSyntheticTaggedKeyDownDoesNotCancelModifierPTT() {
+    func testOnlyTypedDeliveryEventsAreInvisibleToModifierPTT() {
         let events = Mutex<[String]>([])
         let delivery = DispatchQueue(label: "test.modifier-ptt-synthetic-ignore")
         let clock = Mutex<ContinuousClock.Instant>(.now)
@@ -372,9 +372,10 @@ final class ModifierKeyGestureTests: XCTestCase {
         clock.withLock { $0 += .milliseconds(40) }
         send(.flagsChanged, keyCode: kVK_RightOption, flags: [])
         clock.withLock { $0 += .milliseconds(40) }
-        // Synthetic typed event between taps must be ignored and allow the double tap to pair.
-        send(.keyDown, keyCode: 0, tag: SpaceMuteSetting.syntheticEventTag)
-        send(.flagsChanged, keyCode: kVK_RightOption, flags: rightOpt)
+        // Typed text between taps is ignored, so the double tap still pairs.
+        send(.keyDown, keyCode: 0, tag: TextInserter.typedEventTag)
+        // Hold Space to Mute forwards the user's own press with its tag, and that press still counts.
+        send(.flagsChanged, keyCode: kVK_RightOption, flags: rightOpt, tag: SpaceMuteSetting.syntheticEventTag)
         clock.withLock { $0 += .milliseconds(40) }
         send(.flagsChanged, keyCode: kVK_RightOption, flags: [])
         delivery.sync {}

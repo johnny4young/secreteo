@@ -119,10 +119,7 @@ struct DictationRecoveryView: View {
     }
 
     private static var typingInterruptedMessage: String {
-        L10n.text(
-            // One-line UI copy.
-            // swiftlint:disable:next line_length
-            "Typing stopped partway through because focus changed or a key was pressed. Check your text before copying or discarding it.")
+        L10n.text("Typing stopped partway through. Check your text before copying or discarding it.")
     }
 }
 

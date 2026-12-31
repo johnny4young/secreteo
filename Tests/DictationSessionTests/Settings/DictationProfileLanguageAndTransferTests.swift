@@ -528,6 +528,15 @@ struct DictationProfileLanguageAndTransferTests {
         #expect(slackSnap.insertMethod == .type)
         #expect(slackSnap.pressReturnAfterInsert == true)
 
+        model.setProfile(bundleIdentifier: safari, pressReturnAfterInsert: true)
+        #expect(DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: safari).pressReturnAfterInsert)
+        model.setProfile(bundleIdentifier: safari, domain: "app.slack.com", pressReturnAfterInsert: false)
+        for (host, pressesReturn) in [(nil, false), ("app.slack.com", false), ("example.com", true)] {
+            let snap = DictationTextPreferences.snapshot(
+                in: defaults, bundleIdentifier: safari, activeDomain: host)
+            #expect(snap.pressReturnAfterInsert == pressesReturn, "\(host ?? "unknown site")")
+        }
+
         var policies: [String] = []
         let board = NSPasteboard(name: .init("com.johnny4young.secreteo.policy-test." + UUID().uuidString))
         defer { board.releaseGlobally() }

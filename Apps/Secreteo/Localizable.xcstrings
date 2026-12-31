@@ -9503,18 +9503,18 @@
         }
       }
     },
-    "Typing stopped partway through because focus changed or a key was pressed. Check your text before copying or discarding it." : {
+    "Typing stopped partway through. Check your text before copying or discarding it." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Typing stopped partway through because focus changed or a key was pressed. Check your text before copying or discarding it."
+            "value" : "Typing stopped partway through. Check your text before copying or discarding it."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La escritura se detuvo a la mitad porque cambió el foco o se presionó una tecla. Revisa tu texto antes de copiarlo o descartarlo."
+            "value" : "La escritura se detuvo a la mitad. Revisa tu texto antes de copiarlo o descartarlo."
           }
         }
       }
