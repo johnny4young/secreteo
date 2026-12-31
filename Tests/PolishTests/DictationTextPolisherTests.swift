@@ -51,15 +51,18 @@ final class DictationTextPolisherTests: XCTestCase {
     }
 
     func testAnOllamaThatRejectsTheThinkingFieldIsAskedWithoutIt() async throws {
-        let gateway = ThinkingFieldGateway(rejection: 400)
-        let polisher = OllamaService.dictationPolisher(
-            model: "qwen-local", gateway: gateway, supportsThinking: { _ in true })
+        // Strict servers built on FastAPI answer an unknown field with 422.
+        for rejection in [400, 422] {
+            let gateway = ThinkingFieldGateway(rejection: rejection)
+            let polisher = OllamaService.dictationPolisher(
+                model: "qwen-local", gateway: gateway, supportsThinking: { _ in true })
 
-        let polished = try await polisher.polish("eh hello")
+            let polished = try await polisher.polish("eh hello")
 
-        XCTAssertEqual(polished, "Hello.")
-        let sent = await gateway.sentThinkingField
-        XCTAssertEqual(sent, [true, false])
+            XCTAssertEqual(polished, "Hello.")
+            let sent = await gateway.sentThinkingField
+            XCTAssertEqual(sent, [true, false], "HTTP \(rejection)")
+        }
     }
 
     func testAnotherFailureIsNotSentTwice() async {

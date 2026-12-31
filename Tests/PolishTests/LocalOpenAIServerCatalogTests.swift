@@ -23,10 +23,11 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             ("http://127.0.0.1:1234/v1/", "http://127.0.0.1:1234/v1"),
             ("http://127.0.0.1:1234/v1/chat/completions", "http://127.0.0.1:1234/v1"),
             ("http://127.0.0.1:1234/CHAT/COMPLETIONS/", "http://127.0.0.1:1234/v1"),
+            ("http://127.0.0.1:1234/v1/models", "http://127.0.0.1:1234/v1"),
             ("http://127.0.0.1:9000/api/v1", "http://127.0.0.1:9000/api/v1"),
             ("http://127.0.0.1:9000/ollama/v1/chat/completions", "http://127.0.0.1:9000/ollama/v1"),
             ("http://localhost:8080", "http://localhost:8080/v1"),
-            ("http://local.localhost:8080/v1", "http://local.localhost:8080/v1"),
+            ("https://local.localhost:8080/v1", "https://local.localhost:8080/v1"),
             ("http://[::1]:1234", "http://[::1]:1234/v1"),
             ("https://127.0.0.1:8443/v1", "https://127.0.0.1:8443/v1")
         ]
@@ -60,6 +61,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             ("http://127.010.0.1:8080/v1", .notLoopback),
             ("http://0127.0.0.1:8080/v1", .notLoopback),
             ("http://127.0.0.1.:8080/v1", .notLoopback),
+            ("http://local.localhost:8080/v1", .notLoopback),
+            ("http://localhost.:8080/v1", .notLoopback),
             ("http://.localhost:8080/v1", .notLoopback),
             ("http://a..localhost:8080/v1", .notLoopback),
             ("http://foo.localhost..:8080/v1", .notLoopback),
@@ -144,9 +147,9 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             XCTAssertEqual(endpoint.port, expectedPort)
             let models = try await LocalOpenAIServerCatalog.models(for: preset, endpoint: endpoint, session: session)
             XCTAssertEqual(models.map(\.name), ["qwen2.5-7b-instruct"])
-            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/api/tags", "/v1/models"])
+            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
             XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.port) }, [expectedPort, expectedPort])
-            XCTAssertEqual(CatalogStubProtocol.seenTimeouts.withLock { $0 }, [0.5, 0.5])
+            XCTAssertEqual(CatalogStubProtocol.seenTimeouts.withLock { $0 }, [3, 3])
         }
 
         CatalogStubProtocol.reset(responses: [
@@ -172,7 +175,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             let models = try await LocalOpenAIServerCatalog.models(
                 for: preset, endpoint: try XCTUnwrap(preset.defaultEndpoint), session: session)
             XCTAssertEqual(models.map(\.isRemote), [true], preset.rawValue)
-            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/api/tags"], preset.rawValue)
+            XCTAssertEqual(
+                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"], preset.rawValue)
         }
     }
 
@@ -189,7 +193,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         ])
         let ollamaList = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
         XCTAssertEqual(ollamaList.map(\.isRemote), [true])
-        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/ollama/api/tags"])
+        XCTAssertEqual(
+            CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/ollama/v1/models", "/ollama/api/tags"])
 
         for status in [404, 405, 501] {
             CatalogStubProtocol.reset(responses: [
@@ -200,7 +205,7 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             XCTAssertEqual(fallback.map(\.name), ["local-mlx"], "HTTP \(status)")
             XCTAssertEqual(
                 CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) },
-                ["/ollama/api/tags", "/ollama/v1/models"])
+                ["/ollama/v1/models", "/ollama/api/tags"])
         }
     }
 
@@ -226,7 +231,10 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         {"models":[{"name":"qwen.gguf","model":"qwen.gguf","size":"","capabilities":["completion"],
         "details":{"format":"gguf","parameter_size":""}}],"object":"list","data":[{"id":"qwen.gguf"}]}
         """#
-        CatalogStubProtocol.reset(responses: ["/api/tags": .http(status: 200, body: Data(tags.utf8))])
+        CatalogStubProtocol.reset(responses: [
+            "/api/tags": .http(status: 200, body: Data(tags.utf8)),
+            "/v1/models": .http(status: 200, body: Data(tags.utf8))
+        ])
         let models = try await LocalOpenAIServerCatalog.models(
             for: .llamaOrMLX, endpoint: try XCTUnwrap(LocalOpenAIServerPreset.llamaOrMLX.defaultEndpoint),
             session: session)
@@ -246,7 +254,7 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         ] {
             CatalogStubProtocol.reset(responses: [
                 "/api/tags": reply,
-                "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"should-not-run"}]}"#.utf8))
+                "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"unproven"}]}"#.utf8))
             ])
             do {
                 _ = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
@@ -254,7 +262,7 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
             }
-            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
         }
 
         CatalogStubProtocol.reset(responses: [
@@ -263,6 +271,22 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         do {
             _ = try await LocalOpenAIServerCatalog.models(for: .lmStudio, endpoint: endpoint, session: session)
             XCTFail("expected unreadableModelList")
+        } catch {
+            XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
+        }
+    }
+
+    /// Tags answer below `/ollama`, but chat would go to `/ollama/chat/completions`, which does not exist.
+    func testOllamaBehindAPrefixWithoutTheOpenAIRouteIsNotListed() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        CatalogStubProtocol.reset(responses: [
+            "/ollama/api/tags": .http(status: 200, body: Data(#"{"models":[{"name":"qwen3:8b"}]}"#.utf8))
+        ])
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama"))
+        do {
+            let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+            XCTFail("listed \(models.map(\.name)) for an endpoint that cannot chat")
         } catch {
             XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
         }

@@ -17,18 +17,23 @@ struct LocalServerPolishSettings: View {
     let dictation: DictationFeature
     let preset: LocalOpenAIServerPreset
     @State private var customURLDraft = ""
+    /// The text last committed. Only it can show an error, so typing shows none before the URL is finished.
+    @State private var committedDraft: String?
     @FocusState private var urlFieldFocused: Bool
 
-    private var trimmedDraft: String {
-        customURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var draftError: LocalOpenAIServerCatalog.EndpointValidationError? {
+        guard preset == .custom, committedDraft == customURLDraft,
+              case .failure(let error) = LocalOpenAIServerCatalog.validateEndpoint(customURLDraft),
+              error != .empty
+        else { return nil }
+        return error
     }
 
-    private var draftError: LocalOpenAIServerCatalog.EndpointValidationError? {
-        guard preset == .custom, !trimmedDraft.isEmpty else { return nil }
-        if case .failure(let error) = LocalOpenAIServerCatalog.validateEndpoint(trimmedDraft) {
-            return error
-        }
-        return nil
+    /// The models belong to the saved server, so an edited URL hides them until it is saved.
+    private var showsModels: Bool {
+        guard let resolvedEndpoint else { return false }
+        return preset != .custom
+            || (try? LocalOpenAIServerCatalog.validateEndpoint(customURLDraft).get()) == resolvedEndpoint
     }
 
     private var resolvedEndpoint: URL? {
@@ -36,7 +41,6 @@ struct LocalServerPolishSettings: View {
     }
 
     var body: some View {
-        let endpoint = resolvedEndpoint
         if preset == .custom {
             customURLRow
         }
@@ -45,7 +49,7 @@ struct LocalServerPolishSettings: View {
                 .foregroundStyle(SecreteoDesign.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings-dictation-polish-custom-url-error")
-        } else if endpoint != nil {
+        } else if showsModels {
             serverModelRows
         }
     }
@@ -63,6 +67,14 @@ struct LocalServerPolishSettings: View {
                 .onSubmit(commitCustomURL)
                 .onChange(of: urlFieldFocused) { wasFocused, isFocused in
                     if wasFocused && !isFocused { commitCustomURL() }
+                }
+                // Picking another server, closing the window or quitting reports no focus change.
+                .onDisappear(perform: commitEditedURL)
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+                    commitEditedURL()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    commitEditedURL()
                 }
                 .onChange(of: preset, initial: true) {
                     if preset == .custom { customURLDraft = dictation.polishLocalServerCustomURL }
@@ -153,10 +165,15 @@ struct LocalServerPolishSettings: View {
         }
     }
 
+    private func commitEditedURL() {
+        if customURLDraft != dictation.polishLocalServerCustomURL { commitCustomURL() }
+    }
+
     private func commitCustomURL() {
         if let url = try? LocalOpenAIServerCatalog.validateEndpoint(customURLDraft).get() {
             customURLDraft = url.absoluteString
         }
+        committedDraft = customURLDraft
         dictation.commitCustomLocalServerURL(customURLDraft)
     }
 

@@ -197,24 +197,27 @@ extension DictationPolishRouter {
             })
     }
 
-    private static func liveLocalServer(
+    static func liveLocalServer(
         preset: LocalOpenAIServerPreset,
         endpoint: URL,
-        model: String
+        model: String,
+        gateway: any DataEgressGateway = URLSessionDataEgressGateway()
     ) -> any DictationTextPolishing {
         if preset == .ollama {
             return OpenAICompatibleDictationPolisher(
                 endpoint: endpoint,
                 model: model,
                 apiKey: "ollama",
-                gateway: URLSessionDataEgressGateway(),
+                gateway: gateway,
                 supportsThinking: { await OllamaService.supportsThinking(model: $0) })
         }
         return OpenAICompatibleDictationPolisher(
             endpoint: endpoint,
             model: model,
             apiKey: "local",
-            gateway: URLSessionDataEgressGateway())
+            gateway: gateway,
+            // These servers cannot say whether a model thinks, so every request asks it not to.
+            supportsThinking: { _ in true })
     }
 }
 

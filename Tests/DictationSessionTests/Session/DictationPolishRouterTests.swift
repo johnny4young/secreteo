@@ -156,6 +156,20 @@ final class DictationPolishRouterTests: XCTestCase {
             "The local server is not responding on [::1]:9000.")
     }
 
+    func testOtherLocalServersAreAskedToSkipReasoning() async throws {
+        for preset in [LocalOpenAIServerPreset.lmStudio, .llamaOrMLX, .custom] {
+            let gateway = BodyCapturingGateway()
+            let polisher = DictationPolishRouter.liveLocalServer(
+                preset: preset, endpoint: try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1")), model: "qwen",
+                gateway: gateway)
+
+            _ = try await polisher.polish("eh hello", recipe: nil, vocabulary: [])
+
+            let sent = await gateway.bodies
+            XCTAssertEqual(sent.map { $0.contains(#""reasoning_effort":"none""#) }, [true], preset.rawValue)
+        }
+    }
+
     func testLegacyOllamaPrefsMigrateAndPerPresetModelsStayIsolated() {
         let suite = ScratchDefaults("polish-presets")
         defer { suite.remove() }
@@ -355,5 +369,14 @@ private actor RecordingPolisher: DictationTextPolishing {
     ) async throws -> String {
         seen = (accentCorrections, vocabulary)
         return text
+    }
+}
+
+private actor BodyCapturingGateway: DataEgressGateway {
+    private(set) var bodies: [String] = []
+
+    func perform(_ networkRequest: URLRequest, metadata: DataEgressRequest) async throws -> DataEgressResponse {
+        bodies.append(String(decoding: networkRequest.httpBody ?? Data(), as: UTF8.self))
+        return DataEgressResponse(data: Data(#"{"choices":[{"message":{"content":"Hello."}}]}"#.utf8), statusCode: 200)
     }
 }

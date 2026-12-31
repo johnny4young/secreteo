@@ -36,8 +36,8 @@ public enum LocalOpenAIServerCatalog {
         case notOllama
     }
 
-    private static let discoveryTimeout: TimeInterval = 0.5
-    static let ollamaTagsProbeTimeout: TimeInterval = 3
+    /// As long as Ollama's own list gets. A server that is not running refuses at once.
+    private static let listTimeout: TimeInterval = 3
     private static let notOllamaStatuses: Set<Int> = [404, 405, 501]
 
     public static func validateEndpoint(_ raw: String) -> Result<URL, EndpointValidationError> {
@@ -66,6 +66,11 @@ public enum LocalOpenAIServerCatalog {
               components.fragment == nil
         else { return .failure(.disallowedURLComponents) }
         guard DataEgressDestination.scope(forHost: host) == .localDevice else { return .failure(.notLoopback) }
+        let name = host.lowercased()
+        // App Transport Security blocks plain HTTP to every localhost name but this one.
+        guard scheme == "https" || !(name.hasSuffix(".localhost") || name.hasSuffix(".")) else {
+            return .failure(.notLoopback)
+        }
         guard hasSafePath(components.percentEncodedPath) else { return .failure(.invalidURL) }
         if !host.contains(":") { components.host = host.lowercased() }
         components.path = normalizedBasePath(components.path)
@@ -92,38 +97,43 @@ public enum LocalOpenAIServerCatalog {
         guard DataEgressDestination(url: endpoint).scope == .localDevice else {
             throw DataEgressGatewayError.invalidMetadata("local server discovery requires a loopback destination")
         }
-        // Probe `/api/tags` on every non-Ollama preset so discovery matches gateway locality enforcement.
-        switch try await probeOllamaTags(for: endpoint, timeout: discoveryTimeout, session: session) {
-        case .ollamaModels(let listed):
-            return listed
-        case .notOllama:
-            break
+        return try await listedModels(at: endpoint, session: session)
+    }
+
+    /// What the server lists. Settings and the gateway share it, so both judge a model the same way.
+    static func listedModels(at endpoint: URL, session: URLSession) async throws -> [OllamaService.Model] {
+        // First, because Polish sends chat below this same path.
+        let listed = try await fetchOpenAIModels(endpoint: endpoint, session: session)
+        switch try await probeOllamaTags(for: endpoint, session: session) {
+        case .ollamaModels(let tagged): return tagged
+        case .notOllama: return listed
         }
-        return try await fetchOpenAIModels(endpoint: endpoint, session: session)
+    }
+
+    static func openAIBaseURL(forChat url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.path = strippingTrailingSegment("/chat/completions", from: trimTrailingSlashes(components.path))
+        return components.url
     }
 
     /// Preserves any non-root path prefix while stripping trailing `/chat/completions` and `/v1` segments.
-    static func ollamaServiceBaseURL(for endpoint: URL) -> URL? {
-        guard var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
-        components.query = nil
-        components.fragment = nil
-        var path = trimTrailingSlashes(components.path)
-        path = strippingTrailingSegment("/chat/completions", from: path)
-        path = strippingTrailingSegment("/v1", from: path)
-        components.path = path
+    private static func ollamaServiceBaseURL(for endpoint: URL) -> URL? {
+        guard let base = openAIBaseURL(forChat: endpoint),
+              var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        else { return nil }
+        components.path = strippingTrailingSegment("/v1", from: components.path)
         return components.url
     }
 
     static func probeOllamaTags(
         for endpoint: URL,
-        timeout: TimeInterval,
-        session: URLSession = LoopbackURLSession.session
+        session: URLSession
     ) async throws -> OllamaTagsProbeResult {
         guard let baseURL = ollamaServiceBaseURL(for: endpoint) else {
             throw DataEgressGatewayError.unreadableModelList
         }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
-        request.timeoutInterval = timeout
+        request.timeoutInterval = listTimeout
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let data: Data
@@ -186,7 +196,7 @@ public enum LocalOpenAIServerCatalog {
         session: URLSession
     ) async throws -> [OllamaService.Model] {
         var request = URLRequest(url: endpoint.appendingPathComponent("models"))
-        request.timeoutInterval = discoveryTimeout
+        request.timeoutInterval = listTimeout
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let data: Data
@@ -204,6 +214,7 @@ public enum LocalOpenAIServerCatalog {
     private static func normalizedBasePath(_ rawPath: String) -> String {
         var path = trimTrailingSlashes(rawPath)
         path = strippingTrailingSegment("/chat/completions", from: path)
+        path = strippingTrailingSegment("/models", from: path)
         if path.isEmpty { return "/v1" }
         return path.hasPrefix("/") ? path : "/" + path
     }

@@ -204,7 +204,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             XCTAssertEqual(response.statusCode, 200, "HTTP \(status)")
             XCTAssertEqual(
                 EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
-                ["/api/tags", "/v1/chat/completions"])
+                ["/v1/models", "/api/tags", "/v1/chat/completions"])
         }
     }
 
@@ -229,7 +229,24 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
         XCTAssertEqual(
             EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
-            ["/ollama/api/tags"])
+            ["/ollama/v1/models", "/ollama/api/tags"])
+    }
+
+    func testNonDefaultPortRefusesModelsTheServerDeclaresRemoteOrDoesNotList() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
+        let cases: [(String, DataEgressGatewayError)] = [
+            (#"{"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#, .remoteModelRefused("qwen-local")),
+            (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local"))
+        ]
+        for (models, expected) in cases {
+            EgressStubProtocol.reset(
+                tagsReply: .http(status: 404, headers: [:], body: Data()),
+                modelsReply: .http(status: 200, headers: [:], body: Data(models.utf8)))
+            let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+            await assertRejected(request, metadata, with: expected)
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
+        }
     }
 
     func testNonDefaultPortFailsClosedOnTagsRedirect() async throws {
@@ -238,7 +255,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         let (request, metadata) = try polishRequest(endpoint: endpoint)
 
         await assertRejected(request, metadata, with: .unreadableModelList)
-        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
     }
 
     func testIPv6LoopbackNonDefaultPortSucceeds() async throws {
@@ -252,7 +269,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         XCTAssertEqual(response.statusCode, 200)
         XCTAssertEqual(
             EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
-            ["/api/tags", "/v1/chat/completions"])
+            ["/v1/models", "/api/tags", "/v1/chat/completions"])
     }
 
     private func perform(_ request: URLRequest, _ metadata: DataEgressRequest) async throws -> DataEgressResponse {
@@ -299,17 +316,22 @@ private final class EgressStubProtocol: URLProtocol {
     static let redirectStatus = 302
     static let defaultTags = Reply.http(
         status: 200, headers: [:], body: Data(#"{"models":[{"name":"qwen-local:latest"}]}"#.utf8))
+    static let defaultModels = Reply.http(
+        status: 200, headers: [:], body: Data(#"{"data":[{"id":"qwen-local"}]}"#.utf8))
     static let requestedURLs = Mutex<[URL]>([])
     private static let reply = Mutex<Reply>(.http(status: 200, headers: [:], body: Data()))
     private static let tagsReply = Mutex<Reply>(defaultTags)
+    private static let modelsReply = Mutex<Reply>(defaultModels)
 
     static func reset(
         reply next: Reply = .http(status: 200, headers: [:], body: Data()),
-        tagsReply nextTags: Reply = defaultTags
+        tagsReply nextTags: Reply = defaultTags,
+        modelsReply nextModels: Reply = defaultModels
     ) {
         requestedURLs.withLock { $0.removeAll() }
         reply.withLock { $0 = next }
         tagsReply.withLock { $0 = nextTags }
+        modelsReply.withLock { $0 = nextModels }
     }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
@@ -317,13 +339,15 @@ private final class EgressStubProtocol: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let isTags = url.path.hasSuffix("/api/tags")
         let alreadyRedirected = Self.requestedURLs.withLock { urls in
             let seen = urls.contains(url)
             urls.append(url)
             return seen
         }
-        let chosen = isTags ? Self.tagsReply.withLock { $0 } : Self.reply.withLock { $0 }
+        let chosen =
+            if url.path.hasSuffix("/api/tags") { Self.tagsReply.withLock { $0 } }
+            else if url.path.hasSuffix("/models") { Self.modelsReply.withLock { $0 } }
+            else { Self.reply.withLock { $0 } }
         switch chosen {
         case .http(let status, let headers, let body):
             finish(Self.response(url, status: status, headers: headers), body)

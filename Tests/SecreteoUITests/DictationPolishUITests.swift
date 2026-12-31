@@ -302,6 +302,18 @@ final class DictationPolishUITests: SecreteoUITestCase {
 
         urlField.click()
         urlField.typeKey("a", modifierFlags: .command)
+        urlField.typeText("http://127.0.0.1:9100/v1")
+        XCTAssertTrue(modelMenu.waitForDisappearance(timeout: 5))
+        serverMenu.click()
+        app.menuItems["LM Studio"].click()
+        XCTAssertTrue(urlField.waitForDisappearance(timeout: 5))
+        serverMenu.click()
+        customItem.click()
+        XCTAssertTrue(urlField.waitForHittable(timeout: 5))
+        XCTAssertEqual(urlField.value as? String, "http://127.0.0.1:9100/v1")
+
+        urlField.click()
+        urlField.typeKey("a", modifierFlags: .command)
         urlField.typeKey(.delete, modifierFlags: [])
         urlField.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(modelMenu.waitForDisappearance(timeout: 5))

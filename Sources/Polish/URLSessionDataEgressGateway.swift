@@ -42,14 +42,19 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         return (url, modelID)
     }
 
-    /// Refuses Ollama cloud/remote or missing models right before the POST body leaves the process.
+    /// Refuses models the server declares remote or does not list, right before the POST body leaves the process.
     private func enforceModelLocality(for url: URL, modelID: String) async throws {
-        let probe = try await LocalOpenAIServerCatalog.probeOllamaTags(
-            for: url, timeout: LocalOpenAIServerCatalog.ollamaTagsProbeTimeout, session: session)
-        guard case .ollamaModels(let listed) = probe else {
+        let listed: [OllamaService.Model]
+        if url.port == OllamaService.baseURL.port {
             // Ollama's own port must prove the model is local.
-            guard url.port != OllamaService.baseURL.port else { throw DataEgressGatewayError.unreadableModelList }
-            return
+            let probe = try await LocalOpenAIServerCatalog.probeOllamaTags(for: url, session: session)
+            guard case .ollamaModels(let tagged) = probe else { throw DataEgressGatewayError.unreadableModelList }
+            listed = tagged
+        } else {
+            guard let base = LocalOpenAIServerCatalog.openAIBaseURL(forChat: url) else {
+                throw DataEgressGatewayError.unreadableModelList
+            }
+            listed = try await LocalOpenAIServerCatalog.listedModels(at: base, session: session)
         }
         guard let model = OllamaService.model(named: modelID, in: listed) else {
             throw DataEgressGatewayError.modelNotInstalled(modelID)

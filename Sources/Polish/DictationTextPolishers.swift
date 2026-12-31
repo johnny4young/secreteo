@@ -38,8 +38,8 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
             text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
         let disablesThinking = await supportsThinking(model)
         var response = try await send(prompt, disableThinking: disablesThinking)
-        // Ollama before 0.12.4 rejects the request over the field that turns thinking off.
-        if disablesThinking, response.statusCode == 400 {
+        // Ollama before 0.12.4 and strict servers reject the request over the fields that turn thinking off.
+        if disablesThinking, [400, 422].contains(response.statusCode) {
             response = try await send(prompt, disableThinking: false)
         }
         let content = try OpenAICompatibleChatCodec.responseContent(
