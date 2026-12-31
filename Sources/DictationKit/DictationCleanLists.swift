@@ -13,6 +13,7 @@ public enum DictationCleanLists {
         let rank: Int
         let range: Range<String.Index>
         let bodyStart: String.Index
+        let opensClause: Bool
     }
 
     private struct SpokenList {
@@ -52,12 +53,6 @@ public enum DictationCleanLists {
         "ocho": 8, "eight": 8, "8": 8,
         "nueve": 9, "nine": 9, "9": 9,
         "diez": 10, "ten": 10, "10": 10
-    ]
-    private static let blockedPredecessors: Set<String> = [
-        "a", "an", "the", "my", "your", "his", "her", "its", "our", "their",
-        "el", "la", "los", "las", "un", "una", "mi", "tu", "su",
-        "por", "en", "de", "del", "al", "for", "in", "on", "of", "at", "to",
-        "if", "si", "when", "cuando", "unless"
     ]
     private static let conjunctions: Set<String> = ["y", "and"]
     private static let cueDelimiters: Set<Character> = [",", ";", ":", "\u{2014}"]
@@ -147,19 +142,15 @@ public enum DictationCleanLists {
         _ match: NSTextCheckingResult, range: Range<String.Index>, lineStart: String.Index, in text: String
     ) -> Cue? {
         guard !isOnExistingListLine(range.lowerBound, lineStart: lineStart, in: text),
-              !hasOpeningQuote(before: range.lowerBound, in: text),
               let bodyStart = delimiterEnd(after: range.upperBound, in: text) else { return nil }
-        if let prev = DictationCleanCommands.previousWord(before: range.lowerBound, in: text),
-           blockedPredecessors.contains(prev) {
-            return nil
-        }
+        let opensClause = endsAtClauseBoundary(text[lineStart..<range.lowerBound])
         if let cardinalRange = Range(match.range(withName: "cardinal"), in: text),
            let rank = cardinalRanks[text[cardinalRange].lowercased()] {
-            return Cue(family: .labeledNumber, rank: rank, range: range, bodyStart: bodyStart)
+            return Cue(family: .labeledNumber, rank: rank, range: range, bodyStart: bodyStart, opensClause: opensClause)
         }
         if let ordinalRange = Range(match.range(withName: "ordinal"), in: text),
            let rank = ordinalRanks[text[ordinalRange].lowercased()] {
-            return Cue(family: .ordinal, rank: rank, range: range, bodyStart: bodyStart)
+            return Cue(family: .ordinal, rank: rank, range: range, bodyStart: bodyStart, opensClause: opensClause)
         }
         return nil
     }
@@ -175,7 +166,8 @@ public enum DictationCleanLists {
         var index = 0
         var lineEnd = text.firstIndex(of: "\n") ?? text.endIndex
         while index < cues.count {
-            guard cues[index].rank == 1 else { index += 1; continue }
+            // "Ana llegó primero, Pedro, segundo" ranks people, so item 1 must open its clause too.
+            guard cues[index].rank == 1, cues[index].opensClause else { index += 1; continue }
             var sequence = [cues[index]]
             var nextIndex = index + 1
             while nextIndex < cues.count, sequence.count < maximumItems {
@@ -340,10 +332,7 @@ public enum DictationCleanLists {
     }
 
     private static func delimiterEnd(after index: String.Index, in text: String) -> String.Index? {
-        var cursor = index
-        while cursor < text.endIndex, text[cursor] == " " || text[cursor] == "\t" {
-            cursor = text.index(after: cursor)
-        }
+        let cursor = skippingHorizontalWhitespace(from: index, in: text)
         guard cursor < text.endIndex else { return nil }
         let ch = text[cursor]
         if cueDelimiters.contains(ch) {
@@ -370,18 +359,17 @@ public enum DictationCleanLists {
     private static func hasClauseBoundary(
         from previousBodyStart: String.Index, to cueStart: String.Index, in text: String
     ) -> Bool {
-        var head = text[previousBodyStart..<cueStart]
-        while let last = head.last, last == " " || last == "\t" { head = head.dropLast() }
+        let head = trimHorizontalTrailing(text[previousBodyStart..<cueStart])
         if head.isEmpty { return false }
-        if let last = head.last, clauseBoundaries.contains(last) { return true }
-        if head.hasSuffix(" -") || head.hasSuffix("\t-") { return true }
-        if let trimmed = strippingTrailingConjunction(head) {
-            var beforeConj = trimmed
-            while let last = beforeConj.last, last == " " || last == "\t" { beforeConj = beforeConj.dropLast() }
-            if let last = beforeConj.last, clauseBoundaries.contains(last) { return true }
-            if beforeConj.hasSuffix(" -") || beforeConj.hasSuffix("\t-") { return true }
-        }
-        return false
+        return endsAtClauseBoundary(head)
+            || strippingTrailingConjunction(head).map(endsAtClauseBoundary) == true
+    }
+
+    /// True for an empty head too: the cue then starts its line.
+    private static func endsAtClauseBoundary(_ rawHead: Substring) -> Bool {
+        let head = trimHorizontalTrailing(rawHead)
+        guard let last = head.last else { return true }
+        return clauseBoundaries.contains(last) || (last == "-" && hasSpaceBeforeLast(head))
     }
 
     private static func isOnExistingListLine(
@@ -402,10 +390,6 @@ public enum DictationCleanLists {
         guard digits > 0, cursor < index, text[cursor] == "." || text[cursor] == ")" else { return false }
         let after = text.index(after: cursor)
         return after < index && (text[after] == " " || text[after] == "\t")
-    }
-
-    private static func hasOpeningQuote(before index: String.Index, in text: String) -> Bool {
-        index > text.startIndex && DictationCleanCommands.openingQuotes.contains(text[text.index(before: index)])
     }
 
     private static func isProtected(

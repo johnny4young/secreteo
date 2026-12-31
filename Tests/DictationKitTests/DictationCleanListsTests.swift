@@ -118,10 +118,6 @@ struct DictationCleanListsTests {
                 "Para hoy:\n- Revisar logs\n- Abrir PR."
             ),
             (
-                "Para hoy primero, revisar logs, segundo, abrir PR.",
-                "Para hoy:\n- Revisar logs\n- Abrir PR."
-            ),
-            (
                 "Necesito dos cosas. Primero, revisar logs. Segundo, abrir PR.",
                 "Necesito dos cosas.\n- Revisar logs.\n- Abrir PR."
             ),
@@ -169,6 +165,10 @@ struct DictationCleanListsTests {
             "primero revisa si funciona",
             "segundo, B, primero, A",
             "primero, A, tercero, C",
+            "Ana llegó primero, Pedro, segundo, y Luis, tercero.",
+            "She finished first, Ana, second, and Luis, third.",
+            "Y primero, revisar logs, segundo, abrir PR.",
+            "¿Primero, revisamos logs, segundo, abrimos el PR?",
             "si primero revisas X, después Y",
             "si primero, revisas X, segundo, revisas Y",
             "when first, check X, second, check Y",
