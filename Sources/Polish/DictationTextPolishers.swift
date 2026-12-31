@@ -34,8 +34,16 @@ public struct OpenAICompatibleDictationPolisher: DictationTextPolishing {
         vocabulary: [String],
         accentCorrections: [DictationReplacement]
     ) async throws -> String {
-        let prompt = try DictationPolishPrompt.make(
-            text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+        try await polish(
+            text,
+            options: DictationPolishOptions(
+                vocabulary: vocabulary,
+                recipe: recipe,
+                accentCorrections: accentCorrections))
+    }
+
+    public func polish(_ text: String, options: DictationPolishOptions) async throws -> String {
+        let prompt = try DictationPolishPrompt.make(text, options: options)
         let disablesThinking = await supportsThinking(model)
         var response = try await send(prompt, disableThinking: disablesThinking)
         // Ollama before 0.12.4 rejects the request over the field that turns thinking off.
@@ -95,6 +103,15 @@ public struct FoundationModelDictationPolisher: DictationTextPolishing {
         vocabulary: [String],
         accentCorrections: [DictationReplacement]
     ) async throws -> String {
+        try await polish(
+            text,
+            options: DictationPolishOptions(
+                vocabulary: vocabulary,
+                recipe: recipe,
+                accentCorrections: accentCorrections))
+    }
+
+    public func polish(_ text: String, options: DictationPolishOptions) async throws -> String {
         if let reason = unavailabilityReason() {
             throw DictationPolishUnavailable(reason: reason)
         }
@@ -102,8 +119,7 @@ public struct FoundationModelDictationPolisher: DictationTextPolishing {
         guard #available(macOS 26, *) else {
             throw DictationPolishUnavailable(reason: FoundationModelsAvailability.macOSVersionRequiredReason)
         }
-        let prompt = try DictationPolishPrompt.make(
-            text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+        let prompt = try DictationPolishPrompt.make(text, options: options)
         let session = LanguageModelSession(instructions: prompt.system)
         let content = try await session.respond(
             to: prompt.user,

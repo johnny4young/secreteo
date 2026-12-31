@@ -124,6 +124,9 @@ struct DictationSessionDependencies {
     /// personal vocabulary, an optional recipe, and the phrases kept by "literal".
     var polishDictation: (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome =
         { _, _, _, _, _ in .kept(.failed) }
+    /// Optional per-chunk polisher enabling mid-session streaming and context forwarding.
+    /// Nil keeps single-shot `polishDictation` for short utterances in test fixtures.
+    var polishChunk: (@Sendable (String, DictationPolishOptions) async -> DictationPolishOutcome)?
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
         await DictationScreenVocabularyReader.detached {
@@ -226,13 +229,28 @@ struct DictationSessionDependencies {
             translateDictation: { text, source, target in
                 await TranslateDictation(translator: AppleDictationTranslator())(text, source: source, target: target)
             },
-            polishDictation: { [polisher = services.dictationPolisher] text, replacements, vocabulary, recipe, kept in
-                await PolishDictation(polisher: polisher)(
-                    text,
-                    protectedTerms: replacements.map(\.replacement),
-                    vocabulary: vocabulary, literalPhrases: kept,
-                    recipe: recipe,
-                    accentCorrections: replacements)
-            })
+            polishDictation: livePolishDictation(services.dictationPolisher),
+            polishChunk: livePolishChunk(services.dictationPolisher))
+    }
+
+    private static func livePolishDictation(
+        _ polisher: any DictationTextPolishing
+    ) -> (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome {
+        { text, replacements, vocabulary, recipe, kept in
+            await PolishDictation(polisher: polisher)(
+                text,
+                protectedTerms: replacements.map(\.replacement),
+                vocabulary: vocabulary, literalPhrases: kept,
+                recipe: recipe,
+                accentCorrections: replacements)
+        }
+    }
+
+    private static func livePolishChunk(
+        _ polisher: any DictationTextPolishing
+    ) -> @Sendable (String, DictationPolishOptions) async -> DictationPolishOutcome {
+        { text, options in
+            await PolishDictation(polisher: polisher)(text, options: options)
+        }
     }
 }

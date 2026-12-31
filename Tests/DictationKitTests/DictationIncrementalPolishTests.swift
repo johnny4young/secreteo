@@ -1,0 +1,158 @@
+import DictationKit
+import Foundation
+import Testing
+
+@Suite(.timeLimit(.minutes(1)))
+struct DictationIncrementalPolishTests {
+    private actor CallProbe {
+        var calls: [(text: String, context: String?, literals: [String], writesAmounts: Bool)] = []
+        var active = 0
+        var maxActive = 0
+        var cancelledCount = 0
+
+        func enter(text: String, options: DictationPolishOptions) {
+            calls.append((text, options.previousContext, options.literalPhrases, PolishDictation.writesAmounts))
+            active += 1
+            maxActive = max(maxActive, active)
+        }
+
+        func exit(cancelled: Bool) {
+            active -= 1
+            if cancelled { cancelledCount += 1 }
+        }
+    }
+
+    @Test @MainActor
+    func dispatchesSequentiallyWithMaxOneConcurrencyAndReusesCacheAtFinish() async {
+        let probe = CallProbe()
+        let runner = DictationIncrementalPolish()
+        let policy = DictationPolishPolicyKey(mode: .polish, writesAmounts: false)
+        runner.configure(polisher: { text, options in
+            await probe.enter(text: text, options: options)
+            try? await Task.sleep(for: .milliseconds(30))
+            await probe.exit(cancelled: Task.isCancelled)
+            return .polished(text.uppercased())
+        })
+
+        let c1 = "First complete sentence with enough words to flush."
+        let c2 = "Second complete sentence with enough words to flush."
+        let c3 = "Third trailing fragment"
+        runner.update(cleanText: "\(c1) \(c2) \(c3)", literalPhrases: ["enough words"], policy: policy)
+
+        _ = await waitUntil {
+            let count = await probe.calls.count
+            let active = await probe.active
+            return count == 2 && active == 0
+        }
+        #expect(await probe.maxActive == 1)
+        let recorded = await probe.calls
+        #expect(recorded[0].literals == ["enough words"])
+        #expect(recorded[0].writesAmounts == false)
+        #expect(recorded[1].context == c1.uppercased())
+        #expect(recorded[1].writesAmounts == false)
+
+        let result = await runner.finish(
+            cleanText: "\(c1) \(c2) \(c3)", literalPhrases: ["enough words"], policy: policy)
+        #expect(result.chunkCount == 3)
+        #expect(result.polishedChunkCount == 3)
+        #expect(result.reusedChunkCount == 2)
+        #expect(result.fallbackReasons.isEmpty)
+        #expect(result.text == "\(c1.uppercased()) \(c2.uppercased()) \(c3.uppercased())")
+    }
+
+    @Test @MainActor
+    func prefixInvalidationCancelsInFlightAndDropsStaleCache() async {
+        let probe = CallProbe()
+        let runner = DictationIncrementalPolish()
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        runner.configure(polisher: { text, options in
+            await probe.enter(text: text, options: options)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            await probe.exit(cancelled: true)
+            return .kept(.failed)
+        })
+
+        let original = "Original first sentence with enough words to flush."
+        runner.update(cleanText: original, literalPhrases: [], policy: policy)
+        #expect(await waitUntil { await probe.calls.count == 1 })
+
+        let revised = "Revised first sentence with enough words to flush."
+        runner.update(cleanText: revised, literalPhrases: [], policy: policy)
+        #expect(await waitUntil { await probe.cancelledCount == 1 })
+        runner.cancel()
+    }
+
+    @Test @MainActor
+    func batchRevisionMissesOnlyRevisedChunkAndReusesUnchangedChunks() async {
+        let probe = CallProbe()
+        let runner = DictationIncrementalPolish()
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        runner.configure(polisher: { text, options in
+            await probe.enter(text: text, options: options)
+            await probe.exit(cancelled: false)
+            return .polished(text)
+        })
+
+        let c1 = "First complete sentence with enough words to flush."
+        let c2 = "Second complete sentence with enough words to flush."
+        runner.update(cleanText: "\(c1) \(c2)", literalPhrases: [], policy: policy)
+        #expect(await waitUntil { await probe.calls.count == 2 })
+
+        let revised1 = "Updated first sentence with enough words to flush."
+        let result = await runner.finish(
+            cleanText: "\(revised1) \(c2)", literalPhrases: [], policy: policy)
+        #expect(result.chunkCount == 2)
+        #expect(result.reusedChunkCount == 1)
+        #expect(await probe.calls.count == 3)
+        #expect(await probe.calls.last?.text == revised1)
+    }
+
+    @Test @MainActor
+    func deadlineFallbackKeepsEarlierPolishedChunks() async {
+        let runner = DictationIncrementalPolish()
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        let c1 = "First complete sentence with enough words to flush."
+        let c2 = "Second slow sentence with enough words to timeout."
+        runner.configure(
+            polisher: { text, _ in
+                if text == c2 {
+                    try? await Task.sleep(for: .seconds(5))
+                }
+                return .polished(text.uppercased())
+            },
+            perChunkTimeout: .milliseconds(80))
+
+        runner.update(cleanText: c1, literalPhrases: [], policy: policy)
+        let result = await runner.finish(
+            cleanText: "\(c1) \(c2)",
+            literalPhrases: [],
+            policy: policy,
+            releaseDeadline: .milliseconds(150))
+        #expect(result.polishedChunkCount == 1)
+        #expect(result.fallbackReasons == ["timedOut"])
+        #expect(result.text == "\(c1.uppercased()) \(c2)")
+    }
+
+    @Test
+    func diagnosticTagsNeverLeakUnavailableReasonStrings() {
+        #expect(DictationPolishSkip.tooShort.diagnosticTag == "tooShort")
+        #expect(DictationPolishSkip.tooLong.diagnosticTag == "tooLong")
+        #expect(DictationPolishSkip.timedOut.diagnosticTag == "timedOut")
+        #expect(DictationPolishSkip.failed.diagnosticTag == "failed")
+        #expect(DictationPolishSkip.unavailable("Private model detail").diagnosticTag == "unavailable")
+        #expect(DictationPolishSkip.changedMeaning(.answeredQuestion).diagnosticTag == "changedMeaning.answeredQuestion")
+        #expect(DictationPolishSkip.changedMeaning(.addedContent).diagnosticTag == "changedMeaning.addedContent")
+        #expect(DictationPolishSkip.changedMeaning(.repeatedContext).diagnosticTag == "changedMeaning.repeatedContext")
+    }
+
+    private func waitUntil(_ condition: @escaping @Sendable () async -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while ContinuousClock.now < deadline {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return await condition()
+    }
+}

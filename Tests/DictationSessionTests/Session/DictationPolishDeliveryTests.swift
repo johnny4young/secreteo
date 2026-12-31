@@ -207,6 +207,227 @@ struct DictationPolishDeliveryTests {
         #expect(harness.controller.polishNotice == "Pasted without polish: the rewrite changed the language.")
     }
 
+    @Test
+    func streamingPolishDispatchesMidSessionAndReusesChunksAtStop() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second trailing sentence here."
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+
+        actor ChunkLog {
+            var calls: [String] = []
+            func append(_ text: String) { calls.append(text) }
+        }
+        let log = ChunkLog()
+        var deps = harness.dependencies
+        deps.polishChunk = { text, _ in
+            await log.append(text)
+            return .polished(text.uppercased())
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == first }
+        // Closing row 1 promotes it into confirmedText while capture is still running.
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == first }
+        #expect(await TestPolling.untilAsync { await log.calls == [first] })
+
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["\(first.uppercased()) \(second.uppercased())"])
+        #expect(await log.calls == [first, second])
+        #expect(harness.controller.polishNotice == nil)
+    }
+
+    @Test
+    func dictationOverTwoThousandCharactersChunksWithoutTooLongWithOrWithoutPolishChunk() async throws {
+        let sentence = "The release verification passed cleanly across every environment. "
+        let longText = String(repeating: sentence, count: 35).trimmingCharacters(in: .whitespaces)
+        #expect(longText.count > PolishDictation.maximumCharacters)
+
+        for usesChunkClosure in [false, true] {
+            let harness = DictationControllerHarness(text: longText)
+            defer { harness.controller.cancel() }
+            harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+            actor Counter {
+                var calls = 0
+                func inc() { calls += 1 }
+            }
+            let counter = Counter()
+            var deps = harness.dependencies
+            if usesChunkClosure {
+                deps.polishChunk = { text, _ in
+                    await counter.inc()
+                    return .polished(text)
+                }
+            } else {
+                deps.polishDictation = { text, _, _, _, _ in
+                    await counter.inc()
+                    return .polished(text)
+                }
+            }
+            try await dictate(harness, deps)
+            try await eventually { harness.insertions.count == 1 }
+            #expect(await counter.calls >= 2)
+            #expect(harness.controller.polishNotice == nil)
+        }
+    }
+
+    @Test
+    func recipeModeSuppressesMidSessionChunking() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second trailing sentence here."
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set("builtin.bullets", forKey: DictationTextPreferences.polishRecipeKey)
+        actor Counter {
+            var chunkCalls = 0
+            var singleCalls = 0
+            func incChunk() { chunkCalls += 1 }
+            func incSingle() { singleCalls += 1 }
+        }
+        let counter = Counter()
+        var deps = harness.dependencies
+        deps.polishChunk = { text, _ in
+            await counter.incChunk()
+            return .polished(text)
+        }
+        deps.polishDictation = { _, _, _, _, _ in
+            await counter.incSingle()
+            return .polished("- Bullet output.")
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == first }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == first }
+        try? await Task.sleep(for: .milliseconds(40))
+        #expect(await counter.chunkCalls == 0)
+
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(await counter.chunkCalls == 0)
+        #expect(await counter.singleCalls == 1)
+        #expect(harness.insertions == ["- Bullet output."])
+    }
+
+    @Test
+    func screenVocabularyWatcherSettlesMidSessionWithoutDuplicateReadsOrInvalidation() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
+
+        actor VocabProbe {
+            var readCount = 0
+            var seenVocabs: [[String]] = []
+            func recordRead() { readCount += 1 }
+            func recordVocab(_ terms: [String]) { seenVocabs.append(terms) }
+        }
+        let probe = VocabProbe()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            CapturedDictationDestination(name: "Editor", processID: 777, canRetry: true) { text in
+                harness?.insertions.append(text)
+                return .verified
+            }
+        }
+        deps.readScreenVocabulary = { _ in
+            await probe.recordRead()
+            return ["Secreteo"]
+        }
+        deps.polishChunk = { text, options in
+            await probe.recordVocab(options.vocabulary)
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually {
+            harness.controller.textPolicy.ephemeralVocabulary == ["Secreteo"]
+                && harness.controller.screenVocabularySettled
+        }
+        // Switching mode back to clean/polish must not trigger a second AX read.
+        harness.controller.selectTextMode(.clean)
+        harness.controller.selectTextMode(.polish)
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: "Next.", startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == first }
+        #expect(await TestPolling.untilAsync { await probe.seenVocabs.count == 1 })
+
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(await probe.readCount == 1)
+        #expect(await probe.seenVocabs.first == ["Secreteo"])
+    }
+
+    @Test
+    func partialFallbackKeepsPolishedChunksWithoutShowingFailureNotice() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second complete sentence with enough words to fail."
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var records: [DictationSessionTimingRecord] = []
+        var deps = harness.dependencies
+        deps.timingLog = { records.append($0) }
+        deps.polishChunk = { text, _ in
+            text == first ? .polished(text.uppercased()) : .kept(.timedOut)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == first }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == first }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 && records.count == 1 }
+
+        #expect(harness.insertions == ["\(first.uppercased()) \(second)"])
+        #expect(harness.controller.polishNotice == nil)
+        #expect(harness.controller.hasAlternateText)
+        let polishDiag = try #require(records.first?.diagnostics.polish)
+        #expect(polishDiag.chunkCount == 2)
+        #expect(polishDiag.fallbackReasons == ["timedOut"])
+    }
+
+    @Test
+    func skippingChunkedPolishDiscardsCachedChunksAndPastesClean() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second slow sentence with enough words here."
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var deps = harness.dependencies
+        deps.polishChunk = { text, _ in
+            if text == second {
+                try? await Task.sleep(for: .seconds(30))
+            }
+            return .polished(text.uppercased())
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == first }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == first }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.isPolishing }
+        harness.controller.skipPolish()
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["\(first) \(second)"])
+        #expect(harness.controller.polishNotice == "Pasted without polish.")
+    }
+
     private func eventually(_ condition: @MainActor () -> Bool) async throws {
         _ = await TestPolling.until(condition)
         try #require(condition(), "The real controller must reach the asserted lifecycle boundary")

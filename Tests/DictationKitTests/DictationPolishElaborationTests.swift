@@ -1,0 +1,128 @@
+import DictationKit
+import Testing
+
+struct DictationPolishElaborationTests {
+    @Test(arguments: [
+        ("what time does the meeting start today", "The meeting starts at noon today."),
+        ("Should we ship the release build today?", "Yes, we should ship the release build today."),
+        ("¿A qué hora sale el vuelo?", "El vuelo sale temprano hoy."),
+        ("What did Alice say about the release plan?", "What did Alice say about the release plan? Wait Monday."),
+        ("Wait for the checks. Did every single build pass?", "Wait for the checks. Did every single build pass? Yes smoothly."),
+        ("Can we deploy the updated service build right now", "Yes, we can deploy the updated service build right now."),
+        ("¿Podemos enviar el informe hoy?", "Sí, podemos enviar el informe hoy."),
+        ("She asked \"Are we ready?\"", "She asked \"Yes, we are ready.\""),
+        ("cuando llega el paquete", "El paquete llega mañana tarde."),
+    ])
+    func interrogativesMustNotBeAnswered(_ original: String, _ candidate: String) {
+        #expect(DictationPolishFidelity.violation(original: original, candidate: candidate) == .answeredQuestion)
+    }
+
+    @Test
+    func shortAnsweredQuestionStillFailsLengthBeforeElaboration() {
+        #expect(DictationPolishFidelity.violation(
+            original: "Should we ship today?",
+            candidate: "Yes, we should definitely ship today.") == .length)
+    }
+
+    @Test(arguments: [
+        ("what time is it", "What time is it?"),
+        ("¿qué hora es?", "¿Qué hora es?"),
+        ("should we ship today", "Should we ship today?"),
+        ("hey what time is it we should leave", "Hey, what time is it? We should leave."),
+        ("como dijo ana ayer", "Como dijo Ana ayer."),
+        ("how to deploy the app", "How to deploy the app."),
+    ])
+    func purePunctuationAndCasingOnQuestionsStayAllowed(_ original: String, _ candidate: String) {
+        #expect(DictationPolishFidelity.violation(original: original, candidate: candidate) == nil)
+    }
+
+    @Test(arguments: [
+        (
+            "we are meeting tomorrow to discuss the launch plan",
+            "We are meeting tomorrow to discuss launch. Bring coffee feedback."
+        ),
+        (
+            "we will review the project roadmap with stakeholders today",
+            "We will review the roadmap today. Send updated slides ASAP."
+        ),
+        (
+            "enviamos el correo mañana temprano con el equipo local",
+            "Enviamos el correo mañana temprano. Agregamos saludos cordiales hoy."
+        ),
+        (
+            "today we review the sprint metrics and backlog",
+            "Today we review sprint metrics. Flag any blockers immediately."
+        ),
+    ])
+    func inventedProseWithinLengthWindowIsRejected(_ original: String, _ candidate: String) {
+        #expect(DictationPolishFidelity.violation(original: original, candidate: candidate) == .addedContent)
+    }
+
+    @Test(arguments: [
+        ("um so we don't ship it tomorrow", "So we do not ship it tomorrow."),
+        ("it's going to work really well today", "It is going to work really well today."),
+        ("eh pues vamos a revisar el informe mañana", "Vamos a revisar el informe mañana."),
+        ("we should deploy FastAPI and PostgreSQL today", "We should deploy FastAPI and PostgreSQL today."),
+        ("send it to https://example.com/docs right away", "Send it to https://example.com/docs right away."),
+        ("the release costs twenty dollars today", "The release costs twenty dollars today."),
+    ])
+    func normalCleanupAndProtectedTermsStayAllowed(_ original: String, _ candidate: String) {
+        #expect(DictationPolishFidelity.violation(
+            original: original,
+            candidate: candidate,
+            protectedTerms: ["FastAPI", "PostgreSQL"]) == nil)
+    }
+
+    @Test
+    func recipesMayAnswerOrRestructureWithoutElaborationViolations() {
+        #expect(DictationPolishFidelity.violation(
+            original: "what time does the meeting start today",
+            candidate: "The meeting starts at noon today.",
+            allowsRestructuring: true) == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "ship the release before friday",
+            candidate: "- Ship the release before Friday.\n- Notify the team afterwards with updated notes.",
+            allowsRestructuring: true) == nil)
+    }
+
+    @Test
+    func numbersViolationRunsBeforeAddedContentSoSpokenQuantitiesCanRecover() {
+        let violation = DictationPolishFidelity.violation(
+            original: "it costs $20.50 today",
+            candidate: "It costs twenty dollars and fifty cents today.")
+        #expect(violation == .numbers)
+    }
+
+    @Test
+    func protectedAndLiteralTermsDoNotTriggerAddedContent() {
+        #expect(DictationPolishFidelity.violation(
+            original: "please run secreteo with postgres today",
+            candidate: "Please run Secreteo with PostgreSQL today.",
+            protectedTerms: ["Secreteo", "PostgreSQL"]) == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "keep new line right here please",
+            candidate: "Keep new line right here, please.",
+            literalPhrases: ["new line"]) == nil)
+    }
+
+    @Test
+    func repeatedContextAndLeakedContextTagsAreRejected() {
+        let context = "Yesterday we merged the authentication patch cleanly."
+        #expect(DictationPolishFidelity.repeatsContextPrefix(
+            original: "Now we should test the login flow.",
+            candidate: "Yesterday we merged the authentication patch cleanly. Now we should test the login flow.",
+            context: context))
+        #expect(DictationPolishFidelity.repeatsContextPrefix(
+            original: "Now we should test the login flow.",
+            candidate: "<context>Yesterday</context> Now we should test the login flow.",
+            context: context))
+        #expect(!DictationPolishFidelity.repeatsContextPrefix(
+            original: "Yesterday we merged the authentication patch cleanly again.",
+            candidate: "Yesterday we merged the authentication patch cleanly again.",
+            context: context))
+        #expect(!DictationPolishFidelity.repeatsContextPrefix(
+            original: "We should test the login flow next.",
+            candidate: "We should test the login flow next.",
+            context: context))
+    }
+}

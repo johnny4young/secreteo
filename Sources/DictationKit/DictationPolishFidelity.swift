@@ -13,6 +13,9 @@ public enum DictationPolishFidelity {
         case language
         case preamble
         case empty
+        case answeredQuestion
+        case addedContent
+        case repeatedContext
     }
 
     static let minimumLengthRatio = 0.6
@@ -86,6 +89,12 @@ public enum DictationPolishFidelity {
         }
         if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
+        if !allowsRestructuring,
+           let violation = elaborationViolation(
+               original: original, candidate: candidate,
+               protectedTerms: protectedTerms, literalPhrases: literalPhrases) {
+            return violation
+        }
         return nil
     }
 

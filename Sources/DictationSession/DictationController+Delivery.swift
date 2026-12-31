@@ -319,12 +319,17 @@ extension DictationController {
             text = textPolicy.applying(to: original)
             prepareHistory(original: original, text: text, dependencies: dependencies, spoken: spoken)
         }
-        guard activeSessionID == sessionID, !Task.isCancelled else { return }
+        guard activeSessionID == sessionID, !Task.isCancelled else {
+            incrementalPolish.cancel()
+            return
+        }
         guard DictationAssembler.hasLexicalContent(text) else {
             finishEmptyDelivery(sessionID: sessionID, measurement: measurement)
             return
         }
-        if await correctsLastInsertion(original: original, sessionID: sessionID, dependencies: dependencies) { return }
+        if await correctsLastInsertion(original: original, sessionID: sessionID, dependencies: dependencies) {
+            return
+        }
         guard activeSessionID == sessionID, let delivery = await textToDeliver(
             text, original: original, sessionID: sessionID, dependencies: dependencies, capture: capture)
         else { return }

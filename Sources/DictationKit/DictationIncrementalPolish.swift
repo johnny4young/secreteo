@@ -1,0 +1,397 @@
+import Foundation
+
+/// Policy inputs that determine whether a cached chunk rewrite may be reused.
+public struct DictationPolishPolicyKey: Equatable, Hashable, Sendable {
+    public let mode: DictationTextMode
+    public let recipe: String?
+    public let replacements: [DictationReplacement]
+    public let vocabulary: [String]
+    public let writesAmounts: Bool
+
+    public init(
+        mode: DictationTextMode,
+        recipe: String? = nil,
+        replacements: [DictationReplacement] = [],
+        vocabulary: [String] = [],
+        writesAmounts: Bool = true
+    ) {
+        self.mode = mode
+        self.recipe = recipe
+        self.replacements = replacements
+        self.vocabulary = vocabulary
+        self.writesAmounts = writesAmounts
+    }
+
+    public var protectedTerms: [String] {
+        replacements.map(\.replacement) + vocabulary
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(mode)
+        hasher.combine(recipe)
+        for pair in replacements {
+            hasher.combine(pair.trigger)
+            hasher.combine(pair.replacement)
+        }
+        hasher.combine(replacements.count)
+        hasher.combine(vocabulary)
+        hasher.combine(writesAmounts)
+    }
+}
+
+public struct DictationIncrementalPolishResult: Equatable, Sendable {
+    public let text: String
+    public let chunkCount: Int
+    public let polishedChunkCount: Int
+    public let reusedChunkCount: Int
+    public let fallbackReasons: [String]
+    public let firstSkip: DictationPolishSkip?
+
+    public init(
+        text: String,
+        chunkCount: Int,
+        polishedChunkCount: Int,
+        reusedChunkCount: Int,
+        fallbackReasons: [String],
+        firstSkip: DictationPolishSkip?
+    ) {
+        self.text = text
+        self.chunkCount = chunkCount
+        self.polishedChunkCount = polishedChunkCount
+        self.reusedChunkCount = reusedChunkCount
+        self.fallbackReasons = fallbackReasons
+        self.firstSkip = firstSkip
+    }
+}
+
+/// Sequential (max-1 concurrency) incremental Polish runner with prefix invalidation and cache reuse.
+@MainActor
+public final class DictationIncrementalPolish {
+    public typealias ChunkPolisher = @Sendable (String, DictationPolishOptions) async -> DictationPolishOutcome
+
+    private struct CacheKey: Hashable, Sendable {
+        let text: String
+        let policy: DictationPolishPolicyKey
+        let literalPhrases: [String]
+    }
+
+    private struct PendingWork {
+        let key: CacheKey
+        let previousEntry: (chunk: DictationPolishChunker.Chunk, key: CacheKey)?
+    }
+
+    private struct InFlight {
+        let id: UUID
+        let key: CacheKey
+        let generation: Int
+        let task: Task<DictationPolishOutcome?, Never>
+    }
+
+    private var policy: DictationPolishPolicyKey?
+    private var cache: [CacheKey: DictationPolishOutcome] = [:]
+    private var queue: [PendingWork] = []
+    private var inFlight: InFlight?
+    private var generation = 0
+    private var activePolisher: ChunkPolisher?
+    private var perChunkTimeout: Duration = PolishDictation.timeout
+    private var minWords: Int = DictationPolishChunker.defaultMinimumWords
+    private var minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters
+
+    public init() {}
+
+    public func configure(
+        polisher: @escaping ChunkPolisher,
+        perChunkTimeout: Duration = PolishDictation.timeout,
+        minWords: Int = DictationPolishChunker.defaultMinimumWords,
+        minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters
+    ) {
+        cancel()
+        activePolisher = polisher
+        self.perChunkTimeout = perChunkTimeout
+        self.minWords = minWords
+        self.minCharacters = minCharacters
+    }
+
+    /// Reconciles the latest confirmed clean prefix against cached/in-flight work.
+    public func update(
+        cleanText: String,
+        literalPhrases: [String],
+        policy nextPolicy: DictationPolishPolicyKey
+    ) {
+        guard activePolisher != nil else { return }
+        if policy != nextPolicy {
+            invalidateCacheAndInFlight()
+            policy = nextPolicy
+        }
+        let chunks = DictationPolishChunker.chunk(
+            cleanText, minWords: minWords, minCharacters: minCharacters)
+        guard !chunks.isEmpty else {
+            invalidateCacheAndInFlight()
+            return
+        }
+        var eligible: [(chunk: DictationPolishChunker.Chunk, key: CacheKey)] = []
+        for index in chunks.indices {
+            let chunk = chunks[index]
+            let isFollowed = index < chunks.count - 1
+            let isClosedChunk = (chunk.endsSentence || chunk.separatorAfter == "\n\n")
+                && DictationPolishChunker.meetsThreshold(
+                    chunk.text, minWords: minWords, minCharacters: minCharacters)
+            guard isFollowed || isClosedChunk else { continue }
+            eligible.append((chunk, makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)))
+        }
+        let eligibleKeys = Set(eligible.map(\.key))
+        cache = cache.filter { eligibleKeys.contains($0.key) }
+        if let current = inFlight, !eligibleKeys.contains(current.key) {
+            cancelInFlight()
+        }
+        queue = []
+        for index in eligible.indices {
+            let entry = eligible[index]
+            if cache[entry.key] != nil || inFlight?.key == entry.key { continue }
+            let previousEntry = index > 0 ? eligible[index - 1] : nil
+            queue.append(PendingWork(key: entry.key, previousEntry: previousEntry))
+        }
+        pumpQueue()
+    }
+
+    public func invalidate() {
+        invalidateCacheAndInFlight()
+        policy = nil
+    }
+
+    public func cancel() {
+        invalidateCacheAndInFlight()
+        policy = nil
+        activePolisher = nil
+    }
+
+    /// Completes any missing or revised chunks within `releaseDeadline` and stitches the output.
+    public func finish(
+        cleanText: String,
+        literalPhrases: [String],
+        policy nextPolicy: DictationPolishPolicyKey,
+        polisher fallbackPolisher: ChunkPolisher? = nil,
+        releaseDeadline: Duration = .seconds(5)
+    ) async -> DictationIncrementalPolishResult {
+        let polisher = activePolisher ?? fallbackPolisher
+        if policy != nextPolicy {
+            invalidateCacheAndInFlight()
+            policy = nextPolicy
+        }
+        let chunks = DictationPolishChunker.chunk(
+            cleanText, minWords: minWords, minCharacters: minCharacters)
+        guard !chunks.isEmpty else {
+            return DictationIncrementalPolishResult(
+                text: cleanText, chunkCount: 0, polishedChunkCount: 0,
+                reusedChunkCount: 0, fallbackReasons: [], firstSkip: nil)
+        }
+        queue = []
+        let context = FinishContext(
+            policy: nextPolicy,
+            polisher: polisher,
+            preExistingKeys: Set(cache.keys),
+            generation: generation,
+            deadline: ContinuousClock.now.advanced(by: releaseDeadline))
+        var resolvedTexts: [String] = []
+        var polishedCount = 0
+        var reusedCount = 0
+        var fallbackReasons: [String] = []
+        var firstSkip: DictationPolishSkip?
+
+        for index in chunks.indices {
+            let chunk = chunks[index]
+            let key = makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
+            let previousContext = index > 0
+                ? DictationPolishChunker.contextTail(from: resolvedTexts[index - 1])
+                : nil
+            let step = await resolveChunk(key: key, previousContext: previousContext, context: context)
+            if step.reused { reusedCount += 1 }
+            switch step.outcome {
+            case .polished(let text):
+                polishedCount += 1
+                resolvedTexts.append(text)
+            case .kept(let skip):
+                resolvedTexts.append(chunk.text)
+                fallbackReasons.append(skip.diagnosticTag)
+                if firstSkip == nil { firstSkip = skip }
+            }
+        }
+        let stitched = DictationPolishChunker.stitch(
+            chunks, texts: resolvedTexts, protectedTerms: nextPolicy.protectedTerms)
+        return DictationIncrementalPolishResult(
+            text: stitched,
+            chunkCount: chunks.count,
+            polishedChunkCount: polishedCount,
+            reusedChunkCount: reusedCount,
+            fallbackReasons: fallbackReasons,
+            firstSkip: firstSkip)
+    }
+
+    private struct FinishContext {
+        let policy: DictationPolishPolicyKey
+        let polisher: ChunkPolisher?
+        let preExistingKeys: Set<CacheKey>
+        let generation: Int
+        let deadline: ContinuousClock.Instant
+    }
+
+    private func resolveChunk(
+        key: CacheKey,
+        previousContext: String?,
+        context: FinishContext
+    ) async -> (outcome: DictationPolishOutcome, reused: Bool) {
+        if let cached = cache[key] {
+            return (cached, context.preExistingKeys.contains(key))
+        }
+        if let current = inFlight, current.key == key {
+            let outcome = await awaitInFlightChunk(
+                current, key: key, finishGeneration: context.generation, deadline: context.deadline)
+            return (outcome, true)
+        }
+        guard let polisher = context.polisher else { return (.kept(.failed), false) }
+        cancelInFlight()
+        let remaining = ContinuousClock.now.duration(to: context.deadline)
+        guard !Task.isCancelled, remaining > .zero else { return (.kept(.timedOut), false) }
+        let options = makeOptions(
+            policy: context.policy, literalPhrases: key.literalPhrases, previousContext: previousContext)
+        let task = launchTask(
+            text: key.text, options: options, writesAmounts: context.policy.writesAmounts, polisher: polisher)
+        let taskID = UUID()
+        inFlight = InFlight(id: taskID, key: key, generation: context.generation, task: task)
+        let result = await awaitWithDeadline(task, limit: min(perChunkTimeout, remaining))
+        if inFlight?.id == taskID { inFlight = nil }
+        guard let result else {
+            task.cancel()
+            return (.kept(.timedOut), false)
+        }
+        if generation == context.generation { cache[key] = result }
+        return (result, false)
+    }
+
+    private func awaitInFlightChunk(
+        _ current: InFlight,
+        key: CacheKey,
+        finishGeneration: Int,
+        deadline: ContinuousClock.Instant
+    ) async -> DictationPolishOutcome {
+        let remaining = ContinuousClock.now.duration(to: deadline)
+        guard let result = await awaitWithDeadline(current.task, limit: remaining) else {
+            cancelInFlightIfMatching(current.id)
+            return .kept(.timedOut)
+        }
+        if generation == finishGeneration { cache[key] = result }
+        return result
+    }
+
+    private func pumpQueue() {
+        guard inFlight == nil,
+              let polisher = activePolisher,
+              let currentPolicy = policy,
+              !queue.isEmpty else { return }
+        let work = queue.removeFirst()
+        let previousContext = work.previousEntry.flatMap {
+            DictationPolishChunker.contextTail(from: bestText(for: $0))
+        }
+        let options = makeOptions(
+            policy: currentPolicy,
+            literalPhrases: work.key.literalPhrases,
+            previousContext: previousContext)
+        let taskID = UUID()
+        let currentGeneration = generation
+        let task = launchTask(
+            text: work.key.text, options: options,
+            writesAmounts: currentPolicy.writesAmounts, polisher: polisher)
+        inFlight = InFlight(id: taskID, key: work.key, generation: currentGeneration, task: task)
+        Task { @MainActor [weak self] in
+            let result = await task.value
+            guard let self,
+                  self.generation == currentGeneration,
+                  self.inFlight?.id == taskID else { return }
+            self.inFlight = nil
+            if let result {
+                self.cache[work.key] = result
+            }
+            self.pumpQueue()
+        }
+    }
+
+    private func launchTask(
+        text: String,
+        options: DictationPolishOptions,
+        writesAmounts: Bool,
+        polisher: @escaping ChunkPolisher
+    ) -> Task<DictationPolishOutcome?, Never> {
+        Task.detached {
+            guard !Task.isCancelled else { return nil }
+            let outcome = await PolishDictation.$writesAmounts.withValue(writesAmounts) {
+                await polisher(text, options)
+            }
+            return Task.isCancelled ? nil : outcome
+        }
+    }
+
+    private func awaitWithDeadline(
+        _ task: Task<DictationPolishOutcome?, Never>,
+        limit: Duration
+    ) async -> DictationPolishOutcome? {
+        guard limit > .zero, !Task.isCancelled else { return nil }
+        return await withTaskGroup(of: DictationPolishOutcome?.self) { group in
+            group.addTask { await task.value }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next().flatMap { $0 }
+        }
+    }
+
+    private func makeKey(
+        text: String,
+        policy: DictationPolishPolicyKey,
+        literalPhrases: [String]
+    ) -> CacheKey {
+        let filtered = literalPhrases.filter {
+            DictationPolishFidelity.containsWord($0, in: text, caseSensitive: false)
+        }
+        return CacheKey(text: text, policy: policy, literalPhrases: filtered)
+    }
+
+    private func makeOptions(
+        policy: DictationPolishPolicyKey,
+        literalPhrases: [String],
+        previousContext: String?
+    ) -> DictationPolishOptions {
+        DictationPolishOptions(
+            protectedTerms: policy.replacements.map(\.replacement),
+            vocabulary: policy.vocabulary,
+            literalPhrases: literalPhrases,
+            recipe: policy.recipe,
+            accentCorrections: policy.replacements,
+            previousContext: previousContext)
+    }
+
+    private func bestText(for entry: (chunk: DictationPolishChunker.Chunk, key: CacheKey)) -> String {
+        if case .polished(let text) = cache[entry.key] { return text }
+        return entry.chunk.text
+    }
+
+    private func invalidateCacheAndInFlight() {
+        generation += 1
+        queue = []
+        cache = [:]
+        inFlight?.task.cancel()
+        inFlight = nil
+    }
+
+    private func cancelInFlight() {
+        generation += 1
+        inFlight?.task.cancel()
+        inFlight = nil
+    }
+
+    private func cancelInFlightIfMatching(_ id: UUID) {
+        guard inFlight?.id == id else { return }
+        cancelInFlight()
+    }
+}

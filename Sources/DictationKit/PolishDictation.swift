@@ -8,6 +8,28 @@ public enum DictationPolishSkip: Equatable, Sendable {
     case timedOut
     case failed
     case changedMeaning(DictationPolishFidelity.Violation)
+
+    /// Fixed content-free tag for timing logs and diagnostics; never includes dictated text or error strings.
+    public var diagnosticTag: String {
+        switch self {
+        case .tooShort: "tooShort"
+        case .tooLong: "tooLong"
+        case .unavailable: "unavailable"
+        case .timedOut: "timedOut"
+        case .failed: "failed"
+        case .changedMeaning(.numbers): "changedMeaning.numbers"
+        case .changedMeaning(.identifiers): "changedMeaning.identifiers"
+        case .changedMeaning(.protectedTerm): "changedMeaning.protectedTerm"
+        case .changedMeaning(.negation): "changedMeaning.negation"
+        case .changedMeaning(.length): "changedMeaning.length"
+        case .changedMeaning(.language): "changedMeaning.language"
+        case .changedMeaning(.preamble): "changedMeaning.preamble"
+        case .changedMeaning(.empty): "changedMeaning.empty"
+        case .changedMeaning(.answeredQuestion): "changedMeaning.answeredQuestion"
+        case .changedMeaning(.addedContent): "changedMeaning.addedContent"
+        case .changedMeaning(.repeatedContext): "changedMeaning.repeatedContext"
+        }
+    }
 }
 
 public enum DictationPolishOutcome: Equatable, Sendable {
@@ -42,14 +64,26 @@ public struct PolishDictation: Sendable {
         recipe: String? = nil,
         accentCorrections: [DictationReplacement] = []
     ) async -> DictationPolishOutcome {
+        await callAsFunction(
+            clean,
+            options: DictationPolishOptions(
+                protectedTerms: protectedTerms,
+                vocabulary: vocabulary,
+                literalPhrases: literalPhrases,
+                recipe: recipe,
+                accentCorrections: accentCorrections))
+    }
+
+    public func callAsFunction(
+        _ clean: String,
+        options: DictationPolishOptions
+    ) async -> DictationPolishOutcome {
         guard DictationPolishFidelity.words(in: clean).count >= Self.minimumWords else { return .kept(.tooShort) }
         guard clean.count <= Self.maximumCharacters else { return .kept(.tooLong) }
         let candidate: String
         do {
             guard let result = try await withDeadline(timeout, {
-                try await polisher.polish(
-                    clean, recipe: recipe, vocabulary: literalPhrases + vocabulary,
-                    accentCorrections: accentCorrections)
+                try await polisher.polish(clean, options: options)
             })
             else {
                 return .kept(.timedOut)
@@ -60,13 +94,18 @@ public struct PolishDictation: Sendable {
         } catch {
             return .kept(.failed)
         }
+        if let context = options.previousContext?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !context.isEmpty,
+           DictationPolishFidelity.repeatsContextPrefix(original: clean, candidate: candidate, context: context) {
+            return .kept(.changedMeaning(.repeatedContext))
+        }
         var seen = Set<String>()
-        let allProtected = (protectedTerms + vocabulary + accentCorrections.map(\.replacement))
+        let allProtected = (options.protectedTerms + options.vocabulary + options.accentCorrections.map(\.replacement))
             .filter { seen.insert($0).inserted }
         func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
             DictationPolishFidelity.violation(
-                original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
-                allowsRestructuring: recipe != nil)
+                original: clean, candidate: candidate, protectedTerms: allProtected,
+                literalPhrases: options.literalPhrases, allowsRestructuring: options.recipe != nil)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }
         guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }

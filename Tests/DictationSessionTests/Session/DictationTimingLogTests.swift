@@ -1,3 +1,4 @@
+import DictationKit
 import Foundation
 import MicCapture
 import SpeechCore
@@ -52,7 +53,8 @@ final class DictationTimingLogTests: XCTestCase {
         let lines = data.split(separator: 0x0A)
         XCTAssertEqual(lines.count, 2)
         let record = try JSONDecoder().decode(DictationSessionTimingRecord.self, from: Data(lines[0]))
-        XCTAssertEqual(record.schemaVersion, 3)
+        XCTAssertEqual(record.schemaVersion, 4)
+        XCTAssertNil(record.diagnostics.polish)
         XCTAssertEqual(record.startedAt, 1_000)
         XCTAssertEqual(record.admission, "global")
         XCTAssertEqual(record.engine, "parakeetUltra")
@@ -161,6 +163,35 @@ final class DictationTimingLogTests: XCTestCase {
 
         let first = try XCTUnwrap(record?.diagnostics.firstAudibleSeconds)
         XCTAssertEqual(first, 0.45, accuracy: 1e-9, "Zeros are a device not yet delivering sound")
+    }
+
+    func testPolishDiagnosticsRecordCountsTagsAndReleaseToPasteWithoutText() async throws {
+        let secret = "Never include these secret dictated words"
+        let harness = DictationControllerHarness(text: secret)
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var records: [DictationSessionTimingRecord] = []
+        var dependencies = harness.dependencies
+        dependencies.timingLog = { records.append($0) }
+        dependencies.polishDictation = { _, _, _, _, _ in
+            .kept(.unavailable("Private engine detail"))
+        }
+        harness.controller.toggle(using: dependencies)
+        await eventually { !harness.controller.partialText.isEmpty }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: dependencies)
+        await eventually { records.count == 1 }
+        harness.controller.cancel()
+
+        let record = try XCTUnwrap(records.first)
+        XCTAssertEqual(record.schemaVersion, 4)
+        let polish = try XCTUnwrap(record.diagnostics.polish)
+        XCTAssertEqual(polish.chunkCount, 1)
+        XCTAssertEqual(polish.reusedChunkCount, 0)
+        XCTAssertEqual(polish.fallbackReasons, ["unavailable"])
+        XCTAssertNotNil(polish.releaseToPasteSeconds)
+        let encoded = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("secret dictated"))
+        XCTAssertFalse(encoded.contains("Private engine detail"))
     }
 
     func testUnobservedSessionBuildsNoRecorder() {

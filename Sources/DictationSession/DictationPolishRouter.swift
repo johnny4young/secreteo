@@ -55,12 +55,20 @@ struct DictationPolishRouter: DictationTextPolishing {
         vocabulary: [String],
         accentCorrections: [DictationReplacement]
     ) async throws -> String {
+        try await polish(
+            text,
+            options: DictationPolishOptions(
+                vocabulary: vocabulary,
+                recipe: recipe,
+                accentCorrections: accentCorrections))
+    }
+
+    func polish(_ text: String, options: DictationPolishOptions) async throws -> String {
         guard let current = await selection() else {
             throw DictationPolishUnavailable(reason: L10n.text("Polish is unavailable right now."))
         }
         do {
-            return try await resolve(current).polish(
-                text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+            return try await resolve(current).polish(text, options: options)
         } catch {
             throw Self.presented(error)
         }
