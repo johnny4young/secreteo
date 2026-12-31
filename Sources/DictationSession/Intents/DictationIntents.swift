@@ -136,9 +136,11 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
     case notShared
     case noSpeech
     case cancelled
-    case timedOut(keptWords: Bool)
+    case timedOut
     /// The reason the panel would have shown, already localized.
     case failed(String)
+    /// It ended that way, and its words wait in recovery.
+    indirect case keptWords(after: SecreteoDictationIntentError)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -161,7 +163,9 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
             LocalizedStringResource("Secreteo is finishing the current dictation. Run the action again when it's done.")
         case .nothingToPaste:
             LocalizedStringResource("There's no recent dictation to paste.")
-        case .wordsWaiting:
+        case .keptWords(after: .timedOut):
+            LocalizedStringResource("Dictation timed out before it could finish. Its words are waiting in Secreteo.")
+        case .wordsWaiting, .keptWords:
             LocalizedStringResource(
                 "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again.")
         case .notShared:
@@ -171,10 +175,8 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
             LocalizedStringResource("No speech was heard. Run the action again to dictate.")
         case .cancelled:
             LocalizedStringResource("Dictation was cancelled.")
-        case .timedOut(keptWords: false):
+        case .timedOut:
             LocalizedStringResource("Dictation timed out before it could finish. Run the action again.")
-        case .timedOut(keptWords: true):
-            LocalizedStringResource("Dictation timed out before it could finish. Its words are waiting in Secreteo.")
         case .failed(let message):
             LocalizedStringResource(stringLiteral: message)
         }

@@ -161,6 +161,7 @@ final class DictateTextIntentTests: XCTestCase {
             var checks = 0
             let harness = DictationControllerHarness(text: "Long talk.")
             defer { harness.controller.cancel() }
+            harness.controller.lastText.remember("Untouched.")
             var dependencies = harness.dependencies
             dependencies.admission = DictationAdmission(
                 acquire: { _ in
@@ -170,9 +171,10 @@ final class DictateTextIntentTests: XCTestCase {
             let task = dictate(harness, using: dependencies)
             await heard(harness)
             harness.controller.finishAndInsert()
-            await assertFails(task, with: .notOwner)
+            await assertFails(task, with: .keptWords(after: .notOwner))
             XCTAssertEqual(harness.controller.phase, .recovery(.ownershipChanged))
             XCTAssertEqual(harness.controller.recoveryText, "Long talk.")
+            XCTAssertEqual(harness.controller.lastText.current, "Untouched.")
             XCTAssertTrue(harness.insertions.isEmpty)
         }
     }
@@ -185,7 +187,7 @@ final class DictateTextIntentTests: XCTestCase {
         let task = dictate(harness, using: dependencies)
         await heard(harness)
         harness.controller.ownershipIntentSeen()
-        await assertFails(task, with: .notOwner)
+        await assertFails(task, with: .keptWords(after: .notOwner))
         XCTAssertEqual(harness.controller.recoveryText, "Long talk.")
     }
 
@@ -324,7 +326,7 @@ final class DictateTextIntentTests: XCTestCase {
         let ended = await TestPolling.until { !stuck.controller.isActive }
         XCTAssertTrue(ended)
         never.release()
-        await assertFails(expired, with: .timedOut(keptWords: false))
+        await assertFails(expired, with: .timedOut)
         XCTAssertEqual(limits.count(.drain), 0)
         XCTAssertEqual(stuck.controller.phase, .idle)
     }
@@ -358,7 +360,7 @@ final class DictateTextIntentTests: XCTestCase {
                 }
                 await deadlines.expire(.drain)
             }
-            await assertFails(task, with: .timedOut(keptWords: true))
+            await assertFails(task, with: .keptWords(after: .timedOut))
             XCTAssertEqual(deadlines.count(.drain), rounds)
             XCTAssertTrue(harness.controller.recoveryText.hasPrefix("Long"))
         }
@@ -393,6 +395,7 @@ final class DictateTextIntentTests: XCTestCase {
                 let (model, engine, deadlines) = (PreparationGate(), PreparationGate(), Deadlines())
                 let harness = DictationControllerHarness(text: "Long talk.")
                 defer { harness.controller.cancel() }
+                harness.controller.lastText.remember("Untouched.")
                 var pause: (@Sendable () -> Void)?
                 var dependencies = loading(harness, until: model)
                 if stage == .stalled {
@@ -422,26 +425,27 @@ final class DictateTextIntentTests: XCTestCase {
                     await assertFails(task, with: .cancelled, name)
                     XCTAssertEqual(harness.controller.recoveryText, "", name)
                 case ("sleep", _):
-                    await assertFails(task, with: .cancelled, name)
+                    await assertFails(task, with: .keptWords(after: .cancelled), name)
                     assertKeepsWords(harness, message: interrupted, name)
                 case ("failure", .loading):
                     await assertFails(task, with: .failed(interrupted), name)
                     XCTAssertEqual(harness.controller.phase, .idle, name)
                 case ("failure", _):
-                    await assertFails(task, with: .failed(interrupted), name)
+                    await assertFails(task, with: .keptWords(after: .failed(interrupted)), name)
                     assertKeepsWords(harness, message: interrupted, name)
                 case ("cap", .loading):
-                    await assertFails(task, with: .timedOut(keptWords: false), name)
+                    await assertFails(task, with: .timedOut, name)
                     XCTAssertEqual(harness.controller.phase, .idle, name)
                 case (_, .stalled):
                     await deadlines.expire(.drain)
-                    await assertFails(task, with: .timedOut(keptWords: true), name)
+                    await assertFails(task, with: .keptWords(after: .timedOut), name)
                     assertKeepsWords(
                         harness, message: L10n.text("Dictation timed out before it could finish."), name)
                 default:
                     let text = try? await task.value
                     XCTAssertEqual(text, "Long talk.", name)
                 }
+                XCTAssertEqual(harness.controller.lastText.current, "Untouched.", name)
                 XCTAssertEqual(lease.held, 0, "\(name): the next action must be able to dictate")
                 engine.release()
             }
@@ -494,16 +498,34 @@ final class DictateTextIntentTests: XCTestCase {
         let replacement = replace(harness)
         await deadlines.expire(.capture)
         await deadlines.expire(.release)
-        await assertFails(task, with: .timedOut(keptWords: false))
+        await assertFails(task, with: .timedOut)
         XCTAssertEqual(harness.controller.activeSessionID, replacement)
         XCTAssertNil(harness.controller.stopTask)
     }
 
-    func testOnlyATimeoutThatLostTheWordsAsksToRunAgain() {
-        let texts = [false, true].map {
-            String(localized: SecreteoDictationIntentError.timedOut(keptWords: $0).localizedStringResource)
+    func testAnErrorThatKeptTheWordsSaysWhereTheyAre() {
+        let interrupted = DictationMicrophoneReadiness.Failure.interrupted.message
+        for error in [SecreteoDictationIntentError.timedOut, .notOwner, .cancelled, .failed(interrupted)] {
+            let lost = String(localized: error.localizedStringResource)
+            let kept = String(localized: SecreteoDictationIntentError.keptWords(after: error).localizedStringResource)
+            XCTAssertFalse(lost.contains("waiting in Secreteo"), lost)
+            XCTAssertTrue(kept.contains("waiting in Secreteo"), kept)
         }
-        XCTAssertEqual(texts.map { $0.contains("Run the action again") }, [true, false])
+    }
+
+    /// Paste last holds other words here, so it must not close the card that has these.
+    func testPasteLastDoesNotDiscardTheWordsInRecovery() async {
+        let harness = DictationControllerHarness(text: "Long talk.")
+        defer { harness.controller.cancel() }
+        harness.controller.lastText.remember("Older words.")
+        let task = dictate(harness)
+        await heard(harness)
+        harness.controller.lastText.onSystemSleep?()
+        await assertFails(task, with: .keptWords(after: .cancelled))
+        XCTAssertEqual(harness.controller.performIntent(.pasteLast, using: harness.dependencies), .wordsWaiting)
+        XCTAssertEqual(harness.controller.recoveryText, "Long talk.")
+        XCTAssertEqual(harness.controller.lastText.current, "Older words.")
+        XCTAssertTrue(harness.insertions.isEmpty)
     }
 
     // MARK: Helpers

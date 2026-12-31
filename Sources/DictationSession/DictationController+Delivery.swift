@@ -65,6 +65,8 @@ extension DictationController {
     /// False when nothing was sent.
     @discardableResult
     func pasteLastDictation(using dependencies: DictationSessionDependencies, alternate: Bool = false) -> Bool {
+        // Pasting older text would close the card with the only copy of a Shortcut's words.
+        if holdsProtectedRecovery, holdsCallerWords { showPanel(); return false }
         guard !isActive, retryDeliveryTask == nil,
               case .success(let lease) = dependencies.admission.acquire(dependencies.admissionKind)
         else { return false }
@@ -130,7 +132,9 @@ extension DictationController {
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
         cancelFeedbackDismissal()
         copyStatus = .idle
-        if renewsPasteLast(id), replays {
+        if holdsCallerWords {
+            // Only recovery keeps these.
+        } else if renewsPasteLast(id), replays {
             sessionLastText.renew(text, app: destination?.name)
         } else if renewsPasteLast(id) {
             sessionLastText.remember(

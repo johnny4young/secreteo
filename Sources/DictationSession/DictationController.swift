@@ -392,6 +392,11 @@ final class DictationController {
     /// Esc or the panel's cancel control: throw everything away.
     func cancel() {
         let onEnd = dependencies?.onInternalSessionEnded
+        discardSession()
+        onEnd?(.cancelled(keptWords: false))
+    }
+
+    private func discardSession() {
         cancelEditLearning()
         cancelScreenVocabularyRead()
         cancelBrowserDomainRead()
@@ -435,7 +440,6 @@ final class DictationController {
         feed = nil
         phase = .idle
         panel.close()
-        onEnd?(.cancelled)
     }
 
     func applyFinalizedBatchTranscript(_ text: String) {
@@ -582,13 +586,13 @@ extension DictationController {
             return
         }
         guard phase == .preparing || phase == .listening || phase == .delivering else { return }
-        let answersCaller = dependencies?.answersCaller == true
+        let ended = dependencies
         let heard = heardWords()
-        let recoveryDependencies = heard == nil ? nil : dependencies
-        cancel()
-        if answersCaller, heard == nil { return }
+        discardSession()
+        defer { ended?.onInternalSessionEnded?(.cancelled(keptWords: heard != nil)) }
+        if ended?.answersCaller == true, heard == nil { return }
         // Copy uses the session's sink; its destination and retry token stay cancelled.
-        dependencies = recoveryDependencies
+        dependencies = heard == nil ? nil : ended
         recoveryText = heard ?? ""
         if heard != nil { deliveryID = UUID() }
         holdRecoveryForUpdate()
@@ -625,12 +629,15 @@ extension DictationController {
         return DictationAssembler.hasLexicalContent(heard) ? heard : nil
     }
 
+    /// Dictate Text never touches Paste last, so recovery is the only place that has its words.
+    var holdsCallerWords: Bool { dependencies?.answersCaller == true }
+
     private func keepAfterFailure(_ heard: String?) {
         guard let heard else {
             dependencies = nil
             return
         }
-        sessionLastText.remember(heard)
+        if !holdsCallerWords { sessionLastText.remember(heard) }
         recoveryText = heard
         holdRecoveryForUpdate()
         copyStatus = .idle

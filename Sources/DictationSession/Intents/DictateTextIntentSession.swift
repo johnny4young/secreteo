@@ -7,8 +7,9 @@ enum DictationInternalSessionEnd: Equatable {
     case delivered
     case empty
     case noSpeech
+    /// The words this session heard are in recovery.
     case ownershipLost
-    case cancelled
+    case cancelled(keptWords: Bool)
     case failed(String, keptWords: Bool)
 }
 
@@ -162,7 +163,7 @@ final class DictateTextIntentSession {
         if let sessionID {
             controller?.timeOutSession(id: sessionID, message: L10n.text("Dictation timed out before it could finish."))
         }
-        settle(.failure(.timedOut(keptWords: false)))
+        settle(.failure(.timedOut))
     }
 
     private func cancel() {
@@ -180,12 +181,16 @@ final class DictateTextIntentSession {
         case .empty, .noSpeech:
             settle(.failure(.noSpeech))
         case .ownershipLost:
-            settle(.failure(.notOwner))
-        case .cancelled:
-            settle(.failure(.cancelled))
+            fail(.notOwner, keptWords: true)
+        case .cancelled(let keptWords):
+            fail(.cancelled, keptWords: keptWords)
         case .failed(let message, let keptWords):
-            settle(.failure(isTimingOut ? .timedOut(keptWords: keptWords) : .failed(message)))
+            fail(isTimingOut ? .timedOut : .failed(message), keptWords: keptWords)
         }
+    }
+
+    private func fail(_ error: SecreteoDictationIntentError, keptWords: Bool) {
+        settle(.failure(keptWords ? .keptWords(after: error) : error))
     }
 
     private func leaseReleased() {
