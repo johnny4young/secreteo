@@ -111,8 +111,10 @@ public enum OllamaService {
 
     /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`). A colon before a slash is a registry port.
     public static func isRemoteModelName(_ name: String) -> Bool {
-        guard let colon = name.lastIndex(of: ":") else { return false }
-        let tag = name[name.index(after: colon)...].lowercased()
+        var trimmed = Substring(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        while trimmed.last == "/" { trimmed = trimmed.dropLast() }
+        guard let colon = trimmed.lastIndex(of: ":") else { return false }
+        let tag = trimmed[trimmed.index(after: colon)...].lowercased()
         return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
     }
 
@@ -158,7 +160,10 @@ public enum OllamaService {
         onProgress: @escaping @Sendable (PullProgress) async -> Void
     ) async throws {
         try await pull(
-            model: model.name, expectedBytes: model.bytes, session: LoopbackURLSession.session, onProgress: onProgress)
+            model: model.name,
+            expectedBytes: model.bytes,
+            session: LoopbackURLSession.pullSession,
+            onProgress: onProgress)
     }
 
     static func pull(

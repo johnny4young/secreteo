@@ -20,24 +20,50 @@ public struct DataEgressDestination: Equatable, Sendable {
     /// Unknown and private-network hosts remain remote. The host is compared
     /// as text, so a name is never resolved before the loopback check.
     public static func scope(forHost rawHost: String) -> DataEgressDestinationScope {
-        var host = rawHost.lowercased()
-        if host.hasPrefix("[") && host.hasSuffix("]") {
-            host.removeFirst()
-            host.removeLast()
+        let lower = rawHost.lowercased()
+        if lower == "::1" || lower == "[::1]" { return .localDevice }
+        if isLoopbackDomain(lower) || isLoopbackIPv4(lower) { return .localDevice }
+        return .remote
+    }
+
+    private static func isLoopbackDomain(_ host: String) -> Bool {
+        var trimmed = Substring(host)
+        if trimmed.last == "." { trimmed = trimmed.dropLast() }
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 253 else { return false }
+        if trimmed == "localhost" { return true }
+        let suffix = ".localhost"
+        guard trimmed.hasSuffix(suffix) else { return false }
+        let prefix = trimmed.dropLast(suffix.count)
+        guard !prefix.isEmpty else { return false }
+        return prefix.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(isValidDomainLabel)
+    }
+
+    private static func isValidDomainLabel(_ label: Substring) -> Bool {
+        let bytes = Array(label.utf8)
+        guard !bytes.isEmpty, bytes.count <= 63 else { return false }
+        let hyphen = UInt8(ascii: "-")
+        guard bytes.first != hyphen, bytes.last != hyphen else { return false }
+        return bytes.allSatisfy { byte in
+            (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "z"))
+                || (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
+                || byte == hyphen
         }
-        while host.hasSuffix(".") { host.removeLast() }
-        if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" {
-            return .localDevice
-        }
+    }
+
+    private static func isLoopbackIPv4(_ host: String) -> Bool {
         let octets = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard octets.count == 4,
-              octets.allSatisfy({ octet in
-                  guard let value = Int(octet) else { return false }
-                  return value >= 0 && value <= 255
-              }),
-              octets.first == "127"
-        else { return .remote }
-        return .localDevice
+        guard octets.count == 4, octets.first == "127" else { return false }
+        return octets.allSatisfy(isStrictDecimalOctet)
+    }
+
+    private static func isStrictDecimalOctet(_ octet: Substring) -> Bool {
+        let bytes = octet.utf8
+        guard !bytes.isEmpty, bytes.count <= 3 else { return false }
+        if bytes.count > 1, bytes.first == UInt8(ascii: "0") { return false }
+        guard bytes.allSatisfy({ $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }),
+              let value = Int(octet)
+        else { return false }
+        return value <= 255
     }
 }
 
