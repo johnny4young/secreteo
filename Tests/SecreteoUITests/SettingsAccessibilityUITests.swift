@@ -188,7 +188,9 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         app.openSettingsTab(.text)
         let status = app.control(withIdentifier: "settings-dictation-dictionary-sync-status")
         XCTAssertTrue(app.revealInSettings(status))
-        XCTAssertTrue(status.exists)
+        XCTAssertEqual(
+            renderedText(of: status),
+            "The shared dictionary file could not be read and was left unchanged.")
     }
 
     func testHistoryLightModeEscapeAndAccessibility() throws {

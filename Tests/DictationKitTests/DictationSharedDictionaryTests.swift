@@ -87,7 +87,7 @@ struct DictationSharedDictionaryTests {
     }
 
     @Test
-    func preservesPortavozMetadataAndUnknownTopLevelFieldsAcrossCasingUpdate() throws {
+    func preservesPortavozMetadataAndUnknownEntryFieldsAcrossCasingUpdate() throws {
         let json = """
         {
           "version": 1,
@@ -166,5 +166,41 @@ struct DictationSharedDictionaryTests {
         #expect(DictationSharedDictionary.decode(Data("{".utf8)) == .corrupt)
         #expect(DictationSharedDictionary.decode(
             Data(repeating: 0x20, count: DictationSharedDictionary.maximumBytes + 1)) == .corrupt)
+
+        let mismatchedVocab = #"{"version":1,"vocabulary":[{"key":"other","term":"FastAPI","updatedAt":"2026-05-01T10:00:00.000Z"}]}"#
+        #expect(DictationSharedDictionary.decode(Data(mismatchedVocab.utf8)) == .corrupt)
+
+        let emptyLiveVocab = #"{"version":1,"vocabulary":[{"key":"","term":"","updatedAt":"2026-05-01T10:00:00.000Z"}]}"#
+        #expect(DictationSharedDictionary.decode(Data(emptyLiveVocab.utf8)) == .corrupt)
+
+        let mismatchedRule = #"{"version":1,"replacements":[{"key":"other","trigger":"k8s","replacement":"Kubernetes","updatedAt":"2026-05-01T10:00:00.000Z"}]}"#
+        #expect(DictationSharedDictionary.decode(Data(mismatchedRule.utf8)) == .corrupt)
+
+        let emptyLiveRule = #"{"version":1,"replacements":[{"key":"k8s","trigger":"k8s","replacement":"   ","updatedAt":"2026-05-01T10:00:00.000Z"}]}"#
+        #expect(DictationSharedDictionary.decode(Data(emptyLiveRule.utf8)) == .corrupt)
+    }
+
+    @Test
+    func equalTimestampMetadataAndTombstoneTiesAreCommutative() {
+        let t1 = date("2026-05-01T10:00:00.000Z")
+        let t2 = date("2026-05-01T10:00:01.000Z")
+        let t3 = date("2026-05-01T10:00:02.000Z")
+
+        let aTomb = DictationSharedDictionary(vocabulary: [.init(term: "Alpha", updatedAt: t1, deletedAt: t3)])
+        let bTomb = DictationSharedDictionary(vocabulary: [.init(term: "Alpha", updatedAt: t2, deletedAt: t3)])
+        #expect(aTomb.merging(with: bTomb) == bTomb.merging(with: aTomb))
+        #expect(aTomb.merging(with: bTomb).vocabulary.first?.updatedAt == t2)
+
+        let aMeta = DictationSharedDictionary(vocabulary: [
+            .init(term: "Alpha", updatedAt: t1, metadata: ["kind": .string("person"), "onlyA": .bool(true)])
+        ])
+        let bMeta = DictationSharedDictionary(vocabulary: [
+            .init(term: "Alpha", updatedAt: t1, metadata: ["kind": .string("product"), "onlyB": .bool(true)])
+        ])
+        let ab = aMeta.merging(with: bMeta)
+        let ba = bMeta.merging(with: aMeta)
+        #expect(ab == ba)
+        #expect(ab.vocabulary.first?.metadata?["onlyA"] == .bool(true))
+        #expect(ab.vocabulary.first?.metadata?["onlyB"] == .bool(true))
     }
 }

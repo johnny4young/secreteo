@@ -141,9 +141,20 @@ extension DictationSharedDictionary {
             } else {
                 parsedDeleted = nil
             }
-            self.key = DictationDictionaryMerge.vocabularyKey(trimmedKey)
-            self.term = rawTerm.precomposedStringWithCanonicalMapping
+            let canonicalKey = DictationDictionaryMerge.vocabularyKey(trimmedKey)
+            let cleanedTerm = rawTerm.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard canonicalKey == DictationDictionaryMerge.vocabularyKey(cleanedTerm) else {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Key does not match term"))
+            }
+            let isLive = parsedDeleted.map { $0 < parsedUpdated } ?? true
+            if isLive, cleanedTerm.isEmpty {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Empty live term"))
+            }
+            self.key = canonicalKey
+            self.term = cleanedTerm
             self.updatedAt = parsedUpdated
             self.deletedAt = parsedDeleted
             self.metadata = try container.decodeIfPresent([String: JSONValue].self, forKey: .metadata)
@@ -165,6 +176,13 @@ extension DictationSharedDictionary {
             for (field, value) in extraFields.sorted(by: { $0.key < $1.key }) {
                 try container.encode(value, forKey: DynamicCodingKey(stringValue: field))
             }
+        }
+
+        fileprivate func mergingMetadataCommutatively(with other: Self) -> Self {
+            var copy = self
+            copy.metadata = DictationSharedDictionary.mergeMetadataMap(metadata, other.metadata)
+            copy.extraFields = DictationSharedDictionary.mergeMetadataMap(extraFields, other.extraFields) ?? [:]
+            return copy
         }
 
         fileprivate func keepingMetadata(from other: Self) -> Self {
@@ -256,10 +274,24 @@ extension DictationSharedDictionary {
             } else {
                 parsedDeleted = nil
             }
-            self.key = DictationDictionaryMerge.triggerKey(trimmedKey)
-            self.trigger = rawTrigger.precomposedStringWithCanonicalMapping
+            let canonicalKey = DictationDictionaryMerge.triggerKey(trimmedKey)
+            let cleanedTrigger = rawTrigger.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            self.replacement = rawReplacement.precomposedStringWithCanonicalMapping
+            let cleanedReplacement = rawReplacement.precomposedStringWithCanonicalMapping
+            guard canonicalKey == DictationDictionaryMerge.triggerKey(cleanedTrigger) else {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Key does not match trigger"))
+            }
+            let isLive = parsedDeleted.map { $0 < parsedUpdated } ?? true
+            if isLive,
+               cleanedTrigger.isEmpty
+                || cleanedReplacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Empty live replacement"))
+            }
+            self.key = canonicalKey
+            self.trigger = cleanedTrigger
+            self.replacement = cleanedReplacement
             self.updatedAt = parsedUpdated
             self.deletedAt = parsedDeleted
             self.metadata = try container.decodeIfPresent([String: JSONValue].self, forKey: .metadata)
@@ -282,6 +314,13 @@ extension DictationSharedDictionary {
             for (field, value) in extraFields.sorted(by: { $0.key < $1.key }) {
                 try container.encode(value, forKey: DynamicCodingKey(stringValue: field))
             }
+        }
+
+        fileprivate func mergingMetadataCommutatively(with other: Self) -> Self {
+            var copy = self
+            copy.metadata = DictationSharedDictionary.mergeMetadataMap(metadata, other.metadata)
+            copy.extraFields = DictationSharedDictionary.mergeMetadataMap(extraFields, other.extraFields) ?? [:]
+            return copy
         }
 
         fileprivate func keepingMetadata(from other: Self) -> Self {
@@ -440,10 +479,17 @@ extension DictationSharedDictionary {
         if lhs.isTombstone != rhs.isTombstone {
             return lhs.isTombstone ? lhs : rhs
         }
+        let lhsUpdatedMs = milliseconds(of: lhs.updatedAt)
+        let rhsUpdatedMs = milliseconds(of: rhs.updatedAt)
+        if lhsUpdatedMs != rhsUpdatedMs {
+            return lhsUpdatedMs > rhsUpdatedMs
+                ? lhs.mergingMetadataCommutatively(with: rhs)
+                : rhs.mergingMetadataCommutatively(with: lhs)
+        }
         if lhs.term != rhs.term {
             return lhs.term < rhs.term ? lhs.keepingMetadata(from: rhs) : rhs.keepingMetadata(from: lhs)
         }
-        return lhs.keepingMetadata(from: rhs)
+        return lhs.mergingMetadataCommutatively(with: rhs)
     }
 
     private static func deduplicateReplacements(_ entries: [ReplacementEntry]) -> [ReplacementEntry] {
@@ -468,12 +514,43 @@ extension DictationSharedDictionary {
         if lhs.isTombstone != rhs.isTombstone {
             return lhs.isTombstone ? lhs : rhs
         }
+        let lhsUpdatedMs = milliseconds(of: lhs.updatedAt)
+        let rhsUpdatedMs = milliseconds(of: rhs.updatedAt)
+        if lhsUpdatedMs != rhsUpdatedMs {
+            return lhsUpdatedMs > rhsUpdatedMs
+                ? lhs.mergingMetadataCommutatively(with: rhs)
+                : rhs.mergingMetadataCommutatively(with: lhs)
+        }
         if (lhs.trigger, lhs.replacement) != (rhs.trigger, rhs.replacement) {
             return (lhs.trigger, lhs.replacement) < (rhs.trigger, rhs.replacement)
                 ? lhs.keepingMetadata(from: rhs)
                 : rhs.keepingMetadata(from: lhs)
         }
-        return lhs.keepingMetadata(from: rhs)
+        return lhs.mergingMetadataCommutatively(with: rhs)
+    }
+
+    private static func mergeMetadataMap(
+        _ lhs: [String: JSONValue]?,
+        _ rhs: [String: JSONValue]?
+    ) -> [String: JSONValue]? {
+        switch (lhs, rhs) {
+        case (nil, nil): return nil
+        case (let left?, nil): return left
+        case (nil, let right?): return right
+        case (let left?, let right?):
+            return left.merging(right) { first, second in
+                canonicalJSONString(first) <= canonicalJSONString(second) ? first : second
+            }
+        }
+    }
+
+    private static func canonicalJSONString(_ value: JSONValue) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(value), let text = String(bytes: data, encoding: .utf8) else {
+            return ""
+        }
+        return text
     }
 
     private static func decodeExtraFields(

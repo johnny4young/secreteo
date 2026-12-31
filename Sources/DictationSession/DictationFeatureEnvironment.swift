@@ -62,8 +62,7 @@ struct DictationFeatureEnvironment {
             appleSpeechAssets: .live,
             portavozPreferences: {
                 UserDefaults.standard.persistentDomain(forName: PortavozPreferenceImport.domain) ?? [:]
-            },
-            sharedDictionaryRoot: DictationSharedDictionaryStore.defaultRoot)
+            })
     }
 
     /// A disposable launch reads its fixtures from its arguments.

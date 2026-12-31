@@ -17,6 +17,7 @@ struct DictationSharedDictionaryStore: Sendable {
     static let fileName = "dictionary.json"
     static let lockFileName = "dictionary.lock"
     static let defaultLockTimeoutSeconds: TimeInterval = 1.0
+    private static let readChunkBytes = 64 * 1_024
 
     let root: URL
     let isSandboxed: Bool
@@ -64,14 +65,22 @@ struct DictationSharedDictionaryStore: Sendable {
 
     /// Acquires the exclusive lock, reads the current document, applies `transform`, and writes back if changed.
     func update(
-        _ transform: (DictationSharedDictionary) -> DictationSharedDictionary
+        _ transform: (DictationSharedDictionary) -> DictationSharedDictionary,
+        shouldWrite: () -> Bool = { true }
     ) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
         guard !isSandboxed else { return .failure(.sandboxed) }
-        if let failure = prepareDirectory() { return .failure(failure) }
+        let dirfd: Int32
+        switch openVerifiedDirectory(createIfMissing: true) {
+        case .opened(let descriptor): dirfd = descriptor
+        case .missing: return .failure(.ioError)
+        case .failed(let reason): return .failure(reason)
+        }
+        defer { close(dirfd) }
         let lockDescriptor: Int32
-        switch acquireLock() {
-        case .success(let descriptor): lockDescriptor = descriptor
-        case .failure(let reason): return .failure(reason)
+        switch acquireLock(dirfd: dirfd, createIfMissing: true) {
+        case .opened(let descriptor): lockDescriptor = descriptor
+        case .missing: return .failure(.ioError)
+        case .failed(let reason): return .failure(reason)
         }
         defer {
             beforeUnlock?()
@@ -79,54 +88,76 @@ struct DictationSharedDictionaryStore: Sendable {
             close(lockDescriptor)
         }
         let current: DictationSharedDictionary
-        switch readUnlocked() {
+        switch readUnlocked(dirfd: dirfd) {
         case .success(let document): current = document
         case .failure(let reason): return .failure(reason)
         }
         let next = transform(current)
-        if next != current, let failure = writeUnlocked(next) {
+        if next != current, shouldWrite(), let failure = writeUnlocked(next, dirfd: dirfd) {
             return .failure(failure)
         }
         return .success(next)
     }
 
-    /// Reads the document under lock without modifying disk.
+    /// Reads the document without creating missing directories or lock files; normalizes mode on existing files.
     func read() -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
         guard !isSandboxed else { return .failure(.sandboxed) }
-        if let failure = prepareDirectory() { return .failure(failure) }
-        let lockDescriptor: Int32
-        switch acquireLock() {
-        case .success(let descriptor): lockDescriptor = descriptor
-        case .failure(let reason): return .failure(reason)
+        let dirfd: Int32
+        switch openVerifiedDirectory(createIfMissing: false) {
+        case .opened(let descriptor): dirfd = descriptor
+        case .missing: return .success(DictationSharedDictionary())
+        case .failed(let reason): return .failure(reason)
+        }
+        defer { close(dirfd) }
+        let lockDescriptor: Int32?
+        switch acquireLock(dirfd: dirfd, createIfMissing: false) {
+        case .opened(let descriptor): lockDescriptor = descriptor
+        case .missing: lockDescriptor = nil
+        case .failed(let reason): return .failure(reason)
         }
         defer {
-            flock(lockDescriptor, LOCK_UN)
-            close(lockDescriptor)
+            if let lockDescriptor {
+                flock(lockDescriptor, LOCK_UN)
+                close(lockDescriptor)
+            }
         }
-        return readUnlocked()
+        return readUnlocked(dirfd: dirfd)
     }
 
-    private func prepareDirectory() -> SharedDictionaryUnavailableReason? {
-        var info = stat()
-        if lstat(root.path, &info) == 0 {
-            guard (info.st_mode & S_IFMT) == S_IFDIR else { return .corruptFile }
-        } else if errno == ENOENT {
+    private enum DescriptorResult {
+        case opened(Int32)
+        case missing
+        case failed(SharedDictionaryUnavailableReason)
+    }
+
+    private func openVerifiedDirectory(createIfMissing: Bool) -> DescriptorResult {
+        var dirfd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        if dirfd < 0, errno == ENOENT {
+            guard createIfMissing else { return .missing }
             do {
                 try FileManager.default.createDirectory(
                     at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             } catch {
-                return .ioError
+                return .failed(.ioError)
             }
-            guard lstat(root.path, &info) == 0 else { return .ioError }
-            guard (info.st_mode & S_IFMT) == S_IFDIR else { return .corruptFile }
-        } else {
-            return .ioError
+            dirfd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         }
-        if info.st_mode & 0o077 != 0, chmod(root.path, 0o700) != 0 {
-            return .ioError
+        guard dirfd >= 0 else {
+            return .failed(errno == ELOOP || errno == ENOTDIR ? .corruptFile : .ioError)
         }
-        excludeFromBackups()
-        return nil
+        var info = stat()
+        guard fstat(dirfd, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFDIR,
+              info.st_uid == getuid() else {
+            close(dirfd)
+            return .failed(.corruptFile)
+        }
+        if (info.st_mode & 0o7777) != 0o700, fchmod(dirfd, 0o700) != 0 {
+            close(dirfd)
+            return .failed(.ioError)
+        }
+        if createIfMissing { excludeFromBackups() }
+        return .opened(dirfd)
     }
 
     private func excludeFromBackups() {
@@ -139,50 +170,68 @@ struct DictationSharedDictionaryStore: Sendable {
         try? folder.setResourceValues(values)
     }
 
-    private func acquireLock() -> Result<Int32, SharedDictionaryUnavailableReason> {
+    private func acquireLock(dirfd: Int32, createIfMissing: Bool) -> DescriptorResult {
         let deadline = Date().addingTimeInterval(lockTimeoutSeconds)
+        let flags = (createIfMissing ? (O_RDWR | O_CREAT) : O_RDONLY) | O_CLOEXEC | O_NOFOLLOW
         while true {
-            let descriptor = Darwin.open(lockFile.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+            let descriptor = openat(dirfd, Self.lockFileName, flags, 0o600)
             guard descriptor >= 0 else {
-                return .failure(errno == ELOOP ? .corruptFile : .ioError)
+                if !createIfMissing, errno == ENOENT { return .missing }
+                return .failed(errno == ELOOP ? .corruptFile : .ioError)
             }
-            var held = stat()
-            guard fstat(descriptor, &held) == 0, (held.st_mode & S_IFMT) == S_IFREG else {
+            if let failure = verifyAndNormalizeRegularFile(descriptor: descriptor) {
                 close(descriptor)
-                return .failure(.corruptFile)
-            }
-            if held.st_mode & 0o077 != 0, fchmod(descriptor, 0o600) != 0 {
-                close(descriptor)
-                return .failure(.ioError)
+                return .failed(failure)
             }
             if flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
-                var current = stat()
-                if lstat(lockFile.path, &current) == 0,
-                   held.st_dev == current.st_dev,
-                   held.st_ino == current.st_ino {
-                    return .success(descriptor)
+                if matchesCurrentLockInode(dirfd: dirfd, descriptor: descriptor) {
+                    return .opened(descriptor)
                 }
                 flock(descriptor, LOCK_UN)
                 close(descriptor)
-            } else {
-                let failure = errno
-                close(descriptor)
-                switch failure {
-                case EWOULDBLOCK:
-                    if Date() >= deadline { return .failure(.lockBusy) }
-                    usleep(10_000)
-                case ENOTSUP, EOPNOTSUPP:
-                    return .failure(.lockUnsupported)
-                default:
-                    return .failure(.ioError)
-                }
+                if Date() >= deadline { return .failed(.lockBusy) }
+                usleep(10_000)
+                continue
             }
-            if Date() >= deadline { return .failure(.lockBusy) }
+            let failure = errno
+            close(descriptor)
+            switch failure {
+            case EWOULDBLOCK:
+                if Date() >= deadline { return .failed(.lockBusy) }
+                usleep(10_000)
+            case ENOTSUP, EOPNOTSUPP:
+                return .failed(.lockUnsupported)
+            default:
+                return .failed(.ioError)
+            }
         }
     }
 
-    private func readUnlocked() -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
-        let descriptor = Darwin.open(stateFile.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    private func verifyAndNormalizeRegularFile(descriptor: Int32) -> SharedDictionaryUnavailableReason? {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return .ioError }
+        guard (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == getuid(),
+              info.st_nlink == 1 else {
+            return .corruptFile
+        }
+        if (info.st_mode & 0o7777) != 0o600, fchmod(descriptor, 0o600) != 0 {
+            return .ioError
+        }
+        return nil
+    }
+
+    private func matchesCurrentLockInode(dirfd: Int32, descriptor: Int32) -> Bool {
+        var held = stat()
+        var current = stat()
+        return fstat(descriptor, &held) == 0
+            && fstatat(dirfd, Self.lockFileName, &current, AT_SYMLINK_NOFOLLOW) == 0
+            && held.st_dev == current.st_dev
+            && held.st_ino == current.st_ino
+    }
+
+    private func readUnlocked(dirfd: Int32) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
+        let descriptor = openat(dirfd, Self.fileName, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else {
             switch errno {
             case ENOENT: return .success(DictationSharedDictionary())
@@ -191,14 +240,15 @@ struct DictationSharedDictionaryStore: Sendable {
             }
         }
         defer { close(descriptor) }
+        if let failure = verifyAndNormalizeRegularFile(descriptor: descriptor) {
+            return .failure(failure)
+        }
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { return .failure(.ioError) }
-        guard (info.st_mode & S_IFMT) == S_IFREG else { return .failure(.corruptFile) }
-        if info.st_mode & 0o077 != 0, fchmod(descriptor, 0o600) != 0 {
-            return .failure(.ioError)
-        }
         guard info.st_size <= Int64(maximumBytes) else { return .failure(.corruptFile) }
-        guard let data = readBoundedBytes(from: descriptor), !data.isEmpty, data.count <= maximumBytes else {
+        guard let data = readBoundedBytes(from: descriptor, expectedSize: Int(info.st_size)),
+              !data.isEmpty,
+              data.count <= maximumBytes else {
             return .failure(.corruptFile)
         }
         switch DictationSharedDictionary.decode(data) {
@@ -208,23 +258,30 @@ struct DictationSharedDictionaryStore: Sendable {
         }
     }
 
-    private func readBoundedBytes(from descriptor: Int32) -> Data? {
-        var buffer = [UInt8](repeating: 0, count: maximumBytes + 1)
-        var total = 0
-        while total < buffer.count {
-            let count = buffer.withUnsafeMutableBytes { bytes in
-                Darwin.read(descriptor, bytes.baseAddress! + total, bytes.count - total)
+    private func readBoundedBytes(from descriptor: Int32, expectedSize: Int) -> Data? {
+        let limit = maximumBytes + 1
+        var collected = Data()
+        collected.reserveCapacity(min(max(expectedSize, 0) + 1, limit))
+        var chunk = [UInt8](repeating: 0, count: min(Self.readChunkBytes, limit))
+        while collected.count < limit {
+            let remaining = limit - collected.count
+            let toRead = min(chunk.count, remaining)
+            let count = chunk.withUnsafeMutableBytes { bytes in
+                Darwin.read(descriptor, bytes.baseAddress!, toRead)
             }
             if count < 0 && errno == EINTR { continue }
             guard count >= 0 else { return nil }
             if count == 0 { break }
-            total += count
+            collected.append(contentsOf: chunk[..<count])
         }
-        return Data(buffer[..<total])
+        return collected
     }
 
-    private func writeUnlocked(_ document: DictationSharedDictionary) -> SharedDictionaryUnavailableReason? {
-        removeStaleTemporaries()
+    private func writeUnlocked(
+        _ document: DictationSharedDictionary,
+        dirfd: Int32
+    ) -> SharedDictionaryUnavailableReason? {
+        removeStaleTemporaries(dirfd: dirfd)
         let data: Data
         do {
             data = try document.encode()
@@ -232,15 +289,16 @@ struct DictationSharedDictionaryStore: Sendable {
             return .ioError
         }
         guard data.count <= maximumBytes else { return .ioError }
-        let temporary = root.appendingPathComponent("\(Self.fileName).\(UUID().uuidString).tmp")
-        let descriptor = Darwin.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        let temporaryName = "\(Self.fileName).\(UUID().uuidString).tmp"
+        let descriptor = openat(dirfd, temporaryName, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { return .ioError }
-        let flushed = writeAll(data, to: descriptor) && flush(descriptor)
-        close(descriptor)
-        guard flushed, rename(temporary.path, stateFile.path) == 0 else {
-            unlink(temporary.path)
+        let ready = fchmod(descriptor, 0o600) == 0 && writeAll(data, to: descriptor) && flush(descriptor)
+        let closed = close(descriptor) == 0
+        guard ready, closed, renameat(dirfd, temporaryName, dirfd, Self.fileName) == 0 else {
+            unlinkat(dirfd, temporaryName, 0)
             return .ioError
         }
+        _ = flush(dirfd)
         return nil
     }
 
@@ -257,11 +315,25 @@ struct DictationSharedDictionaryStore: Sendable {
         }
     }
 
-    private func removeStaleTemporaries() {
+    private func removeStaleTemporaries(dirfd: Int32) {
+        let duplicated = dup(dirfd)
+        guard duplicated >= 0 else { return }
+        guard let directory = fdopendir(duplicated) else {
+            close(duplicated)
+            return
+        }
+        defer { closedir(directory) }
+        rewinddir(directory)
         let prefix = "\(Self.fileName)."
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        for name in names where name.hasPrefix(prefix) && name.hasSuffix(".tmp") {
-            unlink(root.appendingPathComponent(name).path)
+        while let entry = readdir(directory) {
+            let name = withUnsafePointer(to: entry.pointee.d_name) { pointer in
+                pointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: entry.pointee.d_name)) {
+                    String(cString: $0)
+                }
+            }
+            if name.hasPrefix(prefix) && name.hasSuffix(".tmp") {
+                unlinkat(dirfd, name, 0)
+            }
         }
     }
 

@@ -2,12 +2,23 @@ import DictationKit
 import Foundation
 import Observation
 import SwiftUI
+import Synchronization
 
 enum SharedDictionaryStatus: Equatable {
     case idle
     case synced
     case unavailable(SharedDictionaryUnavailableReason)
     case replacementsUnreadable
+}
+
+final class SyncGeneration: Sendable {
+    private let value = Mutex(0)
+
+    var current: Int { value.withLock { $0 } }
+
+    func bump() {
+        value.withLock { $0 += 1 }
+    }
 }
 
 @MainActor
@@ -20,10 +31,13 @@ final class SharedDictionarySyncState {
             .appendingPathComponent("shared-dictionary-unconfigured", isDirectory: true),
         isSandboxed: true)
     @ObservationIgnored var localEpoch = 0
+    @ObservationIgnored let generation = SyncGeneration()
     @ObservationIgnored var isApplyingRemote = false
     @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored var needsResync = false
     @ObservationIgnored var lastTimestamp: Date?
+    @ObservationIgnored var pendingReviveVocabularyKeys: Set<String> = []
+    @ObservationIgnored var pendingReviveReplacementKeys: Set<String> = []
 }
 
 extension DictationFeature {
@@ -143,6 +157,10 @@ extension DictationFeature {
 
     func disableSharedDictionary() {
         showsSharedDictionaryConsent = false
+        localDictionaryEpoch += 1
+        sharedDictionary.generation.bump()
+        sharedDictionary.pendingReviveVocabularyKeys.removeAll()
+        sharedDictionary.pendingReviveReplacementKeys.removeAll()
         store([Self.sharedDictionaryPortavozKey: false])
         clearSharedDictionaryBaseline()
         sharedDictionaryStatus = .idle
@@ -192,7 +210,11 @@ extension DictationFeature {
     }
 
     private func drainSharedDictionarySync() async {
-        defer { sharedDictionarySyncTask = nil }
+        let finished = pendingWrites.begin()
+        defer {
+            finished()
+            sharedDictionarySyncTask = nil
+        }
         repeat {
             sharedDictionaryNeedsResync = false
             guard isSharedDictionaryEnabled else { return }
@@ -203,6 +225,8 @@ extension DictationFeature {
     private func runSingleSharedDictionarySync() async {
         guard isSharedDictionaryEnabled else { return }
         let capturedEpoch = localDictionaryEpoch
+        let generation = sharedDictionary.generation
+        let capturedGeneration = generation.current
         let baseline = loadSharedDictionaryBaseline()
         let localVocabulary = DictationVocabularyNormalizer.parse(
             defaults.string(forKey: DictationController.vocabularyKey) ?? "")
@@ -210,26 +234,37 @@ extension DictationFeature {
         let freezeReplacements = storedReplacements == nil
         let now = environment.now()
         let stamp = nextSharedTimestamp(now: now, baseline: baseline)
+        let reviveVocab = sharedDictionary.pendingReviveVocabularyKeys
+        let reviveRules = sharedDictionary.pendingReviveReplacementKeys
         let localDelta = Self.buildLocalDelta(
             vocabulary: localVocabulary,
             replacements: storedReplacements,
             baseline: baseline,
-            timestamp: stamp)
+            timestamp: stamp,
+            revive: .init(vocabularyKeys: reviveVocab, replacementKeys: reviveRules))
 
         let store = sharedDictionaryStore
-        let finished = pendingWrites.begin()
         let result = await Task.detached(priority: .utility) {
-            store.update { current in
-                Self.mergeDelta(localDelta, freezeReplacements: freezeReplacements, into: current, now: now)
-            }
+            store.update(
+                { current in
+                    Self.mergeDelta(localDelta, freezeReplacements: freezeReplacements, into: current, now: now)
+                },
+                shouldWrite: { generation.current == capturedGeneration })
         }.value
-        finished()
 
-        guard isSharedDictionaryEnabled else { return }
+        guard isSharedDictionaryEnabled,
+              generation.current == capturedGeneration else { return }
         guard localDictionaryEpoch == capturedEpoch else {
+            let tombstonedVocab = localDelta.vocabulary.filter(\.isTombstone).map(\.key)
+            let tombstonedRules = localDelta.replacements.filter(\.isTombstone).map(\.key)
+            sharedDictionary.pendingReviveVocabularyKeys.formUnion(tombstonedVocab)
+            sharedDictionary.pendingReviveReplacementKeys.formUnion(tombstonedRules)
             sharedDictionaryNeedsResync = true
             return
         }
+
+        sharedDictionary.pendingReviveVocabularyKeys.subtract(reviveVocab)
+        sharedDictionary.pendingReviveReplacementKeys.subtract(reviveRules)
 
         switch result {
         case .failure(let reason):
@@ -333,11 +368,17 @@ extension DictationFeature {
         }
     }
 
+    private struct ReviveKeys: Sendable {
+        let vocabularyKeys: Set<String>
+        let replacementKeys: Set<String>
+    }
+
     nonisolated private static func buildLocalDelta(
         vocabulary: [String],
         replacements: [DictationReplacement]?,
         baseline: SharedDictionaryBaseline,
-        timestamp: Date
+        timestamp: Date,
+        revive: ReviveKeys
     ) -> DictationSharedDictionary {
         var vocabEntries: [DictationSharedDictionary.VocabularyEntry] = []
         var seenVocab = Set<String>()
@@ -345,7 +386,9 @@ extension DictationFeature {
             let key = DictationDictionaryMerge.vocabularyKey(term)
             guard seenVocab.insert(key).inserted else { continue }
             let entryTimestamp: Date
-            if let base = baseline.vocabulary[key], base.term == term {
+            if !revive.vocabularyKeys.contains(key),
+               let base = baseline.vocabulary[key],
+               base.term == term {
                 entryTimestamp = base.updatedAt
             } else {
                 entryTimestamp = timestamp
@@ -363,7 +406,8 @@ extension DictationFeature {
                 let key = DictationDictionaryMerge.triggerKey(rule.trigger)
                 guard seenTriggers.insert(key).inserted else { continue }
                 let entryTimestamp: Date
-                if let base = baseline.replacements[key],
+                if !revive.replacementKeys.contains(key),
+                   let base = baseline.replacements[key],
                    base.trigger == rule.trigger,
                    base.replacement == rule.replacement {
                     entryTimestamp = base.updatedAt
@@ -413,7 +457,12 @@ extension DictationFeature {
             guard seen.insert(key).inserted else { continue }
             if let entry = mergedByKey[key] {
                 if entry.isTombstone { continue }
-                kept.append(entry.term)
+                if let valid = DictationDictionaryBackup.validatedVocabularyTerm(entry.term),
+                   DictationDictionaryMerge.vocabularyKey(valid) == key {
+                    kept.append(valid)
+                } else {
+                    kept.append(term)
+                }
             } else {
                 kept.append(term)
             }
@@ -447,7 +496,13 @@ extension DictationFeature {
             guard seen.insert(key).inserted else { continue }
             if let entry = mergedByKey[key] {
                 if entry.isTombstone { continue }
-                kept.append(DictationReplacement(trigger: entry.trigger, replacement: entry.replacement))
+                let candidate = DictationReplacement(trigger: entry.trigger, replacement: entry.replacement)
+                if let valid = DictationDictionaryBackup.validatedReplacement(candidate),
+                   DictationDictionaryMerge.triggerKey(valid.trigger) == key {
+                    kept.append(valid)
+                } else {
+                    kept.append(rule)
+                }
             } else {
                 kept.append(rule)
             }

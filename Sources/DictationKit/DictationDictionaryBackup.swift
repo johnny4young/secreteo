@@ -129,15 +129,31 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         return try decode(data)
     }
 
+    /// Validates a single vocabulary term against backup length and character rules.
+    public static func validatedVocabularyTerm(_ term: String) -> String? {
+        canonicalVocabulary([term]).first
+    }
+
+    /// Validates a single replacement rule against backup length and character rules.
+    public static func validatedReplacement(_ rule: DictationReplacement) -> DictationReplacement? {
+        canonicalReplacements([rule]).first
+    }
+
     private static func decodePortavozSettings(_ data: Data) throws -> Self {
+        let envelope: PortavozVersionEnvelope
+        do {
+            envelope = try JSONDecoder().decode(PortavozVersionEnvelope.self, from: data)
+        } catch {
+            throw Failure.invalidFormat
+        }
+        if envelope.version > currentVersion { throw Failure.unsupportedVersion(envelope.version) }
+        if envelope.version < currentVersion { throw Failure.invalidFormat }
         let payload: PortavozSettingsPayload
         do {
             payload = try JSONDecoder().decode(PortavozSettingsPayload.self, from: data)
         } catch {
             throw Failure.invalidFormat
         }
-        if payload.version > currentVersion { throw Failure.unsupportedVersion(payload.version) }
-        if payload.version < currentVersion { throw Failure.invalidFormat }
         let rawVocab = try decodePortavozVocabulary(payload.settings)
         let rawRules = try decodePortavozReplacements(payload.settings)
         let backup = Self(version: currentVersion, rawVocabulary: rawVocab, rawReplacements: rawRules)
@@ -212,6 +228,10 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
 
     private struct FormatEnvelope: Decodable {
         let format: String?
+    }
+
+    private struct PortavozVersionEnvelope: Decodable {
+        let version: Int
     }
 
     private struct PortavozSettingsPayload: Decodable {

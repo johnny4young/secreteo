@@ -300,6 +300,13 @@ struct DictationDictionaryBackupTests {
             _ = try DictationDictionaryBackup.decodeImport(v2Data)
         }
 
+        let v2Restructured = try JSONSerialization.data(withJSONObject: [
+            "format": "portavoz-settings", "version": 2, "settings": ["array-layout"]
+        ] as [String: Any])
+        #expect(throws: DictationDictionaryBackup.Failure.unsupportedVersion(2)) {
+            _ = try DictationDictionaryBackup.decodeImport(v2Restructured)
+        }
+
         for badSettings in [
             ["vocabulary": 123],
             ["glossary": "{not json"],
