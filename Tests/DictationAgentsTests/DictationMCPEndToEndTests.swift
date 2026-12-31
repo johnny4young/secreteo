@@ -189,22 +189,19 @@ final class DictationMCPEndToEndTests: XCTestCase {
         let invalidUTF8Line: [UInt8] = [0xFF, 0xFE, 0x0A]
         let toolsListNoNewline = try line(id: 3, method: "tools/list")
 
-        let writerFinished = Task<Void, Never> {
-            await withCheckedContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    defer {
-                        _ = Darwin.close(writeFD)
-                        continuation.resume()
-                    }
-                    Self.writeAll(Array(pingLine.utf8), to: writeFD)
-                    // Verify the first frame is answered interactively before the pipe closes.
-                    guard firstResponseReady.wait(timeout: .now() + 5) == .success else { return }
-                    Self.writeAll(Array(exactUnderLine.utf8), to: writeFD)
-                    Self.writeAll(oversizedLine, to: writeFD)
-                    Self.writeAll(invalidUTF8Line, to: writeFD)
-                    Self.writeAll(Array(toolsListNoNewline.utf8), to: writeFD)
-                }
+        let (writerFinished, writer) = AsyncStream.makeStream(of: Never.self)
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer {
+                _ = Darwin.close(writeFD)
+                writer.finish()
             }
+            Self.writeAll(Array(pingLine.utf8), to: writeFD)
+            // Verify the first frame is answered interactively before the pipe closes.
+            guard firstResponseReady.wait(timeout: .now() + 5) == .success else { return }
+            Self.writeAll(Array(exactUnderLine.utf8), to: writeFD)
+            Self.writeAll(oversizedLine, to: writeFD)
+            Self.writeAll(invalidUTF8Line, to: writeFD)
+            Self.writeAll(Array(toolsListNoNewline.utf8), to: writeFD)
         }
 
         var reader = MCPStdioLineReader(fileDescriptor: readFD)
@@ -215,7 +212,7 @@ final class DictationMCPEndToEndTests: XCTestCase {
                 firstResponseReady.signal()
             }
         }
-        await writerFinished.value
+        for await _ in writerFinished {}
 
         let decoded = try rawResponses.map { response in
             try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any])
