@@ -345,6 +345,18 @@ final class DictationPolishUITests: SecreteoUITestCase {
         XCTAssertTrue(urlField.waitForHittable(timeout: 5))
         XCTAssertEqual(urlField.value as? String, "http://127.0.0.1:9100/v1")
 
+        // An unfinished edit does not erase the saved URL.
+        urlField.click()
+        urlField.typeKey("a", modifierFlags: .command)
+        urlField.typeText("http://127.0.0.")
+        XCTAssertTrue(modelMenu.waitForDisappearance(timeout: 5))
+        app.openSettingsTab(.general)
+        XCTAssertTrue(urlField.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(app.revealInSettings(urlField, tab: .polish))
+        XCTAssertEqual(urlField.value as? String, "http://127.0.0.1:9100/v1")
+        XCTAssertTrue(modelMenu.waitForExistence(timeout: 5))
+        XCTAssertFalse(errorText.exists)
+
         urlField.click()
         urlField.typeKey("a", modifierFlags: .command)
         urlField.typeKey(.delete, modifierFlags: [])

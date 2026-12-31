@@ -202,9 +202,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             let (request, metadata) = try polishRequest(endpoint: endpoint)
             let response = try await perform(request, metadata)
             XCTAssertEqual(response.statusCode, 200, "HTTP \(status)")
-            XCTAssertEqual(
-                EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
-                ["/v1/models", "/api/tags", "/v1/chat/completions"])
+            assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"], then: ["/v1/chat/completions"])
         }
     }
 
@@ -227,15 +225,15 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         let (request, metadata) = try polishRequest(endpoint: endpoint)
 
         await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
-        XCTAssertEqual(
-            EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
-            ["/ollama/v1/models", "/ollama/api/tags"])
+        assertRequested(listsInAnyOrder: ["/ollama/api/tags", "/ollama/v1/models"])
     }
 
     func testNonDefaultPortRefusesModelsTheServerDeclaresRemoteOrDoesNotList() async throws {
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
         let cases: [(String, DataEgressGatewayError)] = [
             (#"{"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#, .remoteModelRefused("qwen-local")),
+            (#"{"data":[{"id":"qwen-local"}],"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#,
+             .remoteModelRefused("qwen-local")),
             (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local"))
         ]
         for (models, expected) in cases {
@@ -245,7 +243,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             let (request, metadata) = try polishRequest(endpoint: endpoint)
 
             await assertRejected(request, metadata, with: expected)
-            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
+            assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"])
         }
     }
 
@@ -255,7 +253,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         let (request, metadata) = try polishRequest(endpoint: endpoint)
 
         await assertRejected(request, metadata, with: .unreadableModelList)
-        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
+        assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"])
     }
 
     func testIPv6LoopbackNonDefaultPortSucceeds() async throws {
@@ -267,9 +265,15 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
 
         let response = try await perform(request, metadata)
         XCTAssertEqual(response.statusCode, 200)
-        XCTAssertEqual(
-            EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
-            ["/v1/models", "/api/tags", "/v1/chat/completions"])
+        assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"], then: ["/v1/chat/completions"])
+    }
+
+    private func assertRequested(
+        listsInAnyOrder lists: [String], then rest: [String] = [], file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let paths = EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }
+        XCTAssertEqual(paths.prefix(lists.count).sorted(), lists, file: file, line: line)
+        XCTAssertEqual(Array(paths.dropFirst(lists.count)), rest, file: file, line: line)
     }
 
     private func perform(_ request: URLRequest, _ metadata: DataEgressRequest) async throws -> DataEgressResponse {

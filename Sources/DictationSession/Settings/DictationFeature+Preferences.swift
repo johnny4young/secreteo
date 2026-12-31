@@ -189,6 +189,17 @@ extension DictationFeature {
         if isUnchanged { refreshLocalServerModels() }
     }
 
+    /// Leaving the field saves only a valid draft, so an unfinished edit never erases a working URL.
+    /// Returns the text to show: the saved URL replaces an invalid draft, because Polish keeps using it.
+    func leaveCustomLocalServerURL(draft: String) -> String {
+        let saved = polishLocalServerCustomURL
+        guard let url = try? LocalOpenAIServerCatalog.validateEndpoint(draft).get() else {
+            return saved.isEmpty ? draft : saved
+        }
+        if url.absoluteString != saved { commitCustomLocalServerURL(draft) }
+        return url.absoluteString
+    }
+
     func polishLocalServerModelBinding(for preset: LocalOpenAIServerPreset) -> Binding<String> {
         let key = DictationPolishEngine.localServerModelKey(for: preset)
         return Binding(

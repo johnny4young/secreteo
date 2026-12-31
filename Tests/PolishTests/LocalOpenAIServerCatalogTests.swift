@@ -147,7 +147,9 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             XCTAssertEqual(endpoint.port, expectedPort)
             let models = try await LocalOpenAIServerCatalog.models(for: preset, endpoint: endpoint, session: session)
             XCTAssertEqual(models.map(\.name), ["qwen2.5-7b-instruct"])
-            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
+            XCTAssertEqual(
+                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
+                ["/api/tags", "/v1/models"])
             XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.port) }, [expectedPort, expectedPort])
             XCTAssertEqual(CatalogStubProtocol.seenTimeouts.withLock { $0 }, [3, 3])
         }
@@ -176,11 +178,12 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
                 for: preset, endpoint: try XCTUnwrap(preset.defaultEndpoint), session: session)
             XCTAssertEqual(models.map(\.isRemote), [true], preset.rawValue)
             XCTAssertEqual(
-                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"], preset.rawValue)
+                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
+                ["/api/tags", "/v1/models"], preset.rawValue)
         }
     }
 
-    func testCustomEndpointProbesOllamaTagsThenFallsBackOnlyOnNotFoundStatus() async throws {
+    func testCustomEndpointFallsBackFromOllamaTagsOnlyOnNotFoundStatus() async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
@@ -194,7 +197,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         let ollamaList = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
         XCTAssertEqual(ollamaList.map(\.isRemote), [true])
         XCTAssertEqual(
-            CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/ollama/v1/models", "/ollama/api/tags"])
+                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
+                ["/ollama/api/tags", "/ollama/v1/models"])
 
         for status in [404, 405, 501] {
             CatalogStubProtocol.reset(responses: [
@@ -204,8 +208,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             let fallback = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
             XCTAssertEqual(fallback.map(\.name), ["local-mlx"], "HTTP \(status)")
             XCTAssertEqual(
-                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) },
-                ["/ollama/v1/models", "/ollama/api/tags"])
+                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
+                ["/ollama/api/tags", "/ollama/v1/models"])
         }
     }
 
@@ -262,7 +266,9 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
             }
-            XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/v1/models", "/api/tags"])
+            XCTAssertEqual(
+                CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
+                ["/api/tags", "/v1/models"])
         }
 
         CatalogStubProtocol.reset(responses: [
@@ -292,6 +298,67 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         }
     }
 
+    func testAModelIsRemoteWhenAnyOfItsEntriesSaysSo() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let remote = #""remote_host":"https://ollama.com""#
+        let lists = [
+            #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen",\#(remote)}]}"#,
+            #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen:latest",\#(remote)}]}"#,
+            #"{"data":[{"id":"qwen"}],"models":[{"name":"Qwen 3","model":"qwen",\#(remote)}]}"#,
+            #"{"data":[{"id":"qwen",\#(remote)}],"models":[{"name":"qwen"}]}"#
+        ]
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
+        let tags = Data(#"{"models":[{"name":"qwen:latest"},{"name":"local"}]}"#.utf8)
+        for list in lists {
+            let parsed = try LocalOpenAIServerCatalog.parseOpenAIModels(Data(list.utf8))
+            XCTAssertEqual(OllamaService.model(named: "qwen", in: parsed)?.isRemote, true, list)
+
+            CatalogStubProtocol.reset(responses: [
+                "/v1/models": .http(status: 200, body: Data(list.utf8)), "/api/tags": .http(status: 200, body: tags)
+            ])
+            let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+            XCTAssertEqual(models.map(\.isRemote), [true, false], list)
+        }
+    }
+
+    /// The gateway refuses every polish there, so Settings must not offer models.
+    func testOllamaPortListsNothingWhenTheServerIsNotOllama() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        CatalogStubProtocol.reset(responses: [
+            "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen"}]}"#.utf8))
+        ])
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:11434/v1"))
+        do {
+            let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+            XCTFail("listed \(models.map(\.name)) on a port the gateway refuses")
+        } catch {
+            XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
+        }
+    }
+
+    func testEmbeddingModelsAreRecognizedByTheirLastPathComponent() throws {
+        let list = #"""
+        {"data":[{"id":"/models/embedded/qwen"},{"id":"mlx-community/bge-small-en"},
+        {"id":"mlx-community/all-MiniLM-L6-v2:4bit"},{"id":"localhost:5000/team/nomic-embed-text"}]}
+        """#
+        let parsed = try LocalOpenAIServerCatalog.parseOpenAIModels(Data(list.utf8))
+        XCTAssertEqual(parsed.map(\.isEmbeddingOnly), [false, true, true, true])
+    }
+
+    /// Each list answers only once both were requested, so asking one after the other times out.
+    func testBothListsShareOneTimeLimit() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        CatalogStubProtocol.reset(
+            responses: ["/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen"}]}"#.utf8))],
+            answersAfter: 2)
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
+        let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+        XCTAssertEqual(models.map(\.name), ["qwen"])
+    }
+
     private func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CatalogStubProtocol.self]
@@ -299,7 +366,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
     }
 }
 
-private final class CatalogStubProtocol: URLProtocol {
+// Safe: instances hold no state of their own, and URLSession starts every load on its one loading thread.
+private final class CatalogStubProtocol: URLProtocol, @unchecked Sendable {
     enum Reply: Sendable {
         case http(status: Int, body: Data)
         case redirect(to: URL)
@@ -308,8 +376,15 @@ private final class CatalogStubProtocol: URLProtocol {
     static let seenURLs = Mutex<[URL]>([])
     static let seenTimeouts = Mutex<[TimeInterval]>([])
     private static let responses = Mutex<[String: Reply]>([:])
+    private static let held = Mutex(Held())
 
-    static func reset(responses next: [String: Reply] = [:]) {
+    private struct Held {
+        var needed = 1
+        var loads: [CatalogStubProtocol] = []
+    }
+
+    static func reset(responses next: [String: Reply] = [:], answersAfter count: Int = 1) {
+        held.withLock { $0 = Held(needed: count) }
         seenURLs.withLock { $0.removeAll() }
         seenTimeouts.withLock { $0.removeAll() }
         responses.withLock { $0 = next }
@@ -322,6 +397,17 @@ private final class CatalogStubProtocol: URLProtocol {
         guard let url = request.url else { return }
         Self.seenURLs.withLock { $0.append(url) }
         Self.seenTimeouts.withLock { $0.append(request.timeoutInterval) }
+        let ready = Self.held.withLock { held in
+            held.loads.append(self)
+            guard held.loads.count >= held.needed else { return [CatalogStubProtocol]() }
+            defer { held.loads = [] }
+            return held.loads
+        }
+        ready.forEach { $0.answer() }
+    }
+
+    private func answer() {
+        guard let url = request.url else { return }
         let reply = Self.responses.withLock { $0[url.path] } ?? .http(status: 404, body: Data())
         switch reply {
         case .http(let status, let body):

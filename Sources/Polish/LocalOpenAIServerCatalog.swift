@@ -102,12 +102,32 @@ public enum LocalOpenAIServerCatalog {
 
     /// What the server lists. Settings and the gateway share it, so both judge a model the same way.
     static func listedModels(at endpoint: URL, session: URLSession) async throws -> [OllamaService.Model] {
-        // First, because Polish sends chat below this same path.
-        let listed = try await fetchOpenAIModels(endpoint: endpoint, session: session)
-        switch try await probeOllamaTags(for: endpoint, session: session) {
-        case .ollamaModels(let tagged): return tagged
+        if endpoint.port == OllamaService.baseURL.port {
+            // Ollama's own port must prove the model is local.
+            guard case .ollamaModels(let tagged) = try await probeOllamaTags(for: endpoint, session: session) else {
+                throw DataEgressGatewayError.unreadableModelList
+            }
+            return tagged
+        }
+        // Together, so a slow server spends one time limit, not two. Both must answer: Polish sends chat below the first.
+        async let openAIModels = fetchOpenAIModels(endpoint: endpoint, session: session)
+        async let ollamaTags = probeOllamaTags(for: endpoint, session: session)
+        let listed = try await openAIModels
+        switch try await ollamaTags {
+        case .ollamaModels(let tagged):
+            let remoteNames = Set(listed.filter(\.isRemote).map { untagged($0.name) })
+            return tagged.map { model in
+                guard !model.isRemote, remoteNames.contains(untagged(model.name)) else { return model }
+                return OllamaService.Model(
+                    name: model.name, parameterSize: model.parameterSize, bytes: model.bytes, isRemote: true)
+            }
         case .notOllama: return listed
         }
+    }
+
+    /// Ollama reads a name without a tag as `:latest`, so both spellings are one model.
+    private static func untagged(_ name: String) -> String {
+        name.hasSuffix(":latest") ? String(name.dropLast(":latest".count)) : name
     }
 
     static func openAIBaseURL(forChat url: URL) -> URL? {
@@ -169,20 +189,15 @@ public enum LocalOpenAIServerCatalog {
         guard payload.data != nil || payload.models != nil else {
             throw DataEgressGatewayError.unreadableModelList
         }
+        let entries = (payload.data ?? []).map(\.listed) + (payload.models ?? []).map(\.listed)
+        // A server can list one model twice and mark only one of the entries.
+        let remoteNames = Set(entries.filter(\.isRemote).flatMap(\.names).map(untagged))
         var seen = Set<String>()
         var result: [OllamaService.Model] = []
-        let candidates = (payload.data ?? []).map { ($0.id, $0.type, false) }
-            + (payload.models ?? []).map { entry in
-                let aliasedRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
-                return (entry.name ?? entry.model, nil, aliasedRemote)
-            }
-        for (rawID, rawType, aliasedRemote) in candidates {
-            guard let id = rawID?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !id.isEmpty,
-                  seen.insert(id).inserted
-            else { continue }
-            let isRemote = aliasedRemote || OllamaService.isRemoteModelName(id)
-            let kind = rawType?.lowercased()
+        for entry in entries {
+            guard let id = entry.names.first, seen.insert(id).inserted else { continue }
+            let isRemote = remoteNames.contains(untagged(id))
+            let kind = entry.type?.lowercased()
             let isEmbeddingOnly = !isRemote && (
                 kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id))
             result.append(OllamaService.Model(
@@ -238,6 +253,26 @@ public enum LocalOpenAIServerCatalog {
     private struct OpenAIModelEntry: Decodable {
         let id: String?
         let type: String?
+        let remoteHost: String?
+        let remoteModel: String?
+
+        var listed: ListedEntry {
+            ListedEntry(names: [id], type: type, remoteHost: remoteHost, remoteModel: remoteModel)
+        }
+    }
+
+    private struct ListedEntry {
+        let names: [String]
+        let type: String?
+        let isRemote: Bool
+
+        init(names: [String?], type: String? = nil, remoteHost: String?, remoteModel: String?) {
+            self.names = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            self.type = type
+            isRemote = remoteHost?.isEmpty == false || remoteModel?.isEmpty == false
+                || self.names.contains(where: OllamaService.isRemoteModelName)
+        }
     }
 
     private static func hasSafePath(_ percentEncodedPath: String) -> Bool {
@@ -256,5 +291,9 @@ public enum LocalOpenAIServerCatalog {
         let model: String?
         let remoteHost: String?
         let remoteModel: String?
+
+        var listed: ListedEntry {
+            ListedEntry(names: [name, model], remoteHost: remoteHost, remoteModel: remoteModel)
+        }
     }
 }

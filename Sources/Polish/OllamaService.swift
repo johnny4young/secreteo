@@ -119,7 +119,9 @@ public enum OllamaService {
 
     /// Fallback check when an older Ollama lists models without capabilities.
     public static func isEmbeddingModelName(_ name: String) -> Bool {
-        let base = (name.split(separator: ":", maxSplits: 1).first.map(String.init) ?? name).lowercased()
+        // Folders and owners say nothing about the model, so only the last path component counts.
+        let file = name.split(separator: "/").last ?? ""
+        let base = (file.split(separator: ":", maxSplits: 1).first ?? "").lowercased()
         return base.contains("embed")
             || base.hasPrefix("bge-")
             || base == "all-minilm"

@@ -66,15 +66,15 @@ struct LocalServerPolishSettings: View {
                 .focused($urlFieldFocused)
                 .onSubmit(commitCustomURL)
                 .onChange(of: urlFieldFocused) { wasFocused, isFocused in
-                    if wasFocused && !isFocused { commitCustomURL() }
+                    if wasFocused && !isFocused { leaveCustomURL() }
                 }
                 // Picking another server, closing the window or quitting reports no focus change.
-                .onDisappear(perform: commitEditedURL)
+                .onDisappear(perform: leaveCustomURL)
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
-                    commitEditedURL()
+                    leaveCustomURL()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    commitEditedURL()
+                    leaveCustomURL()
                 }
                 .onChange(of: preset, initial: true) {
                     if preset == .custom { customURLDraft = dictation.polishLocalServerCustomURL }
@@ -165,8 +165,9 @@ struct LocalServerPolishSettings: View {
         }
     }
 
-    private func commitEditedURL() {
-        if customURLDraft != dictation.polishLocalServerCustomURL { commitCustomURL() }
+    private func leaveCustomURL() {
+        customURLDraft = dictation.leaveCustomLocalServerURL(draft: customURLDraft)
+        committedDraft = customURLDraft
     }
 
     private func commitCustomURL() {

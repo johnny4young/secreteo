@@ -142,6 +142,29 @@ struct LocalServerCustomURLCommitTests {
         #expect(feature.polishLocalServerCustomURL.isEmpty)
         #expect(DictationPolishEngine.localServerEndpoint(for: .custom, in: suite.defaults) == nil)
     }
+
+    @Test
+    func leavingTheFieldSavesAValidDraftAndNeverErasesTheSavedURL() throws {
+        let suite = ScratchDefaults("LocalServerCustomURLLeaveTests")
+        defer { suite.remove() }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: [],
+            defaults: suite.defaults,
+            environment: .disposable(permissionsAreMissing: false))
+        // With nothing saved, the invalid text stays so its error can show.
+        #expect(feature.leaveCustomLocalServerURL(draft: "http://127.0.0.") == "http://127.0.0.")
+        #expect(feature.polishLocalServerCustomURL.isEmpty)
+
+        let saved = "http://127.0.0.1:9000/v1"
+        #expect(feature.leaveCustomLocalServerURL(draft: "http://127.0.0.1:9000") == saved)
+        #expect(feature.polishLocalServerCustomURL == saved)
+
+        for draft in ["http://127.0.0.", "https://api.example.com/v1", ""] {
+            #expect(feature.leaveCustomLocalServerURL(draft: draft) == saved)
+            #expect(feature.polishLocalServerCustomURL == saved)
+        }
+    }
 }
 
 @Suite(.serialized, .exclusiveArgumentDomain)
