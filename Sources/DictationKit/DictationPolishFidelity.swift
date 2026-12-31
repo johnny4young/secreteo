@@ -64,7 +64,9 @@ public enum DictationPolishFidelity {
            before != after {
             return .language
         }
-        if allowsRestructuring { candidate = strippingListMarkers(candidate) }
+        if allowsRestructuring || DictationCleanLists.containsSpokenListCue(in: original) {
+            candidate = strippingListMarkers(candidate)
+        }
         if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
             return .numbers
         }
@@ -218,9 +220,19 @@ public enum DictationPolishFidelity {
         let baseRatio = candidateCount / originalCount
         if baseRatio >= minimumLengthRatio && baseRatio <= maximumLengthRatio { return true }
         let normalized = original.precomposedStringWithCanonicalMapping
-        guard let cue = selfCorrectionCueRanges(in: normalized).last else { return false }
-        let discardedStart = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: normalized)
-        let surviving = String(normalized[..<discardedStart]) + " " + String(normalized[cue.upperBound...])
+        if let cue = selfCorrectionCueRanges(in: normalized).last {
+            let discardedStart = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: normalized)
+            let surviving = String(normalized[..<discardedStart]) + " " + String(normalized[cue.upperBound...])
+            if withinLengthBounds(candidateCount, originalCount: originalCount, surviving: surviving) { return true }
+        }
+        guard DictationCleanLists.containsSpokenListCue(in: normalized) else { return false }
+        return withinLengthBounds(
+            candidateCount, originalCount: originalCount, surviving: DictationCleanLists.applying(to: normalized))
+    }
+
+    private static func withinLengthBounds(
+        _ candidateCount: Double, originalCount: Double, surviving: String
+    ) -> Bool {
         let survivingCount = Double(max(words(in: surviving).count, 1))
         let lowerBound = min(originalCount, survivingCount) * minimumLengthRatio
         let upperBound = max(originalCount, survivingCount) * maximumLengthRatio

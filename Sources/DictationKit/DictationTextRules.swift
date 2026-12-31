@@ -84,6 +84,11 @@ public enum DictationTextRules {
             if writesAmounts {
                 result = DictationSpokenQuantities.applying(to: result) { replacementRanges(for: ordered, in: $0) }
             }
+            if !preservesCodeTokens {
+                let listExcluded = replacementRanges(for: ordered, in: result)
+                result = DictationCleanLists.applying(
+                    to: result, claimed: claimed, excludedRanges: listExcluded)
+            }
             let questionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingImplicitQuestions(
                 to: result, claimed: claimed, excludedRanges: questionExcluded,

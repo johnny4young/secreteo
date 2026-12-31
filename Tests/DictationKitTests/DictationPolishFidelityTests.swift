@@ -245,4 +245,37 @@ struct DictationPolishFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: "send it to support", candidate: "Send it to support.", protectedTerms: ["PortaVoz"]) == nil)
     }
+
+    @Test
+    func spokenListCuesAllowDashBulletsWithoutWeakeningFactChecks() {
+        // Short spoken lists pass .length when cue words become bullets.
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, ir, segundo, volver",
+            candidate: "- Ir\n- Volver") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "punto uno, revisar, punto dos, probar",
+            candidate: "- Revisar\n- Probar") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "first, check the logs, second, run the tests",
+            candidate: "- Check the logs\n- Run the tests") == nil)
+
+        // Unsolicited numbered list markers remain blocked without spoken list cues.
+        #expect(DictationPolishFidelity.violation(
+            original: "check the logs and run the tests",
+            candidate: "1. Check the logs\n2. Run the tests") == .numbers)
+
+        // Spoken-list standard Polish still blocks dropped numbers, dropped negations, reordering, and elaboration.
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa 100 logs, segundo, corrige 200 errores",
+            candidate: "- Revisa 100 logs") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa 100 logs, segundo, corrige 200 errores",
+            candidate: "- Revisa 200 errores\n- Corrige 100 logs") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, no borres los logs, segundo, revisa el PR",
+            candidate: "- Borra los logs\n- Revisa el PR") == .negation)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, ir, segundo, volver",
+            candidate: "- Ir a la oficina principal ahora mismo\n- Volver después con el equipo") == .length)
+    }
 }

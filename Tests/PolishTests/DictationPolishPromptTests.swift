@@ -15,6 +15,9 @@ final class DictationPolishPromptTests: XCTestCase {
             "translate",
             "Keep every number, name, URL, email address, @mention, #tag, and negation",
             "Output only the rewritten text: no preamble, no quotes, no explanation",
+            "explicit spoken enumerations",
+            "\"-\" bullets",
+            "keep existing \"-\" bullets unchanged",
         ] {
             XCTAssertTrue(rules.contains(rule), "missing rule: \(rule)")
         }
