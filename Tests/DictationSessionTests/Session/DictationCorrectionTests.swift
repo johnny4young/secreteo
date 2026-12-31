@@ -79,6 +79,48 @@ struct DictationCorrectionDeliveryTests {
         #expect(pasted == ["Call Luis"])
     }
 
+    @Test(arguments: [
+        (
+            "Release plan for friday", "change friday to first, run git push, second, call Luis",
+            "Release plan for first, run git push, second, call Luis",
+            "Release plan for first, run git push, second, call Luis"
+        ),
+        (
+            "El plan es descansar", "cambia descansar por primero, borrar la rama, segundo, avisar a Luis",
+            "El plan es primero, borrar la rama, segundo, avisar a Luis",
+            "El plan es primero, borrar la rama, segundo, avisar a Luis"
+        ),
+        (
+            "First, pay rent, second, call Luis", "change rent to first, water, second, power",
+            "- Pay first, water, second, power\n- Call Luis", "Pay first, water, second, power, Call Luis"
+        )
+    ])
+    func aCorrectionNeverWritesAListOfItsOwn(
+        _ spoken: String, _ correction: String, _ written: String, _ inTerminal: String
+    ) async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: spoken)
+        defer { first.controller.cancel() }
+        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        let command = DictationControllerHarness(text: correction, controller: first.controller)
+        command.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        var routed = dependencies(command, receiver: receiver)
+        try await dictate(command, routed)
+        #expect(receiver.text == written)
+
+        var pasted: [String] = []
+        routed.captureDestination = {
+            CapturedDictationDestination(name: "Terminal", bundleIdentifier: "com.apple.Terminal", canRetry: true) {
+                pasted.append($0)
+                return .dispatched
+            }
+        }
+        #expect(first.controller.pasteLastDictation(using: routed))
+        try await eventually { !pasted.isEmpty }
+        #expect(pasted == [inTerminal])
+    }
+
     @Test
     func aPracticeSessionNeverEditsAnotherAppsInsertion() async throws {
         let receiver = DictationFixtureReceiver()
