@@ -6,16 +6,20 @@ import XCTest
 final class DataEgressDestinationScopeTests: XCTestCase {
     func testEverySpellingOfLoopbackIsThisMac() {
         for host in [
-            "localhost", "LOCALHOST.", "localhost..", "a.localhost", "A.B.LocalHost.", "[::1]", "::1",
-            "127.0.0.1", "127.0.0.1.", "127.1.2.3", "127.255.255.255"
+            "localhost", "LOCALHOST.", "a.localhost", "A.B.LocalHost.", "a-1.b2.localhost", "[::1]", "::1",
+            "127.0.0.1", "127.1.2.3", "127.255.255.255"
         ] {
             XCTAssertEqual(DataEgressDestination.scope(forHost: host), .localDevice, host)
         }
     }
 
     func testAnythingElseMayLeaveThisMac() {
+        let tooLongLabel = String(repeating: "a", count: 64) + ".localhost"
         for host in [
             "127.0.0.1.example.com", "128.0.0.1", "127.0.0", "127.0.0.256", "127.0.0.0.1", "127.0.0.x",
+            "0127.0.0.1", "127.010.0.1", "127.00.00.01", "127.+0.+0.+1", "127.0.0.-0", "127.0.0.1.",
+            "localhost..", ".localhost", "a..localhost", "foo.localhost..", "-a.localhost", "a-.localhost",
+            "a_b.localhost", tooLongLabel, "[127.0.0.1]", "[localhost]", "::1.",
             "192.168.1.5", "10.0.0.1", "0.0.0.0", "::ffff:127.0.0.1", "[::ffff:127.0.0.1]", "::",
             "localhost.example.com", "notlocalhost", "ollama.local", "", ".", "[]"
         ] {

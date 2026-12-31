@@ -90,9 +90,13 @@ final class OpenAICompatibleChatCodecTests: XCTestCase {
         }
     }
 
-    func testAFailedStatusNamesItsCode() {
-        XCTAssertThrowsError(try OpenAICompatibleChatCodec.responseContent(data: Data("down".utf8), statusCode: 503)) {
-            XCTAssertEqual($0 as? PolishProviderError, .providerFailed("HTTP 503: down"))
+    func testAFailedStatusNamesItsCodeWithoutReflectedBody() {
+        let reflected = "reflected private dictation"
+        XCTAssertThrowsError(
+            try OpenAICompatibleChatCodec.responseContent(data: Data(reflected.utf8), statusCode: 503)
+        ) { error in
+            XCTAssertEqual(error as? PolishProviderError, .providerFailed("HTTP 503"))
+            XCTAssertFalse(error.localizedDescription.contains(reflected))
         }
     }
 }
@@ -130,7 +134,23 @@ final class OllamaServiceTests: XCTestCase {
             """
         let models = try OllamaService.parseModels(Data(json.utf8))
         XCTAssertEqual(models.map(\.isRemote), [false, false, true, true, true, true])
-        XCTAssertFalse(OllamaService.isRemoteModelName("registry.local:5000/my-cloud"))
+        for remote in [
+            "gemma4:cloud/",
+            "gemma4:cloud//",
+            " gemma4:cloud\n",
+            "gemma4:cloud /",
+            "deepseek-v3.1:671B-Cloud/",
+            "registry.local:5000/org/gemma4:cloud/"
+        ] {
+            XCTAssertTrue(OllamaService.isRemoteModelName(remote), remote)
+        }
+        for local in [
+            "registry.local:5000/my-cloud",
+            "registry.local:5000/my-cloud/",
+            "qwen3:8b/"
+        ] {
+            XCTAssertFalse(OllamaService.isRemoteModelName(local), local)
+        }
     }
 
     func testTheServiceIsOnLoopback() {
