@@ -2069,6 +2069,22 @@
         }
       }
     },
+    "Could not save the selected Text Replacements." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the selected Text Replacements."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron guardar los reemplazos de texto seleccionados."
+          }
+        }
+      }
+    },
     "Could not take over dictation. Try again." : {
       "localizations" : {
         "en" : {
@@ -3201,7 +3217,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exceden los límites del paquete: %d."
+            "value" : "Fuera de los límites del paquete: %d."
           }
         }
       }

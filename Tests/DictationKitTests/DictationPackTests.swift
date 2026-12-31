@@ -36,7 +36,7 @@ struct DictationPackTests {
         let decoded = try DictationPack.decode(encoded)
         #expect(decoded.metadata == DictationPack.Metadata(
             name: "Swift Team",
-            description: "Shared termsfor code reviews",
+            description: "Shared terms for code reviews",
             languages: ["en", "es"],
             author: "Johnny"))
         #expect(decoded.vocabulary == ["FastAPI", "SwiftUI"])
@@ -75,6 +75,14 @@ struct DictationPackTests {
         #expect(throws: DictationPack.Failure.unsupportedVersion(2)) {
             _ = try DictationPack.decode(
                 Data(#"{"format":"secreteo-pack/2","vocabulary":["Swift"]}"#.utf8))
+        }
+        #expect(throws: DictationPack.Failure.invalidFormat) {
+            _ = try DictationPack.decode(
+                Data(#"{"format":"secreteo-pack/1","version":1,"vocabulary":["Swift"]}"#.utf8))
+        }
+        #expect(throws: DictationPack.Failure.invalidFormat) {
+            _ = try DictationPack.decode(
+                Data(#"{"format":"secreteo-pack/01","vocabulary":["Swift"]}"#.utf8))
         }
         #expect(throws: DictationPack.Failure.invalidFormat) {
             _ = try DictationPack.decode(
@@ -257,5 +265,55 @@ struct DictationPackTests {
         #expect(DictationPack.encodedRecipeBytes(byteCapped.recipes) <= DictationRecipe.maximumEncodedBytes)
         #expect(byteCapped.importedRecipeCount < 4)
         #expect(byteCapped.skipped.recipesAtLimit == 4 - byteCapped.importedRecipeCount)
+    }
+
+    @Test
+    func decodeRejectsRawArrayCountsBeyondSafetyCap() throws {
+        let tooManyTerms = Array(repeating: "a", count: DictationPack.maximumRawVocabularyCount + 1)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "format": "secreteo-pack/1",
+            "vocabulary": tooManyTerms
+        ] as [String: Any])
+        #expect(throws: DictationPack.Failure.invalidFormat) {
+            _ = try DictationPack.decode(data)
+        }
+    }
+
+    @Test
+    func rejectsControlBidiAndZeroWidthCharactersAndNormalizesStoredRecipeIDs() throws {
+        let nfdID = "cafe\u{0301}-id"
+        let nfcID = "caf\u{00E9}-id"
+        let stored = [DictationRecipe(id: "  \(nfdID)  ", name: "Mine", instruction: "Keep mine.")]
+        let packJSON: [String: Any] = [
+            "format": "secreteo-pack/1",
+            "replacements": [
+                ["trigger": "ok", "replacement": "Fine\nLine two"],
+                ["trigger": "bad\u{202E}trigger", "replacement": "Nope"],
+                ["trigger": "zw", "replacement": "Bad\u{200B}text"]
+            ],
+            "recipes": [
+                ["id": nfcID, "name": "Conflict", "instruction": "Different."],
+                ["id": "bad-name", "name": "Line\nBreak", "instruction": "Invalid."],
+                ["id": "bad-esc", "name": "Esc", "instruction": "Bad\u{001B}seq"],
+                ["id": "bidi", "name": "Bidi\u{202E}Name", "instruction": "Invalid."],
+                ["id": "good-nl", "name": "Good", "instruction": "Line 1\nLine 2"]
+            ]
+        ]
+        let pack = try DictationPack.decode(JSONSerialization.data(withJSONObject: packJSON))
+        let merged = pack.merging(intoVocabulary: "", replacements: [], recipes: stored)
+        #expect(merged.newReplacements == [DictationReplacement(trigger: "ok", replacement: "Fine\nLine two")])
+        #expect(merged.existingRecipeIDConflicts == 1)
+        #expect(merged.newRecipes == [DictationRecipe(id: "good-nl", name: "Good", instruction: "Line 1\nLine 2")])
+        #expect(merged.skipped.invalidRecipes == 3)
+    }
+
+    @Test
+    func strictReplacementEncodingMatchesEncodeAndValidatesMetadata() throws {
+        let rules = [DictationReplacement(trigger: "sig", replacement: "Signature")]
+        #expect(try DictationTextRules.encodeStrict(rules) == DictationTextRules.encode(rules))
+        let tooLong = String(repeating: "x", count: DictationPack.maximumMetadataNameLength + 1)
+        #expect(throws: DictationPack.Failure.invalidFormat) {
+            _ = try DictationPack.Metadata(name: tooLong).validated()
+        }
     }
 }

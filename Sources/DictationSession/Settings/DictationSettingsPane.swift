@@ -312,7 +312,7 @@ struct DictationTextTab: View {
         isTransferringPack = true
         Task {
             defer { isTransferringPack = false }
-            guard let outcome = await dictation.choosePackImportFile() else { return }
+            guard let outcome = await dictation.choosePackImportFile(), !Task.isCancelled else { return }
             if let preview = outcome.preview {
                 packImportPreview = preview
             } else if let error = outcome.errorMessage {

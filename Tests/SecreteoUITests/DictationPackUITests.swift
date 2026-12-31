@@ -59,17 +59,18 @@ final class DictationPackUITests: SecreteoUITestCase {
         XCTAssertEqual(nameField.value as? String, "Swift Pack")
         XCTAssertEqual(renderedText(of: app.control(withIdentifier: "settings-pack-export-vocabulary-count")), "1 of 1")
 
-        // Oversized metadata keeps the sheet open and surfaces the error banner.
+        // Oversized metadata fails immediately without opening NSSavePanel.
         nameField.click()
         app.typeKey("a", modifierFlags: .command)
         nameField.typeText(String(repeating: "x", count: 81))
         confirm.click()
-        XCTAssertTrue(savePanel.waitForExistenceFast(timeout: 5))
-        app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.control(withIdentifier: "settings-pack-export-error").waitForExistenceFast(timeout: 5))
+        XCTAssertFalse(savePanel.exists)
         XCTAssertTrue(sheet.exists)
 
         // Valid name saves and closes the sheet cleanly.
+        let exportDir = fixtureRoot.appendingPathComponent("dictation-pack-fixtures", isDirectory: true)
+        try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
         nameField.click()
         app.typeKey("a", modifierFlags: .command)
         nameField.typeText("Swift Pack")
@@ -80,7 +81,19 @@ final class DictationPackUITests: SecreteoUITestCase {
         let status = app.control(withIdentifier: "settings-dictation-pack-status")
         XCTAssertTrue(status.waitForExistenceFast(timeout: 5))
         XCTAssertEqual(renderedText(of: status), "Pack exported.")
-        XCTAssertTrue(app.buttons["settings-pack-export-cancel"].exists == false)
+        XCTAssertFalse(app.buttons["settings-pack-export-cancel"].exists)
+
+        let exportedURL = exportDir.appendingPathComponent("secreteo-pack.json")
+        let exportedData = try Data(contentsOf: exportedURL)
+        let exportedJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: exportedData) as? [String: Any])
+        XCTAssertEqual(exportedJSON["format"] as? String, "secreteo-pack/1")
+        XCTAssertNil(exportedJSON["version"])
+        let exportedMeta = try XCTUnwrap(exportedJSON["metadata"] as? [String: Any])
+        XCTAssertEqual(exportedMeta["name"] as? String, "Swift Pack")
+        XCTAssertEqual(exportedMeta["author"] as? String, "Johnny")
+        XCTAssertEqual(exportedJSON["vocabulary"] as? [String], ["SwiftUI"])
+        XCTAssertEqual((exportedJSON["replacements"] as? [[String: Any]])?.count, 1)
+        XCTAssertEqual((exportedJSON["recipes"] as? [[String: Any]])?.count, 1)
     }
 
     @MainActor
@@ -199,6 +212,55 @@ final class DictationPackUITests: SecreteoUITestCase {
         attachScreenshot(named: "pr-settings-pack-export-es")
         app.buttons["settings-pack-export-cancel"].click()
         XCTAssertTrue(sheet.waitForDisappearance(timeout: 5))
+    }
+
+    @MainActor
+    func testImportPackInSpanishShowsLocalizedPreviewAndStatus() throws {
+        let fixtureRoot = try makeFixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+        let packDir = fixtureRoot.appendingPathComponent("dictation-pack-fixtures", isDirectory: true)
+        try FileManager.default.createDirectory(at: packDir, withIntermediateDirectories: true)
+        let packPayload: [String: Any] = [
+            "format": "secreteo-pack/1",
+            "vocabulary": ["Secreteo", "Herdr"],
+            "recipes": [
+                ["id": "conflict-id", "name": "Otra", "instruction": "Distinta."]
+            ]
+        ]
+        try JSONSerialization.data(withJSONObject: packPayload)
+            .write(to: packDir.appendingPathComponent("paquete-es.json"))
+        let storedRecipes = #"[{"id":"conflict-id","name":"Mi regla","instruction":"Original"}]"#
+        let app = try launchPackSettings(
+            defaults: #""customVocabulary":"Secreteo","dictationRecipes":\#(jsonString(storedRecipes))"#,
+            fixtureRoot: fixtureRoot,
+            language: "es")
+        defer { finishUITestApplication(app) }
+
+        let importButton = app.buttons["settings-dictation-pack-import"]
+        XCTAssertTrue(app.revealInSettings(importButton, tab: .text))
+        importButton.click()
+        let picker = app.sheets.firstMatch
+        XCTAssertTrue(picker.waitForExistenceFast(timeout: 5))
+        app.typeKey("2", modifierFlags: .command)
+        app.typeKey("a", modifierFlags: .command)
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { picker.buttons["OKButton"].isEnabled })
+        app.typeKey(.return, modifierFlags: [])
+
+        let sheet = app.control(withIdentifier: "settings-pack-import-sheet")
+        XCTAssertTrue(sheet.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(sheet.staticTexts["Importar paquete"].exists)
+        XCTAssertEqual(renderedText(of: app.control(withIdentifier: "settings-pack-import-vocabulary-count")), "1 de 99")
+        let notices = app.staticTexts.matching(identifier: "settings-pack-import-notice")
+            .allElementsBoundByIndex.map { renderedText(of: $0) }
+        XCTAssertTrue(notices.contains("Ya en tu biblioteca: 1."))
+        XCTAssertTrue(notices.contains("Se conservaron las tuyas (mismo ID): 1."))
+        attachScreenshot(named: "pr-settings-pack-import-es")
+
+        app.buttons["settings-pack-import-confirm"].click()
+        XCTAssertTrue(sheet.waitForDisappearance(timeout: 5))
+        let status = app.control(withIdentifier: "settings-dictation-pack-status")
+        XCTAssertTrue(status.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: status).contains("Se importó 1 entrada del paquete."))
     }
 
     @MainActor

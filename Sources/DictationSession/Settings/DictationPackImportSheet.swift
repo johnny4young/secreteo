@@ -8,6 +8,7 @@ struct DictationPackImportSheet: View {
     @State private var pickedVocabulary: Set<String>?
     @State private var pickedReplacements: Set<String>?
     @State private var pickedRecipeIDs: Set<String>?
+    @State private var hasConfirmed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -94,13 +95,17 @@ struct DictationPackImportSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("settings-pack-import-cancel")
                 Button("Import") {
+                    guard !hasConfirmed else { return }
+                    hasConfirmed = true
                     onConfirm(PackImportSelection(
                         vocabulary: vocabulary.chosen,
                         replacements: replacements.chosen,
                         recipeIDs: recipes.chosen))
                     dismiss()
                 }
-                .disabled(vocabulary.chosen.isEmpty && replacements.chosen.isEmpty && recipes.chosen.isEmpty)
+                .disabled(
+                    hasConfirmed
+                        || (vocabulary.chosen.isEmpty && replacements.chosen.isEmpty && recipes.chosen.isEmpty))
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("settings-pack-import-confirm")
             }

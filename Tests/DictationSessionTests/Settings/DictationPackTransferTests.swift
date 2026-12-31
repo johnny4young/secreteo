@@ -36,7 +36,7 @@ struct DictationPackTransferTests {
     }
 
     @Test
-    func exportSnapshotHandlesUnreadableCategoriesLimitsAndOverlongEntries() throws {
+    func exportSnapshotHandlesUnreadableCategoriesLimitsAndOverlongEntries() async throws {
         let suite = ScratchDefaults("DictationPackExportSnapshotTests")
         defer { suite.remove() }
         let defaults = suite.defaults
@@ -60,29 +60,53 @@ struct DictationPackTransferTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("out.json")
 
-        let refusedUnreadable = feature.exportPack(
+        let refusedUnreadable = await feature.exportPack(
             metadata: nil,
             selection: .init(vocabulary: [], replacements: [], recipeIDs: [], includeUnreadable: true),
             to: url)
         #expect(refusedUnreadable == "One of the selected sections could not be read, so the pack was not exported.")
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
-        let refusedEmpty = feature.exportPack(
+        let refusedEmpty = await feature.exportPack(
             metadata: nil,
             selection: .init(vocabulary: [], replacements: ["big"], recipeIDs: []),
             to: url)
         #expect(refusedEmpty == "Select at least one item to export.")
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
-        let exported = feature.exportPack(
+        let exported = await feature.exportPack(
             metadata: .init(name: "Team", description: nil, languages: ["en"], author: nil),
             selection: .init(vocabulary: ["Term1"], replacements: ["ok"], recipeIDs: []),
             to: url)
         #expect(exported == "Pack exported.")
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(perms == 0o600)
         let decoded = try DictationPack.decode(Data(contentsOf: url))
         #expect(decoded.vocabulary == ["Term1"])
         #expect(decoded.replacements == [DictationReplacement(trigger: "ok", replacement: "Okay")])
         #expect(decoded.recipes.isEmpty)
+    }
+
+    @Test
+    func presentPackSavePanelRefusesNilWindowAndInvalidMetadataWithoutOpeningPanel() async throws {
+        let suite = ScratchDefaults("DictationPackSavePanelGuardsTests")
+        defer { suite.remove() }
+        let feature = try DictationFeature(usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+        let longName = String(repeating: "n", count: DictationPack.maximumMetadataNameLength + 1)
+        let badMeta = await feature.presentPackSavePanel(
+            metadata: .init(name: longName),
+            selection: .init(vocabulary: ["Swift"]),
+            for: nil)
+        #expect(!badMeta.saved)
+        #expect(badMeta.message == "Check the pack details and try again.")
+
+        let missingWindow = await feature.presentPackSavePanel(
+            metadata: .init(name: "Valid"),
+            selection: .init(vocabulary: ["Swift"]),
+            for: nil)
+        #expect(!missingWindow.saved)
+        #expect(missingWindow.message == "Open Settings to export a pack.")
     }
 
     @Test

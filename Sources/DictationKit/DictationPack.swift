@@ -12,6 +12,9 @@ public struct DictationPack: Equatable, Sendable {
     public static let maximumMetadataLanguages = 12
     public static let maximumMetadataLanguageLength = 32
     public static let maximumRecipeIDLength = 128
+    public static let maximumRawVocabularyCount = 10_000
+    public static let maximumRawReplacementsCount = 10_000
+    public static let maximumRawRecipesCount = 500
 
     public enum Failure: Error, Equatable, Sendable {
         case tooLarge
@@ -96,6 +99,10 @@ public struct DictationPack: Equatable, Sendable {
         } catch {
             throw Failure.invalidFormat
         }
+        guard raw.vocabulary?.count ?? 0 <= maximumRawVocabularyCount,
+              raw.replacements?.count ?? 0 <= maximumRawReplacementsCount,
+              raw.recipes?.count ?? 0 <= maximumRawRecipesCount
+        else { throw Failure.invalidFormat }
         guard raw.hasFormat else {
             return try decodeLegacy(data: data, raw: raw)
         }
@@ -143,7 +150,7 @@ extension DictationPack {
             name == nil && description == nil && (languages?.isEmpty ?? true) && author == nil
         }
 
-        func validated() throws -> Metadata? {
+        public func validated() throws -> Metadata? {
             if let name, name.count > DictationPack.maximumMetadataNameLength {
                 throw Failure.invalidFormat
             }
@@ -175,10 +182,19 @@ extension DictationPack {
 
         private static func clean(_ value: String?) -> String? {
             guard let value else { return nil }
-            let filtered = String(value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
-            let trimmed = filtered.precomposedStringWithCanonicalMapping
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
+            var normalized = ""
+            normalized.reserveCapacity(value.count)
+            for scalar in value.unicodeScalars {
+                if scalar == "\n" || scalar == "\r" || scalar == "\t" {
+                    normalized.append(" ")
+                } else if !DictationPack.isDisallowedControlScalar(scalar, allowingNewlines: false) {
+                    normalized.unicodeScalars.append(scalar)
+                }
+            }
+            let collapsed = normalized.precomposedStringWithCanonicalMapping
+                .split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ")
+            return collapsed.isEmpty ? nil : collapsed
         }
 
         private static func cleanLanguages(_ values: [String]?) -> [String]? {
@@ -279,11 +295,12 @@ extension DictationPack {
             max(0, DictationDictionaryBackup.maximumReplacements - $0.count)
         } ?? 0
 
+        let sanitizedNewReplacements = dictPreview.newReplacements.filter(Self.isSafeReplacement)
         let vocabApplied = Self.applyVocabulary(
             stored: storedVocabulary, newEntries: dictPreview.newVocabulary,
             selected: selectedVocabulary, limit: DictationDictionaryBackup.maximumVocabularyTerms)
         let rulesApplied = Self.applyReplacements(
-            stored: storedReplacements, newEntries: dictPreview.newReplacements,
+            stored: storedReplacements, newEntries: sanitizedNewReplacements,
             selected: selectedReplacements, limit: DictationDictionaryBackup.maximumReplacements)
         let recipeOutcome = Self.mergeRecipes(
             incoming: rawRecipes, stored: storedRecipes, selectedIDs: selectedRecipeIDs)
@@ -296,7 +313,7 @@ extension DictationPack {
             importedReplacementCount: rulesApplied.imported,
             importedRecipeCount: recipeOutcome.imported,
             newVocabulary: dictPreview.newVocabulary,
-            newReplacements: dictPreview.newReplacements,
+            newReplacements: sanitizedNewReplacements,
             newRecipes: recipeOutcome.newRecipes,
             duplicateVocabularyCount: vocabDupes,
             duplicateReplacementCount: ruleDupes,
@@ -339,9 +356,30 @@ extension DictationPack {
         let prefix = "secreteo-pack/"
         guard format.hasPrefix(prefix) else { throw Failure.invalidFormat }
         let suffix = String(format.dropFirst(prefix.count))
-        guard !suffix.isEmpty, suffix.allSatisfy({ $0.isASCII && $0.isNumber }),
+        guard !suffix.isEmpty,
+              !suffix.hasPrefix("0"),
+              suffix.allSatisfy({ $0.isASCII && $0.isNumber }),
               let version = Int(suffix) else { throw Failure.invalidFormat }
         return version
+    }
+
+    static func isDisallowedControlScalar(_ scalar: Unicode.Scalar, allowingNewlines: Bool) -> Bool {
+        let value = scalar.value
+        if allowingNewlines, value == 0x0A || value == 0x0D { return false }
+        if CharacterSet.controlCharacters.contains(scalar) { return true }
+        return (0x200B...0x200D).contains(value)
+            || value == 0xFEFF
+            || (0x202A...0x202E).contains(value)
+            || (0x2066...0x2069).contains(value)
+    }
+
+    private static func hasDisallowedControlScalar(_ text: String, allowingNewlines: Bool) -> Bool {
+        text.unicodeScalars.contains { isDisallowedControlScalar($0, allowingNewlines: allowingNewlines) }
+    }
+
+    private static func isSafeReplacement(_ rule: DictationReplacement) -> Bool {
+        !hasDisallowedControlScalar(rule.trigger, allowingNewlines: false)
+            && !hasDisallowedControlScalar(rule.replacement, allowingNewlines: true)
     }
 
     private static func vocabularyKey(_ value: String) -> String {
@@ -382,6 +420,7 @@ extension DictationPack {
                 && !trigger.contains(where: \.isNewline)
                 && trigger.count <= DictationDictionaryBackup.maximumTriggerCharacters
                 && body.count <= DictationDictionaryBackup.maximumReplacementCharacters
+                && isSafeReplacement(rule)
         }
         return DictationTextRules.canonical(filtered).filter { storedKeys.contains(triggerKey($0.trigger)) }.count
     }
@@ -440,7 +479,7 @@ extension DictationPack {
             let name = item.name.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
             let instruction = item.instruction.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let hasControlID = id.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            let hasControlID = hasDisallowedControlScalar(id, allowingNewlines: false)
             if id.isEmpty || id.count > maximumRecipeIDLength || hasControlID {
                 invalid += 1
                 continue
@@ -449,7 +488,9 @@ extension DictationPack {
                 builtIn += 1
                 continue
             }
-            if name.isEmpty || instruction.isEmpty {
+            if name.isEmpty || instruction.isEmpty
+                || hasDisallowedControlScalar(name, allowingNewlines: false)
+                || hasDisallowedControlScalar(instruction, allowingNewlines: true) {
                 invalid += 1
                 continue
             }
@@ -477,7 +518,9 @@ extension DictationPack {
                 slots: 0, unreadable: !classified.recipes.isEmpty)
         }
         var merged = stored
-        let storedIDs = Set(stored.map(\.id))
+        let storedIDs = Set(stored.map {
+            $0.id.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+        })
         let storedContent = Set(stored.map {
             PackRecipeContentKey(
                 name: $0.name.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -567,12 +610,15 @@ private struct PackRawPayload: Decodable {
     let recipes: [DictationRecipe]?
 
     private enum CodingKeys: String, CodingKey {
-        case format, metadata, vocabulary, replacements, recipes
+        case format, version, metadata, vocabulary, replacements, recipes
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         hasFormat = container.contains(.format)
+        if hasFormat, container.contains(.version) {
+            throw DictationPack.Failure.invalidFormat
+        }
         format = hasFormat ? try container.decode(String.self, forKey: .format) : nil
         metadata = try container.decodeIfPresent(PackRawMetadata.self, forKey: .metadata)
         vocabulary = try container.decodeIfPresent([String].self, forKey: .vocabulary)

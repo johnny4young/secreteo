@@ -58,26 +58,20 @@ struct DictationPackRecipeList {
     let entries: [PackEntryItem]
     let slots: Int
     let chosen: Set<String>
+    let maxSelectableIDs: Set<String>
+    private let recipesByID: [String: DictationRecipe]
 
     init(storedRecipes: [DictationRecipe], incoming: [DictationRecipe], picked: Set<String>?) {
         self.storedRecipes = storedRecipes
         recipes = incoming
+        recipesByID = Dictionary(incoming.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         entries = incoming.map { PackEntryItem(id: $0.id, title: $0.name, detail: $0.instruction) }
         slots = max(0, DictationRecipe.maximumCustomRecipes - storedRecipes.count)
-        let allFit = Self.fits(storedRecipes, adding: incoming)
+        maxSelectableIDs = Self.computeSelectableIDs(stored: storedRecipes, incoming: incoming)
         if let picked {
-            var accepted = Set<String>()
-            var combined = storedRecipes
-            for recipe in incoming where picked.contains(recipe.id) {
-                let candidate = combined + [recipe]
-                if candidate.count <= DictationRecipe.maximumCustomRecipes
-                    && DictationPack.encodedRecipeBytes(candidate) <= DictationRecipe.maximumEncodedBytes {
-                    combined = candidate
-                    accepted.insert(recipe.id)
-                }
-            }
-            chosen = accepted
-        } else if allFit {
+            chosen = Self.computeSelectableIDs(
+                stored: storedRecipes, incoming: incoming.filter { picked.contains($0.id) })
+        } else if Self.fits(storedRecipes, adding: incoming) {
             chosen = Set(incoming.map(\.id))
         } else {
             chosen = []
@@ -85,10 +79,29 @@ struct DictationPackRecipeList {
     }
 
     var chosenRecipes: [DictationRecipe] { recipes.filter { chosen.contains($0.id) } }
-    var maxSelectableIDs: Set<String> {
+
+    var allSelectableChosen: Bool {
+        !maxSelectableIDs.isEmpty && chosen == maxSelectableIDs
+    }
+
+    func canToggle(_ entry: PackEntryItem) -> Bool {
+        if chosen.contains(entry.id) { return true }
+        guard slots > 0, let recipe = recipesByID[entry.id] else { return false }
+        let candidate = storedRecipes + chosenRecipes + [recipe]
+        return candidate.count <= DictationRecipe.maximumCustomRecipes
+            && DictationPack.encodedRecipeBytes(candidate) <= DictationRecipe.maximumEncodedBytes
+    }
+
+    func toggledCategorySelection() -> Set<String> {
+        allSelectableChosen ? [] : maxSelectableIDs
+    }
+
+    private static func computeSelectableIDs(
+        stored: [DictationRecipe], incoming: [DictationRecipe]
+    ) -> Set<String> {
         var accepted = Set<String>()
-        var combined = storedRecipes
-        for recipe in recipes {
+        var combined = stored
+        for recipe in incoming {
             let candidate = combined + [recipe]
             if candidate.count <= DictationRecipe.maximumCustomRecipes
                 && DictationPack.encodedRecipeBytes(candidate) <= DictationRecipe.maximumEncodedBytes {
@@ -97,23 +110,6 @@ struct DictationPackRecipeList {
             }
         }
         return accepted
-    }
-
-    var allSelectableChosen: Bool {
-        let cap = maxSelectableIDs
-        return !cap.isEmpty && chosen == cap
-    }
-
-    func canToggle(_ entry: PackEntryItem) -> Bool {
-        if chosen.contains(entry.id) { return true }
-        guard slots > 0, let recipe = recipes.first(where: { $0.id == entry.id }) else { return false }
-        let candidate = storedRecipes + chosenRecipes + [recipe]
-        return candidate.count <= DictationRecipe.maximumCustomRecipes
-            && DictationPack.encodedRecipeBytes(candidate) <= DictationRecipe.maximumEncodedBytes
-    }
-
-    func toggledCategorySelection() -> Set<String> {
-        allSelectableChosen ? [] : maxSelectableIDs
     }
 
     private static func fits(_ stored: [DictationRecipe], adding incoming: [DictationRecipe]) -> Bool {

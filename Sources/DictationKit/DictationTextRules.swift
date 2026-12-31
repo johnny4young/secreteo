@@ -303,10 +303,23 @@ public enum DictationTextRules {
         return (try? JSONDecoder().decode([DictationReplacement].self, from: Data(json.utf8))).map(canonical)
     }
 
+    public enum EncodingError: Error, Sendable {
+        case invalidUTF8
+    }
+
     public static func encode(_ replacements: [DictationReplacement]) -> String {
         guard let data = try? JSONEncoder().encode(canonical(replacements)),
             let json = String(bytes: data, encoding: .utf8)
         else { return "[]" }
+        return json
+    }
+
+    /// Strict encoder for callers that must abort instead of overwriting stored rules with `"[]"`.
+    public static func encodeStrict(_ replacements: [DictationReplacement]) throws -> String {
+        let data = try JSONEncoder().encode(canonical(replacements))
+        guard let json = String(bytes: data, encoding: .utf8) else {
+            throw EncodingError.invalidUTF8
+        }
         return json
     }
 

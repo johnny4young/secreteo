@@ -207,17 +207,24 @@ struct DictationPackExportSheet: View {
         guard !isSaving else { return }
         errorMessage = nil
         let parsedLanguages = languages.split(separator: ",").map(String.init)
-        let metadata = DictationPack.Metadata(
-            name: name,
-            description: packDescription,
-            languages: parsedLanguages,
-            author: author)
+        let metadata: DictationPack.Metadata?
+        do {
+            metadata = try DictationPack.Metadata(
+                name: name,
+                description: packDescription,
+                languages: parsedLanguages,
+                author: author).validated()
+        } catch {
+            errorMessage = L10n.text("Check the pack details and try again.")
+            return
+        }
         let selection = PackExportSelection(
             vocabulary: vocabulary, replacements: replacements, recipeIDs: recipes)
         isSaving = true
         Task {
             defer { isSaving = false }
             let outcome = await onSave(metadata, selection, sheetWindow)
+            guard !Task.isCancelled else { return }
             if outcome.saved {
                 if let message = outcome.message { onExported(message) }
                 dismiss()
