@@ -4,7 +4,8 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🩺 **Diagnostics and setup helper for `secreteo-mcp`**: added `--doctor [--db <path>]` to check database state, permissions, sharing policy, and embedding readiness without modifying data, and `--print-config <claude-code|cursor|json> [--db <path>]` to print client setup snippets.
+- 🩺 **MCP setup checks**: `secreteo-mcp --doctor` reports why an agent cannot read your history and how to fix it, and `--print-config` prints the setup for Claude Code, Cursor or any client that takes JSON.
+- ⚠️ **Catches more macOS Dictation shortcut conflicts**: Settings › Dictation › Triggers now also warns when macOS's **Press 🌐 key to** setting starts Dictation, not only when Dictation's own shortcut is set.
 - 🔌 **Bounded MCP request size**: `secreteo-mcp` caps incoming stdio requests at 1 MiB, answers oversized lines with a JSON-RPC invalid-request error, and keeps serving subsequent requests.
 - 🗂️ **Speech Models shows only Secreteo's models**: Settings › General now lists only the speech models Secreteo uses (no longer showing other apps' models from the shared folder), lets you download Parakeet Ultra directly from the list, and distinguishes Secreteo Dev from release claims.
 - 🧠 **Easier Ollama setup and faster Polish**: Settings › Polish now tells a missing Ollama from a stopped one, installs models that fit your Mac's memory, and leaves out embedding-only models. Polish turns thinking off on models that support it.
