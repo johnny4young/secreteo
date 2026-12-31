@@ -74,7 +74,10 @@ extension DictationController {
             lastText.clear()
         } else {
             lastInsertion = updated
-            if renewsPasteLast(sessionID) { lastText.remember(updated.text, app: destination?.name) }
+            if renewsPasteLast(sessionID) {
+                lastText.remember(
+                    updated.text, app: destination?.name, lists: lastText.lists?.corrected(by: command))
+            }
         }
         correctionSummary = Self.correctionSummary(for: command, edit: edit, in: reference)
         learnableCorrection = DictationLearnableCorrection(

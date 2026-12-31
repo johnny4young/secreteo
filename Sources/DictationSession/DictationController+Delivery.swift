@@ -10,6 +10,8 @@ struct DictationDeliveryText: Equatable {
     var alternate: String?
     /// True when the alternate is the untranslated original, not just the unpolished text.
     var alternateIsOriginal = false
+    /// Set when the text or its rewrite holds a list, so a later paste can fit the app that receives it.
+    var lists: DictationListForms?
 }
 
 extension DictationController {
@@ -47,7 +49,7 @@ extension DictationController {
               case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
         // The lease holds the relaunch from here; another refusal holds it again.
         endRecoveryHold()
-        replay(recoveryText, into: destination, id: id, lease: lease)
+        replay(recoveryDelivery, into: destination, id: id, lease: lease)
     }
 
     func pasteWithoutRestoringClipboard() {
@@ -56,7 +58,12 @@ extension DictationController {
               let directInsert = destination.insertWithoutRestoringClipboard,
               case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
         endRecoveryHold()
-        replay(recoveryText, into: destination, id: id, lease: lease, perform: directInsert)
+        replay(recoveryDelivery, into: destination, id: id, lease: lease, perform: directInsert)
+    }
+
+    /// Reinsert returns to the app these words were written for.
+    private var recoveryDelivery: DictationDeliveryText {
+        DictationDeliveryText(text: recoveryText, lists: recoveryLists)
     }
 
     /// Pastes the remembered text into whatever is focused now, through the
@@ -83,12 +90,14 @@ extension DictationController {
         targetApp = captured.name
         let id = UUID()
         deliveryID = id
-        replay(text, into: captured, id: id, lease: lease)
+        let fitting = store.lists?.pasting(text, intoAppWith: captured.bundleIdentifier) ?? text
+        replay(DictationDeliveryText(text: fitting, lists: store.lists), into: captured, id: id, lease: lease)
         return true
     }
 
     private func replay(
-        _ text: String, into destination: CapturedDictationDestination, id: UUID, lease: DictationLease,
+        _ delivery: DictationDeliveryText, into destination: CapturedDictationDestination, id: UUID,
+        lease: DictationLease,
         perform: ((String) async -> DictationDeliveryOutcome)? = nil
     ) {
         self.destination = destination
@@ -97,11 +106,11 @@ extension DictationController {
         let insert = perform ?? destination.insert
         retryDeliveryTask = Task { [weak self] in
             await Self.applyBrowserDomain(of: destination)
-            let result = lease.revalidate() ? await insert(text) : .refused(.ownershipChanged)
+            let result = lease.revalidate() ? await insert(delivery.text) : .refused(.ownershipChanged)
             // A closed notice clears the ID, and the replay must still let go of its slot.
             if let self, !Task.isCancelled {
                 self.isRetryingDelivery = false
-                if self.deliveryID == id { self.presentDelivery(result, text: text, id: id, replays: true) }
+                if self.deliveryID == id { self.presentDelivery(result, delivery, id: id, replays: true) }
                 self.retryDeliveryTask = nil
             }
             await lease.releaseAfterDelivery()
@@ -118,25 +127,27 @@ extension DictationController {
     }
 
     func presentDelivery(
-        _ result: DictationDeliveryOutcome, text: String, alternate: DictationDeliveryText? = nil,
-        id: UUID, canLearnEdits: Bool = false, replays: Bool = false
+        _ result: DictationDeliveryOutcome, _ delivery: DictationDeliveryText, id: UUID,
+        canLearnEdits: Bool = false, replays: Bool = false
     ) {
         // Words kept from a handoff stay on screen even for a session that delivers internally.
         guard deliveryID == id, let dependencies,
               result == .refused(.ownershipChanged) || !closesInternalDelivery() else { return }
+        let text = delivery.text
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
         cancelFeedbackDismissal()
         copyStatus = .idle
         if renewsPasteLast(id), replays {
-            sessionLastText.renew(text, app: destination?.name)
+            sessionLastText.renew(text, app: destination?.name, lists: delivery.lists)
         } else if renewsPasteLast(id) {
             sessionLastText.remember(
-                text, app: destination?.name, alternate: alternate?.alternate,
-                isOriginal: alternate?.alternateIsOriginal == true)
+                text, app: destination?.name, alternate: delivery.alternate,
+                isOriginal: delivery.alternateIsOriginal, lists: delivery.lists)
         }
         recordHistory(result, id: id)
         if case .refused(let failure) = result {
             recoveryText = text
+            recoveryLists = delivery.lists
             holdRecoveryForUpdate()
             phase = .recovery(failure)
             showPanel()
@@ -257,9 +268,10 @@ extension DictationController {
     func refuseDelivery(_ text: String, sessionID: UUID) {
         let refused = DictationDeliveryOutcome.refused(.ownershipChanged)
         measurement?.finishDelivery(refused)
+        let delivery = DictationDeliveryText(text: text, lists: sessionListForms())
         completeSession(id: sessionID)
         deliveryID = sessionID
-        presentDelivery(refused, text: text, id: sessionID)
+        presentDelivery(refused, delivery, id: sessionID)
     }
 
     func showPanel() {
@@ -366,6 +378,9 @@ extension DictationController {
         _ delivery: DictationDeliveryText, cleanText: String, destination: CapturedDictationDestination,
         sessionID: UUID, dependencies: DictationSessionDependencies
     ) async {
+        var delivery = delivery
+        // A rewrite of the plain form keeps no list to undo.
+        if textPolicy.formatsLists || delivery.text == cleanText { delivery.lists = sessionListForms() }
         let delivered = delivery.text
         let learnsEdits = textPolicy.mode.appliesCleanRules && delivered == cleanText
             && dependencies.admissionKind == .global && !dependencies.deliversInternally
@@ -377,8 +392,7 @@ extension DictationController {
         guard activeSessionID == sessionID else { return }
         completeSession(id: sessionID)
         deliveryID = sessionID
-        presentDelivery(
-            result, text: delivered, alternate: delivery, id: sessionID, canLearnEdits: learnsEdits)
+        presentDelivery(result, delivery, id: sessionID, canLearnEdits: learnsEdits)
     }
 
     private func finishEmptyDelivery(

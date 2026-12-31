@@ -496,6 +496,7 @@ extension DictationController {
     /// No paste: the text stays reachable for Copy in case speech was missed.
     func presentNoSpeech(_ text: String, id: UUID) {
         measurement?.finish(.noSpeech)
+        let lists = sessionListForms()
         completeSession(id: id)
         if closesInternalDelivery() { return }
         deliveryID = id
@@ -504,7 +505,7 @@ extension DictationController {
         copyStatus = .idle
         recoveryText = text
         holdRecoveryForUpdate()
-        sessionLastText.remember(text)
+        sessionLastText.remember(text, lists: lists)
         phase = .noSpeech
         showPanel()
     }

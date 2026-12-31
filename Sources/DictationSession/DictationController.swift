@@ -71,7 +71,11 @@ final class DictationController {
     var expandedSessionID: UUID?
 
     enum CopyStatus: Equatable { case idle, copied, failed }
-    var recoveryText = ""
+    var recoveryText = "" {
+        didSet { recoveryLists = nil }
+    }
+    /// Kept only while `recoveryText` is; set after it.
+    @ObservationIgnored var recoveryLists: DictationListForms?
     /// Unresolved recovery words hold an accepted update's relaunch, since memory is their only copy.
     @ObservationIgnored var releaseRecoveryHold: (@MainActor () -> Void)?
     var copyStatus: CopyStatus = .idle
@@ -484,10 +488,11 @@ extension DictationController {
         let wait: @MainActor (Duration) async throws -> Void = sessionFeedbackWait
             ?? { try await Task.sleep(for: $0) }
         let heard = keepsWords ? heardWords() : nil
+        let lists = heard == nil ? nil : sessionListForms()
         completeSession(id: id)
         destination = nil
         if heard != nil { deliveryID = id }
-        keepAfterFailure(heard)
+        keepAfterFailure(heard, lists: lists)
         phase = .failed(message)
         if heard != nil { showPanel() }
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
@@ -587,12 +592,12 @@ extension DictationController {
         return DictationAssembler.hasLexicalContent(heard) ? heard : nil
     }
 
-    private func keepAfterFailure(_ heard: String?) {
+    private func keepAfterFailure(_ heard: String?, lists: DictationListForms?) {
         guard let heard else {
             dependencies = nil
             return
         }
-        sessionLastText.remember(heard)
+        sessionLastText.remember(heard, lists: lists)
         recoveryText = heard
         holdRecoveryForUpdate()
         copyStatus = .idle

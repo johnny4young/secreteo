@@ -13,6 +13,8 @@ final class DictationLastText {
     private var alternate: String?
     /// True when that text is the untranslated original rather than the unpolished one.
     private(set) var alternateIsOriginal = false
+    /// The same words with and without list formatting, under the same lifetime.
+    private(set) var lists: DictationListForms?
     private var storedAt: Date?
     /// The app the words were dictated into, for the menu's card.
     private var app: String?
@@ -86,7 +88,10 @@ final class DictationLastText {
         return currentAlternate
     }
 
-    func remember(_ value: String, app: String? = nil, alternate: String? = nil, isOriginal: Bool = false) {
+    func remember(
+        _ value: String, app: String? = nil, alternate: String? = nil, isOriginal: Bool = false,
+        lists: DictationListForms? = nil
+    ) {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             clear()
             return
@@ -95,6 +100,7 @@ final class DictationLastText {
         self.app = app
         self.alternate = alternate == value ? nil : alternate
         alternateIsOriginal = self.alternate != nil && isOriginal
+        self.lists = lists
         storedAt = now()
         expiry?.cancel()
         // Expired text leaves memory on time, whether or not anything asks for it.
@@ -106,9 +112,12 @@ final class DictationLastText {
     }
 
     /// The same words sent again keep the alternate stored with them; a replay brings none of its own.
-    func renew(_ value: String, app: String? = nil) {
-        let kept = current == value ? alternate : nil
-        remember(value, app: app, alternate: kept, isOriginal: kept != nil && alternateIsOriginal)
+    /// The other list form is the same words too, so it never replaces the stored one.
+    func renew(_ value: String, app: String? = nil, lists: DictationListForms? = nil) {
+        let isOtherForm = alternate != value && [self.lists?.formatted, self.lists?.plain].contains(value)
+        let text = isOtherForm ? current ?? value : value
+        let kept = current == text ? alternate : nil
+        remember(text, app: app, alternate: kept, isOriginal: kept != nil && alternateIsOriginal, lists: lists)
     }
 
     func clear() {
@@ -117,6 +126,7 @@ final class DictationLastText {
         text = nil
         alternate = nil
         alternateIsOriginal = false
+        lists = nil
         storedAt = nil
         app = nil
         onClear?()
