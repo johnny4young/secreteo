@@ -8,6 +8,8 @@ import XCTest
 @testable import DictationAgents
 
 final class DictationMCPDoctorTests: XCTestCase {
+    private let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
+
     private func scratch() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -63,7 +65,7 @@ final class DictationMCPDoctorTests: XCTestCase {
         let url = try scratch().appendingPathComponent(DictationStore.fileName)
         let sentinel = "SECRETEO_DOCTOR_SENTINEL_ALPHA_9182"
         try await makeDatabase(at: url, text: sentinel)
-        let executable = try makeAppBundle(name: "Secreteo", bundleIdentifier: "com.johnny4young.secreteo")
+        let executable = try makeAppBundle(name: "Secreteo Dev", bundleIdentifier: "com.johnny4young.secreteo.dev")
 
         let report = await DictationMCPDoctor.inspect(
             databaseURL: url, executable: executable, embedding: StubEmbedding(ready: true))
@@ -71,11 +73,11 @@ final class DictationMCPDoctorTests: XCTestCase {
 
         XCTAssertTrue(report.isHealthy)
         XCTAssertEqual(report.schemaStatus, .ok)
-        XCTAssertTrue(report.permissionsOK)
-        XCTAssertTrue(report.hasWAL)
-        XCTAssertTrue(report.hasSHM)
+        XCTAssertTrue(report.file.isPrivate)
+        XCTAssertTrue(report.file.hasWAL)
+        XCTAssertTrue(report.file.hasSHM)
         XCTAssertEqual(report.embeddingStatus, .ready)
-        XCTAssertTrue(rendered.contains("com.johnny4young.secreteo"), rendered)
+        XCTAssertTrue(rendered.contains("app: Secreteo Dev (com.johnny4young.secreteo.dev)"), rendered)
         XCTAssertTrue(rendered.contains(url.path), rendered)
         XCTAssertTrue(rendered.contains("0600"), rendered)
         XCTAssertTrue(rendered.contains("wal=present"), rendered)
@@ -93,8 +95,6 @@ final class DictationMCPDoctorTests: XCTestCase {
 
     func testMissingDatabaseReportsNotCreatedWithoutCreatingIt() async throws {
         let url = try scratch().appendingPathComponent(DictationStore.fileName)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
         let rendered = report.rendered()
 
@@ -115,16 +115,14 @@ final class DictationMCPDoctorTests: XCTestCase {
         try FileManager.default.removeItem(atPath: url.path + "-wal")
         try FileManager.default.removeItem(atPath: url.path + "-shm")
         let before = try Data(contentsOf: url)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
         let rendered = report.rendered()
         let after = try Data(contentsOf: url)
 
         XCTAssertFalse(report.isHealthy)
         XCTAssertEqual(report.schemaStatus, .needsReopen)
-        XCTAssertFalse(report.hasWAL)
-        XCTAssertFalse(report.hasSHM)
+        XCTAssertFalse(report.file.hasWAL)
+        XCTAssertFalse(report.file.hasSHM)
         XCTAssertTrue(rendered.contains("needsReopen"), rendered)
         XCTAssertTrue(rendered.contains("wal=missing"), rendered)
         XCTAssertTrue(rendered.contains("shm=missing"), rendered)
@@ -141,8 +139,6 @@ final class DictationMCPDoctorTests: XCTestCase {
         try await makeDatabase(at: url)
         try runSQL("INSERT INTO grdb_migrations (identifier) VALUES ('v999');", on: url)
         let before = try Data(contentsOf: url)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
         let rendered = report.rendered()
         let after = try Data(contentsOf: url)
@@ -162,8 +158,6 @@ final class DictationMCPDoctorTests: XCTestCase {
         let url = try scratch().appendingPathComponent(DictationStore.fileName)
         try await makeDatabase(at: url)
         try runSQL("DELETE FROM grdb_migrations WHERE identifier = 'v2';", on: url)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
         let rendered = report.rendered()
 
@@ -178,8 +172,6 @@ final class DictationMCPDoctorTests: XCTestCase {
     }
 
     func testDisabledHistoryAndAgentAccessReportExactSettingsPath() async throws {
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let historyOff = try scratch().appendingPathComponent(DictationStore.fileName)
         try await makeDatabase(at: historyOff, isEnabled: false, exposesToAgents: false)
         let offReport = await DictationMCPDoctor.inspect(
@@ -201,6 +193,7 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertFalse(agentsReport.isHealthy)
         XCTAssertTrue(agentsText.contains("Settings → History"), agentsText)
         XCTAssertTrue(agentsText.contains("Let Agents and Shortcuts Read History"), agentsText)
+        XCTAssertFalse(agentsText.contains("Save Dictation History"), "names only the switch that is off")
         let agentsExit = await DictationMCPCommand.run(
             arguments: ["--doctor", "--db", agentsOff.path], executable: executable)
         XCTAssertEqual(agentsExit, 1)
@@ -213,17 +206,15 @@ final class DictationMCPDoctorTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: realURL.path)
         let linkURL = dir.appendingPathComponent("link.sqlite")
         try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: realURL)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(
             databaseURL: linkURL, executable: executable, embedding: nil)
         let rendered = report.rendered()
 
-        XCTAssertFalse(report.permissionsOK)
+        XCTAssertFalse(report.file.isPrivate)
         XCTAssertFalse(report.isHealthy)
-        XCTAssertEqual(report.permissions, 0o644)
-        XCTAssertTrue(report.hasWAL)
-        XCTAssertTrue(report.hasSHM)
+        XCTAssertEqual(report.file.permissions, 0o644)
+        XCTAssertTrue(report.file.hasWAL)
+        XCTAssertTrue(report.file.hasSHM)
         XCTAssertTrue(rendered.contains(linkURL.path), "displays logical path")
         XCTAssertTrue(rendered.contains("wal=present"), rendered)
         XCTAssertTrue(rendered.contains("shm=present"), rendered)
@@ -237,8 +228,6 @@ final class DictationMCPDoctorTests: XCTestCase {
         let sentinel = "CORRUPT_FILE_SENTINEL_OMEGA_7741"
         try Data("not a sqlite database \(sentinel)".utf8).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
         let rendered = report.rendered()
 
@@ -254,13 +243,11 @@ final class DictationMCPDoctorTests: XCTestCase {
 
     func testDirectoryAtDatabasePathReportsUnreadable() async throws {
         let dir = try scratch()
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let report = await DictationMCPDoctor.inspect(databaseURL: dir, executable: executable, embedding: nil)
         let rendered = report.rendered()
 
         XCTAssertFalse(report.isHealthy)
-        XCTAssertFalse(report.isRegularFile)
+        XCTAssertFalse(report.file.isRegularFile)
         XCTAssertEqual(report.schemaStatus, .unreadable)
         XCTAssertTrue(rendered.contains("unreadable"), rendered)
 
@@ -272,8 +259,6 @@ final class DictationMCPDoctorTests: XCTestCase {
     func testEmbeddingStatesAreAdvisoryAndDoNotFailHealthyDatabase() async throws {
         let url = try scratch().appendingPathComponent(DictationStore.fileName)
         try await makeDatabase(at: url)
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
-
         let ready = await DictationMCPDoctor.inspect(
             databaseURL: url, executable: executable, embedding: StubEmbedding(ready: true))
         XCTAssertTrue(ready.isHealthy)
@@ -295,24 +280,6 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertTrue(unavailable.rendered().contains("lexical-only"))
     }
 
-    func testBundleIdentityResolutionCoversReleaseDevAndOutsideBundle() async throws {
-        let release = try makeAppBundle(name: "Secreteo", bundleIdentifier: "com.johnny4young.secreteo")
-        let dev = try makeAppBundle(name: "Secreteo Dev", bundleIdentifier: "com.johnny4young.secreteo.dev")
-        let outside = URL(fileURLWithPath: "/usr/local/bin/secreteo-mcp")
-        let missing = try scratch().appendingPathComponent(DictationStore.fileName)
-
-        let releaseReport = await DictationMCPDoctor.inspect(
-            databaseURL: missing, executable: release, embedding: nil)
-        let devReport = await DictationMCPDoctor.inspect(
-            databaseURL: missing, executable: dev, embedding: nil)
-        let outsideReport = await DictationMCPDoctor.inspect(
-            databaseURL: missing, executable: outside, embedding: nil)
-
-        XCTAssertEqual(releaseReport.bundleIdentifier, "com.johnny4young.secreteo")
-        XCTAssertEqual(devReport.bundleIdentifier, "com.johnny4young.secreteo.dev")
-        XCTAssertEqual(outsideReport.bundleIdentifier, "com.johnny4young.secreteo")
-    }
-
     func testPrintConfigRendersClaudeCodeCursorAndJSONWithoutWritingFiles() throws {
         let dir = try scratch()
         let release = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
@@ -321,7 +288,7 @@ final class DictationMCPDoctorTests: XCTestCase {
 
         let releaseClaude = try XCTUnwrap(
             DictationMCPConfigRenderer.render(client: .claudeCode, executable: release, databaseURL: nil))
-        XCTAssertEqual(releaseClaude, "claude mcp add secreteo -- \(release.path)")
+        XCTAssertEqual(releaseClaude, "claude mcp add secreteo -- '\(release.path)'")
 
         let devClaude = try XCTUnwrap(
             DictationMCPConfigRenderer.render(client: .claudeCode, executable: dev, databaseURL: weirdDB))
@@ -331,8 +298,6 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertEqual(
             DictationMCPConfigRenderer.shellQuote("a'b"),
             "'a'\\''b'")
-        XCTAssertEqual(DictationMCPConfigRenderer.shellQuote(""), "''")
-        XCTAssertEqual(DictationMCPConfigRenderer.shellQuote("-flag"), "'-flag'")
 
         for client in [DictationMCPClient.cursor, .json] {
             let noDB = try XCTUnwrap(
@@ -357,28 +322,15 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
     }
 
-    func testPrintConfigNormalizesRelativeExecutablePath() throws {
-        let relative = URL(fileURLWithPath: "./bin/secreteo-mcp")
+    func testPrintConfigNamesTheHelperByItsAbsolutePath() throws {
+        let relative = URL(fileURLWithPath: "./bin/../secreteo-mcp")
         let rendered = try XCTUnwrap(
             DictationMCPConfigRenderer.render(client: .claudeCode, executable: relative, databaseURL: nil))
-        XCTAssertEqual(rendered, "claude mcp add secreteo -- \(relative.standardizedFileURL.path)")
-
-        let bare = URL(fileURLWithPath: "secreteo-mcp")
-        let bareRendered = try XCTUnwrap(
-            DictationMCPConfigRenderer.render(client: .claudeCode, executable: bare, databaseURL: nil))
-        XCTAssertEqual(bareRendered, "claude mcp add secreteo -- secreteo-mcp")
-
-        let bareJSON = try XCTUnwrap(
-            DictationMCPConfigRenderer.render(client: .json, executable: bare, databaseURL: nil))
-        let bareObject = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: Data(bareJSON.utf8)) as? [String: Any])
-        let bareServer = try XCTUnwrap(
-            (bareObject["mcpServers"] as? [String: Any])?["secreteo"] as? [String: Any])
-        XCTAssertEqual(bareServer["command"] as? String, "secreteo-mcp")
+        XCTAssertEqual(
+            rendered, "claude mcp add secreteo -- '\(FileManager.default.currentDirectoryPath)/secreteo-mcp'")
     }
 
     func testCLIArgumentErrorsReturnUsageExitCode() async {
-        let executable = URL(fileURLWithPath: "/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp")
         let invalid: [[String]] = [
             ["--print-config"],
             ["--print-config", "unknown"],

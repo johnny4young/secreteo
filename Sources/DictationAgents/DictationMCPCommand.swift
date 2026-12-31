@@ -7,29 +7,24 @@ import Foundation
 ///
 ///     claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
 public enum DictationMCPCommand {
-    @discardableResult
     public static func run(arguments: [String], executable: URL) async -> Int32 {
         switch DictationMCPCLI.parse(arguments: arguments, executable: executable) {
         case .usage(let message):
             print(message)
-            fflush(stdout)
             return DictationMCPCLI.exitUsage
         case .doctor(let databaseURL):
             let report = await DictationMCPDoctor.inspect(
                 databaseURL: databaseURL, executable: executable, embedding: SystemSentenceEmbedding())
             print(report.rendered())
-            fflush(stdout)
             return report.isHealthy ? DictationMCPCLI.exitOK : DictationMCPCLI.exitUnhealthy
         case .printConfig(let client, let explicitDatabaseURL):
             guard let rendered = DictationMCPConfigRenderer.render(
                 client: client, executable: executable, databaseURL: explicitDatabaseURL)
             else {
                 print("Failed to render MCP configuration.")
-                fflush(stdout)
                 return DictationMCPCLI.exitUnhealthy
             }
             print(rendered)
-            fflush(stdout)
             return DictationMCPCLI.exitOK
         case .serve(let databaseURL):
             let server = MCPServer(
@@ -58,12 +53,12 @@ public enum DictationMCPCommand {
         }
     }
 
-    static func databaseURL(arguments: [String], executable: URL) -> URL {
-        if let flag = arguments.firstIndex(of: "--db"), arguments.indices.contains(flag + 1) {
-            return URL(fileURLWithPath: arguments[flag + 1])
-        }
-        let identifier = appBundle(containing: executable)?.bundleIdentifier ?? "com.johnny4young.secreteo"
-        return DictationStore.defaultURL(bundleIdentifier: identifier)
+    static func databaseURL(executable: URL) -> URL {
+        DictationStore.defaultURL(bundleIdentifier: bundleIdentifier(executable: executable))
+    }
+
+    static func bundleIdentifier(executable: URL) -> String {
+        appBundle(containing: executable)?.bundleIdentifier ?? "com.johnny4young.secreteo"
     }
 
     /// The helper lives inside the app, so the Dev identity reads its own database.

@@ -2,7 +2,7 @@ import DictationKit
 import DictationStore
 import Foundation
 
-public enum DictationMCPClient: String, CaseIterable, Sendable {
+enum DictationMCPClient: String, Sendable {
     case claudeCode = "claude-code"
     case cursor
     case json
@@ -62,18 +62,12 @@ enum DictationMCPCLI {
         let explicitURL = explicitDatabasePath.map { URL(fileURLWithPath: $0) }
         switch requested {
         case .doctor:
-            return .doctor(databaseURL: explicitURL ?? defaultDatabaseURL(executable: executable))
+            return .doctor(databaseURL: explicitURL ?? DictationMCPCommand.databaseURL(executable: executable))
         case .printConfig(let client):
             return .printConfig(client: client, explicitDatabaseURL: explicitURL)
         case nil:
-            return .serve(databaseURL: explicitURL ?? defaultDatabaseURL(executable: executable))
+            return .serve(databaseURL: explicitURL ?? DictationMCPCommand.databaseURL(executable: executable))
         }
-    }
-
-    static func defaultDatabaseURL(executable: URL) -> URL {
-        let identifier = DictationMCPCommand.appBundle(containing: executable)?.bundleIdentifier
-            ?? "com.johnny4young.secreteo"
-        return DictationStore.defaultURL(bundleIdentifier: identifier)
     }
 }
 
@@ -97,28 +91,27 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
         case unavailable
     }
 
+    struct File: Equatable, Sendable {
+        let resolvedURL: URL
+        let exists: Bool
+        let isRegularFile: Bool
+        let permissions: Int?
+        let hasWAL: Bool
+        let hasSHM: Bool
+
+        var isPrivate: Bool { isRegularFile && permissions == 0o600 }
+    }
+
     let appName: String
     let bundleIdentifier: String
     let databaseURL: URL
-    let resolvedDatabaseURL: URL
-    let fileExists: Bool
-    let isRegularFile: Bool
-    let permissions: Int?
-    let permissionsOK: Bool
-    let hasWAL: Bool
-    let hasSHM: Bool
+    let file: File
     let schemaStatus: SchemaStatus
-    let historyEnabled: Bool?
-    let agentsEnabled: Bool?
+    let policy: DictationHistoryPolicy?
     let embeddingStatus: EmbeddingStatus
 
     var isHealthy: Bool {
-        fileExists
-            && isRegularFile
-            && permissionsOK
-            && schemaStatus == .ok
-            && historyEnabled == true
-            && agentsEnabled == true
+        file.isPrivate && schemaStatus == .ok && policy?.agentsCanRead == true
     }
 
     func rendered() -> String {
@@ -127,28 +120,24 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
             "app: \(appName) (\(bundleIdentifier))",
             "database: \(databaseURL.path)",
             permissionsLine(),
-            "sidecars: wal=\(hasWAL ? "present" : "missing") shm=\(hasSHM ? "present" : "missing")"
+            "sidecars: wal=\(file.hasWAL ? "present" : "missing") shm=\(file.hasSHM ? "present" : "missing")"
         ]
         lines.append(contentsOf: schemaLines())
-        if let historyEnabled, let agentsEnabled {
-            lines.append(contentsOf: policyLines(historyEnabled: historyEnabled, agentsEnabled: agentsEnabled))
+        if let policy {
+            lines.append(contentsOf: policyLines(policy))
         }
         lines.append(embeddingLine())
         return lines.joined(separator: "\n")
     }
 
     private func permissionsLine() -> String {
-        guard fileExists else { return "permissions: missing" }
-        guard let permissions else { return "permissions: unknown" }
-        let octal = String(format: "%04o", permissions)
-        if !isRegularFile {
-            return "permissions: \(octal) (not a regular file)"
-        }
-        if permissionsOK {
-            return "permissions: \(octal)"
-        }
-        let target = DictationMCPConfigRenderer.shellQuote(resolvedDatabaseURL.path)
-        return "permissions: \(octal) (expected 0600; run: chmod 600 -- \(target))"
+        guard file.exists else { return "permissions: missing" }
+        guard let permissions = file.permissions else { return "permissions: unknown" }
+        let line = "permissions: " + String(format: "%04o", permissions)
+        if file.isPrivate { return line }
+        guard file.isRegularFile else { return line + " (not a regular file)" }
+        let target = DictationMCPConfigRenderer.shellQuote(file.resolvedURL.path)
+        return line + " (expected 0600; run: chmod 600 -- \(target))"
     }
 
     private func schemaLines() -> [String] {
@@ -176,7 +165,7 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
                 "remediation: Use the newer Secreteo helper that matches this dictation history."
             ]
         case .unreadable:
-            let detail = isRegularFile
+            let detail = file.isRegularFile
                 ? "file could not be opened as a readable Secreteo history"
                 : "path is not a regular file"
             return [
@@ -186,23 +175,15 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
         }
     }
 
-    private func policyLines(historyEnabled: Bool, agentsEnabled: Bool) -> [String] {
-        let header = "policy: history=\(historyEnabled ? "enabled" : "disabled") "
-            + "agents=\(agentsEnabled ? "enabled" : "disabled")"
-        if historyEnabled && agentsEnabled {
-            return [header]
-        }
-        if !historyEnabled {
-            return [
-                header,
-                "remediation: Open Secreteo → Settings → History and turn on "
-                    + "\"Save Dictation History\" and \"Let Agents and Shortcuts Read History\"."
-            ]
-        }
+    private func policyLines(_ policy: DictationHistoryPolicy) -> [String] {
+        let header = "policy: history=\(policy.isEnabled ? "enabled" : "disabled") "
+            + "agents=\(policy.exposesToAgents ? "enabled" : "disabled")"
+        if policy.agentsCanRead { return [header] }
+        let switches = (policy.isEnabled ? [] : ["\"Save Dictation History\""])
+            + (policy.exposesToAgents ? [] : ["\"Let Agents and Shortcuts Read History\""])
         return [
             header,
-            "remediation: Open Secreteo → Settings → History and turn on "
-                + "\"Let Agents and Shortcuts Read History\"."
+            "remediation: Open Secreteo → Settings → History and turn on \(switches.joined(separator: " and "))."
         ]
     }
 
@@ -216,104 +197,59 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
 }
 
 enum DictationMCPDoctor {
-    private struct FileInspection {
-        let resolvedURL: URL
-        let exists: Bool
-        let isRegularFile: Bool
-        let permissions: Int?
-        let hasWAL: Bool
-        let hasSHM: Bool
-        let statFailed: Bool
-    }
-
     /// Reads file metadata, schema status, history consent, and embedding readiness without mutating anything.
     static func inspect(
         databaseURL: URL,
         executable: URL,
         embedding: (any DictationTextEmbedding)?
     ) async -> DictationMCPDiagnosticReport {
-        let identity = appIdentity(executable: executable)
+        let app = DictationMCPCommand.appBundle(containing: executable)
         let file = inspectFile(at: databaseURL)
-        let embeddingStatus = await inspectEmbedding(embedding)
-        let permissionsOK = file.isRegularFile && file.permissions == 0o600
-
-        let (schemaStatus, historyEnabled, agentsEnabled) = await inspectStore(databaseURL: databaseURL, file: file)
+        let (schemaStatus, policy) = await inspectStore(databaseURL: databaseURL, file: file)
         return DictationMCPDiagnosticReport(
-            appName: identity.name,
-            bundleIdentifier: identity.bundleIdentifier,
+            appName: app?.bundleURL.deletingPathExtension().lastPathComponent ?? "Secreteo",
+            bundleIdentifier: DictationMCPCommand.bundleIdentifier(executable: executable),
             databaseURL: databaseURL,
-            resolvedDatabaseURL: file.resolvedURL,
-            fileExists: file.exists,
-            isRegularFile: file.isRegularFile,
-            permissions: file.permissions,
-            permissionsOK: permissionsOK,
-            hasWAL: file.hasWAL,
-            hasSHM: file.hasSHM,
+            file: file,
             schemaStatus: schemaStatus,
-            historyEnabled: historyEnabled,
-            agentsEnabled: agentsEnabled,
-            embeddingStatus: embeddingStatus)
+            policy: policy,
+            embeddingStatus: await inspectEmbedding(embedding))
     }
 
-    private static func appIdentity(executable: URL) -> (name: String, bundleIdentifier: String) {
-        guard let bundle = DictationMCPCommand.appBundle(containing: executable) else {
-            return ("Secreteo", "com.johnny4young.secreteo")
-        }
-        let identifier = bundle.bundleIdentifier ?? "com.johnny4young.secreteo"
-        let name = (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
-            ?? bundle.bundleURL.deletingPathExtension().lastPathComponent
-        return (name, identifier)
-    }
-
-    private static func inspectFile(at databaseURL: URL) -> FileInspection {
+    private static func inspectFile(at databaseURL: URL) -> DictationMCPDiagnosticReport.File {
         let manager = FileManager.default
-        // Follow symlinks so permissions and sidecars reflect the backing file while output keeps the logical path.
+        // SQLite puts the sidecars next to the backing file, not next to a symlink.
         let resolvedURL = databaseURL.resolvingSymlinksInPath()
-        let hasWAL = manager.fileExists(atPath: resolvedURL.path + "-wal")
-        let hasSHM = manager.fileExists(atPath: resolvedURL.path + "-shm")
-        guard manager.fileExists(atPath: resolvedURL.path) else {
-            return FileInspection(
-                resolvedURL: resolvedURL, exists: false, isRegularFile: false,
-                permissions: nil, hasWAL: hasWAL, hasSHM: hasSHM, statFailed: false)
-        }
-        guard let attributes = try? manager.attributesOfItem(atPath: resolvedURL.path) else {
-            return FileInspection(
-                resolvedURL: resolvedURL, exists: true, isRegularFile: false,
-                permissions: nil, hasWAL: hasWAL, hasSHM: hasSHM, statFailed: true)
-        }
-        let type = attributes[.type] as? FileAttributeType
-        let rawMode = (attributes[.posixPermissions] as? NSNumber)?.intValue
-        return FileInspection(
+        let attributes = try? manager.attributesOfItem(atPath: resolvedURL.path)
+        return .init(
             resolvedURL: resolvedURL,
-            exists: true,
-            isRegularFile: type == .typeRegular,
-            permissions: rawMode.map { $0 & 0o7777 },
-            hasWAL: hasWAL,
-            hasSHM: hasSHM,
-            statFailed: false)
+            exists: manager.fileExists(atPath: resolvedURL.path),
+            isRegularFile: attributes?[.type] as? FileAttributeType == .typeRegular,
+            permissions: (attributes?[.posixPermissions] as? NSNumber).map { $0.intValue & 0o7777 },
+            hasWAL: manager.fileExists(atPath: resolvedURL.path + "-wal"),
+            hasSHM: manager.fileExists(atPath: resolvedURL.path + "-shm"))
     }
 
     private static func inspectStore(
         databaseURL: URL,
-        file: FileInspection
-    ) async -> (DictationMCPDiagnosticReport.SchemaStatus, Bool?, Bool?) {
-        guard file.exists else { return (.notCreated, nil, nil) }
-        guard !file.statFailed, file.isRegularFile else { return (.unreadable, nil, nil) }
+        file: DictationMCPDiagnosticReport.File
+    ) async -> (DictationMCPDiagnosticReport.SchemaStatus, DictationHistoryPolicy?) {
+        guard file.exists else { return (.notCreated, nil) }
+        guard file.isRegularFile else { return (.unreadable, nil) }
         do {
             let store = try DictationStore.openForReading(at: databaseURL)
-            let policy = try await store.dictationHistoryPolicy()
-            return (.ok, policy.isEnabled, policy.exposesToAgents)
+            return (.ok, try await store.dictationHistoryPolicy())
         } catch DictationStoreError.notCreated {
-            return (.notCreated, nil, nil)
+            return (.notCreated, nil)
         } catch DictationStoreError.needsReopen {
-            return (.needsReopen, nil, nil)
+            return (.needsReopen, nil)
         } catch DictationStoreError.needsUpgrade {
-            return (.versionMismatch(.needsUpgrade), nil, nil)
+            return (.versionMismatch(.needsUpgrade), nil)
         } catch DictationStoreError.newerSchema {
-            return (.versionMismatch(.newerSchema), nil, nil)
+            return (.versionMismatch(.newerSchema), nil)
         } catch {
             // Never surface raw SQLite or OS error text because paths or fragments may carry unexpected content.
-            return (.unreadable, nil, nil)
+            return (.unreadable, nil)
         }
     }
 
@@ -326,19 +262,8 @@ enum DictationMCPDoctor {
 }
 
 enum DictationMCPConfigRenderer {
-    private static let safeShellScalars: Set<Unicode.Scalar> = {
-        var chars = Set<Unicode.Scalar>()
-        for range in [("A" as Unicode.Scalar)..."Z", "a"..."z", "0"..."9"] {
-            for value in range.lowerBound.value...range.upperBound.value {
-                if let scalar = Unicode.Scalar(value) { chars.insert(scalar) }
-            }
-        }
-        for scalar in "_./:@%+=,-".unicodeScalars { chars.insert(scalar) }
-        return chars
-    }()
-
     static func render(client: DictationMCPClient, executable: URL, databaseURL: URL?) -> String? {
-        let commandPath = commandPath(for: executable)
+        let commandPath = executable.standardizedFileURL.path
         let dbPath = databaseURL?.standardizedFileURL.path
         switch client {
         case .claudeCode:
@@ -361,18 +286,7 @@ enum DictationMCPConfigRenderer {
         }
     }
 
-    private static func commandPath(for executable: URL) -> String {
-        // Preserve bare executable names resolved through PATH instead of prefixing the current directory.
-        if executable.baseURL != nil, !executable.relativePath.contains("/") {
-            return executable.relativePath
-        }
-        return executable.standardizedFileURL.path
-    }
-
     static func shellQuote(_ value: String) -> String {
-        if !value.isEmpty, !value.hasPrefix("-"), value.unicodeScalars.allSatisfy({ safeShellScalars.contains($0) }) {
-            return value
-        }
-        return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
