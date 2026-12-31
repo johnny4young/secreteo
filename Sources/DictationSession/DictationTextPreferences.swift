@@ -12,6 +12,8 @@ struct DictationTextPreferenceSnapshot: Sendable {
     var preservesCodeTokens: Bool = false
     /// Off while spoken corrections are on, since they look for the words that were said.
     var writesAmounts = true
+    /// Off in a terminal, where a line break may run the line before it.
+    var formatsLists = true
     var languageOverride: DictationLanguageChoice?
     var recipeID: String?
     /// The built-in and custom recipes read with the snapshot, for a session choice.
@@ -41,7 +43,8 @@ struct DictationTextPreferenceSnapshot: Sendable {
             text, replacements: mode.appliesCleanRules ? replacements : [],
             removeFillers: mode.appliesCleanRules && removeFillers, spokenCommands: mode.appliesCleanRules,
             vocabulary: mode.appliesCleanRules ? effectiveVocabulary : [],
-            preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens, writesAmounts: writesAmounts)
+            preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens, writesAmounts: writesAmounts,
+            formatsLists: formatsLists)
     }
 
     func literalPhrases(in text: String) -> [String] {
@@ -108,6 +111,7 @@ enum DictationTextPreferences {
                 defaults.string(forKey: DictationController.vocabularyKey) ?? ""),
             preservesCodeTokens: profile?.keepsCodeTokens ?? false,
             writesAmounts: !DictationCorrections.isEnabled(in: defaults),
+            formatsLists: !DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier),
             languageOverride: profile?.language,
             recipeID: profile.map(\.polishRecipeID) ?? globalRecipeID(in: defaults),
             recipes: recipes(in: defaults),

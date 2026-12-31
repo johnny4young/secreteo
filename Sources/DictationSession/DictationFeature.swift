@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 import DictationKit
 import DictationOwnership
 import Foundation
@@ -70,6 +71,8 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored let stats: DictationStatsModel
     @ObservationIgnored private let pendingWrites: DictationPendingWrites
     @ObservationIgnored let settingsWindowHolder = UUID()
+    /// Sent as the window closes, when SwiftUI may no longer deliver a state change to its views.
+    @ObservationIgnored let settingsWindowCloses = PassthroughSubject<Void, Never>()
 
     /// Created on first use, because creating it writes the initial text mode.
     @ObservationIgnored var textSettingsIfCreated: DictationTextSettingsModel?
@@ -81,6 +84,7 @@ public final class DictationFeature: AppServices {
     let appleSpeechAssets = AppleSpeechAssetPreparation()
     let modelList = DictationModelList()
     let ollamaLibrary = OllamaModelLibrary()
+    let localServerLibrary = LocalServerModelLibrary()
     private(set) var speechModelIsInstalled = false
     private(set) var detectorIsInstalled = false
     public private(set) var isEnabled: Bool
@@ -652,6 +656,12 @@ extension DictationFeature {
             temporaryStore: usesTemporaryMeetingStore)
     }
 
+    var mayPolishLive: Bool {
+        DictationPrewarmPolicy.mayPolishLive(
+            prewarmConditions, physicalMemory: ProcessInfo.processInfo.physicalMemory)
+            && DictationPolishEngine.mayPolishLive(in: defaults, capability: .current())
+    }
+
     func modelMemoryChanged() {
         warmEngine.idleLimitChanged()
         warmSpeechDetector.idleLimitChanged()
@@ -686,6 +696,7 @@ extension DictationFeature {
         if let semantic = history.semantic {
             pressure.onPressure { Task { await semantic.invalidate() } }
         }
+        pressure.onPressure { [weak self] in self?.controller.incrementalPolish.stopDispatching() }
         // Always Ready also owes the prewarm it skipped under pressure, and the voice detector.
         let staysResident: @MainActor () -> Bool = { [defaults] in
             DictationModelMemory.current(in: defaults) == .alwaysReady

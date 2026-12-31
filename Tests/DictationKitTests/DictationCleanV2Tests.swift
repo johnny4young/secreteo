@@ -281,6 +281,7 @@ struct DictationCleanV2Tests {
             #expect(DictationProfilePreset.isTerminal(bundleIdentifier: bundleID), "\(bundleID)")
         }
         #expect(DictationProfilePreset.suggested(for: "com.apple.dt.Xcode") == .code)
+        #expect(DictationProfilePreset.isTerminal(bundleIdentifier: "co.zeit.hyper"))
         #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: "com.apple.dt.Xcode"))
         #expect(!DictationProfilePreset.isTerminal(bundleIdentifier: nil))
     }

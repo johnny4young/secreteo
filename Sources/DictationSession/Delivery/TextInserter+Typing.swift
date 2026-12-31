@@ -157,13 +157,14 @@ extension TextInserter {
         let normalized = normalizingLineBreaks(text)
         guard normalized.utf16.count <= maxTypedCharactersUTF16 else { return .refused(.eventUnavailable) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
-        let prepared = target.readback?.prepare(normalized, inTerminal: target.isTerminal) { target.validate() == nil }
-            ?? (text: normalized, baseline: nil)
+        let prepared = await target.readback?.prepare(normalized, inTerminal: target.isTerminal) {
+            target.validate() == nil
+        } ?? (text: normalized, baseline: nil)
         let output = prepared.text == normalized ? normalized : normalizingLineBreaks(prepared.text)
         let baseline = prepared.baseline
         guard output.utf16.count <= maxTypedCharactersUTF16 else { return .refused(.eventUnavailable) }
         guard !Task.isCancelled else { return .refused(.cancelled) }
-        if let failure = failureBeforePosting(to: target, baseline: baseline) { return .refused(failure) }
+        if let failure = await failureBeforePosting(to: target, baseline: baseline) { return .refused(failure) }
         guard effects.isProcessLive(target.processID) else { return .refused(.eventUnavailable) }
 
         let segments = normalizedTypingSegments(for: output)

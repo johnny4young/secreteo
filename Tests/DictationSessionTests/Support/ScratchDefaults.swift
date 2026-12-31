@@ -22,6 +22,9 @@ final class ScratchDefaults: Sendable {
         defaults = UserDefaults(suiteName: name)!
     }
 
+    /// The same store through a new `UserDefaults`, as the next launch opens it.
+    func reopened() -> UserDefaults { UserDefaults(suiteName: name)! }
+
     var plist: URL { URL(fileURLWithPath: name + ".plist") }
 
     /// Call it when the test ends; the store does not remove itself, because a box released
