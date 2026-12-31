@@ -54,6 +54,32 @@ struct DictationCorrectionDeliveryTests {
 
 
     @Test
+    func aTerminalNeverGetsTheWordsDeletedFromAList() async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "First, git push, second, call Luis")
+        defer { first.controller.cancel() }
+        first.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        try await dictate(first, dependencies(first, receiver: receiver))
+        #expect(receiver.text == "- Git push\n- Call Luis")
+        let command = DictationControllerHarness(text: "delete git push", controller: first.controller)
+        command.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        var routed = dependencies(command, receiver: receiver)
+        try await dictate(command, routed)
+        #expect(receiver.text.contains("Git push") == false)
+
+        var pasted: [String] = []
+        routed.captureDestination = {
+            CapturedDictationDestination(name: "Terminal", bundleIdentifier: "com.apple.Terminal", canRetry: true) {
+                pasted.append($0)
+                return .dispatched
+            }
+        }
+        #expect(first.controller.pasteLastDictation(using: routed))
+        try await eventually { !pasted.isEmpty }
+        #expect(pasted == ["Call Luis"])
+    }
+
+    @Test
     func aPracticeSessionNeverEditsAnotherAppsInsertion() async throws {
         let receiver = DictationFixtureReceiver()
         let first = DictationControllerHarness(text: "ship it on friday")

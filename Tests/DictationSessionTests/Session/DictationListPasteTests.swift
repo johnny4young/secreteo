@@ -139,11 +139,11 @@ struct DictationListPasteTests {
         #expect(desk.pastes == [
             Paste(app: Self.notes, text: Self.list), Paste(app: Self.terminal, text: Self.plain)
         ])
-        #expect(desk.controller.recoveryLists == nil)
+        #expect(desk.controller.recoveryDelivery == nil)
     }
 
     @Test
-    func aRewrittenListReachesATerminalAsTheCleanText() async throws {
+    func aRewrittenListReachesATerminalOnOneLine() async throws {
         let polished = "- Pay $20.\n- Run the tests."
         let desk = Desk(app: Self.notes, mode: .polish)
         defer { desk.controller.cancel() }
@@ -153,7 +153,7 @@ struct DictationListPasteTests {
         try await desk.pasteLast(into: Self.notes)
         try await desk.pasteLast(into: Self.terminal, alternate: true)
         #expect(desk.pastes == [
-            Paste(app: Self.notes, text: polished), Paste(app: Self.terminal, text: Self.plain),
+            Paste(app: Self.notes, text: polished), Paste(app: Self.terminal, text: "Pay $20. Run the tests."),
             Paste(app: Self.notes, text: polished), Paste(app: Self.terminal, text: Self.plain)
         ])
     }
@@ -192,13 +192,21 @@ struct DictationListPasteTests {
     }
 
     @Test
-    func aSpokenCorrectionChangesBothForms() {
-        let forms = DictationListForms(formatted: Self.list, plain: Self.plain)
-        #expect(forms.corrected(by: .replace("tests", with: "build")) == DictationListForms(
-            formatted: "- Pay $20\n- Run the build", plain: "first, pay $20, second, run the build"))
-        // "second" is a word of an item in one form and a cue in the other.
-        let ambiguous = DictationListForms(
-            formatted: "- Wait a second\n- Go", plain: "first, wait a second, second, go")
-        #expect(ambiguous.corrected(by: .replace("second", with: "minute")) == ambiguous)
+    func aTranslatedListReachesATerminalInItsLanguage() async throws {
+        let translated = "- Paga $20\n- Corre las pruebas"
+        let desk = Desk(app: Self.notes)
+        defer { desk.controller.cancel() }
+        desk.harness.set(DictationTranslationTarget.spanish.rawValue, forKey: DictationTextPreferences.translationKey)
+        desk.customize = { $0.translateDictation = { _, _, _ in .translated(translated) } }
+        try await desk.dictate()
+        desk.refusal = .targetChanged
+        try await desk.pasteLast(into: Self.terminal)
+        desk.refusal = nil
+        try await desk.reinsert()
+        try await desk.pasteLast(into: Self.notes)
+        #expect(desk.pastes == [
+            Paste(app: Self.notes, text: translated), Paste(app: Self.terminal, text: "Paga $20, Corre las pruebas"),
+            Paste(app: Self.notes, text: translated)
+        ])
     }
 }

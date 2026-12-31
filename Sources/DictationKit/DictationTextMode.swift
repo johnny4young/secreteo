@@ -111,9 +111,15 @@ public enum DictationProfilePreset: String, CaseIterable, Identifiable, Sendable
         "com.googlecode.iterm2",
         "com.mitchellh.ghostty",
         "dev.warp.Warp-Stable",
+        "dev.warp.Warp-Preview",
         "com.github.wez.wezterm",
         "net.kovidgoyal.kitty",
         "org.alacritty",
+        "co.zeit.hyper",
+        "org.tabby",
+        "com.raphaelamorim.rio",
+        "dev.commandline.waveterm",
+        "com.cmuxterm.app",
         "dev.herdr.app"
     ]
 

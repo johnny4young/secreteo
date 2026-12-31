@@ -56,10 +56,9 @@ public enum DictationTextRules {
         lexicon: DictationLexicon = .system
     ) -> String {
         let ordered = canonical(replacements)
-        let formatsLists = formatsLists && !preservesCodeTokens
         let escape = spokenCommands ? literalEscape(
             in: text, replacements: ordered, vocabulary: vocabulary, preservesCodeTokens: preservesCodeTokens,
-            formatsLists: formatsLists, lexicon: lexicon) : nil
+            lexicon: lexicon) : nil
         let heard = escape?.text ?? text
         var result = removeFillers ? strippingFillers(heard) : heard
         let triggers = ordered.map(\.trigger)
@@ -86,7 +85,7 @@ public enum DictationTextRules {
             if writesAmounts {
                 result = DictationSpokenQuantities.applying(to: result) { replacementRanges(for: ordered, in: $0) }
             }
-            if formatsLists {
+            if formatsLists, !preservesCodeTokens {
                 let listExcluded = replacementRanges(for: ordered, in: result)
                 result = DictationCleanLists.applying(
                     to: result, claimed: claimed, excludedRanges: listExcluded)
@@ -117,22 +116,21 @@ public enum DictationTextRules {
     /// The phrases "literal" keeps as words, which no later rewrite may change.
     public static func literalPhrases(
         in text: String, replacements: [DictationReplacement], preservesCodeTokens: Bool,
-        formatsLists: Bool = true, lexicon: DictationLexicon = .system
+        lexicon: DictationLexicon = .system
     ) -> [String] {
         literalEscape(
-            in: text, replacements: canonical(replacements), preservesCodeTokens: preservesCodeTokens,
-            formatsLists: formatsLists && !preservesCodeTokens, lexicon: lexicon
+            in: text, replacements: canonical(replacements), preservesCodeTokens: preservesCodeTokens, lexicon: lexicon
         ).phrases
     }
 
     private static func literalEscape(
         in text: String, replacements: [DictationReplacement], vocabulary: [String] = [], preservesCodeTokens: Bool,
-        formatsLists: Bool, lexicon: DictationLexicon
+        lexicon: DictationLexicon
     ) -> DictationLiteralEscape {
         DictationLiteralEscape(
             text, triggers: { replacementRanges(for: replacements, in: $0) },
             insertions: replacements.map(\.replacement) + vocabulary, preservesCodeTokens: preservesCodeTokens,
-            formatsLists: formatsLists, lexicon: lexicon)
+            lexicon: lexicon)
     }
 
     /// The phrase becomes a line or paragraph break when not framed as prose.

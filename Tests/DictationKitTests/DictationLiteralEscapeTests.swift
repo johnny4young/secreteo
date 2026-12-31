@@ -75,6 +75,17 @@ struct DictationLiteralEscapeTests {
     }
 
     @Test
+    func keepsAListCueAsWordsWhereListsAreOff() {
+        let spoken = "Write literal first, check logs, second, run tests"
+        for preservesCodeTokens in [false, true] {
+            #expect(DictationTextRules.apply(
+                spoken, replacements: [], removeFillers: true, spokenCommands: true,
+                preservesCodeTokens: preservesCodeTokens, formatsLists: false, lexicon: Self.lexicon)
+                == "Write first, check logs, second, run tests")
+        }
+    }
+
+    @Test
     func iconsInReplacementsAreNotMarks() {
         for icon in ["\u{F0000}", "\u{F02A2}", "\u{F14DE}"] {
             let rules = [DictationReplacement(trigger: "git icon", replacement: icon)]
@@ -105,7 +116,7 @@ struct DictationLiteralEscapeTests {
             let text = String(repeating: unit, count: length / unit.count)
             let elapsed = ContinuousClock().measure {
                 _ = DictationLiteralEscape(text, triggers: { _ in [] }, preservesCodeTokens: true,
-                                           formatsLists: true, lexicon: Self.lexicon)
+                                           lexicon: Self.lexicon)
             }
             #expect(elapsed < .seconds(3), "\(unit) took \(elapsed)")
         }

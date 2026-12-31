@@ -7,23 +7,19 @@ struct DictationListForms: Equatable {
     var formatted: String
     var plain: String
 
-    /// What to paste for `text`, one of these forms or a rewrite of the formatted one.
+    /// What to paste for `text`, one of these forms or a rewrite of the formatted one. A rewrite has no spoken form,
+    /// so a terminal gets its own words on one line.
     func pasting(_ text: String, intoAppWith bundleIdentifier: String?) -> String {
-        if DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier) {
-            return text.contains(where: \.isNewline) ? plain : text
+        guard DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier) else {
+            return text == plain ? formatted : text
         }
-        return text == plain ? formatted : text
+        if text == formatted || text == plain { return plain }
+        return text.contains(where: \.isNewline) ? DictationCleanLists.joiningLines(of: text) : text
     }
 
-    /// Both forms after a spoken correction, or the forms as they were when it means something else in each.
-    func corrected(by command: DictationCorrectionCommand) -> Self {
-        func edited(_ text: String) -> String? {
-            command.edit(in: text).map { (text as NSString).replacingCharacters(in: $0.range, with: $0.replacement) }
-        }
-        guard let formatted = edited(formatted), let plain = edited(plain),
-              DictationCleanLists.applying(to: plain).compare(formatted, options: .caseInsensitive) == .orderedSame
-        else { return self }
-        return Self(formatted: formatted, plain: plain)
+    /// The forms once a spoken correction left `text` in the field.
+    static func corrected(to text: String) -> Self {
+        Self(formatted: text, plain: DictationCleanLists.joiningLines(of: text))
     }
 }
 

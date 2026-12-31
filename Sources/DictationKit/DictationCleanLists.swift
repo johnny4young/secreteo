@@ -105,6 +105,18 @@ public enum DictationCleanLists {
         findLists(in: text).flatMap { $0.cues.map(\.range) }
     }
 
+    /// A written list on one line, for a destination where a line break is an action.
+    public static func joiningLines(of text: String) -> String {
+        text.split(whereSeparator: \.isNewline).reduce(into: "") { joined, line in
+            let words = line.replacingOccurrences(
+                of: #"^[ \t]*[-*\x{2022}](?:[ \t]+|$)"#, with: "", options: .regularExpression
+            ).trimmingCharacters(in: .whitespaces)
+            guard !words.isEmpty else { return }
+            if let last = joined.last { joined += clauseBoundaries.contains(last) ? " " : ", " }
+            joined += words
+        }
+    }
+
     private static func findLists(
         in text: String, isProtected: (Range<String.Index>) -> Bool = { _ in false }
     ) -> [SpokenList] {
@@ -127,10 +139,10 @@ public enum DictationCleanLists {
                 lastBody = body
                 index += 1
             }
-            let end = sentenceEnd(from: lastBody, in: text)
+            let (end, isCertain) = sentenceEnd(from: lastBody, in: text)
             // Another cue inside the last item, or one that continues the count later, leaves the list in doubt.
             let isComplete = index == cues.count || (cues[index].range.lowerBound >= end && cues[index].rank == 1)
-            if isComplete, sequence.count >= 2, !sequence.contains(where: { isProtected($0.range) }),
+            if isComplete, isCertain, sequence.count >= 2, !sequence.contains(where: { isProtected($0.range) }),
                let bodies = itemBodies(of: sequence, end: end, in: text) {
                 lists.append(SpokenList(cues: sequence, bodies: bodies, end: end))
             }
@@ -187,7 +199,7 @@ public enum DictationCleanLists {
 
     /// Whether the cue comes right after the first sentence of the item, or inside it.
     private static func follows(_ cue: Cue, itemFrom bodyStart: String.Index, in text: String) -> Bool {
-        let end = sentenceEnd(from: bodyStart, in: text)
+        let end = sentenceEnd(from: bodyStart, in: text).end
         return (cue.conjunction ?? cue.range.lowerBound) <= (text[end...].firstIndex { !$0.isWhitespace } ?? end)
     }
 
@@ -200,7 +212,8 @@ public enum DictationCleanLists {
             guard let start = cue.bodyStart else { return nil }
             let isLast = offset + 1 == cues.count
             let limit = isLast ? end : cues[offset + 1].range.lowerBound
-            guard start < limit else { return nil }
+            // A paragraph break the user dictated is not a separator to trim.
+            guard start < limit, !text[cue.range.upperBound..<limit].contains("\n\n") else { return nil }
             let body = isLast ? trimmingTrailing(text[start..<limit]) : strippingSeparators(text[start..<limit])
             guard body.contains(where: { $0.isLetter || $0.isNumber || $0.unicodeScalars.contains(where: isMark) }),
                   !body.contains("\n"), closesItsMarks(body) else { return nil }
@@ -208,7 +221,10 @@ public enum DictationCleanLists {
         }
         let rest = text[skippingHorizontalWhitespace(from: end, in: text)...]
         guard let next = rest.first, next != "\n" else { return bodies }
-        return bodies.dropLast().contains { sentenceEnd(from: $0.lowerBound, in: text) < $0.upperBound } ? nil : bodies
+        let hasSeveralSentences = bodies.dropLast().contains {
+            sentenceEnd(from: $0.lowerBound, in: text).end < $0.upperBound
+        }
+        return hasSeveralSentences ? nil : bodies
     }
 
     /// False when a bracket or quote opens in one place of the list and closes in another.
@@ -221,8 +237,12 @@ public enum DictationCleanLists {
     /// `literal` keeps a phrase as one private-use character, which is a word here.
     private static func isMark(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.generalCategory == .privateUse }
 
-    /// Where the sentence that holds `start` ends, or its line when no text follows the sentence.
-    private static func sentenceEnd(from start: String.Index, in text: String) -> String.Index {
+    /// Where the sentence that holds `start` ends, or its line when no text follows the sentence. Uncertain after
+    /// initials that may have closed it before.
+    private static func sentenceEnd(
+        from start: String.Index, in text: String
+    ) -> (end: String.Index, isCertain: Bool) {
+        var isCertain = true
         var cursor = start
         while cursor < text.endIndex, text[cursor] != "\n" {
             guard sentenceEnds.contains(text[cursor]) else {
@@ -236,10 +256,14 @@ public enum DictationCleanLists {
             let next = skippingHorizontalWhitespace(from: cursor, in: text)
             // A lowercase word or a figure continues the sentence: "5 p.m. tomorrow", "fig. 3".
             guard next > cursor, next < text.endIndex, !text[next].isLowercase, !text[next].isNumber,
-                  !DictationCleanCommands.isAbbreviation(at: mark, in: text) else { continue }
-            return cursor
+                  text[mark] != "." || !DictationCleanCommands.introducesNextWord(at: mark, in: text)
+            else { continue }
+            guard text[mark] == ".", DictationCleanCommands.isInitials(at: mark, in: text) else {
+                return (cursor, isCertain)
+            }
+            isCertain = false
         }
-        return cursor
+        return (cursor, isCertain)
     }
 
     private static func formatLeadIn(_ raw: Substring) -> String {

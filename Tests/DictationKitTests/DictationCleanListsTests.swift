@@ -311,16 +311,27 @@ struct DictationCleanListsTests {
         ("First, check. Second, run. And finally, ship. Thanks.", "- Check.\n- Run.\n- Ship.\nThanks."),
         ("First, call Luis, second, email Ana at 5 p.m. tomorrow", "- Call Luis\n- Email Ana at 5 p.m. tomorrow"),
         ("First, call Luis, second, meet Prof. Smith and Gen. Lee", "- Call Luis\n- Meet Prof. Smith and Gen. Lee"),
-        ("First, see fig. 3, second, visit the U.S. Capitol", "- See fig. 3\n- Visit the U.S. Capitol"),
-        ("First, rest, second, wait... then go. Thanks", "- Rest\n- Wait... then go.\nThanks"),
+        ("First, see the U.S. Capitol, second, see fig. 3", "- See the U.S. Capitol\n- See fig. 3"),
         (
-            "Primero, llamar a Luis, segundo, viajar a EE. UU. Gracias",
-            "- Llamar a Luis\n- Viajar a EE. UU. Gracias"
+            "Primero, revisa el PR, segundo, dile que no. Gracias por todo.",
+            "- Revisa el PR\n- Dile que no.\nGracias por todo."
         ),
+        ("First, buy milk, second, buy bread, etc. Then call me.", "- Buy milk\n- Buy bread, etc.\nThen call me."),
+        ("First, stretch, second, one more rep. Then rest", "- Stretch\n- One more rep.\nThen rest"),
+        ("First, rest, second, wait... then go. Thanks", "- Rest\n- Wait... then go.\nThanks"),
         ("Primero, comer, segundo, cenar a las 8 p. m. Gracias", "- Comer\n- Cenar a las 8 p. m.\nGracias")
     ])
     func endsTheListWithItsLastItem(_ input: String, _ expected: String) {
         #expect(DictationCleanLists.applying(to: input) == expected)
+    }
+
+    @Test(arguments: [
+        ("Today:\n- Pay $20\n- Run the tests\nThen rest.", "Today: Pay $20, Run the tests, Then rest."),
+        ("- Pay $20.\n\n- Run the tests.", "Pay $20. Run the tests."),
+        ("one - two", "one - two")
+    ])
+    func joinsAWrittenListIntoOneLine(_ written: String, _ expected: String) {
+        #expect(DictationCleanLists.joiningLines(of: written) == expected)
     }
 
     @Test(arguments: [
@@ -336,6 +347,10 @@ struct DictationCleanListsTests {
         "primero, revisar, segundo, probar, en tercer lugar, publicar",
         "First, check, second, run, finally we ship",
         "First, check, finally, ship",
+        "First, take vitamin C, second, take vitamin D. Then rest.",
+        "First, eat, second, leave at 5 p.m. See you there.",
+        "Primero, llamar a Luis, segundo, viajar a EE. UU. Gracias",
+        "First, I want to thank you all.\n\nSecond, we need to talk about the budget.",
         "First, check the logs. Second, run the tests. I am tired. Finally, thanks for reading.",
         "My plan (in order: first, eat, second, sleep) is good.",
         "The note says: first, \"eat well, second, sleep\" and left",

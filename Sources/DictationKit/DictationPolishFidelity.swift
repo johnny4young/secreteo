@@ -67,9 +67,10 @@ public enum DictationPolishFidelity {
             return .language
         }
         if allowsRestructuring { candidate = strippingListMarkers(candidate) }
-        let original = allowsRestructuring || !mayStartList
+        // Clean capitalizes each item it writes, so spellings are still checked against the words as they were.
+        let written = allowsRestructuring || !mayStartList
             ? original : writingSpokenList(in: original, as: candidate)
-        if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
+        if !numbersMatch(original: written, candidate: candidate, allowsRestructuring: allowsRestructuring) {
             return .numbers
         }
         if let violation = identifierViolation(
@@ -84,11 +85,11 @@ public enum DictationPolishFidelity {
             return .protectedTerm
         }
         if !negationsMatch(
-            proseOriginal: strippingIdentifiers(from: original),
+            proseOriginal: strippingIdentifiers(from: written),
             proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
             return .negation
         }
-        if !allowsRestructuring, let violation = formViolation(original: original, candidate: candidate) {
+        if !allowsRestructuring, let violation = formViolation(original: written, candidate: candidate) {
             return violation
         }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }

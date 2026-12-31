@@ -308,6 +308,11 @@ struct DictationPolishFidelityTests {
         #expect(violation(written, "- Call Ana.\n- Call Luis.\n- Call Marta.", mayStartList: false) == nil)
         #expect(violation(written, "- Call Ana\n- Call Luis", mayStartList: false) == .list)
         #expect(violation("number 1, check 5 logs, number 2, run tests", "- Check 5 logs\n- Run tests") == nil)
+        let command = "first, npm install, second, run it"
+        #expect(DictationPolishFidelity.violation(
+            original: command, candidate: "- Npm install\n- Run it", protectedTerms: ["npm"]) == .protectedTerm)
+        #expect(DictationPolishFidelity.violation(
+            original: command, candidate: "- npm install\n- Run it", protectedTerms: ["npm"]) == nil)
         #expect(violation("check the logs and run the tests", "- Check the logs\n- Run the tests") == .list)
     }
 }

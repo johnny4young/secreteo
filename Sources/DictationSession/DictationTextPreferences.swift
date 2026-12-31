@@ -48,8 +48,7 @@ struct DictationTextPreferenceSnapshot: Sendable {
     func literalPhrases(in text: String) -> [String] {
         guard mode.appliesCleanRules else { return [] }
         return DictationTextRules.literalPhrases(
-            in: text, replacements: replacements, preservesCodeTokens: preservesCodeTokens,
-            formatsLists: formatsLists)
+            in: text, replacements: replacements, preservesCodeTokens: preservesCodeTokens)
     }
 }
 

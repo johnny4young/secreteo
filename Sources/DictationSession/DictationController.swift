@@ -72,10 +72,10 @@ final class DictationController {
 
     enum CopyStatus: Equatable { case idle, copied, failed }
     var recoveryText = "" {
-        didSet { recoveryLists = nil }
+        didSet { recoveryDelivery = nil }
     }
-    /// Kept only while `recoveryText` is; set after it.
-    @ObservationIgnored var recoveryLists: DictationListForms?
+    /// What Reinsert sends again. Kept only while `recoveryText` is; set after it.
+    @ObservationIgnored var recoveryDelivery: DictationDeliveryText?
     /// Unresolved recovery words hold an accepted update's relaunch, since memory is their only copy.
     @ObservationIgnored var releaseRecoveryHold: (@MainActor () -> Void)?
     var copyStatus: CopyStatus = .idle

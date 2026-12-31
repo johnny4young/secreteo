@@ -145,6 +145,6 @@ Secreteo can prove where a Polish request goes, not where the model runs. LM Stu
 
 ## G29. Spoken lists outside a plain multi-line field
 
-A spoken list is pasted as spoken into the terminal apps in `DictationProfilePreset`. A terminal inside an editor, such as the one in VS Code, reports the editor as its app, so it gets the list with line breaks unless that app has a Code / Terminal profile when the dictation starts. Paste Last does not read that profile. Copy and Rewrite Selection also keep the line breaks, because Secreteo does not know where copied words go and a rewrite returns to its own selection.
+A spoken list goes without its line breaks into the terminal apps listed in `DictationProfilePreset.terminalBundleIdentifiers`; one that Polish, translation or a spoken correction changed goes there on one line. A terminal that is not on that list gets the list with line breaks. So does a terminal inside an editor, such as the one in VS Code, because it reports the editor as its app, unless that app has a Code / Terminal profile when the dictation starts. Paste Last does not read that profile. Copy keeps the line breaks, because Secreteo does not know where copied words go. Rewrite Selection starts no list in a listed terminal, but a recipe may still write one.
 
 A single-line field may join the items, and with text already on the caret's line the first bullet starts on that line.

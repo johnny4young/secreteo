@@ -12,6 +12,8 @@ struct DictationDeliveryText: Equatable {
     var alternateIsOriginal = false
     /// Set when the text or its rewrite holds a list, so a later paste can fit the app that receives it.
     var lists: DictationListForms?
+    /// What Paste last keeps when the app that receives the paste needed another form.
+    var stored: String?
 }
 
 extension DictationController {
@@ -49,7 +51,7 @@ extension DictationController {
               case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
         // The lease holds the relaunch from here; another refusal holds it again.
         endRecoveryHold()
-        replay(recoveryDelivery, into: destination, id: id, lease: lease)
+        replay(recoveryDelivery ?? DictationDeliveryText(text: recoveryText), into: destination, id: id, lease: lease)
     }
 
     func pasteWithoutRestoringClipboard() {
@@ -58,12 +60,9 @@ extension DictationController {
               let directInsert = destination.insertWithoutRestoringClipboard,
               case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
         endRecoveryHold()
-        replay(recoveryDelivery, into: destination, id: id, lease: lease, perform: directInsert)
-    }
-
-    /// Reinsert returns to the app these words were written for.
-    private var recoveryDelivery: DictationDeliveryText {
-        DictationDeliveryText(text: recoveryText, lists: recoveryLists)
+        replay(
+            recoveryDelivery ?? DictationDeliveryText(text: recoveryText), into: destination, id: id, lease: lease,
+            perform: directInsert)
     }
 
     /// Pastes the remembered text into whatever is focused now, through the
@@ -93,7 +92,9 @@ extension DictationController {
         let id = UUID()
         deliveryID = id
         let fitting = store.lists?.pasting(text, intoAppWith: captured.bundleIdentifier) ?? text
-        replay(DictationDeliveryText(text: fitting, lists: store.lists), into: captured, id: id, lease: lease)
+        replay(
+            DictationDeliveryText(text: fitting, lists: store.lists, stored: text), into: captured, id: id,
+            lease: lease)
         return true
     }
 
@@ -145,7 +146,7 @@ extension DictationController {
         if holdsCallerWords {
             // Only recovery keeps these.
         } else if renewsPasteLast(id), replays {
-            sessionLastText.renew(text, app: destination?.name, lists: delivery.lists)
+            sessionLastText.renew(delivery.stored ?? text, app: destination?.name, lists: delivery.lists)
         } else if renewsPasteLast(id) {
             sessionLastText.remember(
                 text, app: destination?.name, alternate: delivery.alternate,
@@ -154,7 +155,7 @@ extension DictationController {
         recordHistory(result, id: id)
         if case .refused(let failure) = result {
             recoveryText = text
-            recoveryLists = delivery.lists
+            recoveryDelivery = delivery
             holdRecoveryForUpdate()
             phase = .recovery(failure)
             showPanel()

@@ -112,12 +112,9 @@ final class DictationLastText {
     }
 
     /// The same words sent again keep the alternate stored with them; a replay brings none of its own.
-    /// The other list form is the same words too, so it never replaces the stored one.
     func renew(_ value: String, app: String? = nil, lists: DictationListForms? = nil) {
-        let isOtherForm = alternate != value && [self.lists?.formatted, self.lists?.plain].contains(value)
-        let text = isOtherForm ? current ?? value : value
-        let kept = current == text ? alternate : nil
-        remember(text, app: app, alternate: kept, isOriginal: kept != nil && alternateIsOriginal, lists: lists)
+        let kept = current == value ? alternate : nil
+        remember(value, app: app, alternate: kept, isOriginal: kept != nil && alternateIsOriginal, lists: lists)
     }
 
     func clear() {

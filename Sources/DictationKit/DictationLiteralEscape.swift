@@ -49,7 +49,7 @@ struct DictationLiteralEscape {
     /// `insertions`, whose characters are never used as marks: icon fonts share that range.
     init(
         _ rawText: String, triggers: (String) -> [Range<String.Index>], insertions: [String] = [],
-        preservesCodeTokens: Bool, formatsLists: Bool = false, lexicon: DictationLexicon
+        preservesCodeTokens: Bool, lexicon: DictationLexicon
     ) {
         let source = rawText.precomposedStringWithCanonicalMapping
         let full = NSRange(source.startIndex..., in: source)
@@ -61,7 +61,7 @@ struct DictationLiteralEscape {
         let used = Set(([source] + insertions).flatMap(\.unicodeScalars).filter { Self.marks.contains($0.value) })
         var freeMarks = Self.marks.lazy.compactMap(Unicode.Scalar.init).filter { !used.contains($0) }.makeIterator()
         let owned = triggers(source)
-        let listCues = formatsLists ? Self.listCues(after: matches, in: source) : [:]
+        let listCues = Self.listCues(after: matches, in: source)
         var masked = ""
         var copied = source.startIndex
         for (offset, match) in matches.enumerated() {
