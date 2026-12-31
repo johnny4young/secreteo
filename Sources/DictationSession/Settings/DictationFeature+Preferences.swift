@@ -41,7 +41,7 @@ extension DictationFeature {
             controller.cancelEditLearning()
         }
         preferenceRevision += 1
-        if !isApplyingSharedDictionary,
+        if !sharedDictionary.isApplyingRemote,
            values[DictationController.vocabularyKey] != nil
             || values[DictationController.replacementsKey] != nil {
             localDictionaryDidChange()
@@ -81,6 +81,7 @@ extension DictationFeature {
             preferenceRevision += 1
             return
         }
+        forgetSharedReplacements()
         store([DictationController.replacementsKey: "[]"])
     }
 

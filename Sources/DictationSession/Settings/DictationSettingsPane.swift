@@ -72,7 +72,7 @@ extension DictationFeature {
             isEnabled: isEnabled, preferences: preferenceRevision, history: history.policy,
             countsStatistics: stats.isEnabled, profiles: textSettingsIfCreated?.profiles.count ?? 0,
             recipes: textSettingsIfCreated?.recipes.count ?? 0,
-            sharedDictionaryStatus: sharedDictionaryStatus)
+            sharedDictionaryStatus: sharedDictionary.status)
     }
 }
 

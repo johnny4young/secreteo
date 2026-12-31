@@ -6,6 +6,12 @@ import Synchronization
 import Testing
 @testable import DictationSession
 
+extension DictationSharedDictionaryStore {
+    fileprivate func read() -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
+        update { $0 }
+    }
+}
+
 @MainActor
 @Suite(.serialized, .exclusiveArgumentDomain)
 struct DictationSharedDictionarySyncTests {
@@ -30,6 +36,36 @@ struct DictationSharedDictionarySyncTests {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         return info.st_mode & 0o777
+    }
+
+    /// Runs one sync and calls `edit` after it wrote the shared file, before its result reaches the feature.
+    private func sync(_ feature: DictationFeature, root: URL, duringFlight edit: () -> Void) async throws {
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let pauses = Mutex(true)
+        feature.sharedDictionary.store = DictationSharedDictionaryStore(
+            root: root,
+            isSandboxed: false,
+            beforeUnlock: {
+                let shouldPause = pauses.withLock { flag in
+                    defer { flag = false }
+                    return flag
+                }
+                guard shouldPause else { return }
+                entered.signal()
+                _ = release.wait(timeout: .now() + 5)
+            })
+        let syncTask = Task { await feature.scheduleSharedDictionarySync()?.value }
+        // Wait off the main actor so the background lock hook can run without blocking MainActor.
+        let didEnter = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        edit()
+        release.signal()
+        await syncTask.value
+        try #require(didEnter)
     }
 
     @Test
@@ -167,8 +203,8 @@ struct DictationSharedDictionarySyncTests {
                 DictationReplacement(trigger: "fase api", replacement: "FastAPI")
             ])
         ])
-        feature.localDictionaryDidLearn()
-        await feature.syncSharedDictionaryNow()
+        feature.localDictionaryDidChange()
+        await feature.scheduleSharedDictionarySync()?.value
 
         #expect(!feature.isSharedDictionaryEnabled)
         #expect(!FileManager.default.fileExists(atPath: root.path))
@@ -197,14 +233,14 @@ struct DictationSharedDictionarySyncTests {
         ])
         // Consent toggle opens sheet without turning on preference or writing to disk.
         feature.sharedDictionaryBinding.wrappedValue = true
-        #expect(feature.showsSharedDictionaryConsent)
+        #expect(feature.sharedDictionary.showsConsent)
         #expect(!feature.isSharedDictionaryEnabled)
         #expect(!FileManager.default.fileExists(atPath: peerStore.stateFile.path))
 
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
         #expect(feature.isSharedDictionaryEnabled)
-        #expect(!feature.showsSharedDictionaryConsent)
+        #expect(!feature.sharedDictionary.showsConsent)
 
         // Peer edits casing, adds a term, deletes keepme, and updates replacement text.
         let t2 = clock.withLock {
@@ -226,7 +262,7 @@ struct DictationSharedDictionarySyncTests {
             return
         }
 
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
         #expect(feature.customVocabularyTerms == ["Alpha", "FromPeer"])
         #expect(feature.storedReplacements == [
             DictationReplacement(trigger: "old trig", replacement: "NewVal"),
@@ -236,7 +272,7 @@ struct DictationSharedDictionarySyncTests {
         // Local delete publishes tombstone to peer.
         clock.withLock { $0 = $0.addingTimeInterval(10) }
         feature.store([DictationController.vocabularyKey: "Alpha"])
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
         guard case .success(let afterDelete) = peerStore.read() else {
             Issue.record("Read after local delete failed")
             return
@@ -269,11 +305,11 @@ struct DictationSharedDictionarySyncTests {
             environment: makeEnvironment(root: root, now: { base.addingTimeInterval(5) }))
 
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
         #expect(feature.customVocabularyTerms.count == DictationDictionaryBackup.maximumVocabularyTerms)
 
         // Second sync must NOT tombstone the 20 overflow terms that didn't fit locally.
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
         guard case .success(let afterSecond) = peerStore.read() else {
             Issue.record("Failed to read shared file after second sync")
             return
@@ -309,13 +345,12 @@ struct DictationSharedDictionarySyncTests {
             defaults: suite.defaults,
             environment: makeEnvironment(root: root, now: { base.addingTimeInterval(5) }))
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
 
-        #expect(feature.sharedDictionaryStatus == .replacementsUnreadable)
+        #expect(feature.sharedDictionary.status == .replacementsUnreadable)
         #expect(suite.defaults.string(forKey: DictationController.replacementsKey) == unreadable)
         #expect(feature.customVocabularyTerms == ["LocalTerm", "PeerTerm"])
 
-        // Unreadable replacements and failed syncs must keep pending revive markers intact.
         guard case .success(let updated) = peerStore.read() else {
             Issue.record("Failed to read updated shared doc")
             return
@@ -323,18 +358,9 @@ struct DictationSharedDictionarySyncTests {
         #expect(updated.replacements.count == 1)
         #expect(updated.replacements.first?.isTombstone == false)
 
-        feature.sharedDictionary.pendingReviveVocabularyKeys.insert("localterm")
-        feature.sharedDictionary.pendingReviveReplacementKeys.insert("keep rule")
-        await feature.syncSharedDictionaryNow()
-        #expect(!feature.sharedDictionary.pendingReviveVocabularyKeys.contains("localterm"))
-        #expect(feature.sharedDictionary.pendingReviveReplacementKeys.contains("keep rule"))
-
         try Data("{".utf8).write(to: peerStore.stateFile)
-        feature.sharedDictionary.pendingReviveVocabularyKeys.insert("localterm")
-        await feature.syncSharedDictionaryNow()
-        #expect(feature.sharedDictionaryStatus == .unavailable(.corruptFile))
-        #expect(feature.sharedDictionary.pendingReviveVocabularyKeys.contains("localterm"))
-        #expect(feature.sharedDictionary.pendingReviveReplacementKeys.contains("keep rule"))
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.sharedDictionary.status == .unavailable(.corruptFile))
     }
 
     @Test
@@ -353,17 +379,17 @@ struct DictationSharedDictionarySyncTests {
             environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
         feature.store([DictationController.vocabularyKey: "Alpha, Beta"])
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
 
         feature.disableSharedDictionary()
-        #expect(feature.sharedDictionaryStatus == .idle)
+        #expect(feature.sharedDictionary.status == .idle)
         #expect(suite.defaults.string(forKey: DictationFeature.sharedDictionaryBaselineKey) == nil)
 
         // Delete Beta while sharing is off, then re-enable.
         clock.withLock { $0 = $0.addingTimeInterval(10) }
         feature.store([DictationController.vocabularyKey: "Alpha"])
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
 
         guard case .success(let doc) = peerStore.read() else {
             Issue.record("Expected readable shared file")
@@ -389,41 +415,14 @@ struct DictationSharedDictionarySyncTests {
 
         feature.store([DictationController.vocabularyKey: "Alpha"])
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
-
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let pauseOnce = Mutex(true)
-        feature.sharedDictionaryStore = DictationSharedDictionaryStore(
-            root: root,
-            isSandboxed: false,
-            beforeUnlock: {
-                let shouldPause = pauseOnce.withLock { flag in
-                    let current = flag
-                    flag = false
-                    return current
-                }
-                if shouldPause {
-                    entered.signal()
-                    _ = release.wait(timeout: .now() + 5)
-                }
-            })
+        await feature.scheduleSharedDictionarySync()?.value
 
         clock.withLock { $0 = $0.addingTimeInterval(5) }
-        let syncTask = Task { await feature.syncSharedDictionaryNow() }
-        // Wait off the main actor so the background lock hook can run without blocking MainActor.
-        let didEnter = await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
-            }
+        try await sync(feature, root: root) {
+            // User adds Beta while sync #1 is still in flight.
+            feature.store([DictationController.vocabularyKey: "Alpha, Beta"])
+            #expect(feature.pendingWrites.hasPending)
         }
-        #expect(didEnter)
-
-        // User adds Beta while sync #1 is still in flight.
-        feature.store([DictationController.vocabularyKey: "Alpha, Beta"])
-        #expect(feature.pendingWrites.hasPending)
-        release.signal()
-        await syncTask.value
 
         #expect(!feature.pendingWrites.hasPending)
         #expect(feature.customVocabularyTerms == ["Alpha", "Beta"])
@@ -448,7 +447,7 @@ struct DictationSharedDictionarySyncTests {
             environment: makeEnvironment(root: root, now: { base }))
 
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
 
         feature.controller.learnableCorrection = DictationLearnableCorrection(
             rule: DictationReplacement(trigger: "fase api", replacement: "FastAPI"),
@@ -456,7 +455,7 @@ struct DictationSharedDictionarySyncTests {
             temporary: true,
             wait: { _ in })
         feature.controller.learnCorrection()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
 
         guard case .success(let doc) = DictationSharedDictionaryStore(root: root, isSandboxed: false).read() else {
             Issue.record("Expected readable shared doc after learnCorrection")
@@ -481,22 +480,13 @@ struct DictationSharedDictionarySyncTests {
             arguments: [],
             defaults: suite.defaults,
             environment: env)
-        #expect(feature.sharedDictionaryStore.root != DictationSharedDictionaryStore.defaultRoot)
+        #expect(feature.sharedDictionary.store.root != DictationSharedDictionaryStore.defaultRoot)
     }
 
     @Test
-    func storeReadOnMissingRootCreatesNothingAndRejectsHardlinksAndStripsSpecialBits() throws {
+    func storeRejectsHardlinksStripsSpecialBitsAndHonorsShouldWrite() throws {
         let parent = try makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: parent) }
-
-        let missingRoot = parent.appendingPathComponent("missing-read-only", isDirectory: true)
-        let missingStore = DictationSharedDictionaryStore(root: missingRoot, isSandboxed: false)
-        guard case .success(let empty) = missingStore.read() else {
-            Issue.record("Expected empty document for missing root")
-            return
-        }
-        #expect(empty.vocabulary.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: missingRoot.path))
 
         // Special bits (sticky / setgid) are normalized away to exact 0700 / 0600.
         let root = parent.appendingPathComponent("bits-store", isDirectory: true)
@@ -552,25 +542,7 @@ struct DictationSharedDictionarySyncTests {
             ])
         ])
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
-
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let pauseOnce = Mutex(true)
-        feature.sharedDictionaryStore = DictationSharedDictionaryStore(
-            root: root,
-            isSandboxed: false,
-            beforeUnlock: {
-                let shouldPause = pauseOnce.withLock { flag in
-                    let current = flag
-                    flag = false
-                    return current
-                }
-                if shouldPause {
-                    entered.signal()
-                    _ = release.wait(timeout: .now() + 5)
-                }
-            })
+        await feature.scheduleSharedDictionarySync()?.value
 
         // User deletes Beta and old rule; Sync #1 captures and writes tombstones.
         clock.withLock { $0 = $0.addingTimeInterval(5) }
@@ -578,24 +550,16 @@ struct DictationSharedDictionarySyncTests {
             DictationController.vocabularyKey: "Alpha",
             DictationController.replacementsKey: "[]"
         ])
-        let syncTask = Task { await feature.syncSharedDictionaryNow() }
-        let didEnter = await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
-            }
-        }
-        #expect(didEnter)
-
-        // User re-adds Beta and old rule while Sync #1 is still in flight.
-        clock.withLock { $0 = $0.addingTimeInterval(1) }
-        feature.store([
-            DictationController.vocabularyKey: "Alpha, Beta",
-            DictationController.replacementsKey: DictationTextRules.encode([
-                DictationReplacement(trigger: "old rule", replacement: "OldVal")
+        try await sync(feature, root: root) {
+            // User re-adds Beta and old rule while Sync #1 is still in flight.
+            clock.withLock { $0 = $0.addingTimeInterval(1) }
+            feature.store([
+                DictationController.vocabularyKey: "Alpha, Beta",
+                DictationController.replacementsKey: DictationTextRules.encode([
+                    DictationReplacement(trigger: "old rule", replacement: "OldVal")
+                ])
             ])
-        ])
-        release.signal()
-        await syncTask.value
+        }
 
         #expect(feature.customVocabularyTerms == ["Alpha", "Beta"])
         #expect(feature.storedReplacements == [
@@ -609,6 +573,70 @@ struct DictationSharedDictionarySyncTests {
         #expect(!beta.isTombstone)
         let rule = try #require(final.replacements.first { $0.key == "old rule" })
         #expect(!rule.isTombstone)
+    }
+
+    @Test
+    func addThenDeleteDuringInFlightSyncStaysDeleted() async throws {
+        let suite = ScratchDefaults("SharedDictAddDeleteRace")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clock = Mutex(Date(timeIntervalSince1970: 1_777_000_000))
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        feature.store([DictationController.vocabularyKey: "Alpha"])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        clock.withLock { $0 = $0.addingTimeInterval(5) }
+        feature.store([
+            DictationController.vocabularyKey: "Alpha, Typo",
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "typo rule", replacement: "Typo")
+            ])
+        ])
+        try await sync(feature, root: root) {
+            clock.withLock { $0 = $0.addingTimeInterval(1) }
+            feature.store([
+                DictationController.vocabularyKey: "Alpha",
+                DictationController.replacementsKey: "[]"
+            ])
+        }
+
+        #expect(feature.customVocabularyTerms == ["Alpha"])
+        #expect(feature.storedReplacements == [])
+        let final = try DictationSharedDictionaryStore(root: root, isSandboxed: false).read().get()
+        #expect(final.vocabulary.first { $0.key == "typo" }?.isTombstone == true)
+        #expect(final.replacements.first { $0.key == "typo rule" }?.isTombstone == true)
+    }
+
+    @Test
+    func resettingUnreadableReplacementsRestoresSharedRulesInsteadOfDeletingThem() async throws {
+        let suite = ScratchDefaults("SharedDictResetRules")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { base }))
+        let rule = DictationReplacement(trigger: "k8s", replacement: "Kubernetes")
+        feature.store([DictationController.replacementsKey: DictationTextRules.encode([rule])])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        feature.store([DictationController.replacementsKey: #"[{"trigger":"broken""#])
+        // The reset lands while the paused sync is still in flight, the order that could restore the old baseline.
+        try await sync(feature, root: root) { feature.resetReplacements() }
+
+        #expect(feature.storedReplacements == [rule])
+        let final = try DictationSharedDictionaryStore(root: root, isSandboxed: false).read().get()
+        #expect(final.replacements.map(\.isTombstone) == [false])
     }
 
     @Test
@@ -626,44 +654,18 @@ struct DictationSharedDictionarySyncTests {
 
         feature.store([DictationController.vocabularyKey: "Alpha, Beta"])
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
-
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let pauseOnce = Mutex(true)
-        feature.sharedDictionaryStore = DictationSharedDictionaryStore(
-            root: root,
-            isSandboxed: false,
-            beforeUnlock: {
-                let shouldPause = pauseOnce.withLock { flag in
-                    let current = flag
-                    flag = false
-                    return current
-                }
-                if shouldPause {
-                    entered.signal()
-                    _ = release.wait(timeout: .now() + 5)
-                }
-            })
+        await feature.scheduleSharedDictionarySync()?.value
 
         // Trigger Sync #1 without deleting Beta, pause it, disable + delete Beta offline + re-enable before it returns.
         clock.withLock { $0 = $0.addingTimeInterval(5) }
-        let syncTask = Task { await feature.syncSharedDictionaryNow() }
-        let didEnter = await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
-            }
+        try await sync(feature, root: root) {
+            let epochBeforeDisable = feature.sharedDictionary.localEpoch
+            feature.disableSharedDictionary()
+            #expect(feature.sharedDictionary.localEpoch > epochBeforeDisable)
+            #expect(suite.defaults.string(forKey: DictationFeature.sharedDictionaryBaselineKey) == nil)
+            feature.store([DictationController.vocabularyKey: "Alpha"])
+            feature.confirmEnableSharedDictionary()
         }
-        #expect(didEnter)
-
-        let epochBeforeDisable = feature.localDictionaryEpoch
-        feature.disableSharedDictionary()
-        #expect(feature.localDictionaryEpoch > epochBeforeDisable)
-        #expect(suite.defaults.string(forKey: DictationFeature.sharedDictionaryBaselineKey) == nil)
-        feature.store([DictationController.vocabularyKey: "Alpha"])
-        feature.confirmEnableSharedDictionary()
-        release.signal()
-        await syncTask.value
 
         guard case .success(let doc) = DictationSharedDictionaryStore(root: root, isSandboxed: false).read() else {
             Issue.record("Expected readable shared doc")
@@ -694,7 +696,7 @@ struct DictationSharedDictionarySyncTests {
             ])
         ])
         feature.confirmEnableSharedDictionary()
-        await feature.syncSharedDictionaryNow()
+        await feature.scheduleSharedDictionarySync()?.value
 
         let newer = base.addingTimeInterval(10)
         let injectedVocab = DictationSharedDictionary.VocabularyEntry(
@@ -714,8 +716,8 @@ struct DictationSharedDictionarySyncTests {
             return
         }
 
-        await feature.syncSharedDictionaryNow()
-        #expect(feature.sharedDictionaryStatus == .unavailable(.corruptFile))
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.sharedDictionary.status == .unavailable(.corruptFile))
         #expect(feature.customVocabularyTerms == ["Alpha"])
         #expect(feature.storedReplacements == [
             DictationReplacement(trigger: "k8s", replacement: "Kubernetes")
@@ -739,7 +741,7 @@ struct DictationSharedDictionarySyncTests {
         let cleanPeer = DictationSharedDictionaryStore(root: cleanRoot, isSandboxed: false)
         _ = cleanPeer.update { _ in matchedInjected }
         cleanFeature.confirmEnableSharedDictionary()
-        await cleanFeature.syncSharedDictionaryNow()
+        await cleanFeature.scheduleSharedDictionarySync()?.value
         #expect(cleanFeature.customVocabularyTerms == ["ValidTerm"])
     }
 }

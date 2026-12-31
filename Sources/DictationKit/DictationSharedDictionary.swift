@@ -69,19 +69,65 @@ public struct DictationSharedDictionary: Equatable, Sendable {
         replacements: [ReplacementEntry] = []
     ) {
         self.version = version
-        self.vocabulary = Self.deduplicateVocabulary(vocabulary)
-        self.replacements = Self.deduplicateReplacements(replacements)
+        self.vocabulary = Self.deduplicate(vocabulary)
+        self.replacements = Self.deduplicate(replacements)
+    }
+}
+
+/// What the last-writer-wins merge needs from either kind of entry.
+private protocol DictationSharedEntry {
+    var key: String { get }
+    var updatedAt: Date { get }
+    var deletedAt: Date? { get set }
+    var metadata: [String: JSONValue]? { get set }
+    var extraFields: [String: JSONValue] { get set }
+    var isTombstone: Bool { get }
+    /// Breaks ties between live entries with the same timestamp.
+    var content: (String, String) { get }
+}
+
+extension DictationSharedEntry {
+    fileprivate var effectiveMilliseconds: Int64 {
+        let updatedMs = DictationSharedDictionary.milliseconds(of: updatedAt)
+        guard let deletedAt else { return updatedMs }
+        return max(updatedMs, DictationSharedDictionary.milliseconds(of: deletedAt))
+    }
+
+    fileprivate var effectiveDate: Date {
+        Date(timeIntervalSince1970: Double(effectiveMilliseconds) / 1_000.0)
+    }
+
+    fileprivate func mergingMetadataCommutatively(with other: Self) -> Self {
+        var copy = self
+        copy.metadata = DictationSharedDictionary.mergeMetadataMap(metadata, other.metadata)
+        copy.extraFields = DictationSharedDictionary.mergeMetadataMap(extraFields, other.extraFields) ?? [:]
+        return copy
+    }
+
+    fileprivate func keepingMetadata(from other: Self) -> Self {
+        guard !isTombstone else { return self }
+        var copy = self
+        if copy.metadata == nil { copy.metadata = other.metadata }
+        if copy.extraFields.isEmpty { copy.extraFields = other.extraFields }
+        return copy
+    }
+
+    fileprivate func clearedIfRevived() -> Self {
+        guard !isTombstone else { return self }
+        var copy = self
+        copy.deletedAt = nil
+        return copy
     }
 }
 
 extension DictationSharedDictionary {
-    public struct VocabularyEntry: Codable, Equatable, Sendable {
+    public struct VocabularyEntry: DictationSharedEntry, Codable, Equatable, Sendable {
         public var key: String
         public var term: String
         public var updatedAt: Date
         public var deletedAt: Date?
         public var metadata: [String: JSONValue]?
-        private var extraFields: [String: JSONValue]
+        fileprivate var extraFields: [String: JSONValue]
 
         public init(
             key: String? = nil,
@@ -100,21 +146,6 @@ extension DictationSharedDictionary {
             self.deletedAt = deletedAt.map(DictationSharedDictionary.truncateToMilliseconds)
             self.metadata = metadata
             self.extraFields = [:]
-        }
-
-        public var isTombstone: Bool {
-            guard let deletedAt else { return false }
-            return deletedAt >= updatedAt
-        }
-
-        public var effectiveMilliseconds: Int64 {
-            let updatedMs = DictationSharedDictionary.milliseconds(of: updatedAt)
-            guard let deletedAt else { return updatedMs }
-            return max(updatedMs, DictationSharedDictionary.milliseconds(of: deletedAt))
-        }
-
-        fileprivate var effectiveDate: Date {
-            Date(timeIntervalSince1970: Double(effectiveMilliseconds) / 1_000.0)
         }
 
         public init(from decoder: any Decoder) throws {
@@ -178,40 +209,24 @@ extension DictationSharedDictionary {
             }
         }
 
-        fileprivate func mergingMetadataCommutatively(with other: Self) -> Self {
-            var copy = self
-            copy.metadata = DictationSharedDictionary.mergeMetadataMap(metadata, other.metadata)
-            copy.extraFields = DictationSharedDictionary.mergeMetadataMap(extraFields, other.extraFields) ?? [:]
-            return copy
+        public var isTombstone: Bool {
+            guard let deletedAt else { return false }
+            return deletedAt >= updatedAt
         }
 
-        fileprivate func keepingMetadata(from other: Self) -> Self {
-            guard !isTombstone else { return self }
-            var copy = self
-            if copy.metadata == nil { copy.metadata = other.metadata }
-            if copy.extraFields.isEmpty { copy.extraFields = other.extraFields }
-            return copy
-        }
-
-        fileprivate func clearedIfRevived() -> Self {
-            var copy = self
-            if let deletedAt, updatedAt > deletedAt {
-                copy.deletedAt = nil
-            }
-            return copy
-        }
+        fileprivate var content: (String, String) { (term, "") }
 
         private static let knownKeys: Set<String> = ["key", "term", "updatedAt", "deletedAt", "metadata"]
     }
 
-    public struct ReplacementEntry: Codable, Equatable, Sendable {
+    public struct ReplacementEntry: DictationSharedEntry, Codable, Equatable, Sendable {
         public var key: String
         public var trigger: String
         public var replacement: String
         public var updatedAt: Date
         public var deletedAt: Date?
         public var metadata: [String: JSONValue]?
-        private var extraFields: [String: JSONValue]
+        fileprivate var extraFields: [String: JSONValue]
 
         public init(
             key: String? = nil,
@@ -232,21 +247,6 @@ extension DictationSharedDictionary {
             self.deletedAt = deletedAt.map(DictationSharedDictionary.truncateToMilliseconds)
             self.metadata = metadata
             self.extraFields = [:]
-        }
-
-        public var isTombstone: Bool {
-            guard let deletedAt else { return false }
-            return deletedAt >= updatedAt
-        }
-
-        public var effectiveMilliseconds: Int64 {
-            let updatedMs = DictationSharedDictionary.milliseconds(of: updatedAt)
-            guard let deletedAt else { return updatedMs }
-            return max(updatedMs, DictationSharedDictionary.milliseconds(of: deletedAt))
-        }
-
-        fileprivate var effectiveDate: Date {
-            Date(timeIntervalSince1970: Double(effectiveMilliseconds) / 1_000.0)
         }
 
         public init(from decoder: any Decoder) throws {
@@ -316,28 +316,12 @@ extension DictationSharedDictionary {
             }
         }
 
-        fileprivate func mergingMetadataCommutatively(with other: Self) -> Self {
-            var copy = self
-            copy.metadata = DictationSharedDictionary.mergeMetadataMap(metadata, other.metadata)
-            copy.extraFields = DictationSharedDictionary.mergeMetadataMap(extraFields, other.extraFields) ?? [:]
-            return copy
+        public var isTombstone: Bool {
+            guard let deletedAt else { return false }
+            return deletedAt >= updatedAt
         }
 
-        fileprivate func keepingMetadata(from other: Self) -> Self {
-            guard !isTombstone else { return self }
-            var copy = self
-            if copy.metadata == nil { copy.metadata = other.metadata }
-            if copy.extraFields.isEmpty { copy.extraFields = other.extraFields }
-            return copy
-        }
-
-        fileprivate func clearedIfRevived() -> Self {
-            var copy = self
-            if let deletedAt, updatedAt > deletedAt {
-                copy.deletedAt = nil
-            }
-            return copy
-        }
+        fileprivate var content: (String, String) { (trigger, replacement) }
 
         private static let knownKeys: Set<String> = [
             "key", "trigger", "replacement", "updatedAt", "deletedAt", "metadata"
@@ -401,18 +385,20 @@ extension DictationSharedDictionary {
 
     /// Drops tombstones whose `deletedAt` is strictly older than the 90-day retention window.
     public func pruned(now: Date) -> Self {
-        let nowMs = Self.milliseconds(of: now)
-        let retentionMs = Int64(Self.tombstoneRetentionInterval * 1_000)
-        return Self(
+        Self(
             version: version,
-            vocabulary: vocabulary.filter { entry in
-                guard entry.isTombstone, let deletedAt = entry.deletedAt else { return true }
-                return nowMs - Self.milliseconds(of: deletedAt) <= retentionMs
-            },
-            replacements: replacements.filter { entry in
-                guard entry.isTombstone, let deletedAt = entry.deletedAt else { return true }
-                return nowMs - Self.milliseconds(of: deletedAt) <= retentionMs
-            })
+            vocabulary: Self.withoutExpiredTombstones(vocabulary, now: now),
+            replacements: Self.withoutExpiredTombstones(replacements, now: now))
+    }
+
+    private static func withoutExpiredTombstones<Entry: DictationSharedEntry>(
+        _ entries: [Entry], now: Date
+    ) -> [Entry] {
+        let oldestMs = milliseconds(of: now) - Int64(tombstoneRetentionInterval * 1_000)
+        return entries.filter { entry in
+            guard entry.isTombstone, let deletedAt = entry.deletedAt else { return true }
+            return milliseconds(of: deletedAt) >= oldestMs
+        }
     }
 
     public static func monotonicTimestamp(now: Date, after previous: Date?) -> Date {
@@ -457,20 +443,16 @@ extension DictationSharedDictionary {
         Int64((date.timeIntervalSince1970 * 1_000.0).rounded(.toNearestOrAwayFromZero))
     }
 
-    private static func deduplicateVocabulary(_ entries: [VocabularyEntry]) -> [VocabularyEntry] {
-        var byKey: [String: VocabularyEntry] = [:]
+    private static func deduplicate<Entry: DictationSharedEntry>(_ entries: [Entry]) -> [Entry] {
+        var byKey: [String: Entry] = [:]
         for entry in entries {
             let normalized = entry.clearedIfRevived()
-            if let existing = byKey[normalized.key] {
-                byKey[normalized.key] = pickVocabulary(existing, normalized)
-            } else {
-                byKey[normalized.key] = normalized
-            }
+            byKey[normalized.key] = byKey[normalized.key].map { pick($0, normalized) } ?? normalized
         }
         return byKey.values.sorted { $0.key < $1.key }
     }
 
-    private static func pickVocabulary(_ lhs: VocabularyEntry, _ rhs: VocabularyEntry) -> VocabularyEntry {
+    private static func pick<Entry: DictationSharedEntry>(_ lhs: Entry, _ rhs: Entry) -> Entry {
         if lhs.effectiveMilliseconds != rhs.effectiveMilliseconds {
             return lhs.effectiveMilliseconds > rhs.effectiveMilliseconds
                 ? lhs.keepingMetadata(from: rhs)
@@ -486,50 +468,13 @@ extension DictationSharedDictionary {
                 ? lhs.mergingMetadataCommutatively(with: rhs)
                 : rhs.mergingMetadataCommutatively(with: lhs)
         }
-        if lhs.term != rhs.term {
-            return lhs.term < rhs.term ? lhs.keepingMetadata(from: rhs) : rhs.keepingMetadata(from: lhs)
+        if lhs.content != rhs.content {
+            return lhs.content < rhs.content ? lhs.keepingMetadata(from: rhs) : rhs.keepingMetadata(from: lhs)
         }
         return lhs.mergingMetadataCommutatively(with: rhs)
     }
 
-    private static func deduplicateReplacements(_ entries: [ReplacementEntry]) -> [ReplacementEntry] {
-        var byKey: [String: ReplacementEntry] = [:]
-        for entry in entries {
-            let normalized = entry.clearedIfRevived()
-            if let existing = byKey[normalized.key] {
-                byKey[normalized.key] = pickReplacement(existing, normalized)
-            } else {
-                byKey[normalized.key] = normalized
-            }
-        }
-        return byKey.values.sorted { $0.key < $1.key }
-    }
-
-    private static func pickReplacement(_ lhs: ReplacementEntry, _ rhs: ReplacementEntry) -> ReplacementEntry {
-        if lhs.effectiveMilliseconds != rhs.effectiveMilliseconds {
-            return lhs.effectiveMilliseconds > rhs.effectiveMilliseconds
-                ? lhs.keepingMetadata(from: rhs)
-                : rhs.keepingMetadata(from: lhs)
-        }
-        if lhs.isTombstone != rhs.isTombstone {
-            return lhs.isTombstone ? lhs : rhs
-        }
-        let lhsUpdatedMs = milliseconds(of: lhs.updatedAt)
-        let rhsUpdatedMs = milliseconds(of: rhs.updatedAt)
-        if lhsUpdatedMs != rhsUpdatedMs {
-            return lhsUpdatedMs > rhsUpdatedMs
-                ? lhs.mergingMetadataCommutatively(with: rhs)
-                : rhs.mergingMetadataCommutatively(with: lhs)
-        }
-        if (lhs.trigger, lhs.replacement) != (rhs.trigger, rhs.replacement) {
-            return (lhs.trigger, lhs.replacement) < (rhs.trigger, rhs.replacement)
-                ? lhs.keepingMetadata(from: rhs)
-                : rhs.keepingMetadata(from: lhs)
-        }
-        return lhs.mergingMetadataCommutatively(with: rhs)
-    }
-
-    private static func mergeMetadataMap(
+    fileprivate static func mergeMetadataMap(
         _ lhs: [String: JSONValue]?,
         _ rhs: [String: JSONValue]?
     ) -> [String: JSONValue]? {

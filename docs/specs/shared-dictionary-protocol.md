@@ -13,7 +13,7 @@ Local, owner-only, consent-gated bidirectional sync for Personal Vocabulary and 
 
 - Folder: `<accountHome>/Library/Application Support/com.johnny4young.shared-dictionary/`, where `<accountHome>` comes from `getpwuid_r(getuid(), ...)` (ignoring `CFFIXED_USER_HOME`). If lookup fails, fail closed.
 - Sandboxed processes fail closed as `sandboxed` without touching the folder.
-- Folder permissions: verified with `lstat` as a real directory (`S_ISDIR`, rejecting symlinks), created with `0700`, repaired to `0700` if any group/other bits (`0077`) are set, and marked `isExcludedFromBackup = true` (best effort).
+- Folder permissions: created with `0700`, opened with `O_DIRECTORY | O_NOFOLLOW` (rejecting symlinks), checked with `fstat` as owned by the user, repaired to `0700` when the mode differs, and marked `isExcludedFromBackup = true` (best effort).
 - Lock file: `dictionary.lock`, opened per operation with `O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, checked with `fstat` (`S_ISREG`), repaired to `0600` if needed, locked with `flock(fd, LOCK_EX | LOCK_NB)` polled up to 1 s, and identity-verified (`fstat` dev+ino matches `lstat` dev+ino). `ENOTSUP`/`EOPNOTSUPP` fails closed as `lockUnsupported`.
 - State file: `dictionary.json`, maximum size 5 MiB (`5 * 1_024 * 1_024` bytes).
   - Read: `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`, `fstat` must report `S_ISREG`, repair `0600` if group/other bits are set, bounded read up to `maximumBytes + 1`. Missing (`ENOENT`) reads as an empty v1 document. Empty zero-byte files, symlinks, FIFOs, oversized files, and invalid JSON fail closed as `corruptFile` without overwriting.
@@ -73,6 +73,7 @@ For each canonical `key`:
 
 - Secreteo enforces its local caps (100 vocabulary terms, 500 replacements, and character limits) after applying tombstones so deletions free slots before new remote additions are merged.
 - Entries that exceed a participant's local cap or character limits are not stored locally and are never recorded in that participant's sync baseline, so it never emits tombstones for them.
-- If a participant's local replacement list is unreadable, it freezes the replacement channel completely (emitting no replacement additions, edits, or tombstones and leaving shared replacements and the replacement baseline untouched) while vocabulary continues syncing.
+- If a participant's local replacement list is unreadable, it freezes the replacement channel completely (emitting no replacement additions, edits, or tombstones and leaving shared replacements and the replacement baseline untouched) while vocabulary continues syncing. Resetting that list clears the replacement baseline first, so the reset brings the shared replacements back instead of tombstoning them.
+- If local entries change while a write is in flight, the entries just published become the baseline and the sync runs again. A term added and removed in that window gets a tombstone, and one removed and added back gets a newer `updatedAt`.
 - Turning sharing off clears the local sync baseline so re-enabling later performs a non-destructive merge rather than tombstoning offline deletions.
 - Manual one-way import (`Import Dictionary…`) also accepts `portavoz-settings` v1 files, extracting only `settings.vocabulary`, JSON-encoded `settings.glossary` canonical terms, and legacy JSON-encoded `settings.replacements` while ignoring unrelated settings keys.

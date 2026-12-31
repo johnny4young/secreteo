@@ -36,53 +36,11 @@ final class SharedDictionarySyncState {
     @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored var needsResync = false
     @ObservationIgnored var lastTimestamp: Date?
-    @ObservationIgnored var pendingReviveVocabularyKeys: Set<String> = []
-    @ObservationIgnored var pendingReviveReplacementKeys: Set<String> = []
 }
 
 extension DictationFeature {
     static let sharedDictionaryPortavozKey = "sharedDictionaryPortavozEnabled"
     static let sharedDictionaryBaselineKey = "sharedDictionaryPortavozBaseline"
-
-    var showsSharedDictionaryConsent: Bool {
-        get { sharedDictionary.showsConsent }
-        set { sharedDictionary.showsConsent = newValue }
-    }
-
-    var sharedDictionaryStatus: SharedDictionaryStatus {
-        get { sharedDictionary.status }
-        set { sharedDictionary.status = newValue }
-    }
-
-    var sharedDictionaryStore: DictationSharedDictionaryStore {
-        get { sharedDictionary.store }
-        set { sharedDictionary.store = newValue }
-    }
-
-    var isApplyingSharedDictionary: Bool {
-        get { sharedDictionary.isApplyingRemote }
-        set { sharedDictionary.isApplyingRemote = newValue }
-    }
-
-    var localDictionaryEpoch: Int {
-        get { sharedDictionary.localEpoch }
-        set { sharedDictionary.localEpoch = newValue }
-    }
-
-    var sharedDictionarySyncTask: Task<Void, Never>? {
-        get { sharedDictionary.syncTask }
-        set { sharedDictionary.syncTask = newValue }
-    }
-
-    var sharedDictionaryNeedsResync: Bool {
-        get { sharedDictionary.needsResync }
-        set { sharedDictionary.needsResync = newValue }
-    }
-
-    var lastSharedDictionaryTimestamp: Date? {
-        get { sharedDictionary.lastTimestamp }
-        set { sharedDictionary.lastTimestamp = newValue }
-    }
 
     func configureSharedDictionary(identifier: String, usesTemporaryStore: Bool, arguments: [String]) {
         let usesRealShared = DictationOwnershipCoordinator.usesRealOwner(
@@ -100,7 +58,7 @@ extension DictationFeature {
         sharedDictionary.store = DictationSharedDictionaryStore(
             root: resolvedSharedRoot,
             isSandboxed: environment.sharedDictionaryIsSandboxed)
-        controller.onDictionaryLearned = { [weak self] in self?.localDictionaryDidLearn() }
+        controller.onDictionaryLearned = { [weak self] in self?.localDictionaryDidChange() }
     }
 
     var isSharedDictionaryEnabled: Bool {
@@ -114,7 +72,7 @@ extension DictationFeature {
             set: { enabled in
                 if enabled {
                     if !self.isSharedDictionaryEnabled {
-                        self.showsSharedDictionaryConsent = true
+                        self.sharedDictionary.showsConsent = true
                     }
                 } else {
                     self.disableSharedDictionary()
@@ -124,7 +82,7 @@ extension DictationFeature {
 
     var sharedDictionaryStatusMessage: String? {
         guard isSharedDictionaryEnabled else { return nil }
-        switch sharedDictionaryStatus {
+        switch sharedDictionary.status {
         case .idle, .synced:
             return nil
         case .replacementsUnreadable:
@@ -146,85 +104,69 @@ extension DictationFeature {
     }
 
     func confirmEnableSharedDictionary() {
-        showsSharedDictionaryConsent = false
+        sharedDictionary.showsConsent = false
         store([Self.sharedDictionaryPortavozKey: true])
         scheduleSharedDictionarySync()
     }
 
     func cancelEnableSharedDictionary() {
-        showsSharedDictionaryConsent = false
+        sharedDictionary.showsConsent = false
     }
 
     func disableSharedDictionary() {
-        showsSharedDictionaryConsent = false
-        localDictionaryEpoch += 1
+        sharedDictionary.showsConsent = false
+        sharedDictionary.localEpoch += 1
         sharedDictionary.generation.bump()
-        sharedDictionary.pendingReviveVocabularyKeys.removeAll()
-        sharedDictionary.pendingReviveReplacementKeys.removeAll()
         store([Self.sharedDictionaryPortavozKey: false])
         clearSharedDictionaryBaseline()
-        sharedDictionaryStatus = .idle
-        sharedDictionaryNeedsResync = false
+        sharedDictionary.status = .idle
+        sharedDictionary.needsResync = false
     }
 
     func localDictionaryDidChange() {
-        localDictionaryEpoch += 1
-        if isSharedDictionaryEnabled {
-            scheduleSharedDictionarySync()
-        }
+        sharedDictionary.localEpoch += 1
+        scheduleSharedDictionarySync()
     }
 
-    func localDictionaryDidLearn() {
-        localDictionaryEpoch += 1
-        if isSharedDictionaryEnabled {
-            scheduleSharedDictionarySync()
-        }
-    }
-
-    func scheduleSharedDictionarySync() {
+    /// A reset empties an unreadable list; it deletes no rule, so the shared ones come back.
+    func forgetSharedReplacements() {
         guard isSharedDictionaryEnabled else { return }
-        if sharedDictionarySyncTask != nil {
-            sharedDictionaryNeedsResync = true
-            return
-        }
-        sharedDictionarySyncTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.drainSharedDictionarySync()
-        }
+        var baseline = loadSharedDictionaryBaseline()
+        baseline.replacements = [:]
+        saveSharedDictionaryBaseline(baseline)
     }
 
-    /// Waits until any in-flight sync and queued coalesced reruns finish.
-    func syncSharedDictionaryNow() async {
-        guard isSharedDictionaryEnabled else { return }
-        if let existing = sharedDictionarySyncTask {
-            sharedDictionaryNeedsResync = true
-            await existing.value
-            return
+    /// Joins an in-flight sync by asking it to run once more; the task ends when no rerun is left.
+    @discardableResult
+    func scheduleSharedDictionarySync() -> Task<Void, Never>? {
+        guard isSharedDictionaryEnabled else { return nil }
+        if let running = sharedDictionary.syncTask {
+            sharedDictionary.needsResync = true
+            return running
         }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.drainSharedDictionarySync()
         }
-        sharedDictionarySyncTask = task
-        await task.value
+        sharedDictionary.syncTask = task
+        return task
     }
 
     private func drainSharedDictionarySync() async {
         let finished = pendingWrites.begin()
         defer {
             finished()
-            sharedDictionarySyncTask = nil
+            sharedDictionary.syncTask = nil
         }
         repeat {
-            sharedDictionaryNeedsResync = false
-            guard isSharedDictionaryEnabled else { return }
+            sharedDictionary.needsResync = false
             await runSingleSharedDictionarySync()
-        } while sharedDictionaryNeedsResync && isSharedDictionaryEnabled
+        } while sharedDictionary.needsResync
     }
 
     private func runSingleSharedDictionarySync() async {
         guard isSharedDictionaryEnabled else { return }
-        let capturedEpoch = localDictionaryEpoch
+        let capturedEpoch = sharedDictionary.localEpoch
         let generation = sharedDictionary.generation
         let capturedGeneration = generation.current
         let baseline = loadSharedDictionaryBaseline()
@@ -234,16 +176,13 @@ extension DictationFeature {
         let freezeReplacements = storedReplacements == nil
         let now = environment.now()
         let stamp = nextSharedTimestamp(now: now, baseline: baseline)
-        let reviveVocab = sharedDictionary.pendingReviveVocabularyKeys
-        let reviveRules = sharedDictionary.pendingReviveReplacementKeys
         let localDelta = Self.buildLocalDelta(
             vocabulary: localVocabulary,
             replacements: storedReplacements,
             baseline: baseline,
-            timestamp: stamp,
-            revive: .init(vocabularyKeys: reviveVocab, replacementKeys: reviveRules))
+            timestamp: stamp)
 
-        let store = sharedDictionaryStore
+        let store = sharedDictionary.store
         let result = await Task.detached(priority: .utility) {
             store.update(
                 { current in
@@ -252,32 +191,24 @@ extension DictationFeature {
                 shouldWrite: { generation.current == capturedGeneration })
         }.value
 
-        guard isSharedDictionaryEnabled,
-              generation.current == capturedGeneration else { return }
-        guard localDictionaryEpoch == capturedEpoch else {
-            let tombstonedVocab = localDelta.vocabulary.filter(\.isTombstone).map(\.key)
-            let tombstonedRules = localDelta.replacements.filter(\.isTombstone).map(\.key)
-            sharedDictionary.pendingReviveVocabularyKeys.formUnion(tombstonedVocab)
-            sharedDictionary.pendingReviveReplacementKeys.formUnion(tombstonedRules)
-            sharedDictionaryNeedsResync = true
-            return
-        }
-
+        guard isSharedDictionaryEnabled, generation.current == capturedGeneration else { return }
         switch result {
         case .failure(let reason):
-            sharedDictionaryStatus = .unavailable(reason)
+            sharedDictionary.status = .unavailable(reason)
+        case .success(let merged) where sharedDictionary.localEpoch != capturedEpoch:
+            // The file already holds this delta, so the rerun must compare the newer local edits against it.
+            var published = SharedDictionaryBaseline(published: localDelta)
+            if freezeReplacements { published.replacements = loadSharedDictionaryBaseline().replacements }
+            saveSharedDictionaryBaseline(published)
+            recordHighestTimestamp(from: merged, fallback: stamp)
         case .success(let merged):
-            sharedDictionary.pendingReviveVocabularyKeys.subtract(reviveVocab)
-            if !freezeReplacements {
-                sharedDictionary.pendingReviveReplacementKeys.subtract(reviveRules)
-            }
             applyMergedSharedDictionary(
                 merged,
                 localVocabulary: localVocabulary,
                 localReplacements: storedReplacements,
                 priorBaseline: baseline,
                 fallbackTimestamp: stamp)
-            sharedDictionaryStatus = freezeReplacements ? .replacementsUnreadable : .synced
+            sharedDictionary.status = freezeReplacements ? .replacementsUnreadable : .synced
         }
     }
 
@@ -312,8 +243,8 @@ extension DictationFeature {
         }
 
         if !updates.isEmpty {
-            isApplyingSharedDictionary = true
-            defer { isApplyingSharedDictionary = false }
+            sharedDictionary.isApplyingRemote = true
+            defer { sharedDictionary.isApplyingRemote = false }
             store(updates)
         }
         saveSharedDictionaryBaseline(nextBaseline)
@@ -326,23 +257,23 @@ extension DictationFeature {
             baseline.replacements.values.map(\.updatedAtMs).max()
         ].compactMap { $0 }.max().map { Date(timeIntervalSince1970: Double($0) / 1_000.0) }
         let prior: Date?
-        switch (lastSharedDictionaryTimestamp, baselineMax) {
+        switch (sharedDictionary.lastTimestamp, baselineMax) {
         case (let lhs?, let rhs?): prior = max(lhs, rhs)
         case (let lhs?, nil): prior = lhs
         case (nil, let rhs?): prior = rhs
         case (nil, nil): prior = nil
         }
         let next = DictationSharedDictionary.monotonicTimestamp(now: now, after: prior)
-        lastSharedDictionaryTimestamp = next
+        sharedDictionary.lastTimestamp = next
         return next
     }
 
     private func recordHighestTimestamp(from document: DictationSharedDictionary, fallback: Date) {
         let candidate = document.highestTimestamp ?? fallback
-        if let existing = lastSharedDictionaryTimestamp {
-            lastSharedDictionaryTimestamp = max(existing, candidate)
+        if let existing = sharedDictionary.lastTimestamp {
+            sharedDictionary.lastTimestamp = max(existing, candidate)
         } else {
-            lastSharedDictionaryTimestamp = candidate
+            sharedDictionary.lastTimestamp = candidate
         }
     }
 
@@ -369,17 +300,11 @@ extension DictationFeature {
         }
     }
 
-    private struct ReviveKeys: Sendable {
-        let vocabularyKeys: Set<String>
-        let replacementKeys: Set<String>
-    }
-
     nonisolated private static func buildLocalDelta(
         vocabulary: [String],
         replacements: [DictationReplacement]?,
         baseline: SharedDictionaryBaseline,
-        timestamp: Date,
-        revive: ReviveKeys
+        timestamp: Date
     ) -> DictationSharedDictionary {
         var vocabEntries: [DictationSharedDictionary.VocabularyEntry] = []
         var seenVocab = Set<String>()
@@ -387,8 +312,7 @@ extension DictationFeature {
             let key = DictationDictionaryMerge.vocabularyKey(term)
             guard seenVocab.insert(key).inserted else { continue }
             let entryTimestamp: Date
-            if !revive.vocabularyKeys.contains(key),
-               let base = baseline.vocabulary[key],
+            if let base = baseline.vocabulary[key],
                base.term == term {
                 entryTimestamp = base.updatedAt
             } else {
@@ -407,8 +331,7 @@ extension DictationFeature {
                 let key = DictationDictionaryMerge.triggerKey(rule.trigger)
                 guard seenTriggers.insert(key).inserted else { continue }
                 let entryTimestamp: Date
-                if !revive.replacementKeys.contains(key),
-                   let base = baseline.replacements[key],
+                if let base = baseline.replacements[key],
                    base.trigger == rule.trigger,
                    base.replacement == rule.replacement {
                     entryTimestamp = base.updatedAt
@@ -551,4 +474,19 @@ private struct SharedDictionaryBaseline: Codable, Equatable, Sendable {
 
     var vocabulary: [String: VocabularyItem] = [:]
     var replacements: [String: ReplacementItem] = [:]
+}
+
+extension SharedDictionaryBaseline {
+    /// What this participant holds once `delta` reaches the shared file.
+    init(published delta: DictationSharedDictionary) {
+        for entry in delta.vocabulary where !entry.isTombstone {
+            vocabulary[entry.key] = .init(
+                term: entry.term, updatedAtMs: DictationSharedDictionary.milliseconds(of: entry.updatedAt))
+        }
+        for entry in delta.replacements where !entry.isTombstone {
+            replacements[entry.key] = .init(
+                trigger: entry.trigger, replacement: entry.replacement,
+                updatedAtMs: DictationSharedDictionary.milliseconds(of: entry.updatedAt))
+        }
+    }
 }

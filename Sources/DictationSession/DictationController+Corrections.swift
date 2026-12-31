@@ -7,19 +7,9 @@ struct DictationLearnableCorrection {
     let defaults: UserDefaults
     let temporary: Bool
     let wait: @MainActor (Duration) async throws -> Void
+}
 
-    init(
-        rule: DictationReplacement,
-        defaults: UserDefaults,
-        temporary: Bool,
-        wait: @escaping @MainActor (Duration) async throws -> Void
-    ) {
-        self.rule = rule
-        self.defaults = defaults
-        self.temporary = temporary
-        self.wait = wait
-    }
-
+extension DictationLearnableCorrection {
     @MainActor
     init?(
         _ command: DictationCorrectionCommand, edit: DictationCorrectionCommand.Edit, in text: String,

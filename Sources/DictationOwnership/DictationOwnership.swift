@@ -68,8 +68,8 @@ public final class DictationOwnership: Sendable {
             .appendingPathComponent(folderName, isDirectory: true)
     }
 
-    // From the account, because Foundation's home directory follows `CFFIXED_USER_HOME`.
-    private static var accountHome: URL {
+    /// From the account, because Foundation's home directory follows `CFFIXED_USER_HOME`.
+    public static var accountHome: URL {
         var entry = passwd()
         var result: UnsafeMutablePointer<passwd>?
         var buffer = [CChar](repeating: 0, count: 16_384)

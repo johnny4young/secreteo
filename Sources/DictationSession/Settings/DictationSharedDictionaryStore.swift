@@ -1,5 +1,6 @@
 import Darwin
 import DictationKit
+import DictationOwnership
 import Foundation
 
 enum SharedDictionaryUnavailableReason: Error, Equatable, Sendable {
@@ -31,20 +32,9 @@ struct DictationSharedDictionaryStore: Sendable {
 
     /// The default folder, resolved from the account entry so `CFFIXED_USER_HOME` cannot redirect it.
     static var defaultRoot: URL {
-        accountHome
+        DictationOwnership.accountHome
             .appendingPathComponent("Library/Application Support", isDirectory: true)
             .appendingPathComponent(folderName, isDirectory: true)
-    }
-
-    private static var accountHome: URL {
-        var entry = passwd()
-        var result: UnsafeMutablePointer<passwd>?
-        var buffer = [CChar](repeating: 0, count: 16_384)
-        guard getpwuid_r(getuid(), &entry, &buffer, buffer.count, &result) == 0, result != nil,
-              let directory = entry.pw_dir else {
-            return URL(fileURLWithPath: "/var/empty", isDirectory: true)
-        }
-        return URL(fileURLWithPath: String(cString: directory), isDirectory: true)
     }
 
     init(
@@ -70,16 +60,14 @@ struct DictationSharedDictionaryStore: Sendable {
     ) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
         guard !isSandboxed else { return .failure(.sandboxed) }
         let dirfd: Int32
-        switch openVerifiedDirectory(createIfMissing: true) {
+        switch openVerifiedDirectory() {
         case .opened(let descriptor): dirfd = descriptor
-        case .missing: return .failure(.ioError)
         case .failed(let reason): return .failure(reason)
         }
         defer { close(dirfd) }
         let lockDescriptor: Int32
-        switch acquireLock(dirfd: dirfd, createIfMissing: true) {
+        switch acquireLock(dirfd: dirfd) {
         case .opened(let descriptor): lockDescriptor = descriptor
-        case .missing: return .failure(.ioError)
         case .failed(let reason): return .failure(reason)
         }
         defer {
@@ -99,41 +87,14 @@ struct DictationSharedDictionaryStore: Sendable {
         return .success(next)
     }
 
-    /// Reads the document without creating missing directories or lock files; normalizes mode on existing files.
-    func read() -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
-        guard !isSandboxed else { return .failure(.sandboxed) }
-        let dirfd: Int32
-        switch openVerifiedDirectory(createIfMissing: false) {
-        case .opened(let descriptor): dirfd = descriptor
-        case .missing: return .success(DictationSharedDictionary())
-        case .failed(let reason): return .failure(reason)
-        }
-        defer { close(dirfd) }
-        let lockDescriptor: Int32?
-        switch acquireLock(dirfd: dirfd, createIfMissing: false) {
-        case .opened(let descriptor): lockDescriptor = descriptor
-        case .missing: lockDescriptor = nil
-        case .failed(let reason): return .failure(reason)
-        }
-        defer {
-            if let lockDescriptor {
-                flock(lockDescriptor, LOCK_UN)
-                close(lockDescriptor)
-            }
-        }
-        return readUnlocked(dirfd: dirfd)
-    }
-
     private enum DescriptorResult {
         case opened(Int32)
-        case missing
         case failed(SharedDictionaryUnavailableReason)
     }
 
-    private func openVerifiedDirectory(createIfMissing: Bool) -> DescriptorResult {
+    private func openVerifiedDirectory() -> DescriptorResult {
         var dirfd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         if dirfd < 0, errno == ENOENT {
-            guard createIfMissing else { return .missing }
             do {
                 try FileManager.default.createDirectory(
                     at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -156,7 +117,7 @@ struct DictationSharedDictionaryStore: Sendable {
             close(dirfd)
             return .failed(.ioError)
         }
-        if createIfMissing { excludeFromBackups() }
+        excludeFromBackups()
         return .opened(dirfd)
     }
 
@@ -170,13 +131,12 @@ struct DictationSharedDictionaryStore: Sendable {
         try? folder.setResourceValues(values)
     }
 
-    private func acquireLock(dirfd: Int32, createIfMissing: Bool) -> DescriptorResult {
+    private func acquireLock(dirfd: Int32) -> DescriptorResult {
         let deadline = Date().addingTimeInterval(lockTimeoutSeconds)
-        let flags = (createIfMissing ? (O_RDWR | O_CREAT) : O_RDONLY) | O_CLOEXEC | O_NOFOLLOW
+        let flags = O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW
         while true {
             let descriptor = openat(dirfd, Self.lockFileName, flags, 0o600)
             guard descriptor >= 0 else {
-                if !createIfMissing, errno == ENOENT { return .missing }
                 return .failed(errno == ELOOP ? .corruptFile : .ioError)
             }
             if let failure = verifyAndNormalizeRegularFile(descriptor: descriptor) {
