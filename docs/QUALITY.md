@@ -18,9 +18,11 @@ Hosted CI is green on the final head, no mechanical review threads are open, and
 | Same-repository PR | Linux gates only; Swift tests and macOS checks run locally (`make check-pr-fast` / `make check-pr`) or via manual `gh workflow run ci.yml --ref <branch>` |
 | External fork PR or manual `ci.yml` dispatch (Swift sources, tests, fixtures, app resources, notices or Swift CI scripts) | `unit` on macOS (`scripts/run-swift-tests.sh`: single `--build-tests` pass, pooled `xcrun xctest`, Swift Testing) |
 | `DictationSession`, `DictationOwnership`, `Package.swift`, `Package.resolved`, `SparkleUpdater.swift`, release or Swift CI scripts (when `unit` runs) | `UpdateDryRun` trait compile at the end of `unit` |
-| Manual dispatch (`nightly.yml`) | `ui-full` (in two parallel halves), `release-dryrun`, `verify-macos-15` and `signed-handoff` |
+| Manual dispatch (`nightly.yml`) | `ui-full` (in two parallel halves), `release-dryrun`, `verify-macos-15`, `signed-handoff` and `unit-xcode-27` (`xcode-27`, Xcode 27.1) |
 
 For PR evidence from UI tests, dispatch only the UI lanes, because the macOS runners are shared across repositories: `gh workflow run nightly.yml --ref <branch> -f ui_only=true`.
+
+GitHub's `macos-15` runner image enters deprecation on **2027-08-02**, with brownouts proposed for **2027-11-01 to 2027-11-24** and retirement on **2027-11-29** (`actions/runner-images#15456`). Decide how to replace `verify-macos-15` before **2027-08-02**. `unit-xcode-27` uses the GA `xcode-27` label (there is no `macos-27` label; `actions/runner-images#15397`) to prove Xcode 27.1 / Swift 6.4 compatibility before migrating PR or release lanes.
 
 ### Build caches
 
