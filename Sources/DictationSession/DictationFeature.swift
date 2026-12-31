@@ -68,7 +68,8 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored let dictationStore: any DictationHistoryStore & DictationStatsStore & DictationEmbeddingStore
     @ObservationIgnored let history: DictationHistoryModel
     @ObservationIgnored let stats: DictationStatsModel
-    @ObservationIgnored private let pendingWrites: DictationPendingWrites
+    @ObservationIgnored let pendingWrites: DictationPendingWrites
+    let sharedDictionary = SharedDictionarySyncState()
     @ObservationIgnored let settingsWindowHolder = UUID()
 
     /// Created on first use, because creating it writes the initial text mode.
@@ -168,6 +169,7 @@ public final class DictationFeature: AppServices {
         }
         // A disposable launch owns its own scratch folder, because no user is there to take it.
         if usesTemporaryStore, !arguments.contains("-seed-dictation-no-owner") { ownership.claimScratchOwnership() }
+        configureSharedDictionary(identifier: identifier, usesTemporaryStore: usesTemporaryStore, arguments: arguments)
         wireMemoryPressure()
     }
 
@@ -204,11 +206,13 @@ public final class DictationFeature: AppServices {
         watchMemoryPressure()
         watchSystemWake()
         prewarmIfConfigured()
+        scheduleSharedDictionarySync()
     }
 
     /// A hint from the app: permissions may have changed in System Settings.
     public func applicationDidBecomeActive() {
         Task { await refreshReadiness() }
+        scheduleSharedDictionarySync()
     }
 
     public func setEnabled(_ enabled: Bool) {

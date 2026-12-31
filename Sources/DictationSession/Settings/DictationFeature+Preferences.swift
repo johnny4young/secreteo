@@ -41,6 +41,11 @@ extension DictationFeature {
             controller.cancelEditLearning()
         }
         preferenceRevision += 1
+        if !isApplyingSharedDictionary,
+           values[DictationController.vocabularyKey] != nil
+            || values[DictationController.replacementsKey] != nil {
+            localDictionaryDidChange()
+        }
     }
 
     var customVocabularyTerms: [String] {

@@ -1,0 +1,78 @@
+# Shared Dictionary Protocol (v1)
+
+Local, owner-only, consent-gated bidirectional sync for Personal Vocabulary and Text Replacements between Secreteo and Portavoz.
+
+## Scope
+
+- Shared: Personal Vocabulary terms, Text Replacements, and deletions (tombstones).
+- Never shared: dictation history, audio, shortcuts, credentials, recipes, or app settings.
+- Disabled by default. While a participant's opt-in preference is `false`, it performs zero filesystem I/O (never creates, stats, reads, or writes the folder or files).
+- Each participant stores its opt-in preference independently (`sharedDictionaryPortavozEnabled` in Secreteo). It is never copied by manual settings import.
+
+## Location and Security
+
+- Folder: `<accountHome>/Library/Application Support/com.johnny4young.shared-dictionary/`, where `<accountHome>` comes from `getpwuid_r(getuid(), ...)` (ignoring `CFFIXED_USER_HOME`). If lookup fails, fail closed.
+- Sandboxed processes fail closed as `sandboxed` without touching the folder.
+- Folder permissions: verified with `lstat` as a real directory (`S_ISDIR`, rejecting symlinks), created with `0700`, repaired to `0700` if any group/other bits (`0077`) are set, and marked `isExcludedFromBackup = true` (best effort).
+- Lock file: `dictionary.lock`, opened per operation with `O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, checked with `fstat` (`S_ISREG`), repaired to `0600` if needed, locked with `flock(fd, LOCK_EX | LOCK_NB)` polled up to 1 s, and identity-verified (`fstat` dev+ino matches `lstat` dev+ino). `ENOTSUP`/`EOPNOTSUPP` fails closed as `lockUnsupported`.
+- State file: `dictionary.json`, maximum size 5 MiB (`5 * 1_024 * 1_024` bytes).
+  - Read: `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`, `fstat` must report `S_ISREG`, repair `0600` if group/other bits are set, bounded read up to `maximumBytes + 1`. Missing (`ENOENT`) reads as an empty v1 document. Empty zero-byte files, symlinks, FIFOs, oversized files, and invalid JSON fail closed as `corruptFile` without overwriting.
+  - Write: remove stale `dictionary.json.*.tmp` files while holding the lock, create a unique temp file with `O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, write all bytes, flush with `F_FULLFSYNC` (falling back to `fsync`), close, and atomically `rename` over `dictionary.json`.
+- Privacy: never log terms, triggers, replacements, or metadata.
+
+## Schema (v1)
+
+```json
+{
+  "version": 1,
+  "vocabulary": [
+    {
+      "key": "johnny",
+      "term": "Johnny",
+      "updatedAt": "2026-05-01T12:00:00.000Z",
+      "deletedAt": "2026-05-02T08:30:00.500Z",
+      "metadata": {
+        "kind": "person",
+        "aliases": ["J"],
+        "roleOrNote": "Owner"
+      }
+    }
+  ],
+  "replacements": [
+    {
+      "key": "fase api",
+      "trigger": "fase API",
+      "replacement": "FastAPI",
+      "updatedAt": "2026-05-01T12:00:00.000Z"
+    }
+  ]
+}
+```
+
+- `version`: integer `1`. A document with `version > 1` fails closed as `newerVersion(n)` without altering local preferences or rewriting `dictionary.json`. A document with `version < 1` fails closed as `corruptFile`.
+- Canonical keys:
+  - Vocabulary `key`: `precomposedStringWithCanonicalMapping.lowercased()`.
+  - Replacement `key`: `precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)`.
+- Timestamps: UTC ISO-8601 with millisecond precision (`YYYY-MM-DDTHH:MM:SS.sssZ`). Participants emit monotonic timestamps (`max(nowMs, previousMs + 1)`) for every local add, edit, or tombstone.
+- Unknown metadata preservation: participants preserve `metadata` and any unknown top-level fields on entries across read -> merge -> write. When a winning live update does not supply `metadata` (for example, Secreteo editing casing), retain the losing entry's `metadata` and unknown top-level fields.
+- Output arrays are sorted ascending by `key` with sorted JSON keys so unchanged documents stay byte-stable.
+
+## Merge and Tombstone Rules
+
+For each canonical `key`:
+
+1. Effective timestamp is `max(updatedAt, deletedAt ?? -infinity)`. The higher effective timestamp wins.
+2. An entry is a tombstone when `deletedAt != nil && deletedAt >= updatedAt`.
+3. On equal effective timestamps:
+   - If one entry is a tombstone and the other is live, the tombstone wins (prevents resurrection).
+   - If both are live, break ties lexicographically ascending on `term` (vocabulary) or `(trigger, replacement)` (replacements) so both peers converge identically regardless of merge order.
+4. A live entry with `updatedAt > deletedAt` revives the key and clears `deletedAt`.
+5. Pruning: when writing, drop tombstones whose `deletedAt` is strictly older than 90 days (`90 * 86_400` seconds) relative to `now`.
+
+## Cap and Failure Safety
+
+- Secreteo enforces its local caps (100 vocabulary terms, 500 replacements, and character limits) after applying tombstones so deletions free slots before new remote additions are merged.
+- Entries that exceed a participant's local cap or character limits are not stored locally and are never recorded in that participant's sync baseline, so it never emits tombstones for them.
+- If a participant's local replacement list is unreadable, it freezes the replacement channel completely (emitting no replacement additions, edits, or tombstones and leaving shared replacements and the replacement baseline untouched) while vocabulary continues syncing.
+- Turning sharing off clears the local sync baseline so re-enabling later performs a non-destructive merge rather than tombstoning offline deletions.
+- Manual one-way import (`Import Dictionary…`) also accepts `portavoz-settings` v1 files, extracting only `settings.vocabulary`, JSON-encoded `settings.glossary` canonical terms, and legacy JSON-encoded `settings.replacements` while ignoring unrelated settings keys.

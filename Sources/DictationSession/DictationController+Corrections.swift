@@ -8,6 +8,18 @@ struct DictationLearnableCorrection {
     let temporary: Bool
     let wait: @MainActor (Duration) async throws -> Void
 
+    init(
+        rule: DictationReplacement,
+        defaults: UserDefaults,
+        temporary: Bool,
+        wait: @escaping @MainActor (Duration) async throws -> Void
+    ) {
+        self.rule = rule
+        self.defaults = defaults
+        self.temporary = temporary
+        self.wait = wait
+    }
+
     @MainActor
     init?(
         _ command: DictationCorrectionCommand, edit: DictationCorrectionCommand.Edit, in text: String,
@@ -246,6 +258,7 @@ extension DictationController {
                 in: learnable.defaults, temporary: learnable.temporary)
         }
         DictationPreferenceSignal.shared.revision += 1
+        onDictionaryLearned?()
         correctionSummary = L10n.format("From now on, “%@” is written “%@”.", rule.trigger, rule.replacement)
         scheduleFeedbackDismiss(after: Self.resultFeedbackDuration, wait: learnable.wait)
     }

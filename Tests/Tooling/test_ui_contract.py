@@ -133,6 +133,7 @@ class UIContractTests(unittest.TestCase):
         sheet_views = [
             REPO / "Sources/DictationSession/Settings/PortavozImportSheet.swift",
             REPO / "Sources/DictationSession/Settings/DictationRecipeSettings.swift",
+            REPO / "Sources/DictationSession/Settings/DictationSharedDictionaryConsentSheet.swift",
             REPO / "Sources/DictationSession/History/DictationHistoryRow.swift",
         ]
         missing = [

@@ -26,6 +26,10 @@ struct DictationFeatureEnvironment {
     var appleSpeechAssets: AppleSpeechAssets = .ready
     /// Portavoz's saved settings, read only when Settings asks.
     var portavozPreferences: @MainActor () -> [String: Any] = { [:] }
+    /// Overrides the shared dictionary folder in tests and disposable launches.
+    var sharedDictionaryRoot: URL?
+    var sharedDictionaryIsSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    var now: @Sendable () -> Date = { Date() }
 
     static func live(microphone: MicrophonePermissionClient, models: DictationModels) -> Self {
         Self(
@@ -58,7 +62,8 @@ struct DictationFeatureEnvironment {
             appleSpeechAssets: .live,
             portavozPreferences: {
                 UserDefaults.standard.persistentDomain(forName: PortavozPreferenceImport.domain) ?? [:]
-            })
+            },
+            sharedDictionaryRoot: DictationSharedDictionaryStore.defaultRoot)
     }
 
     /// A disposable launch reads its fixtures from its arguments.

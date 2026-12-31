@@ -63,6 +63,7 @@ public struct DictationSettingsArrangement: Equatable {
     let countsStatistics: Bool
     let profiles: Int
     let recipes: Int
+    let sharedDictionaryStatus: SharedDictionaryStatus
 }
 
 extension DictationFeature {
@@ -70,7 +71,8 @@ extension DictationFeature {
         DictationSettingsArrangement(
             isEnabled: isEnabled, preferences: preferenceRevision, history: history.policy,
             countsStatistics: stats.isEnabled, profiles: textSettingsIfCreated?.profiles.count ?? 0,
-            recipes: textSettingsIfCreated?.recipes.count ?? 0)
+            recipes: textSettingsIfCreated?.recipes.count ?? 0,
+            sharedDictionaryStatus: sharedDictionaryStatus)
     }
 }
 
@@ -104,9 +106,20 @@ public struct DictationSettingsHost: ViewModifier {
                         dictation.importPortavozPreferences(entries: entries)
                     })
             }
+            .sheet(isPresented: Bindable(dictation.sharedDictionary).showsConsent) {
+                DictationSharedDictionaryConsentSheet(
+                    onConfirm: { dictation.confirmEnableSharedDictionary() },
+                    onCancel: { dictation.cancelEnableSharedDictionary() })
+            }
             // The Settings window is reused, and either app may have changed a value since.
-            .onAppear { dictation.refreshPortavozImport() }
-            .onChange(of: dictation.settingsActivations) { dictation.refreshPortavozImport() }
+            .onAppear {
+                dictation.refreshPortavozImport()
+                dictation.scheduleSharedDictionarySync()
+            }
+            .onChange(of: dictation.settingsActivations) {
+                dictation.refreshPortavozImport()
+                dictation.scheduleSharedDictionarySync()
+            }
             .onChange(of: dictation.preferenceRevision) { dictation.refreshPortavozImport() }
     }
 }
@@ -206,6 +219,17 @@ struct DictationTextTab: View {
                     .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .accessibilityIdentifier("settings-dictation-dictionary-status")
+            }
+            SettingsSwitch(
+                Text("Share Dictionary With Portavoz"),
+                identifier: "settings-dictation-dictionary-sync-portavoz",
+                isOn: dictation.sharedDictionaryBinding)
+            if let syncStatus = dictation.sharedDictionaryStatusMessage {
+                Text(syncStatus)
+                    .font(.secreteo(.micro))
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-dictionary-sync-status")
             }
         }
         // Tied to the dictionary itself: the revision also moves on every other defaults write.
