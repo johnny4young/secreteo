@@ -272,6 +272,46 @@ final class TextInsertionTargetTests: XCTestCase {
         XCTAssertEqual(board.changeCount, initialCount)
     }
 
+    func testPastePostsReturnOnlyAfterVerifiedNonTerminalDelivery() async {
+        let text = "ship it"
+        for (isTerminal, verifies, expectedReturns, expectedOutcome) in [
+            (false, true, 1, DictationDeliveryOutcome.verified),
+            (false, false, 0, DictationDeliveryOutcome.dispatched),
+            (true, true, 0, DictationDeliveryOutcome.dispatched)
+        ] {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            var polls = 0
+            var returns = 0
+            var verifiedCalls = 0
+            var readback = DictationTextReadback(
+                position: {
+                    defer { polls += 1 }
+                    if polls < 2 || !verifies {
+                        return .init(selection: NSRange(location: 0, length: 0), characterCount: 0)
+                    }
+                    let len = text.utf16.count
+                    return .init(selection: NSRange(location: len, length: 0), characterCount: len)
+                },
+                string: { _ in text })
+            readback.pause = {}
+            let target = TextInserter.Target(
+                processID: 101, readback: readback, isTerminal: isTerminal, validate: { nil },
+                pressReturnAfterInsert: true)
+            let outcome = await TextInserter.insert(
+                text, into: target, pasteboard: board,
+                effects: .init(
+                    waitForModifiers: { true },
+                    post: { _ in true },
+                    postReturn: { _, _ in returns += 1; return true }),
+                clipboard: DictationClipboard(),
+                onVerified: { _, _ in verifiedCalls += 1 })
+            XCTAssertEqual(outcome, expectedOutcome)
+            XCTAssertEqual(returns, expectedReturns)
+            XCTAssertEqual(verifiedCalls, 0)
+        }
+    }
+
     private func makeBoard() -> NSPasteboard {
         let board = NSPasteboard(name: .init("com.johnny4young.secreteo.dictation-test." + UUID().uuidString))
         board.declareTypes([.string, .rtf], owner: nil)

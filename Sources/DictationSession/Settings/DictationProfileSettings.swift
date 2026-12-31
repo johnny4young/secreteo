@@ -196,7 +196,64 @@ struct DictationProfileSettings: View {
                 profilePickers(profile: profile, title: title)
                 Spacer(minLength: 0)
             }
+            HStack(spacing: 6) {
+                profileDeliveryControls(profile: profile, title: title)
+                Spacer(minLength: 0)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func profileDeliveryControls(profile: DictationApplicationTextProfile, title: String) -> some View {
+        let rowID = profile.id
+        DictationInsertMethodPicker(
+            identifier: "settings-dictation-profile-insert-" + rowID,
+            label: Text(verbatim: L10n.text("Insert by") + ": " + title),
+            selection: profile.effectiveInsertMethod,
+            onSelect: {
+                model.setProfile(
+                    bundleIdentifier: profile.bundleIdentifier, domain: profile.domain, insertMethod: $0)
+            })
+            .labelsHidden()
+        returnToggleButton(profile: profile, displayName: title)
+    }
+
+    private func returnToggleButton(profile: DictationApplicationTextProfile, displayName: String) -> some View {
+        let terminalBlocked = profile.domain == nil
+            && DictationProfilePreset.isTerminal(bundleIdentifier: profile.bundleIdentifier)
+        let active = !terminalBlocked && profile.pressesReturnAfterInsert
+        return Button {
+            model.setProfile(
+                bundleIdentifier: profile.bundleIdentifier,
+                domain: profile.domain,
+                pressReturnAfterInsert: !profile.pressesReturnAfterInsert)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "return")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("Press Return")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(active ? SecreteoDesign.onAccent : SecreteoDesign.secondaryText)
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(
+                active ? SecreteoDesign.accent : SecreteoDesign.control,
+                in: RoundedRectangle(cornerRadius: 5))
+            .overlay {
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(active ? SecreteoDesign.accent : SecreteoDesign.controlBorder)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 5))
+            .opacity(terminalBlocked ? 0.55 : 1)
+        }
+        .buttonStyle(.secreteoPress(active ? .onAccent : .ink, radius: 5))
+        .settingsFocusRing(radius: 5)
+        .disabled(terminalBlocked)
+        .help(terminalBlocked ? L10n.text("Unavailable in terminals") : L10n.text("Press Return"))
+        .accessibilityLabel(L10n.text("Press Return") + ": " + displayName)
+        .accessibilityValue(active ? Text("On") : Text("Off"))
+        .accessibilityIdentifier("settings-dictation-profile-return-" + profile.id)
     }
 
     @ViewBuilder

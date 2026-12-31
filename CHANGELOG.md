@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ⌨️ **Typed delivery and optional Return per app profile**: choose **Type** in Settings › Text › Application Profiles to deliver text without touching the clipboard, and optionally **Press Return** after verified insertion in non-terminal apps.
 - 🔌 **Bounded MCP request size**: `secreteo-mcp` caps incoming stdio requests at 1 MiB, answers oversized lines with a JSON-RPC invalid-request error, and keeps serving subsequent requests.
 - 🗂️ **Speech Models shows only Secreteo's models**: Settings › General now lists only the speech models Secreteo uses (no longer showing other apps' models from the shared folder), lets you download Parakeet Ultra directly from the list, and distinguishes Secreteo Dev from release claims.
 - 🧠 **Easier Ollama setup and faster Polish**: Settings › Polish now tells a missing Ollama from a stopped one, installs models that fit your Mac's memory, and leaves out embedding-only models. Polish turns thinking off on models that support it.

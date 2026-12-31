@@ -36,13 +36,16 @@ extension DictationController {
         }
     }
 
-    var canRetryDelivery: Bool { destination?.canRetry == true }
+    var canRetryDelivery: Bool {
+        if case .recovery(.typingInterrupted) = phase { return false }
+        return destination?.canRetry == true
+    }
     var canPasteWithoutRestoringClipboard: Bool {
         canRetryDelivery && destination?.insertWithoutRestoringClipboard != nil
     }
 
     func retryUndeliveredText() {
-        guard case .recovery = phase, !isRetryingDelivery,
+        guard case .recovery(let failure) = phase, failure != .typingInterrupted, !isRetryingDelivery,
               let id = deliveryID, let destination, destination.canRetry,
               case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
         // The lease holds the relaunch from here; another refusal holds it again.

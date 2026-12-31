@@ -74,11 +74,18 @@ struct DictationTextReadback {
         return value
     }
 
-    func verify(_ text: String, from baseline: Position, target: TextInserter.Target) async -> Bool {
+    func verify(
+        _ text: String,
+        from baseline: Position,
+        target: TextInserter.Target,
+        allowsIntermediateProgress: Bool = false
+    ) async -> Bool {
         let length = text.utf16.count
         let expected = Position(selection: NSRange(location: baseline.selection.location + length, length: 0),
                                 characterCount: baseline.characterCount - baseline.selection.length + length)
         let span = NSRange(location: baseline.selection.location, length: length)
+        let baseCount = baseline.characterCount - baseline.selection.length
+        var previousDelta = 0
         let deadline = now().advanced(by: Self.observationWindow)
         // Both the deadline and attempt count bound even an injected or stalled
         // clock. AX has its own per-message timeout, not a real-time guarantee.
@@ -99,9 +106,19 @@ struct DictationTextReadback {
                 // are not confirmation of the literal output we sent.
                 return observed.map { $0.utf16.elementsEqual(text.utf16) } ?? false
             }
-            // A still-unchanged editor may simply not have serviced Paste yet.
-            // Any other shape is ambiguous; never read a different span.
-            guard current == baseline else { return false }
+            // Keep polling unchanged editors (also covers replacing a selection longer than the output).
+            if current != baseline {
+                guard allowsIntermediateProgress,
+                      current.selection.length == 0,
+                      current.selection.location >= baseline.selection.location
+                else { return false }
+                let delta = current.selection.location - baseline.selection.location
+                guard delta >= previousDelta, delta <= length,
+                      current.characterCount >= baseCount,
+                      current.characterCount - baseCount == delta
+                else { return false }
+                previousDelta = delta
+            }
             do { try await pause() } catch { return false }
         }
         return false

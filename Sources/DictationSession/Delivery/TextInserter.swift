@@ -139,6 +139,9 @@ enum TextInserter {
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
+        if target.insertMethod == .type {
+            return await insertByTyping(sanitized, into: target, effects: effects, onVerified: onVerified)
+        }
         // A posted event may not have read the clipboard yet. Do not replace it
         // for this dictation until the earlier restoration window has ended.
         guard await clipboard.waitForRestoration(on: pasteboard) else { return .refused(.cancelled) }
@@ -230,12 +233,13 @@ enum TextInserter {
     private static func verifyPosted(
         _ context: DirectInsertContext, into target: Target
     ) async -> DictationDeliveryOutcome {
-        // Beyond post, no observation failure can make retry safe.
-        guard let baseline = context.baseline, let readback = target.readback else { return .dispatched }
-        guard await readback.verify(context.output, from: baseline, target: target) else { return .dispatched }
-        context.onVerified?(
-            NSRange(location: baseline.selection.location, length: context.output.utf16.count), context.output)
-        return .verified
+        await finalizeVerifiedOutcome(
+            output: context.output,
+            baseline: context.baseline,
+            into: target,
+            effects: context.effects,
+            allowsIntermediateProgress: false,
+            onVerified: context.onVerified)
     }
 
     /// Explicit recovery paste when the user accepts losing an uncapturable clipboard.
@@ -257,7 +261,7 @@ enum TextInserter {
     }
 
     @MainActor
-    private static func failureAfterModifiers(
+    static func failureAfterModifiers(
         to target: Target, effects: Effects
     ) async -> DictationDeliveryOutcome.Refusal? {
         guard await effects.waitForModifiers() else {
@@ -270,7 +274,7 @@ enum TextInserter {
     }
 
     @MainActor
-    private static func failureBeforePosting(
+    static func failureBeforePosting(
         to target: Target, baseline: DictationTextReadback.Position?
     ) -> DictationDeliveryOutcome.Refusal? {
         let failure = target.validate()
@@ -295,6 +299,11 @@ enum TextInserter {
         var isProcessLive: (pid_t) -> Bool = { _ in true }
         /// Session-stream paste for `EventRoute.session` targets only.
         var postToSession: () -> Bool = { false }
+        var postUnicodeChunk: (String, pid_t, EventRoute) -> Bool = TextInserter.postUnicodeChunk
+        var postReturn: (pid_t, EventRoute) -> Bool = TextInserter.postReturnKey
+        var physicalModifiersHeld: () -> Bool = TextInserter.physicalModifiersHeld
+        var userKeyDownCount: () -> UInt32 = TextInserter.userKeyDownCount
+        var pauseBetweenChunks: () async throws -> Void = { try await Task.sleep(for: .milliseconds(5)) }
 
         static var live: Self {
             Self(
@@ -306,7 +315,12 @@ enum TextInserter {
                     else { return false }
                     return !application.isTerminated
                 },
-                postToSession: TextInserter.postSessionCommandV)
+                postToSession: TextInserter.postSessionCommandV,
+                postUnicodeChunk: TextInserter.postUnicodeChunk,
+                postReturn: TextInserter.postReturnKey,
+                physicalModifiersHeld: TextInserter.physicalModifiersHeld,
+                userKeyDownCount: TextInserter.userKeyDownCount,
+                pauseBetweenChunks: { try await Task.sleep(for: .milliseconds(5)) })
         }
     }
 

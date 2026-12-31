@@ -93,6 +93,14 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertEqual(codeToggle.value as? String, "On")
         codeToggle.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { codeToggle.value as? String == "Off" })
+        let profileInsert = app.control(withIdentifier: "settings-dictation-profile-insert-com.apple.TextEdit")
+        XCTAssertTrue(announcedLabel(of: profileInsert).contains("Insert by"), profileInsert.debugDescription)
+        XCTAssertEqual(profileInsert.value as? String, "Paste")
+        let profileReturn = app.buttons["settings-dictation-profile-return-com.apple.TextEdit"]
+        XCTAssertTrue(announcedLabel(of: profileReturn).contains("Press Return"), profileReturn.debugDescription)
+        XCTAssertEqual(profileReturn.value as? String, "Off")
+        profileReturn.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { profileReturn.value as? String == "On" })
 
         let vocabField = app.textFields["settings-dictation-vocabulary-field"]
         XCTAssertTrue(app.revealInSettings(vocabField))

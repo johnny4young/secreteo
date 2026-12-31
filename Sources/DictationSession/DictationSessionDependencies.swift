@@ -169,6 +169,11 @@ struct DictationSessionDependencies {
             startDomainResolution: { pid, bundleID, focused in
                 DictationBrowserURLReader.startResolution(
                     processID: pid, bundleIdentifier: bundleID, focusedElement: focused, defaults: defaults)
+            },
+            deliveryPolicy: { bundleID, host in
+                let policy = DictationTextPreferences.snapshot(
+                    in: defaults, bundleIdentifier: bundleID, activeDomain: host)
+                return (policy.insertMethod, policy.pressReturnAfterInsert)
             })
     }
 

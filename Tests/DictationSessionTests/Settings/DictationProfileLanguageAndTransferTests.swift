@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import DictationKit
 import Foundation
 import LiveSpeech
@@ -418,5 +420,114 @@ struct DictationProfileLanguageAndTransferTests {
         feature.resetReplacements()
         #expect(await feature.exportDictionary(to: earlier) == "Dictionary exported.")
         #expect(try DictationDictionaryBackup.decode(Data(contentsOf: earlier)).vocabulary == ["Secreteo"])
+    }
+
+    @Test
+    func profilePersistsInsertMethodAndPressReturnAcrossModeAndAppReselect() {
+        let suite = ScratchDefaults("DictationProfileDeliveryTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", mode: .clean)
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", insertMethod: .type)
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", pressReturnAfterInsert: true)
+
+        // Updating mode/code toggle via the 4-parameter setter must preserve delivery fields.
+        model.setProfile(
+            bundleIdentifier: "com.tinyspeck.slackmacgap",
+            choice: DictationTextChoice(mode: .polish),
+            preservesCodeTokens: true)
+        let saved = model.profiles.first { $0.bundleIdentifier == "com.tinyspeck.slackmacgap" }
+        #expect(saved?.insertMethod == .type)
+        #expect(saved?.pressReturnAfterInsert == true)
+
+        let snap = DictationTextPreferences.snapshot(
+            in: defaults, bundleIdentifier: "com.tinyspeck.slackmacgap")
+        #expect(snap.insertMethod == .type)
+        #expect(snap.pressReturnAfterInsert == true)
+    }
+
+    @Test
+    func unknownInsertMethodFallsBackToPasteWithoutDroppingProfiles() throws {
+        let json = """
+        [
+          {"bundleIdentifier":"com.tinyspeck.slackmacgap","mode":"clean","insertMethod":"voice","pressReturnAfterInsert":"yes"},
+          {"bundleIdentifier":"com.apple.TextEdit","mode":"literal","insertMethod":"type","pressReturnAfterInsert":true}
+        ]
+        """
+        let profiles = try DictationTextPreferences.decodeProfiles(json)
+        #expect(profiles.count == 2)
+        let slack = try #require(profiles.first { $0.bundleIdentifier == "com.tinyspeck.slackmacgap" })
+        let textEdit = try #require(profiles.first { $0.bundleIdentifier == "com.apple.TextEdit" })
+        #expect(slack.effectiveInsertMethod == .paste)
+        #expect(slack.pressesReturnAfterInsert == false)
+        #expect(textEdit.effectiveInsertMethod == .type)
+        #expect(textEdit.pressesReturnAfterInsert == true)
+    }
+
+    @Test
+    func terminalProfileJSONForcesPressReturnOff() throws {
+        let suite = ScratchDefaults("DictationTerminalReturnTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let json = """
+        [
+          {"bundleIdentifier":"com.apple.Terminal","domain":" . ","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true}
+        ]
+        """
+        let profiles = try DictationTextPreferences.decodeProfiles(json)
+        #expect(profiles[0].domain == nil)
+        #expect(profiles[0].pressReturnAfterInsert == nil)
+        #expect(profiles[0].pressesReturnAfterInsert == false)
+
+        defaults.set(json, forKey: DictationTextPreferences.profilesKey)
+        let snap = DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: "com.apple.Terminal")
+        #expect(snap.insertMethod == .type)
+        #expect(snap.pressReturnAfterInsert == false)
+
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        model.setProfile(bundleIdentifier: "com.apple.Terminal", pressReturnAfterInsert: true)
+        #expect(model.profiles.first?.pressReturnAfterInsert == nil)
+    }
+
+    @Test
+    func browserDomainRuleOverridesInsertMethodAndReturnOnBothRoutes() {
+        let suite = ScratchDefaults("DictationBrowserDeliveryTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let safari = "com.apple.Safari"
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        model.setProfile(bundleIdentifier: safari, mode: .clean)
+        model.setProfile(bundleIdentifier: safari, insertMethod: .paste)
+        model.setProfile(bundleIdentifier: safari, pressReturnAfterInsert: false)
+        #expect(model.addDomainProfile(bundleIdentifier: safari, rawDomain: "app.slack.com"))
+        model.setProfile(bundleIdentifier: safari, domain: "app.slack.com", insertMethod: .type)
+        model.setProfile(bundleIdentifier: safari, domain: "app.slack.com", pressReturnAfterInsert: true)
+
+        let baseSnap = DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: safari)
+        #expect(baseSnap.insertMethod == .paste)
+        #expect(baseSnap.pressReturnAfterInsert == false)
+        let slackSnap = DictationTextPreferences.snapshot(
+            in: defaults, bundleIdentifier: safari, activeDomain: "app.slack.com")
+        #expect(slackSnap.insertMethod == .type)
+        #expect(slackSnap.pressReturnAfterInsert == true)
+
+        var resolvedHosts: [String?] = []
+        let board = NSPasteboard(name: .init("com.johnny4young.secreteo.policy-test." + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let resolver: @MainActor (String?, String?) -> (DictationInsertMethod, Bool) = { bundleID, host in
+            resolvedHosts.append(host)
+            let snap = DictationTextPreferences.snapshot(
+                in: defaults, bundleIdentifier: bundleID, activeDomain: host)
+            return (snap.insertMethod, snap.pressReturnAfterInsert)
+        }
+        let session = TextInserter.sessionDestination(for: .current, pasteboard: board, deliveryPolicy: resolver)
+        session.applyResolvedDomain("app.slack.com")
+        let pinned = TextInserter.pinnedDestination(
+            for: .current, element: AXUIElementCreateSystemWide(), security: .regular,
+            pasteboard: board, deliveryPolicy: resolver)
+        pinned.applyResolvedDomain("app.slack.com")
+        #expect(resolvedHosts == [nil, "app.slack.com", nil, "app.slack.com"])
     }
 }
