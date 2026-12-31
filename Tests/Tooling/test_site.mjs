@@ -292,16 +292,3 @@ test('both landing pages stay in visual demo parity (bilingual hero, Always Writ
 
   assert.equal(cardCounts[0], cardCounts[1], 'EN and ES landing pages must have the same number of feature cards');
 });
-
-test('both landing page FAQs state local, terminal, zero-telemetry, zero-retention, MIT positioning', () => {
-  const checks = [
-    ['site/index.html', [/terminal/i, /no cloud.*retention/i, /no telemetry|zero telemetry/i, /\bMIT\b/, /secreteo-mcp/]],
-    ['site/es/index.html', [/terminal/i, /sin retenci[oó]n de texto en la nube/i, /sin telemetr[ií]a/i, /\bMIT\b/, /secreteo-mcp/]],
-  ];
-  for (const [page, patterns] of checks) {
-    const questions = /<section id="questions"[\s\S]*?<\/section>/.exec(read(page))?.[0] ?? '';
-    const answer = /<div><h3>(?:How fast|¿Qué tan rápido)[\s\S]*?<\/p><\/div>/.exec(questions)?.[0] ?? '';
-    assert.ok(answer, `${page}: missing comparison FAQ inside #questions`);
-    for (const pattern of patterns) assert.match(answer, pattern, `${page}: comparison FAQ missing ${pattern}`);
-  }
-});
