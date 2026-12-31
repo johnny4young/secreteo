@@ -491,16 +491,14 @@ extension DictationController {
     ///   and Paste last, since nothing else can bring those words back.
     func failSession(id: UUID, message: String, autoDismiss: Bool = true, keepsWords: Bool = false) {
         guard activeSessionID == id else { return }
-        let onEnd = dependencies?.onInternalSessionEnded
-        let dropsRecovery = dependencies?.deliversInternally == true
-            && dependencies?.keepsRecoveryOnHandoff == false
+        let ended = dependencies
         let wait: @MainActor (Duration) async throws -> Void = sessionFeedbackWait
             ?? { try await Task.sleep(for: $0) }
         let heard = keepsWords ? heardWords() : nil
         completeSession(id: id)
-        if dropsRecovery {
+        if let ended, ended.answersCaller {
             _ = closesInternalDelivery()
-            onEnd?(.failed)
+            ended.onInternalSessionEnded?(.failed)
             return
         }
         destination = nil
@@ -509,7 +507,6 @@ extension DictationController {
         phase = .failed(message)
         if heard != nil { showPanel() }
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
-        onEnd?(.failed)
     }
 
     private static var accessibilityRequiredMessage: String {
@@ -533,11 +530,8 @@ extension DictationController {
 
     private func handleReadinessRefusal(_ missing: String, dependencies: DictationSessionDependencies) {
         dependencies.onReadinessRefusal(missing)
-        // Headless internal captures report the refusal to their caller without showing a panel.
-        if missing == "accessibility",
-           dependencies.deliversInternally && !dependencies.keepsRecoveryOnHandoff {
-            return
-        }
+        // The caller gets the refusal instead of a panel.
+        if dependencies.answersCaller { return }
         // Words still offered for Copy outrank the notice, which would dismiss them with it.
         guard recoveryText.isEmpty else { showPanel(); return }
         if missing == "accessibility" {
@@ -570,12 +564,11 @@ extension DictationController {
             return
         }
         guard phase == .preparing || phase == .listening || phase == .delivering else { return }
-        let dropsRecovery = dependencies?.deliversInternally == true
-            && dependencies?.keepsRecoveryOnHandoff == false
+        let answersCaller = dependencies?.answersCaller == true
         let heard = heardWords()
         let recoveryDependencies = heard == nil ? nil : dependencies
         cancel()
-        if dropsRecovery { return }
+        if answersCaller { return }
         // Copy uses the session's sink; its destination and retry token stay cancelled.
         dependencies = recoveryDependencies
         recoveryText = heard ?? ""

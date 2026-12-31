@@ -123,17 +123,13 @@ extension DictationController {
     ) {
         // Words kept from a handoff stay on screen even for a session that delivers internally.
         guard deliveryID == id, let dependencies else { return }
-        let keepsHandoffRecovery = result == .refused(.ownershipChanged) && dependencies.keepsRecoveryOnHandoff
-        if !keepsHandoffRecovery {
-            let onEnd = dependencies.onInternalSessionEnded
-            if closesInternalDelivery() {
-                switch result {
-                case .refused(.ownershipChanged): onEnd?(.ownershipLost)
-                case .verified, .dispatched: onEnd?(.delivered)
-                default: onEnd?(.failed)
-                }
-                return
+        if dependencies.answersCaller || result != .refused(.ownershipChanged), closesInternalDelivery() {
+            switch result {
+            case .refused(.ownershipChanged): dependencies.onInternalSessionEnded?(.ownershipLost)
+            case .verified, .dispatched: dependencies.onInternalSessionEnded?(.delivered)
+            default: dependencies.onInternalSessionEnded?(.failed)
             }
+            return
         }
         lastInsertion = result == .verified ? destination?.lastInsertion() : nil
         cancelFeedbackDismissal()

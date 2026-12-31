@@ -114,12 +114,12 @@ struct DictationSessionDependencies {
     /// with no Paste last, history, statistics or delivery notice.
     var textModeOverride: DictationTextMode?
     var deliversInternally = false
-    /// False for headless internal deliveries that never show recovery UI or keep Paste last.
-    var keepsRecoveryOnHandoff = true
     /// Called once the recognizer is bound and pause detection is armed.
     var onListeningReady: @MainActor () -> Void = {}
-    /// Called after controller teardown when an internal session ends on any path.
+    /// Called after teardown on every way a session ends. A session with it answers its caller,
+    /// so it shows no recovery or failure and its mode is locked.
     var onInternalSessionEnded: (@MainActor (DictationInternalSessionEnd) -> Void)?
+    var answersCaller: Bool { deliversInternally && onInternalSessionEnded != nil }
     /// Delay before a one-shot readback checks whether the user manually fixed the last insertion.
     var waitForEditLearning: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// Translation only: the text, its language when known, and the target language.
@@ -240,5 +240,26 @@ struct DictationSessionDependencies {
                     recipe: recipe,
                     accentCorrections: replacements)
             })
+    }
+}
+
+extension DictationSessionDependencies {
+    /// Redirects one session to the app itself: Clean mode, and the text goes only to `receive`.
+    func deliveringInternally(
+        named name: String, receive: @escaping @MainActor (String) -> Void
+    ) -> DictationSessionDependencies {
+        var result = self
+        result.captureDestination = {
+            CapturedDictationDestination(name: name, canRetry: false) { text in
+                receive(text)
+                return .verified
+            }
+        }
+        result.locatePanelAnchor = { nil }
+        result.beginHistory = { nil }
+        result.recordStats = { _ in }
+        result.textModeOverride = .clean
+        result.deliversInternally = true
+        return result
     }
 }

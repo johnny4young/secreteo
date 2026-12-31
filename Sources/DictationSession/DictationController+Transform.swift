@@ -32,10 +32,8 @@ extension DictationController {
     var isLoadingModel: Bool { loadingModelSessionID != nil && loadingModelSessionID == activeSessionID }
     var textMode: DictationTextMode { textPolicy.mode }
     var canChangeTextMode: Bool {
-        let locksMode = dependencies?.deliversInternally == true
-            && dependencies?.keepsRecoveryOnHandoff == false
-        return isActive && activeSessionID != nil && !textPolicySealed && stopTask == nil
-            && stopIssuedSessionID != activeSessionID && !locksMode
+        isActive && activeSessionID != nil && !textPolicySealed && stopTask == nil
+            && stopIssuedSessionID != activeSessionID && dependencies?.answersCaller != true
     }
 
     func selectTextMode(_ mode: DictationTextMode) {

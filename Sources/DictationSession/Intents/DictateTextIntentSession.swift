@@ -55,35 +55,34 @@ final class DictateTextIntentSession {
         self.waitForDrain = waitForDrain
     }
 
-    static func run(
-        on controller: DictationController,
-        session: DictateTextIntentSession = DictateTextIntentSession(),
-        makeDependencies: (
-            _ onListeningReady: @escaping @MainActor () -> Void,
-            _ onText: @escaping @MainActor (String) -> Void,
-            _ onEnd: @escaping @MainActor (DictationInternalSessionEnd) -> Void
-        ) -> DictationSessionDependencies
-    ) async throws -> String {
+    func run(on controller: DictationController, using base: DictationSessionDependencies) async throws -> String {
         try Task.checkCancellation()
-        let dependencies = makeDependencies(
-            { [weak session, weak controller] in
-                guard let session, let controller else { return }
-                session.noteListeningReady(on: controller)
-            },
-            { [weak session] text in
-                session?.capturedText = text
-            },
-            { [weak session] end in
-                session?.handleEnd(end)
-            })
+        let dependencies = dependencies(from: base, controller: controller)
         guard let sessionID = controller.start(using: dependencies) else {
-            let outcome = dependencies.admission.refusalNow(for: .global)
-                .map(DictationController.dictationIntentOutcome(for:)) ?? .busy
-            try (outcome == .accepted ? .busy : outcome).throwUnlessAccepted()
+            if let refusal = dependencies.admission.refusalNow(for: .global) {
+                try DictationController.dictationIntentOutcome(for: refusal).throwUnlessAccepted()
+            }
             throw SecreteoDictationIntentError.busy
         }
-        session.ownedSessionID = sessionID
-        return try await session.awaitOutcome(on: controller, sessionID: sessionID)
+        ownedSessionID = sessionID
+        return try await awaitOutcome(on: controller, sessionID: sessionID)
+    }
+
+    private func dependencies(
+        from base: DictationSessionDependencies, controller: DictationController
+    ) -> DictationSessionDependencies {
+        var result = base.deliveringInternally(named: L10n.text("Shortcuts dictation")) { [weak self] text in
+            self?.capturedText = text
+        }
+        // Nothing is pasted, so this never prompts for Accessibility.
+        result.canInsert = { true }
+        result.triggersMayArm = { false }
+        result.onListeningReady = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.noteListeningReady(on: controller)
+        }
+        result.onInternalSessionEnded = { [weak self] in self?.handleEnd($0) }
+        return result
     }
 
     private func noteListeningReady(on controller: DictationController) {
@@ -198,7 +197,10 @@ final class DictateTextIntentSession {
         maxCaptureTask = Task { [weak self, weak controller] in
             do { try await wait(timeout) } catch { return }
             guard let self, let controller, !self.hasResolved, !Task.isCancelled else { return }
-            guard controller.activeSessionID == sessionID else { return }
+            guard controller.activeSessionID == sessionID else {
+                self.timeoutAndCancel(on: controller, sessionID: sessionID)
+                return
+            }
             self.pendingTimeoutError = .timedOut
             switch controller.phase {
             case .listening:

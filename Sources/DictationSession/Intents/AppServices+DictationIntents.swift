@@ -131,42 +131,15 @@ extension DictationFeature {
         guard !selectionRewrite.capturesInstruction else {
             throw SecreteoDictationIntentError.busy
         }
-        let base = unroutedDependencies()
-        try controller.preflightTextDictationIntent(using: base).throwUnlessAccepted()
-        return try await DictateTextIntentSession.run(on: controller) { onListeningReady, onText, onEnd in
-            textDictationDependencies(
-                from: base, onListeningReady: onListeningReady, onText: onText, onEnd: onEnd)
-        }
+        let dependencies = textDictationDependencies()
+        try controller.preflightTextDictationIntent(using: dependencies).throwUnlessAccepted()
+        return try await DictateTextIntentSession().run(on: controller, using: dependencies)
     }
 
-    func textDictationDependencies(
-        from base: DictationSessionDependencies,
-        onListeningReady: @escaping @MainActor () -> Void,
-        onText: @escaping @MainActor (String) -> Void,
-        onEnd: @escaping @MainActor (DictationInternalSessionEnd) -> Void
-    ) -> DictationSessionDependencies {
-        var dependencies = base
-        dependencies.canInsert = { true }
-        dependencies.captureDestination = {
-            CapturedDictationDestination(
-                name: L10n.text("Shortcuts dictation"),
-                canRetry: false,
-                insert: { text in
-                    onText(text)
-                    return .verified
-                })
-        }
-        dependencies.locatePanelAnchor = { nil }
-        dependencies.beginHistory = { nil }
-        dependencies.recordStats = { _ in }
-        dependencies.textModeOverride = .clean
-        dependencies.deliversInternally = true
-        dependencies.keepsRecoveryOnHandoff = false
-        dependencies.polishDictation = { _, _, _, _, _ in .kept(.failed) }
-        dependencies.translateDictation = { _, _, _ in .kept(.unsupported) }
-        dependencies.triggersMayArm = { false }
-        dependencies.makeSpaceMuteMonitor = { _ in nil }
-        let pause = DictationAutoStop.pause(in: base.defaults)
+    /// The Shortcut is waiting for the text, so a pause ends it even with Auto-Stop off.
+    func textDictationDependencies() -> DictationSessionDependencies {
+        var dependencies = unroutedDependencies()
+        let pause = DictationAutoStop.pause(in: dependencies.defaults)
         dependencies.makePauseDetector = { [weak self] onPause in
             guard let self else { return nil }
             return DictationAutoStop.silero(
@@ -176,8 +149,6 @@ extension DictationFeature {
                 },
                 pause: pause, onPause: onPause)
         }
-        dependencies.onListeningReady = onListeningReady
-        dependencies.onInternalSessionEnded = onEnd
         return dependencies
     }
 
