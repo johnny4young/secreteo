@@ -302,6 +302,28 @@ final class DictationColdStartTests: XCTestCase {
         }
     }
 
+    func testPolishRunsWhileListeningOnlyOnAMacWithRoomForIt() async {
+        let floor = DictationModelMemory.liveCapturePolishFloorBytes
+        let allowed = DictationPrewarmPolicy.Conditions(
+            dictationEnabled: true, profile: .balanced, engine: .appleSpeech,
+            pressureLevel: .normal, lowPowerMode: false, temporaryStore: false)
+        XCTAssertTrue(DictationPrewarmPolicy.mayPolishLive(allowed, physicalMemory: floor))
+        XCTAssertFalse(DictationPrewarmPolicy.mayPolishLive(allowed, physicalMemory: floor - 1))
+        let blocked: [(String, (inout DictationPrewarmPolicy.Conditions) -> Void)] = [
+            ("dictation off", { $0.dictationEnabled = false }),
+            ("lightweight", { $0.profile = .lightweight }),
+            ("warning pressure", { $0.pressureLevel = .warning }),
+            ("critical pressure", { $0.pressureLevel = .critical }),
+            ("low power", { $0.lowPowerMode = true }),
+            ("temporary store", { $0.temporaryStore = true })
+        ]
+        for (name, change) in blocked {
+            var conditions = allowed
+            change(&conditions)
+            XCTAssertFalse(DictationPrewarmPolicy.mayPolishLive(conditions, physicalMemory: floor), name)
+        }
+    }
+
     func testCompilingAtLaunchIgnoresThePrewarmChoiceButNotTheMac() async {
         let allowed = DictationPrewarmPolicy.Conditions(
             dictationEnabled: true, profile: .lightweight, engine: .parakeetUltra,

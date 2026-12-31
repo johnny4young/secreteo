@@ -122,6 +122,9 @@ final class DictationController {
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
     @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
+    @ObservationIgnored var screenVocabularyWatcher: Task<Void, Never>?
+    @ObservationIgnored var screenVocabularySettled = false
+    @ObservationIgnored var incrementalPolish = DictationIncrementalPolish()
     @ObservationIgnored var browserDomainTask: Task<String?, Never>?
     @ObservationIgnored var browserDomainWatcher: Task<Void, Never>?
     @ObservationIgnored var textModeManuallyChosen = false
@@ -271,6 +274,7 @@ final class DictationController {
         activeSessionID = sessionID
         sessionClock = dependencies.now
         beginSessionReaders(sessionID: sessionID, destination: destination, dependencies: dependencies)
+        configureIncrementalPolish(dependencies: dependencies)
         armCancelKey(dependencies, sessionID: sessionID)
         // Before the microphone opens, so the cue itself is never captured.
         dependencies.playCue(.start)
@@ -404,6 +408,7 @@ final class DictationController {
         cancelEditLearning()
         cancelScreenVocabularyRead()
         cancelBrowserDomainRead()
+        incrementalPolish.cancel()
         releaseCancelKey()
         releaseSpeechGate()
         abandonPolish()
@@ -470,6 +475,7 @@ extension DictationController {
         guard activeSessionID == id else { return }
         cancelScreenVocabularyRead()
         cancelBrowserDomainRead()
+        incrementalPolish.cancel()
         releaseCancelKey()
         releaseSpeechGate()
         activeSessionID = nil
@@ -788,6 +794,7 @@ private extension DictationController {
             measurement?.record(.firstCaptionHandled)
             if transcript.apply(segment) {
                 confirmedText = transcript.confirmedText
+                updateIncrementalPolish(rawConfirmed: confirmedText)
             }
             if partialText != transcript.partialText {
                 partialText = transcript.partialText

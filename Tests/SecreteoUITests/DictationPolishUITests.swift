@@ -445,6 +445,22 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testAPartlyPolishedDictationSaysSo() throws {
+        for (language, words) in [
+            ("en", "Only part of the text was polished."), ("es", "Solo se pulió una parte del texto.")
+        ] {
+            let app = try launchPolishing(language: language, "-seed-dictation-polish-partial")
+            defer { finishUITestApplication(app) }
+            deliver(app)
+            let notice = app.staticTexts["dictation-panel-polish-notice"]
+            XCTAssertTrue(notice.waitForExistenceFast(timeout: 5))
+            XCTAssertTrue(renderedText(of: notice).contains(words))
+            attachScreenshot(named: "pr-capsule-polish-partial-\(language)")
+            XCTAssertTrue(app.buttons["menu-bar-paste-unpolished"].waitForExistenceFast(timeout: 5))
+        }
+    }
+
+    @MainActor
     func testARecipeShapesTheDictationAndKeepsItsFacts() throws {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += ["-seed-dictation", "-seed-dictation-delivery", "-seed-dictation-verified",
@@ -468,8 +484,10 @@ final class DictationPolishUITests: SecreteoUITestCase {
     }
 
     @MainActor
-    private func launchPolishing(verified: Bool = true, _ arguments: String...) throws -> XCUIApplication {
-        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+    private func launchPolishing(
+        verified: Bool = true, language: String = "en", _ arguments: String...
+    ) throws -> XCUIApplication {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true, language: language)
         app.launchArguments += ["-seed-dictation", "-seed-dictation-delivery", "-seed-dictation-english"]
             + (verified ? ["-seed-dictation-verified"] : []) + arguments
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =

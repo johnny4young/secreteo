@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ⚡ **Polish for long dictations**: without a recipe, Polish no longer gives up past 2,000 characters. From there it works on finished sentences while you are still talking, with Apple's model or Ollama on Macs with at least 32 GB of memory, and it says so when only part of the text was polished.
 - 📝 **Spoken ordinal lists become bulleted lists**: Clean and Polish now format explicit Spanish and English enumerations (such as `primero, … segundo, …`, `first, … second, …`, and `punto uno, … punto dos, …`) as `- ` bullet lines while leaving prose, Literal mode, Code / Terminal mode, and known terminal apps untouched.
 - 🔌 **Local OpenAI-compatible servers for Polish**: Settings › Polish now supports LM Studio, `llama-server` / `mlx_lm`, and custom loopback URLs alongside Ollama, each with its own model. Secreteo asks once before using a server other than Ollama, because that server decides where the model runs.
 - 🎙️ **Dictate Text in Shortcuts**: a new action listens once, cleans what you said with your Personal Vocabulary and returns the text to your shortcut, without pasting it or touching the clipboard.

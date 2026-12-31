@@ -4776,6 +4776,22 @@
         }
       }
     },
+    "Only part of the text was polished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only part of the text was polished."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se pulió una parte del texto."
+          }
+        }
+      }
+    },
     "Open Apple Intelligence & Siri Settings" : {
       "localizations" : {
         "en" : {

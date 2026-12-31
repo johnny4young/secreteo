@@ -8,6 +8,18 @@ public enum DictationPolishSkip: Equatable, Sendable {
     case timedOut
     case failed
     case changedMeaning(DictationPolishFidelity.Violation)
+
+    /// A fixed tag for the timing log: never dictated text or an engine's message.
+    public var diagnosticTag: String {
+        switch self {
+        case .tooShort: "tooShort"
+        case .tooLong: "tooLong"
+        case .unavailable: "unavailable"
+        case .timedOut: "timedOut"
+        case .failed: "failed"
+        case .changedMeaning(let violation): "changedMeaning.\(violation)"
+        }
+    }
 }
 
 public enum DictationPolishOutcome: Equatable, Sendable {

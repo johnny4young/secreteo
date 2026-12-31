@@ -7,6 +7,7 @@ enum DictationTransformKind: Equatable { case polish, translate }
 
 enum DictationTransformResult: Equatable {
     case polish(DictationPolishOutcome)
+    case chunkedPolish(DictationIncrementalPolishResult)
     case translation(DictationTranslationOutcome)
 }
 
@@ -41,12 +42,15 @@ extension DictationController {
         textModeManuallyChosen = true
         textPolicy.mode = mode
         if mode.appliesCleanRules {
-            if screenVocabularyTask == nil, let dependencies {
-                beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+            if screenVocabularyTask == nil, !screenVocabularySettled,
+               let dependencies, let sessionID = activeSessionID {
+                beginScreenVocabularyRead(
+                    sessionID: sessionID, dependencies: dependencies, processID: destination?.processID)
             }
         } else {
             cancelScreenVocabularyRead()
         }
+        handleIncrementalPolishPolicyChange()
     }
 
     var textChoice: DictationTextChoice { textPolicy.choice }
@@ -67,12 +71,15 @@ extension DictationController {
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
         if choice.mode.appliesCleanRules {
-            if screenVocabularyTask == nil, let dependencies {
-                beginScreenVocabularyRead(dependencies: dependencies, processID: destination?.processID)
+            if screenVocabularyTask == nil, !screenVocabularySettled,
+               let dependencies, let sessionID = activeSessionID {
+                beginScreenVocabularyRead(
+                    sessionID: sessionID, dependencies: dependencies, processID: destination?.processID)
             }
         } else {
             cancelScreenVocabularyRead()
         }
+        handleIncrementalPolishPolicyChange()
     }
 
     static func textPolicy(
@@ -98,6 +105,7 @@ extension DictationController {
     /// Skips polish or translation, whichever is running.
     func skipPolish() {
         guard isPolishing || isTranslating else { return }
+        incrementalPolish.cancel()
         endPolish(nil)
     }
 
@@ -123,6 +131,7 @@ extension DictationController {
         guard phase == .preparing || phase == .listening else { return }
         guard stopTask == nil else { return }
         measurement?.record(.stopRequested)
+        incrementalPolish.stopDispatching()
         guard DictationCapturePolicy.finishDecision(
             captureStartedAt: microphoneReadiness?.firstFrameAt,
             now: sessionClock?() ?? Date(), isHeld: isHeld) == .stopAfterTail
@@ -169,7 +178,7 @@ extension DictationController {
         guard textPolicy.mode == .polish || textPolicy.translationTarget != .off else {
             return DictationDeliveryText(text: clean)
         }
-        // The microphone is done; a large local model must not see live capture.
+        // The microphone is done. Below the live-capture memory floor, no local model has run before this.
         capture.end()
         var delivery = DictationDeliveryText(text: clean)
         if textPolicy.mode == .polish {
@@ -193,10 +202,15 @@ extension DictationController {
     private func polish(
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
+        let recipe = textPolicy.polishRecipe?.instruction
+        // A recipe shapes the whole text: per chunk, an email would greet the reader several times.
+        if recipe == nil, incrementalPolish.splits(clean) {
+            return await polishChunked(clean, original: original, sessionID: sessionID, dependencies: dependencies)
+        }
+        incrementalPolish.cancel()
         let replacements = textPolicy.replacements
         let vocabulary = textPolicy.effectiveVocabulary
         let literalPhrases = textPolicy.literalPhrases(in: original)
-        let recipe = textPolicy.polishRecipe?.instruction
         let writesAmounts = textPolicy.writesAmounts
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
             .polish(await PolishDictation.$writesAmounts.withValue(writesAmounts) {
@@ -209,11 +223,53 @@ extension DictationController {
         case .ended:
             return nil
         case .finished(.polish(.polished(let polished))):
+            measurement?.notePolish(DictationSessionPolishDiagnostics(
+                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: []))
             reviseHistory(text: polished, original: original, mode: .polish)
             return DictationDeliveryText(text: polished, alternate: clean)
         case .finished(.polish(.kept(let skip))):
+            measurement?.notePolish(DictationSessionPolishDiagnostics(
+                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: [skip.diagnosticTag]))
             polishNotice = Self.polishNotice(for: skip)
-        case .skipped, .finished(.translation):
+        case .skipped, .finished(.translation), .finished(.chunkedPolish):
+            measurement?.notePolish(DictationSessionPolishDiagnostics(
+                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: ["skipped"]))
+            polishNotice = L10n.text("Pasted without polish.")
+        }
+        reviseHistory(text: clean, original: original, mode: .clean)
+        return DictationDeliveryText(text: clean)
+    }
+
+    private func polishChunked(
+        _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
+    ) async -> DictationDeliveryText? {
+        let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) { [weak self] in
+            guard let self else { return .polish(.kept(.failed)) }
+            let result = await self.runChunkedPolish(clean, original: original, dependencies: dependencies)
+            return .chunkedPolish(result)
+        }
+        switch end {
+        case .ended:
+            return nil
+        case .finished(.chunkedPolish(let result)):
+            incrementalPolish.cancel()
+            measurement?.notePolish(DictationSessionPolishDiagnostics(
+                chunkCount: result.chunkCount,
+                reusedChunkCount: result.reusedChunkCount,
+                fallbackReasons: result.skips.map(\.diagnosticTag)))
+            let missed = result.skips.first { $0 != .tooShort }
+            guard result.polishedChunkCount > 0 else {
+                polishNotice = missed.flatMap(Self.polishNotice(for:))
+                break
+            }
+            polishNotice = missed.map { _ in L10n.text("Only part of the text was polished.") }
+            reviseHistory(text: result.text, original: original, mode: .polish)
+            return DictationDeliveryText(text: result.text, alternate: clean)
+        case .skipped:
+            measurement?.notePolish(DictationSessionPolishDiagnostics(
+                chunkCount: 0, reusedChunkCount: 0, fallbackReasons: ["skipped"]))
+            polishNotice = L10n.text("Pasted without polish.")
+        case .finished(.polish), .finished(.translation):
             polishNotice = L10n.text("Pasted without polish.")
         }
         reviseHistory(text: clean, original: original, mode: .clean)
@@ -236,7 +292,7 @@ extension DictationController {
             return translated
         case .finished(.translation(.kept(let skip))):
             appendNotice(Self.translationNotice(for: skip))
-        case .skipped, .finished(.polish):
+        case .skipped, .finished(.polish), .finished(.chunkedPolish):
             appendNotice(L10n.text("Pasted without translation."))
         }
         return text
@@ -286,6 +342,7 @@ extension DictationController {
         textModeManuallyChosen = false
         translationManuallyChosen = false
         recognizerLanguageBound = false
+        screenVocabularySettled = false
     }
 
     func beginSessionReaders(
@@ -293,7 +350,7 @@ extension DictationController {
         destination: CapturedDictationDestination,
         dependencies: DictationSessionDependencies
     ) {
-        beginScreenVocabularyRead(dependencies: dependencies, processID: destination.processID)
+        beginScreenVocabularyRead(sessionID: sessionID, dependencies: dependencies, processID: destination.processID)
         beginBrowserDomainRead(sessionID: sessionID, destination: destination, dependencies: dependencies)
     }
 
@@ -376,29 +433,50 @@ extension DictationController {
         if !updated.mode.appliesCleanRules { cancelScreenVocabularyRead() }
         textPolicy = updated
         // At delivery a fresh read would only add its own wait to the domain's.
-        if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil {
-            beginScreenVocabularyRead(dependencies: dependencies, processID: current.processID)
+        if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil, !screenVocabularySettled {
+            beginScreenVocabularyRead(sessionID: sessionID, dependencies: dependencies, processID: current.processID)
         }
+        handleIncrementalPolishPolicyChange()
     }
 
-    func beginScreenVocabularyRead(dependencies: DictationSessionDependencies, processID: pid_t?) {
+    func beginScreenVocabularyRead(
+        sessionID: UUID, dependencies: DictationSessionDependencies, processID: pid_t?
+    ) {
         cancelScreenVocabularyRead()
         guard DictationScreenVocabularyReader.shouldRead(
                   in: dependencies.defaults, mode: textPolicy.mode),
               !dependencies.deliversInternally,
               let processID, processID > 0 else { return }
         let read = dependencies.readScreenVocabulary
-        screenVocabularyTask = Task { await read(processID) }
+        let readerTask = Task { await read(processID) }
+        screenVocabularyTask = readerTask
+        screenVocabularyWatcher = Task { @MainActor [weak self] in
+            let terms = await readerTask.value
+            guard let self, self.activeSessionID == sessionID, !Task.isCancelled,
+                  self.screenVocabularyTask == readerTask else { return }
+            self.screenVocabularyTask = nil
+            self.screenVocabularyWatcher = nil
+            self.screenVocabularySettled = true
+            guard !self.textPolicySealed, self.textPolicy.mode.appliesCleanRules else { return }
+            self.textPolicy.ephemeralVocabulary = terms
+            self.handleIncrementalPolishPolicyChange()
+        }
     }
 
     func cancelScreenVocabularyRead() {
+        screenVocabularyWatcher?.cancel()
+        screenVocabularyWatcher = nil
         screenVocabularyTask?.cancel()
         screenVocabularyTask = nil
+        screenVocabularySettled = false
     }
 
     func settleScreenVocabulary(sessionID: UUID) async {
         guard let readerTask = screenVocabularyTask else { return }
+        screenVocabularyWatcher?.cancel()
+        screenVocabularyWatcher = nil
         screenVocabularyTask = nil
+        screenVocabularySettled = true
         guard textPolicy.mode.appliesCleanRules else {
             readerTask.cancel()
             return
@@ -407,6 +485,7 @@ extension DictationController {
             readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
         guard !Task.isCancelled, activeSessionID == sessionID else { return }
         textPolicy.ephemeralVocabulary = terms
+        handleIncrementalPolishPolicyChange()
     }
 
     func abandonPolish() {

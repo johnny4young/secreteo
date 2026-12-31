@@ -28,6 +28,11 @@ enum DictationPolishEngine: String, CaseIterable, Sendable {
         preset == .ollama || defaults.bool(forKey: otherServersAcceptedKey)
     }
 
+    /// Text spoken so far may still be cancelled, so before capture ends it goes only where it stays on this Mac.
+    static func mayPolishLive(in defaults: UserDefaults, capability: FoundationModelsCapability) -> Bool {
+        current(in: defaults, capability: capability) == .appleOnDevice || localServerPreset(in: defaults) == .ollama
+    }
+
     static func acceptance(of preset: LocalOpenAIServerPreset) -> [String: Any] {
         [otherServersAcceptedKey: true, localServerPresetKey: preset.rawValue]
     }

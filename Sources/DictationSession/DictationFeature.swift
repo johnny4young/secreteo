@@ -656,6 +656,12 @@ extension DictationFeature {
             temporaryStore: usesTemporaryMeetingStore)
     }
 
+    var mayPolishLive: Bool {
+        DictationPrewarmPolicy.mayPolishLive(
+            prewarmConditions, physicalMemory: ProcessInfo.processInfo.physicalMemory)
+            && DictationPolishEngine.mayPolishLive(in: defaults, capability: .current())
+    }
+
     func modelMemoryChanged() {
         warmEngine.idleLimitChanged()
         warmSpeechDetector.idleLimitChanged()
@@ -690,6 +696,7 @@ extension DictationFeature {
         if let semantic = history.semantic {
             pressure.onPressure { Task { await semantic.invalidate() } }
         }
+        pressure.onPressure { [weak self] in self?.controller.incrementalPolish.stopDispatching() }
         // Always Ready also owes the prewarm it skipped under pressure, and the voice detector.
         let staysResident: @MainActor () -> Bool = { [defaults] in
             DictationModelMemory.current(in: defaults) == .alwaysReady

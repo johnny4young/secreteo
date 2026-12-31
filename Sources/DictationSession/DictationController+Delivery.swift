@@ -445,6 +445,7 @@ extension DictationController {
             finalAudio?.clear()
             return nil
         }
+        incrementalPolish.cancelRunning()
         // Run off @MainActor and decouple delivery from inference so an uninterruptible pass cannot exceed the budget.
         let passID = UUID()
         batchFinalizationInFlight = (passID, .now)

@@ -32,8 +32,9 @@ final class DictationUITestFixture {
     let omitsWords: Bool
     /// A deterministic voice detector that never hears speech; no model is loaded.
     let simulatesNoSpeech: Bool
-    /// The polish rewrite: a punctuation-only change, one that never answers, or one that drops the negation.
-    enum PolishBehavior { case polishes, holds, changesMeaning }
+    /// The polish rewrite: a punctuation-only change, one that never answers, one that drops the negation,
+    /// or one that drops it only from a text too long for one request.
+    enum PolishBehavior { case polishes, holds, changesMeaning, changesPart }
     let polish: PolishBehavior
     /// Translation swaps the two seed sentences, never answers, or reports Apple's languages as not downloaded.
     let translationIsMissing: Bool
@@ -62,12 +63,15 @@ final class DictationUITestFixture {
         exerciseClipboard = arguments.contains("-seed-dictation-clipboard")
         simulatesNoSpeech = arguments.contains("-seed-dictation-no-speech")
         polish = arguments.contains("-seed-dictation-polish-held") ? .holds
-            : arguments.contains("-seed-dictation-polish-unfaithful") ? .changesMeaning : .polishes
+            : arguments.contains("-seed-dictation-polish-unfaithful") ? .changesMeaning
+            : arguments.contains("-seed-dictation-polish-partial") ? .changesPart : .polishes
         translationIsMissing = arguments.contains("-seed-dictation-translate-missing")
         translationHolds = arguments.contains("-seed-dictation-translate-held")
-        text = arguments.contains("-seed-dictation-english")
+        let sentence = arguments.contains("-seed-dictation-english")
             ? "Don't delete these notes."
             : "No borres estas notas."
+        text = polish == .changesPart
+            ? sentence + String(repeating: " The team reads this plan again on Monday.", count: 50) : sentence
         correctsByVoice = arguments.contains("-seed-dictation-correction")
     }
 
@@ -224,7 +228,9 @@ final class DictationUITestFixture {
 
         func polish(_ text: String, recipe: String?, vocabulary _: [String]) async throws -> String {
             switch behavior {
-            case .polishes:
+            case .changesPart where text.hasPrefix("Don't"), .changesMeaning:
+                return text.split(separator: " ").dropFirst().joined(separator: " ")
+            case .polishes, .changesPart:
                 // A recipe turns the sentence into a one-item list.
                 let body = text
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -233,8 +239,6 @@ final class DictationUITestFixture {
             case .holds:
                 try await Task.sleep(for: .seconds(3_600))
                 return text
-            case .changesMeaning:
-                return text.split(separator: " ").dropFirst().joined(separator: " ")
             }
         }
     }
