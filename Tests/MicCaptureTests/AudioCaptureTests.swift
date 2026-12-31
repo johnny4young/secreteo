@@ -371,3 +371,281 @@ final class DownmixTests: XCTestCase {
         }
     }
 }
+
+#if DEBUG
+final class MicrophoneSourcePinnedDeviceTests: XCTestCase {
+    private struct EventLog: Equatable {
+        var events: [String] = []
+        var applyCalls: [(identifier: String, required: Bool)] = []
+        var isRunning = false
+        var hasUsableFormat = true
+
+        static func == (lhs: EventLog, rhs: EventLog) -> Bool {
+            lhs.events == rhs.events && lhs.isRunning == rhs.isRunning && lhs.hasUsableFormat == rhs.hasUsableFormat
+        }
+    }
+
+    private func makeSource(
+        deviceIdentifier: String?,
+        state: OSAllocatedUnfairLock<EventLog>,
+        restartPolicy: MicrophoneSource.RestartPolicy = .production,
+        applyBehavior: @escaping @Sendable (_ identifier: String, _ required: Bool) throws -> Void
+    ) -> MicrophoneSource {
+        let control = MicrophoneSource.DeviceControl(
+            applyPinnedDevice: { identifier, required in
+                state.withLock {
+                    $0.events.append("apply(\(required))")
+                    $0.applyCalls.append((identifier, required))
+                }
+                try applyBehavior(identifier, required)
+            },
+            isEngineRunning: { state.withLock { $0.isRunning } },
+            hasUsableFormat: { state.withLock { $0.hasUsableFormat } },
+            prepareEngine: { state.withLock { $0.events.append("prepare") } },
+            startEngine: {
+                state.withLock {
+                    $0.events.append("start")
+                    $0.isRunning = true
+                }
+            },
+            stopEngine: {
+                state.withLock {
+                    $0.events.append("stop")
+                    $0.isRunning = false
+                }
+            },
+            installTap: { state.withLock { $0.events.append("installTap") } },
+            installObserver: { state.withLock { $0.events.append("installObserver") } }
+        )
+        return MicrophoneSource(
+            deviceIdentifier: deviceIdentifier,
+            restartPolicy: restartPolicy,
+            deviceControl: control
+        )
+    }
+
+    func testWarmUpWithMissingPinnedDeviceDoesNotStartDefaultAndStartThrowsNoInputDevice() async {
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let source = makeSource(deviceIdentifier: "missing-mic", state: state) { _, _ in
+            throw AudioCaptureError.noInputDevice
+        }
+
+        await source.warmUp()
+        let afterWarmUp = state.withLock { $0 }
+        XCTAssertEqual(afterWarmUp.events, ["apply(true)"])
+        XCTAssertEqual(afterWarmUp.applyCalls.first?.identifier, "missing-mic")
+        XCTAssertFalse(afterWarmUp.isRunning)
+
+        do {
+            _ = try await source.start()
+            XCTFail("Expected AudioCaptureError.noInputDevice")
+        } catch AudioCaptureError.noInputDevice {
+            // Expected.
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let afterStart = state.withLock { $0 }
+        XCTAssertEqual(afterStart.events, ["apply(true)", "apply(true)"])
+        XCTAssertFalse(afterStart.isRunning)
+        await source.stop()
+    }
+
+    func testWarmUpWithCoreAudioSelectionFailureDoesNotStartDefaultAndStartThrowsCoreAudioError() async {
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let source = makeSource(deviceIdentifier: "usb-mic", state: state) { _, _ in
+            throw AudioCaptureError.coreAudioError(operation: "select input device 'USB Mic'", status: -50)
+        }
+
+        await source.warmUp()
+        let afterWarmUp = state.withLock { $0 }
+        XCTAssertEqual(afterWarmUp.events, ["apply(true)"])
+        XCTAssertFalse(afterWarmUp.isRunning)
+
+        do {
+            _ = try await source.start()
+            XCTFail("Expected AudioCaptureError.coreAudioError")
+        } catch AudioCaptureError.coreAudioError(_, let status) {
+            XCTAssertEqual(status, -50)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let afterStart = state.withLock { $0 }
+        XCTAssertEqual(afterStart.events, ["apply(true)", "apply(true)"])
+        XCTAssertFalse(afterStart.isRunning)
+        await source.stop()
+    }
+
+    func testStartRejectsAlreadyRunningEngineWhenPinnedDeviceWasNeverApplied() async throws {
+        // Subcase A: pinned device is missing when engine is already running.
+        let failingState = OSAllocatedUnfairLock(initialState: EventLog(isRunning: true))
+        let failingSource = makeSource(deviceIdentifier: "usb-mic", state: failingState) { _, _ in
+            throw AudioCaptureError.noInputDevice
+        }
+        do {
+            _ = try await failingSource.start()
+            XCTFail("Expected AudioCaptureError.noInputDevice")
+        } catch AudioCaptureError.noInputDevice {
+            // Expected.
+        }
+        let afterFail = failingState.withLock { $0 }
+        XCTAssertEqual(afterFail.events, ["stop", "apply(true)"])
+        XCTAssertFalse(afterFail.isRunning)
+        await failingSource.stop()
+
+        // Subcase B: pinned device is available when engine is already running.
+        let recoveringState = OSAllocatedUnfairLock(initialState: EventLog(isRunning: true))
+        let recoveringSource = makeSource(deviceIdentifier: "usb-mic", state: recoveringState) { _, _ in }
+        let recoveringStream = try await recoveringSource.start()
+        let afterRecover = recoveringState.withLock { $0 }
+        XCTAssertEqual(
+            afterRecover.events,
+            ["stop", "apply(true)", "installTap", "prepare", "start", "installObserver"]
+        )
+        XCTAssertTrue(afterRecover.isRunning)
+        await recoveringSource.stop()
+        withExtendedLifetime(recoveringStream) {}
+    }
+
+    func testWarmUpRecoversIfPinnedDeviceAppearsBeforeStart() async throws {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let source = makeSource(deviceIdentifier: "usb-mic", state: state) { _, _ in
+            let count = attempts.withLock { value -> Int in
+                value += 1
+                return value
+            }
+            if count == 1 { throw AudioCaptureError.noInputDevice }
+        }
+
+        await source.warmUp()
+        XCTAssertFalse(state.withLock { $0.isRunning })
+        XCTAssertEqual(state.withLock { $0.events }, ["apply(true)"])
+
+        let stream = try await source.start()
+        let afterStart = state.withLock { $0 }
+        XCTAssertEqual(
+            afterStart.events,
+            ["apply(true)", "apply(true)", "installTap", "prepare", "start", "installObserver"]
+        )
+        XCTAssertTrue(afterStart.isRunning)
+        await source.stop()
+        withExtendedLifetime(stream) {}
+    }
+
+    func testWarmUpSuccessUsesWarmEngineWithoutReapplyingOrRestarting() async throws {
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let source = makeSource(deviceIdentifier: "usb-mic", state: state) { _, _ in }
+
+        await source.warmUp()
+        let stream = try await source.start()
+        let log = state.withLock { $0 }
+        XCTAssertEqual(log.events, ["apply(true)", "prepare", "start", "installTap", "installObserver"])
+        XCTAssertEqual(log.applyCalls.count, 1)
+        XCTAssertTrue(log.isRunning)
+        await source.stop()
+        withExtendedLifetime(stream) {}
+    }
+
+    func testWarmUpSuccessFollowedByStoppedEngineReappliesPinnedDevice() async throws {
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let source = makeSource(deviceIdentifier: "usb-mic", state: state) { _, _ in }
+
+        await source.warmUp()
+        // Simulate hardware disconnect stopping the engine between warmUp and start.
+        state.withLock { $0.isRunning = false }
+
+        let stream = try await source.start()
+        let log = state.withLock { $0 }
+        XCTAssertEqual(
+            log.events,
+            ["apply(true)", "prepare", "start", "apply(true)", "installTap", "prepare", "start", "installObserver"]
+        )
+        XCTAssertEqual(log.applyCalls.count, 2)
+        XCTAssertTrue(log.isRunning)
+        await source.stop()
+        withExtendedLifetime(stream) {}
+    }
+
+    func testSystemDefaultWarmUpNeverCallsApplyPinnedDevice() async throws {
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let source = makeSource(deviceIdentifier: nil, state: state) { _, _ in
+            XCTFail("applyPinnedDevice must not be called for system default input")
+        }
+
+        await source.warmUp()
+        let stream = try await source.start()
+        let log = state.withLock { $0 }
+        XCTAssertEqual(log.events, ["prepare", "start", "installTap", "installObserver"])
+        XCTAssertTrue(log.applyCalls.isEmpty)
+        XCTAssertTrue(log.isRunning)
+        await source.stop()
+        withExtendedLifetime(stream) {}
+    }
+
+    func testMidRecordingRouteRestartKeepsNonRequiredFallback() async throws {
+        let state = OSAllocatedUnfairLock(initialState: EventLog())
+        let rebuilt = expectation(description: "route restart observer installed")
+        let policy = MicrophoneSource.RestartPolicy(
+            settleDelay: 0.002,
+            retryDelay: 0.002,
+            maximumRetries: 2,
+            maximumRecoveryWindow: .seconds(5)
+        )
+        let observerCount = OSAllocatedUnfairLock(initialState: 0)
+        let control = MicrophoneSource.DeviceControl(
+            applyPinnedDevice: { identifier, required in
+                state.withLock {
+                    $0.events.append("apply(\(required))")
+                    $0.applyCalls.append((identifier, required))
+                }
+                if required {
+                    let count = state.withLock { $0.applyCalls.count }
+                    if count > 1 { throw AudioCaptureError.noInputDevice }
+                }
+            },
+            isEngineRunning: { state.withLock { $0.isRunning } },
+            hasUsableFormat: { state.withLock { $0.hasUsableFormat } },
+            prepareEngine: { state.withLock { $0.events.append("prepare") } },
+            startEngine: {
+                state.withLock {
+                    $0.events.append("start")
+                    $0.isRunning = true
+                }
+            },
+            stopEngine: {
+                state.withLock {
+                    $0.events.append("stop")
+                    $0.isRunning = false
+                }
+            },
+            installTap: { state.withLock { $0.events.append("installTap") } },
+            installObserver: {
+                state.withLock { $0.events.append("installObserver") }
+                let count = observerCount.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                if count == 2 { rebuilt.fulfill() }
+            }
+        )
+        let source = MicrophoneSource(
+            deviceIdentifier: "usb-mic",
+            restartPolicy: policy,
+            deviceControl: control
+        )
+
+        await source.warmUp()
+        let stream = try await source.start()
+        source.triggerRouteChangeForTesting()
+        await fulfillment(of: [rebuilt], timeout: 2)
+
+        let log = state.withLock { $0 }
+        XCTAssertEqual(log.applyCalls.map(\.required), [true, false])
+        XCTAssertNil(source.captureReport.failure)
+        await source.stop()
+        withExtendedLifetime(stream) {}
+    }
+}
+#endif
