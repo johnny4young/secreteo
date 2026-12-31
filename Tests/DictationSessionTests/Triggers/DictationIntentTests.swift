@@ -863,12 +863,21 @@ final class DictationIntentTests: XCTestCase {
                     onEnd: onEnd)
             }
         }
-        let ready = await TestPolling.until { listeningReady && harness.controller.phase == .listening }
+        let ready = await TestPolling.until {
+            listeningReady && harness.controller.phase == .listening && maxCaptureGate.started
+        }
         XCTAssertTrue(ready)
         harness.now = harness.now.addingTimeInterval(1)
         maxCaptureGate.release()
         let stalled = await TestPolling.until { neverEnds.started && drainGate.started }
         XCTAssertTrue(stalled, "max-capture must stop the stream and arm the bounded drain timer")
+        if !stalled {
+            neverEnds.release()
+            maxCaptureGate.release()
+            drainGate.release()
+            harness.controller.cancel()
+            return
+        }
         drainGate.release()
         do {
             _ = try await runTask.value
