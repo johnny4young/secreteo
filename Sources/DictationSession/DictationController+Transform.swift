@@ -194,7 +194,9 @@ extension DictationController {
     private func polish(
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
-        guard let rawContextTerms = await settleCursorContext(sessionID: sessionID) else { return nil }
+        guard let rawContextTerms = await settleCursorContext(sessionID: sessionID, dependencies: dependencies) else {
+            return nil
+        }
         let contextTerms = (!rawContextTerms.isEmpty && destination?.matchesCapturedFocus() == true)
             ? rawContextTerms : []
         let replacements = textPolicy.replacements
@@ -436,6 +438,7 @@ extension DictationController {
         cancelCursorContextRead()
         guard DictationCursorContextReader.shouldRead(in: dependencies.defaults, mode: textPolicy.mode),
               !dependencies.deliversInternally,
+              !dependencies.isSecureEventInputEnabled(),
               let processID = destination.processID,
               DictationCursorContextReader.isPermittedProcess(elementPID: processID),
               let element = destination.cursorContextElement else { return }
@@ -448,7 +451,7 @@ extension DictationController {
         cursorContextTask = nil
     }
 
-    func settleCursorContext(sessionID: UUID) async -> [String]? {
+    func settleCursorContext(sessionID: UUID, dependencies: DictationSessionDependencies) async -> [String]? {
         guard let readerTask = cursorContextTask else {
             return (!Task.isCancelled && activeSessionID == sessionID) ? [] : nil
         }
@@ -462,7 +465,7 @@ extension DictationController {
         let terms = await DictationBoundedRace.awaitValue(
             readerTask, budget: DictationCursorContextReader.deliveryAwaitBudget) ?? []
         guard !Task.isCancelled, activeSessionID == sessionID else { return nil }
-        return terms
+        return dependencies.isSecureEventInputEnabled() ? [] : terms
     }
 
     func abandonPolish() {

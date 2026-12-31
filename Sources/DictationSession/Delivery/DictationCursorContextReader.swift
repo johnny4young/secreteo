@@ -1,5 +1,4 @@
 import ApplicationServices
-import Carbon.HIToolbox
 import DictationKit
 import Foundation
 
@@ -17,13 +16,15 @@ enum DictationCursorContextReader {
     private static let authHeaderRegex = try? NSRegularExpression(
         pattern: #"(?i)(?:^|[\s"'(\[:=])(?:bearer|basic)\s+[^\s]+"#)
     private static let secretLabelRegex = try? NSRegularExpression(
-        pattern: #"(?i)\b(?:password|passwd|pwd|secret|token|api[-_]?key|x-api-key|authorization)\b"#
-            + #"\s*[:=]\s*["']?(?:(?:bearer|basic|token)\s+)?[^\s"',;)]+"#)
+        pattern: #"(?i)(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|pwd|secret(?:[-_]?key)?|token|"#
+            + #"api[-_]?key|x-api-key|authorization)\b["']?\s*[:=]\s*"#
+            + #"(?:"[^"]*"|'[^']*'|["']?(?:(?:bearer|basic|token)\s+)?[^\s"',;)]+)"#)
     private static let bareSecretLabelRegex = try? NSRegularExpression(
-        pattern: #"(?i)\b(?:password|passwd|pwd|api[-_]?key|x-api-key)\s+[^\s"',;)]+"#)
+        pattern: #"(?i)(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|pwd|api[-_]?key|x-api-key)\b\s+"#
+            + #"(?:"[^"]*"|'[^']*'|[^\s"',;)]+)"#)
     private static let querySecretRegex = try? NSRegularExpression(
         pattern: #"(?i)[?&](?:token|access_token|id_token|refresh_token|api[-_]?key|apikey|key|secret|"#
-            + #"client_secret|password|passwd|pwd|auth|signature|sig|code)=[^&\s#"')]+"#)
+            + #"secret_key|client_secret|password|passwd|pwd|auth|signature|sig|code)=[^&\s#"')]+"#)
 
     static func isEnabled(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: defaultsKey)
@@ -120,12 +121,10 @@ enum DictationCursorContextReader {
     static func readTerms(
         processID: pid_t,
         element: AXUIElement,
-        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier,
-        isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
     ) -> [String] {
         let deadline = ContinuousClock.now + timeBudget
         guard isPermittedProcess(elementPID: processID, ownProcessID: ownProcessID),
-              !isSecureEventInputEnabled(),
               !Task.isCancelled,
               AXIsProcessTrusted() else { return [] }
         // WebKit hosts web text nodes in out-of-process helper PIDs, so reject only zero or own PID.
@@ -151,7 +150,7 @@ enum DictationCursorContextReader {
               let (activeSpan, raw) = readSurrogateSafeString(span, of: element, deadline: deadline) else {
             return []
         }
-        guard ContinuousClock.now < deadline, !isSecureEventInputEnabled(), !Task.isCancelled,
+        guard ContinuousClock.now < deadline, !Task.isCancelled,
               DictationScreenVocabularyReader.inspectedRegularRole(of: element) != nil else { return [] }
         return extractTerms(from: raw, startsMidField: activeSpan.location > 0)
     }

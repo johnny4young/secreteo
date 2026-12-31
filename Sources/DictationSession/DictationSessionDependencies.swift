@@ -136,6 +136,8 @@ struct DictationSessionDependencies {
             DictationCursorContextReader.readTerms(processID: pid, element: box.element)
         }
     }
+    /// Main-actor check for macOS Secure Event Input (Carbon marks `IsSecureEventInputEnabled` non-thread-safe).
+    var isSecureEventInputEnabled: @MainActor () -> Bool = { IsSecureEventInputEnabled() }
 
     func runtimeAcquirer(language: String?) -> () async throws -> LiveTranscriptionRuntime {
         if let acquireRuntimeForLanguage {

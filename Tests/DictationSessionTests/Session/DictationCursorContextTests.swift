@@ -117,12 +117,33 @@ struct DictationCursorContextTests {
             ("Authorization: Token myApiToken DictationCapsuleView", false),
             ("x-api-key: MyCustomApiKey DictationCapsuleView", false),
             ("example.com/reset?token=MySecretToken DictationCapsuleView", false),
-            ("example.com/reset?a=1&key=MyQueryKey DictationCapsuleView", false)
+            ("example.com/reset?a=1&key=MyQueryKey DictationCapsuleView", false),
+            ("example.com/reset?secret_key=MyQuerySecret DictationCapsuleView", false),
+            ("example.com/reset?access_token=MyAccessToken DictationCapsuleView", false),
+            ("example.com/reset?client_secret=MyClientSecret DictationCapsuleView", false),
+            (#"{"password": "SecretValue"} DictationCapsuleView"#, false),
+            (#"{"api_key": "MySecretKey"} DictationCapsuleView"#, false),
+            (#"{"token": "MySecretToken"} DictationCapsuleView"#, false),
+            (#"{"Authorization": "Token myApiToken"} DictationCapsuleView"#, false),
+            ("'password': 'SecretValue' DictationCapsuleView", false),
+            ("access_token=MyAccessToken DictationCapsuleView", false),
+            ("client_secret=MyClientSecret DictationCapsuleView", false),
+            ("auth_token=MyAuthToken DictationCapsuleView", false),
+            ("db_password=MyDbPassword DictationCapsuleView", false),
+            ("MY_API_KEY=MyEnvSecret DictationCapsuleView", false),
+            (#"password: "My SecretPass" DictationCapsuleView"#, false),
+            (#"token: "Secret WithSpaces" DictationCapsuleView"#, false)
         ]
         for item in cases {
             let terms = DictationCursorContextReader.extractTerms(from: item.raw, startsMidField: item.midField)
             #expect(terms == ["DictationCapsuleView"], "Leaked from: \(item.raw) -> \(terms)")
         }
+
+        // Prefix-safe trailing word boundary keeps ordinary camelCase identifiers intact.
+        let benign = DictationCursorContextReader.extractTerms(
+            from: "tokenCount: 5 passwordPolicy: StrictMode DictationCapsuleView",
+            startsMidField: false)
+        #expect(benign == ["tokenCount", "passwordPolicy", "StrictMode", "DictationCapsuleView"])
     }
 
     @Test
@@ -185,12 +206,6 @@ struct DictationCursorContextTests {
                 security: .regular, hasReadback: true, processID: 777,
                 bundleIdentifier: "com.example.Editor", ownProcessID: 42,
                 isSecureEventInputEnabled: { true }) == false)
-        #expect(
-            DictationCursorContextReader.readTerms(
-                processID: 777,
-                element: AXUIElementCreateApplication(777),
-                ownProcessID: 42,
-                isSecureEventInputEnabled: { true }).isEmpty)
         #expect(DictationScreenVocabularyReader.isSecure(role: "AXSecureTextField", subrole: nil) == true)
         #expect(DictationScreenVocabularyReader.isSecure(role: "AXTextField", subrole: "AXSecureTextField") == true)
         #expect(DictationScreenVocabularyReader.isSecure(role: "AXTextArea", subrole: nil) == false)
@@ -271,6 +286,35 @@ struct DictationCursorContextTests {
         harness.controller.toggle(using: deps)
         try await eventually { harness.controller.partialText == harness.text }
         focusValid = false
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(recorder.contextTerms == [[]])
+    }
+
+    @Test
+    func secureEventInputEnabledAtSettleDropsCursorContextTermsOnMainActor() async throws {
+        let harness = DictationControllerHarness(text: "open dictation capsule view")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        final class SecureFlag { var enabled = false }
+        let secureFlag = SecureFlag()
+        let recorder = PolishRecorder()
+        var deps = harness.dependencies
+        deps.isSecureEventInputEnabled = { secureFlag.enabled }
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in ["DictationCapsuleView"] }
+        deps.polishDictation = { text, _, _, _, _ in
+            recorder.contextTerms.append(PolishDictation.contextTerms)
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        secureFlag.enabled = true
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
         try await eventually { harness.insertions.count == 1 }
