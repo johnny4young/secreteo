@@ -73,15 +73,13 @@ final class DictationMCPDoctorTests: XCTestCase {
 
         XCTAssertTrue(report.isHealthy)
         XCTAssertEqual(report.schemaStatus, .ok)
-        XCTAssertTrue(report.file.isPrivate)
-        XCTAssertTrue(report.file.hasWAL)
-        XCTAssertTrue(report.file.hasSHM)
+        XCTAssertEqual(report.files.exposedPaths, [])
         XCTAssertEqual(report.embeddingStatus, .ready)
         XCTAssertTrue(rendered.contains("app: Secreteo Dev (com.johnny4young.secreteo.dev)"), rendered)
         XCTAssertTrue(rendered.contains(url.path), rendered)
         XCTAssertTrue(rendered.contains("0600"), rendered)
-        XCTAssertTrue(rendered.contains("wal=present"), rendered)
-        XCTAssertTrue(rendered.contains("shm=present"), rendered)
+        XCTAssertTrue(rendered.contains("wal=0600"), rendered)
+        XCTAssertTrue(rendered.contains("shm=0600"), rendered)
         XCTAssertTrue(rendered.contains("schema: ok"), rendered)
         XCTAssertTrue(rendered.contains("history=enabled"), rendered)
         XCTAssertTrue(rendered.contains("agents=enabled"), rendered)
@@ -121,8 +119,6 @@ final class DictationMCPDoctorTests: XCTestCase {
 
         XCTAssertFalse(report.isHealthy)
         XCTAssertEqual(report.schemaStatus, .needsReopen)
-        XCTAssertFalse(report.file.hasWAL)
-        XCTAssertFalse(report.file.hasSHM)
         XCTAssertTrue(rendered.contains("needsReopen"), rendered)
         XCTAssertTrue(rendered.contains("wal=missing"), rendered)
         XCTAssertTrue(rendered.contains("shm=missing"), rendered)
@@ -171,6 +167,31 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertEqual(exitCode, 1)
     }
 
+    func testEveryRemediationNamesTheAppThatOwnsTheHelper() async throws {
+        let dev = try makeAppBundle(name: "Secreteo Dev", bundleIdentifier: "com.johnny4young.secreteo.dev")
+        let url = try scratch().appendingPathComponent(DictationStore.fileName)
+        func rendered() async -> String {
+            await DictationMCPDoctor.inspect(databaseURL: url, executable: dev, embedding: nil).rendered()
+        }
+
+        var reports = [await rendered()]
+        try await makeDatabase(at: url, isEnabled: false)
+        reports.append(await rendered())
+        try runSQL("INSERT INTO grdb_migrations (identifier) VALUES ('v999');", on: url)
+        reports.append(await rendered())
+        try runSQL("DELETE FROM grdb_migrations WHERE identifier IN ('v2', 'v999');", on: url)
+        reports.append(await rendered())
+        try FileManager.default.removeItem(atPath: url.path + "-wal")
+        try FileManager.default.removeItem(atPath: url.path + "-shm")
+        reports.append(await rendered())
+
+        for report in reports {
+            let remediation = report.split(separator: "\n").filter { $0.hasPrefix("remediation:") }
+            XCTAssertEqual(remediation.count, 1, report)
+            XCTAssertTrue(remediation.allSatisfy { $0.contains("Secreteo Dev") }, report)
+        }
+    }
+
     func testDisabledHistoryAndAgentAccessReportExactSettingsPath() async throws {
         let historyOff = try scratch().appendingPathComponent(DictationStore.fileName)
         try await makeDatabase(at: historyOff, isEnabled: false, exposesToAgents: false)
@@ -203,24 +224,58 @@ final class DictationMCPDoctorTests: XCTestCase {
         let dir = try scratch()
         let realURL = dir.appendingPathComponent("real dir/Dictations.sqlite")
         try await makeDatabase(at: realURL)
-        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: realURL.path)
+        for suffix in ["", "-wal", "-shm"] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: realURL.path + suffix)
+        }
         let linkURL = dir.appendingPathComponent("link.sqlite")
         try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: realURL)
         let report = await DictationMCPDoctor.inspect(
             databaseURL: linkURL, executable: executable, embedding: nil)
         let rendered = report.rendered()
 
-        XCTAssertFalse(report.file.isPrivate)
+        XCTAssertEqual(report.files.exposedPaths.count, 3)
         XCTAssertFalse(report.isHealthy)
-        XCTAssertEqual(report.file.permissions, 0o644)
-        XCTAssertTrue(report.file.hasWAL)
-        XCTAssertTrue(report.file.hasSHM)
         XCTAssertTrue(rendered.contains(linkURL.path), "displays logical path")
-        XCTAssertTrue(rendered.contains("wal=present"), rendered)
-        XCTAssertTrue(rendered.contains("shm=present"), rendered)
+        XCTAssertTrue(rendered.contains("wal=0644"), rendered)
+        XCTAssertTrue(rendered.contains("shm=0644"), rendered)
         XCTAssertTrue(rendered.contains("0644"), rendered)
-        XCTAssertTrue(rendered.contains("chmod 600 -- "), rendered)
-        XCTAssertTrue(rendered.contains("'"), "quotes chmod path containing spaces")
+
+        let start = try XCTUnwrap(rendered.range(of: "run: "))
+        let end = try XCTUnwrap(rendered.range(of: ")\n", range: start.upperBound..<rendered.endIndex))
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", String(rendered[start.upperBound..<end.lowerBound])]
+        try shell.run()
+        shell.waitUntilExit()
+        XCTAssertEqual(shell.terminationStatus, 0)
+        let repaired = await DictationMCPDoctor.inspect(databaseURL: linkURL, executable: executable, embedding: nil)
+        XCTAssertTrue(repaired.isHealthy, repaired.rendered())
+    }
+
+    func testALogFileOthersCanReadIsNotHealthy() async throws {
+        let url = try scratch().appendingPathComponent(DictationStore.fileName)
+        try await makeDatabase(at: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path + "-wal")
+
+        let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
+
+        XCTAssertFalse(report.isHealthy)
+        XCTAssertTrue(report.rendered().contains("chmod 600 '\(url.path)-wal')"), report.rendered())
+    }
+
+    func testAFolderTheHelperCannotEnterIsNotAMissingDatabase() async throws {
+        let folder = try scratch().appendingPathComponent("closed", isDirectory: true)
+        let url = folder.appendingPathComponent("Secreteo/\(DictationStore.fileName)")
+        try await makeDatabase(at: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+
+        let rendered = await DictationMCPDoctor.inspect(
+            databaseURL: url, executable: executable, embedding: nil).rendered()
+
+        XCTAssertTrue(rendered.contains("schema: inaccessible"), rendered)
+        XCTAssertTrue(rendered.contains("\(folder.path)."), "names the folder to fix: \(rendered)")
+        XCTAssertFalse(rendered.contains("missing"), rendered)
     }
 
     func testCorruptFileReportsUnreadableWithoutEchoingContents() async throws {
@@ -247,7 +302,7 @@ final class DictationMCPDoctorTests: XCTestCase {
         let rendered = report.rendered()
 
         XCTAssertFalse(report.isHealthy)
-        XCTAssertFalse(report.file.isRegularFile)
+        XCTAssertFalse(report.files.database.isRegularFile)
         XCTAssertEqual(report.schemaStatus, .unreadable)
         XCTAssertTrue(rendered.contains("unreadable"), rendered)
 
@@ -330,15 +385,30 @@ final class DictationMCPDoctorTests: XCTestCase {
             rendered, "claude mcp add secreteo -- '\(FileManager.default.currentDirectoryPath)/secreteo-mcp'")
     }
 
+    func testServingIgnoresArgumentsItDoesNotKnow() {
+        let appDatabase = DictationMCPMode.serve(
+            databaseURL: DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo"))
+        for arguments in [["stdio"], ["--stdio"], ["--db=/tmp/a.sqlite"], ["--db"], ["--db", ""], ["--db", "--stdio"]] {
+            XCTAssertEqual(DictationMCPCLI.parse(arguments: arguments, executable: executable), appDatabase, "\(arguments)")
+        }
+        XCTAssertEqual(
+            DictationMCPCLI.parse(
+                arguments: ["stdio", "--db", "/tmp/a.sqlite", "--db", "/tmp/b.sqlite"], executable: executable),
+            .serve(databaseURL: URL(fileURLWithPath: "/tmp/a.sqlite")))
+    }
+
     func testCLIArgumentErrorsReturnUsageExitCode() async {
         let invalid: [[String]] = [
             ["--print-config"],
             ["--print-config", "unknown"],
             ["--doctor", "--print-config", "json"],
-            ["--db"],
-            ["--db", ""],
-            ["--db", "/tmp/a.sqlite", "--db", "/tmp/b.sqlite"],
-            ["--bogus"]
+            ["--doctor", "--db"],
+            ["--doctor", "--db", ""],
+            ["--db", "--doctor"],
+            ["--print-config", "json", "--db", "--doctor"],
+            ["--doctor", "--db", "/tmp/a.sqlite", "--db", "/tmp/b.sqlite"],
+            ["--doctor", "--bogus"],
+            ["--print-config", "json", "stdio"]
         ]
         for args in invalid {
             guard case .usage(let message) = DictationMCPCLI.parse(arguments: args, executable: executable) else {
