@@ -22,6 +22,22 @@ struct DictateIntent: AppIntent {
     }
 }
 
+/// Captures a local dictation in Clean mode with Personal Vocabulary and returns
+/// the resulting text without pasting into another app or touching the clipboard.
+struct DictateTextIntent: AppIntent {
+    static let title: LocalizedStringResource = "Dictate Text"
+    static let description = IntentDescription(
+        // swiftlint:disable:next line_length
+        "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app.")
+    @available(macOS 26, *)
+    static var supportedModes: IntentModes { [.background] }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        .result(value: try await SecreteoAppIntentBridge.dictateText())
+    }
+}
+
 /// Pastes the last dictation into the app in front, like Paste last.
 struct PasteLastDictationIntent: AppIntent {
     static let title: LocalizedStringResource = "Paste Last Dictation"
@@ -116,7 +132,15 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
     case needsAccessibility
     case busy
     case nothingToPaste
+    case wordsWaiting
     case notShared
+    case noSpeech
+    case cancelled
+    case timedOut
+    /// The reason the panel would have shown, already localized.
+    case failed(String)
+    /// It ended that way, and its words wait in recovery.
+    indirect case keptWords(after: SecreteoDictationIntentError)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -139,9 +163,22 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
             LocalizedStringResource("Secreteo is finishing the current dictation. Run the action again when it's done.")
         case .nothingToPaste:
             LocalizedStringResource("There's no recent dictation to paste.")
+        case .keptWords(after: .timedOut):
+            LocalizedStringResource("Dictation timed out before it could finish. Its words are waiting in Secreteo.")
+        case .wordsWaiting, .keptWords:
+            LocalizedStringResource(
+                "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again.")
         case .notShared:
             LocalizedStringResource(
                 "Turn on “Let Agents and Shortcuts Read History” in Secreteo Settings.")
+        case .noSpeech:
+            LocalizedStringResource("No speech was heard. Run the action again to dictate.")
+        case .cancelled:
+            LocalizedStringResource("Dictation was cancelled.")
+        case .timedOut:
+            LocalizedStringResource("Dictation timed out before it could finish. Run the action again.")
+        case .failed(let message):
+            LocalizedStringResource(stringLiteral: message)
         }
     }
 }
@@ -163,6 +200,8 @@ enum SecreteoAppIntentBridge {
         case needsAccessibility
         case busy
         case nothingToPaste
+        /// Undelivered words are on screen until the user discards them.
+        case wordsWaiting
 
         func throwUnlessAccepted() throws {
             switch self {
@@ -174,6 +213,7 @@ enum SecreteoAppIntentBridge {
             case .needsAccessibility: throw SecreteoDictationIntentError.needsAccessibility
             case .busy: throw SecreteoDictationIntentError.busy
             case .nothingToPaste: throw SecreteoDictationIntentError.nothingToPaste
+            case .wordsWaiting: throw SecreteoDictationIntentError.wordsWaiting
             }
         }
     }
@@ -210,10 +250,19 @@ enum SecreteoAppIntentBridge {
 
     /// Set by the app once it can answer. One handler, so a second feature replaces the first.
     static var dictationHandler: ((DictationRequest) -> DictationRequestOutcome)?
+    /// Captures and returns a single cleaned dictation without touching Paste last or the clipboard.
+    static var textDictationHandler: (@MainActor () async throws -> String)?
 
     /// Answered now and never replayed: dictating after a slow launch could put
     /// text into whatever app is in front then.
     static func requestDictation(_ request: DictationRequest) -> DictationRequestOutcome {
         dictationHandler?(request) ?? .notReady
+    }
+
+    static func dictateText() async throws -> String {
+        guard let handler = textDictationHandler else {
+            throw SecreteoDictationIntentError.notReady
+        }
+        return try await handler()
     }
 }
