@@ -34,7 +34,7 @@ extension DictationController {
     var textMode: DictationTextMode { textPolicy.mode }
     var canChangeTextMode: Bool {
         isActive && activeSessionID != nil && !textPolicySealed && stopTask == nil
-            && stopIssuedSessionID != activeSessionID
+            && stopIssuedSessionID != activeSessionID && dependencies?.answersCaller != true
     }
 
     func selectTextMode(_ mode: DictationTextMode) {
@@ -164,6 +164,7 @@ extension DictationController {
             await microphone?.stop()
             playCue(.stop)
         }
+        dependencies.onStopRequested()
     }
 }
 
@@ -203,7 +204,7 @@ extension DictationController {
     ) async -> DictationDeliveryText? {
         let recipe = textPolicy.polishRecipe?.instruction
         // A recipe shapes the whole text: per chunk, an email would greet the reader several times.
-        if recipe == nil, dependencies.polishChunk != nil || clean.count > PolishDictation.maximumCharacters {
+        if recipe == nil {
             return await polishChunked(clean, original: original, sessionID: sessionID, dependencies: dependencies)
         }
         let replacements = textPolicy.replacements
@@ -212,7 +213,9 @@ extension DictationController {
         let writesAmounts = textPolicy.writesAmounts
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
             .polish(await PolishDictation.$writesAmounts.withValue(writesAmounts) {
-                await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                await PolishDictation.$mayStartList.withValue(false) {
+                    await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                }
             })
         }
         switch end {
@@ -252,19 +255,15 @@ extension DictationController {
             measurement?.notePolish(DictationSessionPolishDiagnostics(
                 chunkCount: result.chunkCount,
                 reusedChunkCount: result.reusedChunkCount,
-                fallbackReasons: result.fallbackReasons))
-            if result.polishedChunkCount == 0 {
-                polishNotice = result.firstSkip.flatMap(Self.polishNotice(for:))
-                reviseHistory(text: clean, original: original, mode: .clean)
-                return DictationDeliveryText(text: clean)
+                fallbackReasons: result.skips.map(\.diagnosticTag)))
+            let missed = result.skips.first { $0 != .tooShort }
+            guard result.polishedChunkCount > 0 else {
+                polishNotice = missed.flatMap(Self.polishNotice(for:))
+                break
             }
-            polishNotice = nil
-            if result.text != clean {
-                reviseHistory(text: result.text, original: original, mode: .polish)
-                return DictationDeliveryText(text: result.text, alternate: clean)
-            }
-            reviseHistory(text: clean, original: original, mode: .clean)
-            return DictationDeliveryText(text: clean)
+            polishNotice = missed.map { _ in L10n.text("Only part of the text was polished.") }
+            reviseHistory(text: result.text, original: original, mode: .polish)
+            return DictationDeliveryText(text: result.text, alternate: clean)
         case .skipped:
             measurement?.notePolish(DictationSessionPolishDiagnostics(
                 chunkCount: 0, reusedChunkCount: 0, fallbackReasons: ["skipped"]))
@@ -576,15 +575,20 @@ extension DictationController {
     /// No paste: the text stays reachable for Copy in case speech was missed.
     func presentNoSpeech(_ text: String, id: UUID) {
         measurement?.finish(.noSpeech)
+        let lists = sessionListForms()
+        let onEnd = dependencies?.onInternalSessionEnded
         completeSession(id: id)
-        if closesInternalDelivery() { return }
+        if closesInternalDelivery() {
+            onEnd?(.noSpeech)
+            return
+        }
         deliveryID = id
         destination = nil
         cancelFeedbackDismissal()
         copyStatus = .idle
         recoveryText = text
         holdRecoveryForUpdate()
-        sessionLastText.remember(text)
+        sessionLastText.remember(text, lists: lists)
         phase = .noSpeech
         showPanel()
     }

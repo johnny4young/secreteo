@@ -11,7 +11,6 @@ public protocol DictationTextPolishing: Sendable {
         vocabulary: [String],
         accentCorrections: [DictationReplacement]
     ) async throws -> String
-    func polish(_ text: String, options: DictationPolishOptions) async throws -> String
 }
 
 extension DictationTextPolishing {
@@ -30,14 +29,6 @@ extension DictationTextPolishing {
         accentCorrections: [DictationReplacement]
     ) async throws -> String {
         try await polish(text, recipe: recipe, vocabulary: vocabulary)
-    }
-
-    public func polish(_ text: String, options: DictationPolishOptions) async throws -> String {
-        try await polish(
-            text,
-            recipe: options.recipe,
-            vocabulary: options.literalPhrases + options.vocabulary,
-            accentCorrections: options.accentCorrections)
     }
 }
 

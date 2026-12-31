@@ -22,7 +22,6 @@ public enum DictationPolishChunker {
     public static let defaultMinimumCharacters = 400
     public static let defaultTargetCharacters = 900
     public static let defaultMaximumCharacters = 1_800
-    public static let maximumContextCharacters = 200
 
     private static let trailingClosers: Set<Character> = ["\"", "'", "\u{201D}", "\u{2019}", "\u{00BB}", ")", "]"]
     private static let sentenceTerminators: Set<Character> = [".", "!", "?", "\u{2026}"]
@@ -41,11 +40,14 @@ public enum DictationPolishChunker {
     ) -> [Chunk] {
         let trimmed = cleanText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let segments = joiningPhrases(phrases, across: splitSegments(trimmed).flatMap { segment in
+        let phrases = phrases
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.contains(where: \.isWhitespace) }
+        let segments = joiningPhrases(phrases, across: splitSegments(trimmed), of: trimmed).flatMap { segment in
             segment.text.count > maximumCharacters
-                ? splitLongSegment(segment, maximumCharacters: maximumCharacters)
+                ? splitLongSegment(segment, maximumCharacters: maximumCharacters, keepingWhole: phrases)
                 : [segment]
-        }, of: trimmed)
+        }
         var chunks: [Chunk] = []
         var buffer: Chunk?
         for segment in segments {
@@ -68,8 +70,8 @@ public enum DictationPolishChunker {
         return chunks
     }
 
-    /// Joins neighbours that have no rewrite yet, so releasing the key costs fewer requests,
-    /// and a tail too short to polish by itself, even to a chunk that is ready.
+    /// Joins neighbours that have no rewrite yet, so releasing the key costs fewer requests.
+    /// A tail too short to polish joins too, unless that would throw away a rewrite that is ready.
     static func coalescing(
         _ chunks: [Chunk],
         targetCharacters: Int = defaultTargetCharacters,
@@ -89,7 +91,7 @@ public enum DictationPolishChunker {
             joined.append(chunk)
             lastIsReady = ready
         }
-        if joined.count > 1, let tail = joined.last,
+        if joined.count > 1, let tail = joined.last, !isReady(joined[joined.count - 2]),
            DictationPolishFidelity.words(in: tail.text).count < PolishDictation.minimumWords {
             let both = join(joined[joined.count - 2], tail)
             if both.text.count <= PolishDictation.maximumCharacters {
@@ -98,6 +100,12 @@ public enum DictationPolishChunker {
             }
         }
         return joined
+    }
+
+    /// All of it as one chunk.
+    static func whole(_ chunks: [Chunk]) -> [Chunk] {
+        guard let first = chunks.first else { return [] }
+        return [chunks.dropFirst().reduce(first, join)]
     }
 
     public static func stitch(_ chunks: [Chunk], texts: [String]) -> String {
@@ -115,23 +123,6 @@ public enum DictationPolishChunker {
             separator = chunk.separatorAfter
         }
         return output
-    }
-
-    /// Last sentence of `text`, trimmed and capped to `maximumCharacters` on a word boundary when possible.
-    public static func contextTail(
-        from text: String,
-        maximumCharacters: Int = maximumContextCharacters
-    ) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, maximumCharacters > 0 else { return nil }
-        let lastSentence = splitSegments(trimmed).last?.text ?? trimmed
-        guard lastSentence.count > maximumCharacters else { return lastSentence }
-        let suffix = String(lastSentence.suffix(maximumCharacters))
-        if let space = suffix.firstIndex(where: \.isWhitespace) {
-            let aligned = suffix[suffix.index(after: space)...].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !aligned.isEmpty { return aligned }
-        }
-        return suffix.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func join(_ first: Chunk, _ second: Chunk) -> Chunk {
@@ -235,10 +226,7 @@ public enum DictationPolishChunker {
 
     /// Joins the segments on both sides of a boundary that falls inside one of `phrases`.
     private static func joiningPhrases(_ phrases: [String], across segments: [Chunk], of text: String) -> [Chunk] {
-        let ranges = phrases
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { $0.contains(where: \.isWhitespace) }
-            .flatMap { text.ranges(of: $0) }
+        let ranges = phrases.flatMap { text.ranges(of: $0) }
         guard segments.count > 1, !ranges.isEmpty else { return segments }
         var joined: [Chunk] = []
         var index = text.startIndex
@@ -256,21 +244,28 @@ public enum DictationPolishChunker {
         return joined
     }
 
-    private static func splitLongSegment(_ segment: Chunk, maximumCharacters: Int) -> [Chunk] {
+    /// Cuts at whitespace, before a phrase rather than inside it unless the phrase alone is over the limit.
+    private static func splitLongSegment(
+        _ segment: Chunk, maximumCharacters: Int, keepingWhole phrases: [String]
+    ) -> [Chunk] {
+        let ranges = phrases.flatMap { segment.text.ranges(of: $0) }
         var remaining = segment.text[...]
         var parts: [Chunk] = []
         while remaining.count > maximumCharacters {
             let end = remaining.index(remaining.startIndex, offsetBy: maximumCharacters)
-            let gaps = remaining[..<end].indices.filter {
+            let allGaps = remaining[..<end].indices.filter {
                 remaining[$0].isWhitespace && $0 > remaining.startIndex
                     && !remaining[remaining.index(before: $0)].isWhitespace
             }
+            let outside = allGaps.filter { gap in !ranges.contains { $0.lowerBound < gap && $0.upperBound > gap } }
+            let gaps = outside.isEmpty ? allGaps : outside
             // An early comma would leave a chunk of one word.
             let floor = remaining.index(remaining.startIndex, offsetBy: maximumCharacters / 2)
             func lastGap(after marks: Set<Character>) -> String.Index? {
                 gaps.last { $0 >= floor && marks.contains(remaining[remaining.index(before: $0)]) }
             }
-            let cut = lastGap(after: [";", "\u{2014}"]) ?? lastGap(after: [","]) ?? gaps.last ?? end
+            let cut = gaps.last { $0 >= floor && remaining[$0].isNewline } ?? lastGap(after: sentenceTerminators)
+                ?? lastGap(after: [";", "\u{2014}"]) ?? lastGap(after: [","]) ?? gaps.last ?? end
             let rest = remaining[cut...].drop { $0.isWhitespace }
             parts.append(Chunk(
                 text: String(remaining[..<cut]), separatorAfter: String(remaining[cut..<rest.startIndex]),

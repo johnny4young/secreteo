@@ -136,22 +136,4 @@ struct PolishDictationTests {
     func anAmountInWordsKeepsItsUnit(_ clean: String, _ rewrite: String, _ isAccepted: Bool) {
         #expect((DictationPolishFidelity.violation(original: clean, candidate: rewrite) == nil) == isAccepted)
     }
-
-    @Test
-    func echoedContextOrLeakedContextTagIsRejected() async {
-        let context = "Yesterday we merged the release branch cleanly."
-        let echoed = await PolishDictation(polisher: Polisher { _ in
-            "Yesterday we merged the release branch cleanly. Today we tag."
-        })(
-            "today we tag",
-            options: DictationPolishOptions(previousContext: context))
-        #expect(echoed == .kept(.changedMeaning(.repeatedContext)))
-
-        let leaked = await PolishDictation(polisher: Polisher { _ in
-            "<context>Yesterday</context> Today we tag."
-        })(
-            "today we tag",
-            options: DictationPolishOptions(previousContext: context))
-        #expect(leaked == .kept(.changedMeaning(.repeatedContext)))
-    }
 }

@@ -28,6 +28,14 @@ public enum DictationCleanCommands {
         "sr.", "sra.", "srta.", "st.", "no.", "p.ej.", "ej.", "approx.", "aprox."
     ]
 
+    /// Abbreviations that introduce the next word, so a capital after one never starts a sentence. A capitalized
+    /// entry is an ordinary word in lowercase ("one more rep.").
+    private static let introducingAbbreviations: Set<String> = [
+        "dr", "dra", "mr", "mrs", "ms", "sr", "sra", "srta", "prof", "profa", "ing", "lic", "arq", "gral", "st",
+        "av", "avda", "vs", "ej", "p.ej", "approx", "aprox", "Gen", "Col", "Capt", "Sgt", "Lt", "Gov", "Sen", "Rep",
+        "Rev", "Hon"
+    ]
+
     static let terminalPunctuation: [(phrases: [String], symbol: String)] = [
         (["question mark", "signo de interrogaci\u{F3}n", "signo de interrogacion", "signo de pregunta"], "?"),
         (["exclamation mark", "exclamation point", "signo de exclamaci\u{F3}n", "signo de exclamacion"], "!"),
@@ -360,6 +368,25 @@ public enum DictationCleanCommands {
         if abbreviations.contains(token) { return true }
         // Single-letter initial like "J."
         return token.count == 2 && token.first?.isLetter == true
+    }
+
+    /// Whether the word before `.` introduces the next one ("Prof. Smith"), whatever follows it.
+    static func introducesNextWord(at dot: String.Index, in text: String) -> Bool {
+        let word = dottedWord(before: dot, in: text)
+        return introducingAbbreviations.contains(word) || introducingAbbreviations.contains(word.lowercased())
+    }
+
+    /// Initials ("U.S.", "p.m.", "EE. UU.", "D."), which close a sentence as often as they sit inside one.
+    /// A lone lowercase letter is not ("plan b.").
+    static func isInitials(at dot: String.Index, in text: String) -> Bool {
+        let word = dottedWord(before: dot, in: text)
+        if word.count == 1 { return word.allSatisfy(\.isUppercase) }
+        return ["EE", "UU"].contains(word)
+            || (word.contains(".") && word.split(separator: ".").allSatisfy { $0.count == 1 })
+    }
+
+    private static func dottedWord(before dot: String.Index, in text: String) -> String {
+        String(text[..<dot].reversed().prefix { $0.isLetter || $0 == "." }.reversed())
     }
 
     /// Moves ranges from the raw text onto its precomposed form. Bytes are compared, not characters:

@@ -4,7 +4,10 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- ⚡ **Faster Polish on long dictations**: past about a minute of speech, Polish now works on finished sentences while you are still talking, on Macs with at least 32 GB of memory; without a recipe it no longer gives up past 2,000 characters; and it keeps your own words when the model answers a question you dictated or adds something you did not say.
+- ⚡ **Faster Polish on long dictations**: past about a minute of speech, Polish now works on finished sentences while you are still talking, on Macs with at least 32 GB of memory. Without a recipe it no longer gives up past 2,000 characters, and it says so when only part of the text was polished.
+- 📝 **Spoken ordinal lists become bulleted lists**: Clean and Polish now format explicit Spanish and English enumerations (such as `primero, … segundo, …`, `first, … second, …`, and `punto uno, … punto dos, …`) as `- ` bullet lines while leaving prose, Literal mode, Code / Terminal mode, and known terminal apps untouched.
+- 🔌 **Local OpenAI-compatible servers for Polish**: Settings › Polish now supports LM Studio, `llama-server` / `mlx_lm`, and custom loopback URLs alongside Ollama, each with its own model. Secreteo asks once before using a server other than Ollama, because that server decides where the model runs.
+- 🎙️ **Dictate Text in Shortcuts**: a new action listens once, cleans what you said with your Personal Vocabulary and returns the text to your shortcut, without pasting it or touching the clipboard.
 - 🩺 **MCP setup checks**: `secreteo-mcp --doctor` reports why an agent cannot read your history and how to fix it, and `--print-config` prints the setup for Claude Code, Cursor or any client that takes JSON.
 - ⚡ **Smoother delivery to slow apps**: Reading the caret and the text around it no longer holds up the panel or menu bar while a dictation is pasted into an app that answers slowly.
 - ⚠️ **Catches more macOS Dictation shortcut conflicts**: Settings › Dictation › Triggers now also warns when macOS's **Press 🌐 key to** setting starts Dictation, not only when Dictation's own shortcut is set.

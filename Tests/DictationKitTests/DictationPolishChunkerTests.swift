@@ -127,15 +127,26 @@ struct DictationPolishChunkerTests {
         #expect(stitched == "We are done. \(expected)")
     }
 
+    @Test(arguments: [" ", ". "])
+    func aPhraseAcrossTheLimitMovesTheCutBeforeIt(_ gap: String) {
+        let phrase = "call the support line\(gap)Ask for Ana Ruiz"
+        for offset in [1_790, 1_795, 1_799] {
+            let lead = String(repeating: "and we go on ", count: 150).prefix(offset - 10) + "then "
+            let text = lead + phrase + " " + String(repeating: "so we keep at it ", count: 90) + "today."
+            let chunks = DictationPolishChunker.chunk(text, keepingWhole: [phrase])
+            #expect(chunks.allSatisfy { $0.text.count <= DictationPolishChunker.defaultMaximumCharacters })
+            #expect(chunks.contains { $0.text.contains(phrase) })
+            #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
+        }
+    }
+
     @Test
-    func contextTailReturnsLastSentenceCappedAtTwoHundredCharacters() {
-        let multi = "First earlier sentence. Second final sentence stays here."
-        #expect(DictationPolishChunker.contextTail(from: multi) == "Second final sentence stays here.")
-        let long = String(repeating: "sentence word ", count: 30)
-        let tail = DictationPolishChunker.contextTail(from: long)
-        #expect(tail != nil)
-        #expect((tail?.count ?? .max) <= DictationPolishChunker.maximumContextCharacters)
-        #expect(DictationPolishChunker.contextTail(from: "   \n ") == nil)
+    func aLongListIsCutBetweenItsItems() {
+        let text = (1...60).map { "- Item \($0), with its owner and the day we agreed on" }.joined(separator: "\n")
+        let chunks = DictationPolishChunker.chunk(text)
+        #expect(chunks.count >= 2)
+        #expect(chunks.allSatisfy { $0.text.hasPrefix("- ") })
+        #expect(DictationPolishChunker.stitch(chunks, texts: chunks.map(\.text)) == text)
     }
 
     @Test

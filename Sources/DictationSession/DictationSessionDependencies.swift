@@ -114,6 +114,16 @@ struct DictationSessionDependencies {
     /// with no Paste last, history, statistics or delivery notice.
     var textModeOverride: DictationTextMode?
     var deliversInternally = false
+    /// Called once the recognizer is bound and pause detection is armed.
+    var onListeningReady: @MainActor () -> Void = {}
+    /// Called when the session stops listening to finish, whoever asked for it.
+    var onStopRequested: @MainActor () -> Void = {}
+    /// Called after teardown on every way a session ends. A session with it answers its caller,
+    /// so a failure with no words to keep stays off the panel, and its mode is locked.
+    var onInternalSessionEnded: (@MainActor (DictationInternalSessionEnd) -> Void)?
+    /// Called last, when another session can start.
+    var onLeaseReleased: @MainActor () -> Void = {}
+    var answersCaller: Bool { deliversInternally && onInternalSessionEnded != nil }
     /// Delay before a one-shot readback checks whether the user manually fixed the last insertion.
     var waitForEditLearning: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// Translation only: the text, its language when known, and the target language.
@@ -124,9 +134,6 @@ struct DictationSessionDependencies {
     /// personal vocabulary, an optional recipe, and the phrases kept by "literal".
     var polishDictation: (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome =
         { _, _, _, _, _ in .kept(.failed) }
-    /// Optional per-chunk polisher enabling mid-session streaming and context forwarding.
-    /// Nil keeps single-shot `polishDictation` for short utterances in test fixtures.
-    var polishChunk: (@Sendable (String, DictationPolishOptions) async -> DictationPolishOutcome)?
     var physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
@@ -230,28 +237,34 @@ struct DictationSessionDependencies {
             translateDictation: { text, source, target in
                 await TranslateDictation(translator: AppleDictationTranslator())(text, source: source, target: target)
             },
-            polishDictation: livePolishDictation(services.dictationPolisher),
-            polishChunk: livePolishChunk(services.dictationPolisher))
+            polishDictation: { [polisher = services.dictationPolisher] text, replacements, vocabulary, recipe, kept in
+                await PolishDictation(polisher: polisher)(
+                    text,
+                    protectedTerms: replacements.map(\.replacement),
+                    vocabulary: vocabulary, literalPhrases: kept,
+                    recipe: recipe,
+                    accentCorrections: replacements)
+            })
     }
+}
 
-    private static func livePolishDictation(
-        _ polisher: any DictationTextPolishing
-    ) -> (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome {
-        { text, replacements, vocabulary, recipe, kept in
-            await PolishDictation(polisher: polisher)(
-                text,
-                protectedTerms: replacements.map(\.replacement),
-                vocabulary: vocabulary, literalPhrases: kept,
-                recipe: recipe,
-                accentCorrections: replacements)
+extension DictationSessionDependencies {
+    /// Redirects one session to the app itself: Clean mode, and the text goes only to `receive`.
+    func deliveringInternally(
+        named name: String, receive: @escaping @MainActor (String) -> Void
+    ) -> DictationSessionDependencies {
+        var result = self
+        result.captureDestination = {
+            CapturedDictationDestination(name: name, canRetry: false) { text in
+                receive(text)
+                return .verified
+            }
         }
-    }
-
-    private static func livePolishChunk(
-        _ polisher: any DictationTextPolishing
-    ) -> @Sendable (String, DictationPolishOptions) async -> DictationPolishOutcome {
-        { text, options in
-            await PolishDictation(polisher: polisher)(text, options: options)
-        }
+        result.locatePanelAnchor = { nil }
+        result.beginHistory = { nil }
+        result.recordStats = { _ in }
+        result.textModeOverride = .clean
+        result.deliversInternally = true
+        return result
     }
 }

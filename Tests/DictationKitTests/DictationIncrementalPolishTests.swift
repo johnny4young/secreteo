@@ -5,13 +5,14 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct DictationIncrementalPolishTests {
     private actor CallProbe {
-        var calls: [(text: String, context: String?, literals: [String], writesAmounts: Bool)] = []
+        var calls: [(text: String, literals: [String], writesAmounts: Bool, mayStartList: Bool)] = []
         var active = 0
         var maxActive = 0
         var cancelledCount = 0
+        var finishedCount: Int { calls.count - active }
 
-        func enter(text: String, options: DictationPolishOptions) {
-            calls.append((text, options.previousContext, options.literalPhrases, PolishDictation.writesAmounts))
+        func enter(text: String, literals: [String]) {
+            calls.append((text, literals, PolishDictation.writesAmounts, PolishDictation.mayStartList))
             active += 1
             maxActive = max(maxActive, active)
         }
@@ -25,10 +26,10 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func dispatchesSequentiallyWithMaxOneConcurrencyAndReusesCacheAtFinish() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish, writesAmounts: false)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             try? await Task.sleep(for: .milliseconds(30))
             await probe.exit(cancelled: Task.isCancelled)
             return .polished(text.uppercased())
@@ -47,26 +48,24 @@ struct DictationIncrementalPolishTests {
         #expect(await probe.maxActive == 1)
         let recorded = await probe.calls
         #expect(recorded[0].literals == ["enough words"])
-        #expect(recorded[0].writesAmounts == false)
-        #expect(recorded[1].context == c1.uppercased())
-        #expect(recorded[1].writesAmounts == false)
+        #expect(recorded.allSatisfy { !$0.writesAmounts && !$0.mayStartList })
 
         let result = await runner.finish(
             cleanText: "\(c1) \(c2) \(c3)", literalPhrases: ["enough words"], policy: policy)
         #expect(result.chunkCount == 3)
         #expect(result.polishedChunkCount == 3)
         #expect(result.reusedChunkCount == 2)
-        #expect(result.fallbackReasons.isEmpty)
+        #expect(result.skips.isEmpty)
         #expect(result.text == "\(c1.uppercased()) \(c2.uppercased()) \(c3.uppercased())")
     }
 
     @Test @MainActor
     func prefixInvalidationCancelsInFlightAndDropsStaleCache() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(5))
             }
@@ -87,10 +86,10 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func batchRevisionMissesOnlyRevisedChunkAndReusesUnchangedChunks() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return .polished(text)
         })
@@ -111,12 +110,12 @@ struct DictationIncrementalPolishTests {
 
     @Test @MainActor
     func deadlineFallbackKeepsEarlierPolishedChunks() async {
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
         let c1 = "First complete sentence with enough words to flush."
         let c2 = "Second slow sentence with enough words to timeout."
         runner.configure(
-            polisher: { text, _ in
+            polisher: { text, _, _ in
                 if text == c2 {
                     try? await Task.sleep(for: .seconds(5))
                 }
@@ -133,17 +132,17 @@ struct DictationIncrementalPolishTests {
             releaseDeadline: .milliseconds(150))
         #expect(start.duration(to: .now) < .seconds(3))
         #expect(result.polishedChunkCount == 1)
-        #expect(result.fallbackReasons == ["timedOut"])
+        #expect(result.skips == [.timedOut])
         #expect(result.text == "\(c1.uppercased()) \(c2)")
     }
 
     @Test @MainActor
     func textNotYetPolishedAtReleaseGoesOutInOneRequest() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return .polished(text)
         })
@@ -164,8 +163,8 @@ struct DictationIncrementalPolishTests {
         let probe = CallProbe()
         let runner = DictationIncrementalPolish()
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return .polished(text)
         })
@@ -176,31 +175,70 @@ struct DictationIncrementalPolishTests {
         #expect(result.reusedChunkCount == 0)
     }
 
-    @Test @MainActor
-    func aTailTooShortToPolishJoinsTheChunkBeforeIt() async {
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
-        let policy = DictationPolishPolicyKey(mode: .polish)
+    @Test(arguments: [true, false]) @MainActor
+    func aTailTooShortToPolishNeverCostsAReadyRewrite(_ isReady: Bool) async {
         let probe = CallProbe()
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        let polish = PolishDictation(polisher: ClosingPolisher())
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
+            await probe.exit(cancelled: false)
+            return await polish(text)
+        })
+        let first = "We should send the final report to the client today."
+        if isReady {
+            runner.update(cleanText: first, literalPhrases: [], policy: policy)
+            #expect(await waitUntil { await probe.finishedCount == 1 })
+        }
+        let result = await runner.finish(cleanText: "\(first) Ok thanks.", literalPhrases: [], policy: policy)
+        let closed = first.dropLast() + "!"
+        #expect(result.text == (isReady ? "\(closed) Ok thanks." : "\(first) Ok thanks!"))
+        #expect(result.reusedChunkCount == (isReady ? 1 : 0))
+        #expect(await probe.calls.first?.text == (isReady ? first : "\(first) Ok thanks."))
+    }
+
+    private struct ClosingPolisher: DictationTextPolishing {
+        func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String {
+            text.dropLast() + "!"
+        }
+    }
+
+    /// `ready` paragraphs of 500 characters are polished before Stop.
+    @Test(arguments: [(3, 0, [1_504]), (3, 1, [500, 1_504]), (3, 2, [500, 500, 500]), (4, 0, [500, 500, 500, 500])])
+    @MainActor
+    func textMainPolishedWholeGoesOutWholeUnlessHalfIsReady(
+        _ paragraphs: Int, _ ready: Int, _ requests: [Int]
+    ) async {
+        let probe = CallProbe()
+        let runner = DictationIncrementalPolish(streamsFrom: 0)
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return .polished(text)
         })
-        let first = "We should send the final report to the client today."
-        runner.update(cleanText: first, literalPhrases: [], policy: policy)
-        #expect(await waitUntil { await probe.calls.count == 1 })
-        let result = await runner.finish(cleanText: "\(first) Ok thanks.", literalPhrases: [], policy: policy)
-        #expect(await probe.calls.last?.text == "\(first) Ok thanks.")
-        #expect(result.fallbackReasons.isEmpty)
+        let texts = (0..<paragraphs).map { String(repeating: "word\($0) ", count: 83) + "\($0)." }
+        #expect(texts.allSatisfy { $0.count == 500 })
+        if ready > 0 {
+            let live = texts.prefix(ready).joined(separator: "\n\n")
+            runner.update(cleanText: live, literalPhrases: [], policy: policy)
+            #expect(await waitUntil { await probe.finishedCount == ready })
+        }
+        let text = texts.joined(separator: "\n\n")
+        let result = await runner.finish(cleanText: text, literalPhrases: [], policy: policy)
+        #expect(await probe.calls.map(\.text.count) == requests)
+        #expect(result.text == text)
+        #expect(result.skips.isEmpty)
     }
 
     @Test(arguments: [DictationPolishSkip.timedOut, .failed, .unavailable("cold")]) @MainActor
     func aChunkThatFailedWhileListeningIsTriedAgainAtRelease(_ skip: DictationPolishSkip) async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return await probe.calls.count == 1 ? .kept(skip) : .polished(text.uppercased())
         })
@@ -215,12 +253,12 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func releaseWaitsForALaterChunkAlreadyRunning() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, failurePause: .zero)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, failurePause: .zero, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
         let first = "First complete sentence with enough words to flush."
         let second = "Second complete sentence with enough words to flush."
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             if text == second { try? await Task.sleep(for: .milliseconds(200)) }
             await probe.exit(cancelled: Task.isCancelled)
             return await probe.calls.count == 1 ? .kept(.failed) : .polished(text)
@@ -236,10 +274,10 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func aNewSessionEndsAReleaseStillWaitingForTheRunningChunk() async {
         let old = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await old.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await old.enter(text: text, literals: literals)
             if await old.calls.count == 1 { try? await Task.sleep(for: .seconds(30)) }
             await old.exit(cancelled: Task.isCancelled)
             return .polished(text.uppercased())
@@ -251,7 +289,7 @@ struct DictationIncrementalPolishTests {
             await runner.finish(cleanText: text, literalPhrases: [], policy: policy)
         }
         try? await Task.sleep(for: .milliseconds(50))
-        runner.configure(polisher: { text, _ in .polished(text) })
+        runner.configure(polisher: { text, _, _ in .polished(text) })
         #expect(await release.value.text == text)
         #expect(await old.calls.count == 1)
         runner.cancel()
@@ -260,10 +298,10 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func afterStopOnlyTheRunningChunkGoesOn() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             try? await Task.sleep(for: .milliseconds(50))
             await probe.exit(cancelled: Task.isCancelled)
             return .polished(text)
@@ -287,10 +325,10 @@ struct DictationIncrementalPolishTests {
     func aFailurePausesBackgroundWork() async {
         let probe = CallProbe()
         let runner = DictationIncrementalPolish(
-            streamsFrom: 0, minCharacters: 40, failurePause: .milliseconds(300))
+            streamsFrom: 0, minCharacters: 40, failurePause: .milliseconds(300), wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return await probe.calls.count == 1 ? .kept(.failed) : .polished(text)
         })
@@ -310,11 +348,14 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func aReplacementOfSeveralSentencesIsCheckedWhole() async {
         let signature = "We always reply within two business days to everyone. Please contact support for anything urgent."
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(
             mode: .polish, replacements: [DictationReplacement(trigger: "firma", replacement: signature)])
         let polisher = RewordingPolisher()
-        runner.configure(polisher: { text, options in await PolishDictation(polisher: polisher)(text, options: options) })
+        runner.configure(polisher: { text, policy, literals in
+            await PolishDictation(polisher: polisher)(
+                text, protectedTerms: policy.replacements.map(\.replacement), literalPhrases: literals)
+        })
         let text = "The first part of this text is long enough. \(signature) The last part is also long enough."
         runner.update(cleanText: text, literalPhrases: [], policy: policy)
         try? await Task.sleep(for: .milliseconds(200))
@@ -331,10 +372,10 @@ struct DictationIncrementalPolishTests {
     @Test @MainActor
     func aDeadlineAlreadyPastStillCancelsTheRunningChunk() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             try? await Task.sleep(for: .seconds(30))
             await probe.exit(cancelled: Task.isCancelled)
             return .polished(text)
@@ -344,17 +385,17 @@ struct DictationIncrementalPolishTests {
         #expect(await waitUntil { await probe.calls.count == 1 })
         let result = await runner.finish(
             cleanText: text, literalPhrases: [], policy: policy, releaseDeadline: .zero)
-        #expect(result.fallbackReasons == ["timedOut"])
+        #expect(result.skips == [.timedOut])
         #expect(await waitUntil { await probe.cancelledCount == 1 })
     }
 
     @Test @MainActor
     func textIsCleanedOffTheMainActorAndOnlyTheLatestIsUsed() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return .polished(text)
         })
@@ -376,45 +417,40 @@ struct DictationIncrementalPolishTests {
         #expect(DictationPolishSkip.timedOut.diagnosticTag == "timedOut")
         #expect(DictationPolishSkip.failed.diagnosticTag == "failed")
         #expect(DictationPolishSkip.unavailable("Private model detail").diagnosticTag == "unavailable")
-        #expect(DictationPolishSkip.changedMeaning(.answeredQuestion).diagnosticTag == "changedMeaning.answeredQuestion")
-        #expect(DictationPolishSkip.changedMeaning(.addedContent).diagnosticTag == "changedMeaning.addedContent")
-        #expect(DictationPolishSkip.changedMeaning(.repeatedContext).diagnosticTag == "changedMeaning.repeatedContext")
+        #expect(DictationPolishSkip.changedMeaning(.negation).diagnosticTag == "changedMeaning.negation")
     }
 
     @Test @MainActor
-    func downstreamCacheAndInFlightAreInvalidatedWhenEarlierChunkChanges() async {
+    func aRevisedChunkLeavesTheRewriteOfTheNextOne() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             await probe.exit(cancelled: false)
             return .polished(text)
         })
-
-        let c1 = "First complete sentence with enough words to flush."
-        let c2 = "Second complete sentence with enough words to flush."
-        runner.update(cleanText: "\(c1) \(c2)", literalPhrases: [], policy: policy)
-        #expect(await waitUntil { await probe.calls.count == 2 })
-
-        let revised1 = "Revised first sentence with enough words to flush."
-        runner.update(cleanText: "\(revised1) \(c2)", literalPhrases: [], policy: policy)
-        #expect(await waitUntil { await probe.calls.count == 4 })
-        let calls = await probe.calls
-        #expect(calls[2].text == revised1)
-        #expect(calls[3].text == c2)
-        #expect(calls[3].context == revised1)
+        let first = "First complete sentence with enough words to flush."
+        let second = "Second complete sentence with enough words to flush."
+        runner.update(cleanText: "\(first) \(second)", literalPhrases: [], policy: policy)
+        #expect(await waitUntil { await probe.finishedCount == 2 })
+        let revised = "Revised first sentence with enough words to flush."
+        runner.update(cleanText: "\(revised) \(second)", literalPhrases: [], policy: policy)
+        #expect(await waitUntil { await probe.calls.count == 3 })
+        let result = await runner.finish(cleanText: "\(revised) \(second)", literalPhrases: [], policy: policy)
+        #expect(await probe.calls.map(\.text) == [first, second, revised])
+        #expect(result.polishedChunkCount == 2)
         runner.cancel()
         #expect(runner.isIdle)
     }
 
     @Test @MainActor
     func timedOutInFlightChunkDoesNotCountAsReused() async {
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
         let c1 = "First slow sentence with enough words to timeout."
         runner.configure(
-            polisher: { text, _ in
+            polisher: { text, _, _ in
                 try? await Task.sleep(for: .seconds(5))
                 return .polished(text)
             },
@@ -426,16 +462,16 @@ struct DictationIncrementalPolishTests {
             cleanText: c1, literalPhrases: [], policy: policy, releaseDeadline: .milliseconds(80))
         #expect(start.duration(to: .now) < .seconds(3))
         #expect(result.reusedChunkCount == 0)
-        #expect(result.fallbackReasons == ["timedOut"])
+        #expect(result.skips == [.timedOut])
     }
 
     @Test @MainActor
     func cancelledFinishDoesNotReadOrCancelSupersededSession() async {
         let probe = CallProbe()
-        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let policy = DictationPolishPolicyKey(mode: .polish)
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(5))
             }
@@ -451,8 +487,8 @@ struct DictationIncrementalPolishTests {
 
         // Supersede the runner with a new session before the cancelled finish unwinds.
         let newText = "New session sentence with enough words to flush."
-        runner.configure(polisher: { text, options in
-            await probe.enter(text: text, options: options)
+        runner.configure(polisher: { text, _, literals in
+            await probe.enter(text: text, literals: literals)
             try? await Task.sleep(for: .seconds(5))
             await probe.exit(cancelled: Task.isCancelled)
             return .polished(text)

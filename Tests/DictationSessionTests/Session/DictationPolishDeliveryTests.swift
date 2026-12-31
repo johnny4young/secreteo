@@ -68,6 +68,20 @@ struct DictationPolishDeliveryTests {
     }
 
     @Test
+    func polishStartsNoListThatCleanLeftInProse() async throws {
+        let harness = DictationControllerHarness(text: "ship it tomorrow")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        var mayStartList: [Bool] = []
+        try await dictate(harness, dependencies(harness, recorder: Recorder()) { text in
+            mayStartList.append(PolishDictation.mayStartList)
+            return .polished(text)
+        })
+        try await eventually { harness.insertions.count == 1 }
+        #expect(mayStartList == [false])
+    }
+
+    @Test
     func aKeptDictationPastesCleanAndSaysWhy() async throws {
         let harness = DictationControllerHarness(text: "um don't ship it tomorrow")
         defer { harness.controller.cancel() }
@@ -215,7 +229,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
 
         actor ChunkLog {
             var calls: [String] = []
@@ -223,7 +237,7 @@ struct DictationPolishDeliveryTests {
         }
         let log = ChunkLog()
         var deps = harness.dependencies
-        deps.polishChunk = { text, _ in
+        deps.polishDictation = { text, _, _, _, _ in
             await log.append(text)
             return .polished(text.uppercased())
         }
@@ -259,7 +273,7 @@ struct DictationPolishDeliveryTests {
         var deps = harness.dependencies
         deps.physicalMemory = memory
         deps.beginCapture = { { events.withLock { $0.append("captureEnded") } } }
-        deps.polishChunk = { text, _ in
+        deps.polishDictation = { text, _, _, _, _ in
             events.withLock { $0.append("polish") }
             return .polished(text)
         }
@@ -282,43 +296,30 @@ struct DictationPolishDeliveryTests {
         try await eventually { harness.insertions.count == 1 }
         #expect(harness.insertions == ["\(long) Then we stop."])
         if !polishesLive {
-            #expect(events.withLock { $0 } == ["captureEnded", "polish", "polish"])
+            #expect(events.withLock { $0 } == ["captureEnded", "polish"])
         }
     }
 
     @Test
-    func dictationOverTwoThousandCharactersChunksWithoutTooLongWithOrWithoutPolishChunk() async throws {
+    func aDictationOverTwoThousandCharactersIsPolishedInParts() async throws {
         let longText = (1...35)
             .map { "Verification step \($0) passed cleanly across every environment." }
             .joined(separator: " ")
         #expect(longText.count > PolishDictation.maximumCharacters)
-
-        for usesChunkClosure in [false, true] {
-            let harness = DictationControllerHarness(text: longText)
-            defer { harness.controller.cancel() }
-            harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-            actor Counter {
-                var calls = 0
-                func inc() { calls += 1 }
-            }
-            let counter = Counter()
-            var deps = harness.dependencies
-            if usesChunkClosure {
-                deps.polishChunk = { text, _ in
-                    await counter.inc()
-                    return .polished(text)
-                }
-            } else {
-                deps.polishDictation = { text, _, _, _, _ in
-                    await counter.inc()
-                    return .polished(text)
-                }
-            }
-            try await dictate(harness, deps)
-            try await eventually { harness.insertions.count == 1 }
-            #expect(await counter.calls >= 2)
-            #expect(harness.controller.polishNotice == nil)
+        let harness = DictationControllerHarness(text: longText)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        var deps = harness.dependencies
+        deps.polishDictation = { text, _, _, _, _ in
+            calls.withLock { $0 += 1 }
+            return .polished(text)
         }
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(calls.withLock { $0 } >= 2)
+        #expect(harness.insertions == [longText])
+        #expect(harness.controller.polishNotice == nil)
     }
 
     @Test
@@ -331,7 +332,6 @@ struct DictationPolishDeliveryTests {
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
         harness.set("builtin.bullets", forKey: DictationTextPreferences.polishRecipeKey)
         var deps = harness.dependencies
-        deps.polishChunk = { text, _ in .polished("- \(text)") }
         deps.polishDictation = { text, _, _, recipe, _ in
             await PolishDictation(polisher: BulletPolisher())(text, recipe: recipe)
         }
@@ -354,20 +354,10 @@ struct DictationPolishDeliveryTests {
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
         harness.set("builtin.bullets", forKey: DictationTextPreferences.polishRecipeKey)
-        actor Counter {
-            var chunkCalls = 0
-            var singleCalls = 0
-            func incChunk() { chunkCalls += 1 }
-            func incSingle() { singleCalls += 1 }
-        }
-        let counter = Counter()
+        let recipes = OSAllocatedUnfairLock(initialState: [String?]())
         var deps = harness.dependencies
-        deps.polishChunk = { text, _ in
-            await counter.incChunk()
-            return .polished(text)
-        }
-        deps.polishDictation = { _, _, _, _, _ in
-            await counter.incSingle()
+        deps.polishDictation = { _, _, _, recipe, _ in
+            recipes.withLock { $0.append(recipe) }
             return .polished("- Bullet output.")
         }
 
@@ -380,8 +370,8 @@ struct DictationPolishDeliveryTests {
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
         try await eventually { harness.insertions.count == 1 }
-        #expect(await counter.chunkCalls == 0)
-        #expect(await counter.singleCalls == 1)
+        #expect(recipes.withLock { $0.count } == 1)
+        #expect(recipes.withLock { $0.first??.isEmpty } == false)
         #expect(harness.insertions == ["- Bullet output."])
     }
 
@@ -391,7 +381,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
 
         actor VocabProbe {
@@ -412,8 +402,8 @@ struct DictationPolishDeliveryTests {
             await probe.recordRead()
             return ["Secreteo"]
         }
-        deps.polishChunk = { text, options in
-            await probe.recordVocab(options.vocabulary)
+        deps.polishDictation = { text, _, vocabulary, _, _ in
+            await probe.recordVocab(vocabulary)
             return .polished(text)
         }
 
@@ -438,18 +428,18 @@ struct DictationPolishDeliveryTests {
     }
 
     @Test
-    func partialFallbackKeepsPolishedChunksWithoutShowingFailureNotice() async throws {
+    func aPartlyPolishedDictationSaysSo() async throws {
         let first = "First complete sentence with enough words to flush."
         let second = "Second complete sentence with enough words to fail."
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
         let polished = OSAllocatedUnfairLock(initialState: false)
-        deps.polishChunk = { text, _ in
+        deps.polishDictation = { text, _, _, _, _ in
             polished.withLock { $0 = true }
             return text == first ? .polished(text.uppercased()) : .kept(.timedOut)
         }
@@ -464,7 +454,7 @@ struct DictationPolishDeliveryTests {
         try await eventually { harness.insertions.count == 1 && records.count == 1 }
 
         #expect(harness.insertions == ["\(first.uppercased()) \(second)"])
-        #expect(harness.controller.polishNotice == nil)
+        #expect(harness.controller.polishNotice == "Only part of the text was polished.")
         #expect(harness.controller.hasAlternateText)
         #expect(harness.controller.incrementalPolish.isIdle)
         let polishDiag = try #require(records.first?.diagnostics.polish)
@@ -479,11 +469,11 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
-        deps.polishChunk = { text, _ in
+        deps.polishDictation = { text, _, _, _, _ in
             if text == second {
                 try? await Task.sleep(for: .seconds(30))
             }
@@ -516,7 +506,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: "\(first) \(second)")
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         let calls = OSAllocatedUnfairLock(initialState: [String]())
         var deps = harness.dependencies
         let output = OSAllocatedUnfairLock<AsyncThrowingStream<TranscriptSegment, Error>.Continuation?>(initialState: nil)
@@ -524,7 +514,7 @@ struct DictationPolishDeliveryTests {
             LiveTranscriptionRuntime(engine: GatedBatchEngine(
                 text: "\(first) \(second)", gate: batchGate, received: { value in output.withLock { $0 = value } })) {}
         }
-        deps.polishChunk = { text, _ in
+        deps.polishDictation = { text, _, _, _, _ in
             calls.withLock { $0.append(text) }
             if text == first { await polishGate.wait() }
             return .polished(text)
@@ -556,12 +546,12 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
         var firstDeps = harness.dependencies
         firstDeps.acquireRuntime = {
             LiveTranscriptionRuntime(engine: GatedBatchEngine(text: first, gate: batchGate)) {}
         }
-        firstDeps.polishChunk = { text, _ in .polished(text) }
+        firstDeps.polishDictation = { text, _, _, _, _ in .polished(text) }
 
         harness.controller.toggle(using: firstDeps)
         try await eventually { harness.controller.partialText == first }
@@ -577,7 +567,7 @@ struct DictationPolishDeliveryTests {
             func append(_ text: String) { calls.append(text) }
         }
         let log = SecondLog()
-        secondDeps.polishChunk = { text, _ in
+        secondDeps.polishDictation = { text, _, _, _, _ in
             await log.append(text)
             return .polished(text.uppercased())
         }

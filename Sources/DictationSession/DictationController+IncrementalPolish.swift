@@ -4,9 +4,8 @@ import Foundation
 extension DictationController {
     func configureIncrementalPolish(dependencies: DictationSessionDependencies) {
         // Left unconfigured, the runner sends nothing before Stop.
-        guard let polishChunk = dependencies.polishChunk,
-              dependencies.physicalMemory >= DictationModelMemory.liveCapturePolishFloorBytes else { return }
-        incrementalPolish.configure(polisher: polishChunk)
+        guard dependencies.physicalMemory >= DictationModelMemory.liveCapturePolishFloorBytes else { return }
+        incrementalPolish.configure(polisher: chunkPolisher(dependencies))
     }
 
     func currentPolishPolicyKey() -> DictationPolishPolicyKey {
@@ -19,9 +18,7 @@ extension DictationController {
     }
 
     func updateIncrementalPolish(rawConfirmed: String) {
-        guard let dependencies,
-              dependencies.polishChunk != nil,
-              textPolicy.mode == .polish,
+        guard textPolicy.mode == .polish,
               textPolicy.polishRecipe == nil,
               !textPolicySealed,
               screenVocabularyTask == nil,
@@ -32,7 +29,7 @@ extension DictationController {
     }
 
     func handleIncrementalPolishPolicyChange() {
-        if textPolicy.mode == .polish, textPolicy.polishRecipe == nil, dependencies?.polishChunk != nil {
+        if textPolicy.mode == .polish, textPolicy.polishRecipe == nil {
             updateIncrementalPolish(rawConfirmed: confirmedText)
         } else {
             incrementalPolish.invalidate()
@@ -44,28 +41,19 @@ extension DictationController {
         original: String,
         dependencies: DictationSessionDependencies
     ) async -> DictationIncrementalPolishResult {
-        let policy = currentPolishPolicyKey()
-        let literalPhrases = textPolicy.literalPhrases(in: original)
-        let fallbackPolisher: DictationIncrementalPolish.ChunkPolisher = { [weak self] text, options in
-            await self?.invokeFallbackPolish(text: text, options: options, writesAmounts: policy.writesAmounts)
-                ?? .kept(.failed)
-        }
-        return await incrementalPolish.finish(
+        await incrementalPolish.finish(
             cleanText: clean,
-            literalPhrases: literalPhrases,
-            policy: policy,
-            polisher: dependencies.polishChunk ?? fallbackPolisher)
+            literalPhrases: textPolicy.literalPhrases(in: original),
+            policy: currentPolishPolicyKey(),
+            polisher: chunkPolisher(dependencies))
     }
 
-    private func invokeFallbackPolish(
-        text: String,
-        options: DictationPolishOptions,
-        writesAmounts: Bool
-    ) async -> DictationPolishOutcome {
-        guard let dependencies else { return .kept(.failed) }
-        return await PolishDictation.$writesAmounts.withValue(writesAmounts) {
+    private func chunkPolisher(
+        _ dependencies: DictationSessionDependencies
+    ) -> DictationIncrementalPolish.ChunkPolisher {
+        { @MainActor text, policy, literalPhrases in
             await dependencies.polishDictation(
-                text, options.accentCorrections, options.vocabulary, options.recipe, options.literalPhrases)
+                text, policy.replacements, policy.vocabulary, policy.recipe, literalPhrases)
         }
     }
 }
