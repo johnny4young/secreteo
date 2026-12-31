@@ -30,8 +30,11 @@ enum DictationMCPCLI {
 
     static func parse(arguments: [String], executable: URL) -> DictationMCPMode {
         guard arguments.contains("--doctor") || arguments.contains("--print-config") else {
-            // Clients registered with arguments the server never read must keep starting.
-            let path = arguments.firstIndex(of: "--db").flatMap { databasePath(after: $0, in: arguments) }
+            // Clients registered with arguments the server never read must keep starting. The path is taken
+            // as given: falling back when it is empty would share the real history instead of failing.
+            let path = arguments.firstIndex(of: "--db").flatMap { flag in
+                arguments.indices.contains(flag + 1) ? arguments[flag + 1] : nil
+            }
             return .serve(
                 databaseURL: path.map { URL(fileURLWithPath: $0) }
                     ?? DictationMCPCommand.databaseURL(executable: executable))

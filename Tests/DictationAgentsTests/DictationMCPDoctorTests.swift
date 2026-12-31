@@ -388,8 +388,13 @@ final class DictationMCPDoctorTests: XCTestCase {
     func testServingIgnoresArgumentsItDoesNotKnow() {
         let appDatabase = DictationMCPMode.serve(
             databaseURL: DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo"))
-        for arguments in [["stdio"], ["--stdio"], ["--db=/tmp/a.sqlite"], ["--db"], ["--db", ""], ["--db", "--stdio"]] {
+        for arguments in [["stdio"], ["--stdio"], ["--db=/tmp/a.sqlite"], ["--db"]] {
             XCTAssertEqual(DictationMCPCLI.parse(arguments: arguments, executable: executable), appDatabase, "\(arguments)")
+        }
+        for path in ["", "--stdio"] {
+            XCTAssertEqual(
+                DictationMCPCLI.parse(arguments: ["--db", path], executable: executable),
+                .serve(databaseURL: URL(fileURLWithPath: path)), "an unset variable never opens the real history")
         }
         XCTAssertEqual(
             DictationMCPCLI.parse(
