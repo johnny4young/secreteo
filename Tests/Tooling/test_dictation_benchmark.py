@@ -443,15 +443,6 @@ class DictationBenchmarkTests(unittest.TestCase):
         with self.assertRaises(corpus.CorpusError):
             benchmark.summarize_vocabulary_comparison(without_records[:1], with_records)
 
-    def test_metric_registry_registers_zero_edit_and_edit_share(self):
-        self.assertEqual(benchmark.METRIC_REGISTRY['version'], 1)
-        for key in ('precision', 'latency', 'delivery', 'nonSpeech', 'vocabularyRecall', 'zeroEdit', 'editShare'):
-            self.assertIn(key, benchmark.METRIC_REGISTRY)
-        self.assertEqual(benchmark.METRIC_REGISTRY['zeroEdit']['stages'], ['postRule', 'postPolish'])
-        self.assertEqual(benchmark.METRIC_REGISTRY['zeroEdit']['normalizations'], ['strict', 'normalized'])
-        self.assertEqual(benchmark.METRIC_REGISTRY['editShare']['stages'], ['postRule', 'postPolish'])
-        self.assertEqual(benchmark.METRIC_REGISTRY['editShare']['normalizations'], ['strict', 'normalized'])
-
     def test_final_text_exact_match_one_char_empty_and_multiple_references(self):
         # Exact match under both normalizations, including NFC canonical equivalence.
         for variant in ('strict', 'normalized'):
@@ -482,6 +473,9 @@ class DictationBenchmarkTests(unittest.TestCase):
             self.assertFalse(accent_diff['zeroEdit'])
             self.assertEqual(accent_diff['characterEdits'], 1)
             self.assertAlmostEqual(accent_diff['editShare'], 0.25)
+
+        # Combining marks without a precomposed form are letters to the Swift scorer, not separators.
+        self.assertEqual(benchmark.normalize_final_text('हिन्दी', 'normalized'), 'हिन्दी')
 
         # Empty hypothesis on a speech reference is a full deletion.
         empty_hyp = benchmark.score_final_text_case(['hello'], '', normalization='strict')
@@ -564,13 +558,13 @@ class DictationBenchmarkTests(unittest.TestCase):
         second = benchmark.summarize_final_text(records, seed=11, iterations=500)
         self.assertEqual(first, second)
         self.assertEqual(first['kind'], 'dictation-final-text-report')
-        self.assertEqual(first['stages'], ['postRule', 'postPolish'])
+        self.assertEqual(list(first['overall']['stages']), ['postRule', 'postPolish'])
         self.assertEqual(first['normalizations'], ['strict', 'normalized'])
         self.assertEqual(list(first['byLanguageAndMode'].keys()), ['en:clean', 'en:verbatim', 'es:clean'])
 
         overall = first['overall']
         self.assertEqual(overall['cases'], 4)
-        self.assertEqual(overall['failedAttempts'], 1)
+        self.assertEqual(overall['stages']['postRule']['strict']['failedAttempts'], 1)
 
         # postPolish improves strict zeroEdit without changing postRule.
         pr_strict = overall['stages']['postRule']['strict']
@@ -602,14 +596,26 @@ class DictationBenchmarkTests(unittest.TestCase):
         self.assertIsNone(verbatim['editShare']['ci95Lower'])
         self.assertEqual(verbatim['editShare']['scoredCases'], 0)
 
-        # Without universal postPolish, default stages omit postPolish.
-        partial = [
-            {k: v for k, v in records[0].items() if k != 'hypotheses'}
-            | {'hypotheses': {'postRule': 'Send the report.'}},
-            records[3],
-        ]
-        partial_report = benchmark.summarize_final_text(partial, seed=0, iterations=100)
-        self.assertEqual(partial_report['stages'], ['postRule'])
+        # A mode that never runs Polish must not hide the Polish result of the others.
+        without_polish = dict(records[2], hypotheses={'postRule': ''})
+        mixed = benchmark.summarize_final_text(records[:2] + [without_polish], iterations=100)
+        self.assertEqual(list(mixed['overall']['stages']), ['postRule'])
+        self.assertEqual(list(mixed['byLanguageAndMode']['en:clean']['stages']), ['postRule', 'postPolish'])
+        self.assertEqual(list(mixed['byLanguageAndMode']['en:verbatim']['stages']), ['postRule'])
+
+    def test_zero_edit_interval_stays_open_when_every_case_agrees(self):
+        def zero_edit(hypothesis):
+            records = [{'caseID': str(index), 'language': 'en', 'mode': 'clean', 'acceptedTexts': ['Hi.'],
+                        'hypotheses': {'postRule': hypothesis}} for index in range(10)]
+            return benchmark.summarize_final_text(records, iterations=10)['overall']['stages']['postRule'][
+                'strict']['zeroEdit']
+
+        # Published Wilson 95% bounds for 10/10 and 0/10.
+        perfect, none = zero_edit('Hi.'), zero_edit('No.')
+        self.assertAlmostEqual(perfect['ci95Lower'], 0.7225, places=4)
+        self.assertEqual(perfect['ci95Upper'], 1.0)
+        self.assertEqual(none['ci95Lower'], 0.0)
+        self.assertAlmostEqual(none['ci95Upper'], 0.2775, places=4)
 
     def test_summarize_final_text_rejects_empty_and_malformed_inputs(self):
         base = {
@@ -626,9 +632,8 @@ class DictationBenchmarkTests(unittest.TestCase):
         with self.assertRaises(corpus.CorpusError):
             benchmark.summarize_final_text([dict(base, acceptedTexts=[])])
         with self.assertRaises(corpus.CorpusError):
-            benchmark.summarize_final_text([base], stages=('raw',))
-        with self.assertRaises(corpus.CorpusError):
-            benchmark.summarize_final_text([base], normalizations=('ascii',))
+            benchmark.summarize_final_text(
+                [base, dict(base, caseID='case-2', hypotheses={'postRule': 'Hello.', 'postPolish': 'Hello.'})])
         with self.assertRaises(corpus.CorpusError):
             benchmark.summarize_final_text([dict(base, hypotheses={})])
         with self.assertRaises(corpus.CorpusError):

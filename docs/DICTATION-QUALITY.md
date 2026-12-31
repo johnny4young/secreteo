@@ -218,22 +218,24 @@ metrics (`zeroEdit` and `editShare`, scored at `postRule` and optional
 
 - **`strict` normalization:** NFC with collapsed whitespace; preserves case,
   accents, and punctuation.
-- **`normalized` normalization:** NFC lowercased with non-alphanumerics replaced
-  by spaces and whitespace collapsed; preserves phonemic accents (matches
+- **`normalized` normalization:** NFC lowercased, keeping only letters, marks,
+  and numbers; preserves phonemic accents (same character set as
   `TranscriptionAccuracy.normalize(_:)`).
 - **Multiple accepted texts:** each normalization picks the accepted text
-  minimizing `(characterEdits, len(ref))`. In `public-synthetic-v1.json`, 78 of
-  84 families carry one accepted text and 6 `stress` domain families carry two;
-  review `acceptedTexts` before reporting future prose or real-voice cohorts.
-- **`zeroEdit`:** fraction of planned cases (grouped overall and by
-  `language:mode`, with 95% bootstrap CIs) that completed with a string
-  hypothesis matching any normalized accepted text (`characterEdits == 0`).
+  minimizing `(characterEdits, len(ref))`. In `public-synthetic-v1.json`, only
+  the 6 `stress` domain families carry two accepted texts; review
+  `acceptedTexts` before reporting future prose or real-voice cohorts.
+- **`zeroEdit`:** fraction of planned cases that completed with a string
+  hypothesis matching any normalized accepted text, with a Wilson 95% interval.
   Failed, cancelled, timed-out, or missing hypotheses count as misses.
 - **`editShare`:** unit-cost Levenshtein character edits divided by the closest
-  accepted text length (micro weighted rate with 95% bootstrap CIs, plus
-  `caseMacroMean` and `scoredCases`). Failed or missing hypotheses count as full
-  deletions (`editShare = 1.0`). Empty references (no-speech) return `null` and
-  are excluded from the `editShare` denominator.
+  accepted text length (micro weighted rate with a 95% case-bootstrap interval,
+  plus `caseMacroMean` and `scoredCases`). Failed or missing hypotheses count as
+  full deletions (`editShare = 1.0`). Empty references (no-speech) return `null`
+  and are excluded from the `editShare` denominator.
+- **Grouping:** both are reported overall and by `language:mode`. A mode may omit
+  `postPolish`; the overall figure then omits it too, and a gap inside one group
+  is rejected. Neither interval accounts for clusters of voices or families.
 - **Publication rule:** any `zeroEdit` or `editShare` figure published on the
   site must state app version, measurement date, hardware, and voice type
   (noting that the current corpus uses synthetic `Eddy`/`Flo` voices), and must

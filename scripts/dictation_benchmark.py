@@ -498,7 +498,8 @@ def normalize_final_text(text, variant):
     if variant == 'strict':
         return ' '.join(nfc.split())
     if variant == 'normalized':
-        cleaned = ''.join(ch if ch.isalnum() else ' ' for ch in nfc.lower())
+        # Letters, marks and numbers: the same set as Swift's CharacterSet.alphanumerics.
+        cleaned = ''.join(ch if unicodedata.category(ch)[0] in 'LMN' else ' ' for ch in nfc.lower())
         return ' '.join(cleaned.split())
     raise corpus.CorpusError('unsupported final-text normalization')
 
@@ -549,38 +550,39 @@ def score_final_text_case(accepted_texts, hypothesis, *, status='completed', nor
     }
 
 
-def _summarize_final_text_bucket(bucket_records, stages, normalizations, seed, iterations):
+def _wilson_interval(successes, total):
+    """95% interval that keeps its width at 0% and 100%, where a bootstrap collapses to a point."""
+    z = 1.959963984540054
+    rate = successes / total
+    scale = 1 + z * z / total
+    center = (rate + z * z / (2 * total)) / scale
+    margin = z * math.sqrt(rate * (1 - rate) / total + z * z / (4 * total * total)) / scale
+    return max(0.0, min(rate, center - margin)), min(1.0, max(rate, center + margin))
+
+
+def _summarize_final_text_bucket(records, seed, iterations):
     stage_reports = {}
-    for stage in stages:
-        norm_reports = {}
-        for norm in normalizations:
+    for stage in FINAL_TEXT_STAGES:
+        if not all(stage in rec['hypotheses'] for rec in records):
+            continue
+        stage_reports[stage] = {}
+        for normalization in FINAL_TEXT_NORMALIZATIONS:
             scored = [
-                score_final_text_case(
-                    rec['acceptedTexts'],
-                    rec['hypotheses'][stage],
-                    status=rec.get('status', 'completed'),
-                    normalization=norm,
-                )
-                for rec in bucket_records
+                score_final_text_case(rec.get('acceptedTexts'), rec['hypotheses'][stage],
+                                      status=rec.get('status', 'completed'), normalization=normalization)
+                for rec in records
             ]
-            exact_matches = sum(1 for item in scored if item['zeroEdit'])
-            zero_samples = [1 if item['zeroEdit'] else 0 for item in scored]
-            zero_lo, zero_hi = _bootstrap_interval(
-                zero_samples,
-                lambda draw: sum(draw) / len(draw),
-                seed=seed, iterations=iterations,
-            )
-            speech_scored = [item for item in scored if item['referenceCharacters'] > 0]
-            total_edits = sum(item['characterEdits'] for item in speech_scored)
-            total_ref_chars = sum(item['referenceCharacters'] for item in speech_scored)
-            case_shares = [item['editShare'] for item in speech_scored]
-            edit_samples = [(item['characterEdits'], item['referenceCharacters']) for item in speech_scored]
+            exact_matches = sum(item['zeroEdit'] for item in scored)
+            zero_lo, zero_hi = _wilson_interval(exact_matches, len(scored))
+            speech = [item for item in scored if item['referenceCharacters'] > 0]
+            samples = [(item['characterEdits'], item['referenceCharacters']) for item in speech]
+            total_edits = sum(edits for edits, _ in samples)
+            total_characters = sum(characters for _, characters in samples)
             edit_lo, edit_hi = _bootstrap_interval(
-                edit_samples,
+                samples,
                 lambda draw: ratio(sum(x[0] for x in draw), sum(x[1] for x in draw)),
-                seed=seed + 1, iterations=iterations,
-            )
-            norm_reports[norm] = {
+                seed=seed, iterations=iterations)
+            stage_reports[stage][normalization] = {
                 'zeroEdit': {
                     'exactMatches': exact_matches,
                     'cases': len(scored),
@@ -590,89 +592,48 @@ def _summarize_final_text_bucket(bucket_records, stages, normalizations, seed, i
                 },
                 'editShare': {
                     'edits': total_edits,
-                    'referenceCharacters': total_ref_chars,
-                    'rate': ratio(total_edits, total_ref_chars),
+                    'referenceCharacters': total_characters,
+                    'rate': ratio(total_edits, total_characters),
                     'ci95Lower': edit_lo,
                     'ci95Upper': edit_hi,
-                    'caseMacroMean': (sum(case_shares) / len(case_shares)) if case_shares else None,
-                    'scoredCases': len(speech_scored),
+                    'caseMacroMean': ratio(sum(item['editShare'] for item in speech), len(speech)),
+                    'scoredCases': len(speech),
                 },
-                'failedAttempts': sum(1 for item in scored if item['failed']),
+                'failedAttempts': sum(item['failed'] for item in scored),
             }
-        stage_reports[stage] = norm_reports
-    return {
-        'cases': len(bucket_records),
-        'failedAttempts': sum(1 for rec in bucket_records if rec.get('status', 'completed') != 'completed'),
-        'stages': stage_reports,
-    }
+    return {'cases': len(records), 'stages': stage_reports}
 
 
-def summarize_final_text(
-    records,
-    *,
-    stages=None,
-    normalizations=FINAL_TEXT_NORMALIZATIONS,
-    seed=0,
-    iterations=2000,
-):
-    """Aggregate zeroEdit and editShare overall and by language:mode with bootstrap 95% CIs."""
+def summarize_final_text(records, *, seed=0, iterations=2000):
+    """Aggregate zeroEdit and editShare overall and by language:mode with 95% intervals."""
     require(isinstance(records, (list, tuple)) and bool(records), 'final-text records must be non-empty')
-    require(isinstance(normalizations, (list, tuple)) and bool(normalizations)
-            and len(set(normalizations)) == len(normalizations)
-            and all(n in FINAL_TEXT_NORMALIZATIONS for n in normalizations),
-            'unsupported final-text normalizations')
     require(type(seed) is int and type(iterations) is int and iterations >= 1,
             'invalid bootstrap parameters')
     seen_ids = set()
-    for rec in records:
-        require(isinstance(rec, dict), 'invalid final-text record')
-        case_id = rec.get('caseID')
-        language = rec.get('language')
-        mode = rec.get('mode')
-        accepted = rec.get('acceptedTexts')
-        hypotheses = rec.get('hypotheses')
-        status = rec.get('status', 'completed')
-        require(isinstance(case_id, str) and bool(case_id.strip()) and case_id not in seen_ids,
-                'invalid or duplicate final-text caseID')
-        seen_ids.add(case_id)
-        require(isinstance(language, str) and bool(language.strip())
-                and isinstance(mode, str) and bool(mode.strip()),
-                'invalid final-text language or mode')
-        require(isinstance(accepted, (list, tuple)) and bool(accepted)
-                and all(isinstance(t, str) for t in accepted),
-                'invalid acceptedTexts')
-        require(isinstance(hypotheses, dict), 'invalid final-text hypotheses')
-        require(status in STATUSES, 'unsupported attempt status')
-    if stages is None:
-        resolved_stages = ['postRule']
-        if all('postPolish' in rec['hypotheses'] for rec in records):
-            resolved_stages.append('postPolish')
-    else:
-        require(isinstance(stages, (list, tuple)) and bool(stages)
-                and len(set(stages)) == len(stages)
-                and all(stage in FINAL_TEXT_STAGES for stage in stages),
-                'unsupported final-text stages')
-        resolved_stages = list(stages)
-    for rec in records:
-        for stage in resolved_stages:
-            require(stage in rec['hypotheses'], 'missing required final-text stage')
-            hyp = rec['hypotheses'][stage]
-            require(hyp is None or isinstance(hyp, str), 'invalid final-text hypothesis')
     buckets = defaultdict(list)
     for rec in records:
+        require(isinstance(rec, dict), 'invalid final-text record')
+        require(all(isinstance(rec.get(key), str) and rec[key].strip() for key in ('caseID', 'language', 'mode')),
+                'invalid final-text caseID, language or mode')
+        require(rec['caseID'] not in seen_ids, 'duplicate final-text caseID')
+        seen_ids.add(rec['caseID'])
+        require(isinstance(rec.get('hypotheses'), dict) and 'postRule' in rec['hypotheses'],
+                'missing required final-text stage')
         buckets[f"{rec['language']}:{rec['mode']}"].append(rec)
+    # A mode may run without Polish, but a gap inside one group is a lost result.
+    for group in buckets.values():
+        require(len({'postPolish' in rec['hypotheses'] for rec in group}) == 1,
+                'postPolish is missing from part of a language and mode group')
     return {
         'kind': 'dictation-final-text-report',
         'schemaVersion': 1,
         'metricRegistryDigest': fingerprint(METRIC_REGISTRY),
-        'stages': list(resolved_stages),
-        'normalizations': list(normalizations),
+        'normalizations': list(FINAL_TEXT_NORMALIZATIONS),
         'seed': seed,
         'iterations': iterations,
-        'overall': _summarize_final_text_bucket(records, resolved_stages, normalizations, seed, iterations),
+        'overall': _summarize_final_text_bucket(records, seed, iterations),
         'byLanguageAndMode': {
-            key: _summarize_final_text_bucket(buckets[key], resolved_stages, normalizations, seed, iterations)
-            for key in sorted(buckets)
+            key: _summarize_final_text_bucket(buckets[key], seed, iterations) for key in sorted(buckets)
         },
     }
 
