@@ -204,9 +204,10 @@ extension DictationController {
     ) async -> DictationDeliveryText? {
         let recipe = textPolicy.polishRecipe?.instruction
         // A recipe shapes the whole text: per chunk, an email would greet the reader several times.
-        if recipe == nil {
+        if recipe == nil, incrementalPolish.splits(clean) {
             return await polishChunked(clean, original: original, sessionID: sessionID, dependencies: dependencies)
         }
+        incrementalPolish.cancel()
         let replacements = textPolicy.replacements
         let vocabulary = textPolicy.effectiveVocabulary
         let literalPhrases = textPolicy.literalPhrases(in: original)

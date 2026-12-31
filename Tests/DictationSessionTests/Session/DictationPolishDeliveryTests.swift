@@ -229,7 +229,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
 
         actor ChunkLog {
             var calls: [String] = []
@@ -311,8 +311,8 @@ struct DictationPolishDeliveryTests {
         #expect(events.withLock { Array($0.prefix(2)) } == ["polish", "captureEnded"])
     }
 
-    /// About 1,900 characters: several chunks, and one request when nothing is ready.
-    private static let long = (1...29)
+    /// Past the 2,000 characters that go out in one request.
+    private static let long = (1...35)
         .map { "Verification step \($0) passed cleanly across every environment." }
         .joined(separator: " ")
 
@@ -348,8 +348,109 @@ struct DictationPolishDeliveryTests {
         try await eventually { harness.insertions.count == 1 }
         #expect(harness.insertions == ["\(Self.long) Then we stop."])
         if !polishesLive {
-            #expect(events.withLock { $0 } == ["captureEnded", "polish"])
+            #expect(events.withLock { $0.first == "captureEnded" && $0.dropFirst().contains("polish") })
         }
+    }
+
+    /// Alone, each rewrite fails the length check that it passes inside the whole text.
+    @Test(arguments: [
+        ("We should, we should, we should send it today.", "We should send it today."),
+        ("Entonces yo, entonces yo, yo les aviso.", "Entonces yo les aviso."),
+        ("Gonna call her.", "I'm going to call her."),
+    ])
+    func aShortDictationIsPolishedAsOneTextEvenWithLivePolish(_ last: String, _ rewritten: String) async throws {
+        let lead = String(repeating: "We keep going over the plan for the week with the team. ", count: 24)
+            .trimmingCharacters(in: .whitespaces)
+        let (harness, requests) = try await dictate(lead, then: last, live: true) {
+            $0.replacingOccurrences(of: last, with: rewritten)
+        }
+        #expect(harness.insertions == ["\(lead) \(rewritten)"])
+        #expect(requests == ["\(lead) \(last)"])
+        #expect(harness.controller.polishNotice == nil)
+    }
+
+    @Test(arguments: [(2_000, true), (2_000, false), (2_001, true), (2_001, false)])
+    func onlyTextPastTheLimitIsSplit(_ characters: Int, _ live: Bool) async throws {
+        let last = "Then we stop."
+        let sentence = "We keep going over the plan for the week with the team. "
+        let start = String(repeating: sentence, count: 34)
+        let lead = start + String(repeating: "x", count: characters - start.count - last.count - 2) + "."
+        let (harness, requests) = try await dictate(lead, then: last, live: live) { $0 }
+        let text = "\(lead) \(last)"
+        #expect(text.count == characters)
+        #expect(harness.insertions == [text])
+        #expect(characters > 2_000 ? requests.count > 1 && !requests.contains(text) : requests == [text])
+    }
+
+    /// The last words can shorten the text again, with a live request still running.
+    @Test
+    func textBackUnderTheLimitGoesOutWholeAndEndsTheLiveRequest() async throws {
+        let lead = String(repeating: "We keep going over the plan for the week with the team. ", count: 36)
+            .trimmingCharacters(in: .whitespaces)
+        #expect(lead.count > PolishDictation.maximumCharacters)
+        let harness = DictationControllerHarness(text: lead)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let events = OSAllocatedUnfairLock(initialState: [String]())
+        var deps = harness.dependencies
+        deps.polishDictation = { text, _, _, _, _ in
+            if text.count < lead.count / 2 {
+                events.withLock { $0.append("live") }
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { events.withLock { $0.append("cancelled") } }
+            } else {
+                // The end of the session cancels too, so this request holds it open.
+                for _ in 0..<200 where !events.withLock({ $0.contains("cancelled") }) {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                events.withLock { $0.append(text) }
+            }
+            return .polished(text)
+        }
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == lead }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: "Scratch that.", startTime: 4, endTime: 5))
+        try await eventually { events.withLock { $0 == ["live"] } }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        let text = try #require(harness.insertions.first)
+        #expect(text.count <= PolishDictation.maximumCharacters)
+        #expect(events.withLock { $0 } == ["live", "cancelled", text])
+    }
+
+    private func dictate(
+        _ lead: String, then last: String, live: Bool, rewrite: @escaping @Sendable (String) -> String
+    ) async throws -> (harness: DictationControllerHarness, requests: [String]) {
+        let harness = DictationControllerHarness(text: lead)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let requests = OSAllocatedUnfairLock(initialState: [String]())
+        let polish = PolishDictation(polisher: RewritingPolisher(rewrite: rewrite))
+        var deps = harness.dependencies
+        deps.mayPolishLive = { live }
+        deps.polishDictation = { text, _, _, _, _ in
+            requests.withLock { $0.append(text) }
+            return await polish(text)
+        }
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == lead }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: last, startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == lead }
+        // Time for live requests, if any go out.
+        try await Task.sleep(for: .milliseconds(200))
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        return (harness, requests.withLock { $0 })
+    }
+
+    private struct RewritingPolisher: DictationTextPolishing {
+        let rewrite: @Sendable (String) -> String
+
+        func polish(_ text: String, recipe: String?, vocabulary: [String]) async throws -> String { rewrite(text) }
     }
 
     /// Speaks `next`, so `spoken` joins the confirmed text.
@@ -440,7 +541,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         harness.set(true, forKey: DictationScreenVocabularyReader.defaultsKey)
 
         actor VocabProbe {
@@ -494,7 +595,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
@@ -531,7 +632,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         var records: [DictationSessionTimingRecord] = []
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
@@ -568,7 +669,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: "\(first) \(second)")
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         let calls = OSAllocatedUnfairLock(initialState: [String]())
         var deps = harness.dependencies
         let output = OSAllocatedUnfairLock<AsyncThrowingStream<TranscriptSegment, Error>.Continuation?>(initialState: nil)
@@ -609,7 +710,7 @@ struct DictationPolishDeliveryTests {
         let harness = DictationControllerHarness(text: first)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
-        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40, wholeUpTo: 0)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
         var firstDeps = harness.dependencies
         firstDeps.acquireRuntime = {
             LiveTranscriptionRuntime(engine: GatedBatchEngine(text: first, gate: batchGate)) {}

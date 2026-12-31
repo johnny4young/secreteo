@@ -103,12 +103,6 @@ public enum DictationPolishChunker {
         return joined
     }
 
-    /// All of it as one chunk.
-    static func whole(_ chunks: [Chunk]) -> [Chunk] {
-        guard let first = chunks.first else { return [] }
-        return [chunks.dropFirst().reduce(first, join)]
-    }
-
     public static func stitch(_ chunks: [Chunk], texts: [String]) -> String {
         guard !chunks.isEmpty, chunks.count == texts.count else { return "" }
         var output = ""

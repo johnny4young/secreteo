@@ -89,7 +89,6 @@ public final class DictationIncrementalPolish {
     private let streamsFrom: Int
     private let minCharacters: Int
     private let failurePause: Duration
-    private let wholeUpTo: Int
     private var pausedUntil: ContinuousClock.Instant?
     private var dispatches = false
     private var preparing: Task<Void, Never>?
@@ -99,20 +98,19 @@ public final class DictationIncrementalPolish {
         activePolisher == nil && cache.isEmpty && inFlight == nil && queue.isEmpty
     }
 
-    /// Text up to `streamsFrom` characters waits for Stop and goes out whole, so a later sentence can still fix it.
-    /// At Stop, text up to `wholeUpTo` goes out in one request unless at least half of it is already polished.
+    /// Only text past `streamsFrom` characters is split, live or at Stop: one request polishes up to that many.
     /// After a failure nothing is sent for `failurePause`: engines may limit requests made in a short window.
     public init(
-        streamsFrom: Int = DictationPolishChunker.defaultTargetCharacters,
+        streamsFrom: Int = PolishDictation.maximumCharacters,
         minCharacters: Int = DictationPolishChunker.defaultMinimumCharacters,
-        failurePause: Duration = .seconds(10),
-        wholeUpTo: Int = PolishDictation.maximumCharacters
+        failurePause: Duration = .seconds(10)
     ) {
         self.streamsFrom = streamsFrom
         self.minCharacters = minCharacters
         self.failurePause = failurePause
-        self.wholeUpTo = wholeUpTo
     }
+
+    public func splits(_ text: String) -> Bool { text.count > streamsFrom }
 
     public func configure(
         polisher: @escaping ChunkPolisher,
@@ -187,7 +185,11 @@ public final class DictationIncrementalPolish {
         literalPhrases: [String],
         policy nextPolicy: DictationPolishPolicyKey
     ) {
-        guard dispatches, characters > streamsFrom else { return }
+        guard dispatches else { return }
+        guard characters > streamsFrom else {
+            invalidateCacheAndInFlight()
+            return
+        }
         if policy != nextPolicy {
             invalidateCacheAndInFlight()
             policy = nextPolicy
@@ -242,9 +244,7 @@ public final class DictationIncrementalPolish {
         }
         // Taken before waiting: a session that starts meanwhile bumps it and ends this release.
         let startedGeneration = generation
-        let polished = sentences.filter { cache[key(for: $0)]?.isRewrite == true }.reduce(0) { $0 + $1.text.count }
-        let goesWhole = cleanText.count <= wholeUpTo && 2 * polished < cleanText.count
-        if !goesWhole { await settleInFlight(neededBy: Set(sentences.map(key(for:))), deadline: deadline) }
+        await settleInFlight(neededBy: Set(sentences.map(key(for:))), deadline: deadline)
         guard generation == startedGeneration else {
             return DictationIncrementalPolishResult(
                 text: cleanText, chunkCount: 0, polishedChunkCount: 0, reusedChunkCount: 0, skips: [])
@@ -252,9 +252,7 @@ public final class DictationIncrementalPolish {
         clearInFlight()
         // A model that was cold or busy while listening gets another try.
         cache = cache.filter { !$0.value.mayPassOnRetry }
-        let chunks = goesWhole
-            ? DictationPolishChunker.whole(sentences)
-            : DictationPolishChunker.coalescing(sentences) { cache[key(for: $0)] != nil }
+        let chunks = DictationPolishChunker.coalescing(sentences) { cache[key(for: $0)] != nil }
         let context = FinishContext(
             polisher: polisher,
             preExistingKeys: Set(cache.keys),
@@ -415,10 +413,6 @@ public final class DictationIncrementalPolish {
 }
 
 private extension DictationPolishOutcome {
-    var isRewrite: Bool {
-        if case .polished = self { true } else { false }
-    }
-
     /// False for a rewrite and for a rejection the same text would meet again.
     var mayPassOnRetry: Bool {
         switch self {
