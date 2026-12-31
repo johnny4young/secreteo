@@ -110,7 +110,7 @@ A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addr
 
 ## G22. Uncustomized macOS Dictation shortcut
 
-Settings warns about macOS Dictation's double-press shortcut when `Dictation Enabled` is on in `com.apple.assistant.support` and either `com.apple.symbolichotkeys` carries an enabled entry `164`, or entry `164` is absent or disabled while `com.apple.HIToolbox` `AppleFnUsageType` is `3` (Press 🌐 Key Twice). When entry `164` is absent or disabled and `AppleFnUsageType` is not `3` (such as a Mac without a Globe key whose default shortcut may be Right Command), that hardware-dependent default is not inferred, so Settings shows no warning until an explicit `164` entry exists.
+Settings warns about macOS Dictation's double-press shortcut when `Dictation Enabled` is on in `com.apple.assistant.support` and either `com.apple.symbolichotkeys` carries an enabled entry `164`, or entry `164` is absent or disabled while `com.apple.HIToolbox` `AppleFnUsageType` is `3` (Press 🌐 Key Twice). When entry `164` is absent and `AppleFnUsageType` is not `3` (such as a Mac without a Globe key whose default shortcut may be Right Command), that hardware-dependent default is not inferred, so Settings shows no warning until an enabled `164` entry exists.
 
 ## G23. Packaged web apps without HTTP(S) schemes
 

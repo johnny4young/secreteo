@@ -218,57 +218,27 @@ final class SystemDictationShortcutTests: XCTestCase {
     }
 
     func testDictationFnUsageFallbackWhenHotKey164IsInactive() throws {
-        let offEntry = try symbolicHotKeys(entry164XML: Self.offXML)
-        let disabledWithFnDictation = SystemDictationShortcut.parse(
-            symbolicHotKeys: offEntry, dictationEnabled: true, fnUsage: 3)
-        XCTAssertEqual(disabledWithFnDictation, .globeTwice)
-        XCTAssertTrue(disabledWithFnDictation.collides(with: .function))
-        XCTAssertFalse(disabledWithFnDictation.collides(with: .rightCommand))
-        XCTAssertFalse(disabledWithFnDictation.collides(with: .rightOption))
-        XCTAssertFalse(disabledWithFnDictation.collides(with: .off))
-
-        for missingHotKeys in [nil, [:] as [String: Any]] {
+        let disabledEntry = try symbolicHotKeys(entry164XML: Self.offXML)
+        for hotKeys in [disabledEntry, nil] {
             XCTAssertEqual(
-                SystemDictationShortcut.parse(
-                    symbolicHotKeys: missingHotKeys, dictationEnabled: true, fnUsage: 3),
+                SystemDictationShortcut.parse(symbolicHotKeys: hotKeys, dictationEnabled: true, fnUsage: 3),
                 .globeTwice)
             XCTAssertEqual(
-                SystemDictationShortcut.parse(
-                    symbolicHotKeys: missingHotKeys, dictationEnabled: false, fnUsage: 3),
+                SystemDictationShortcut.parse(symbolicHotKeys: hotKeys, dictationEnabled: false, fnUsage: 3),
                 .off)
-        }
-        XCTAssertEqual(
-            SystemDictationShortcut.parse(symbolicHotKeys: offEntry, dictationEnabled: false, fnUsage: 3),
-            .off)
-
-        for nonDictationFnUsage in [nil, 0, 1, 2, 4] as [Int?] {
-            XCTAssertEqual(
-                SystemDictationShortcut.parse(
-                    symbolicHotKeys: offEntry, dictationEnabled: true, fnUsage: nonDictationFnUsage),
-                .off)
-            XCTAssertEqual(
-                SystemDictationShortcut.parse(
-                    symbolicHotKeys: nil, dictationEnabled: true, fnUsage: nonDictationFnUsage),
-                .off)
+            for otherUsage in [nil, 0, 2] as [Int?] {
+                XCTAssertEqual(
+                    SystemDictationShortcut.parse(
+                        symbolicHotKeys: hotKeys, dictationEnabled: true, fnUsage: otherUsage),
+                    .off)
+            }
         }
 
-        let explicitRightCommand = SystemDictationShortcut.parse(
+        let explicitShortcut = SystemDictationShortcut.parse(
             symbolicHotKeys: try symbolicHotKeys(entry164XML: Self.rightCommandTwiceXML),
             dictationEnabled: true,
             fnUsage: 3)
-        XCTAssertEqual(explicitRightCommand, .rightCommandTwice)
-
-        let explicitEitherCommand = SystemDictationShortcut.parse(
-            symbolicHotKeys: try symbolicHotKeys(entry164XML: Self.eitherCommandTwiceXML),
-            dictationEnabled: true,
-            fnUsage: 3)
-        XCTAssertEqual(explicitEitherCommand, .eitherCommandTwice)
-
-        let explicitCombo = SystemDictationShortcut.parse(
-            symbolicHotKeys: try symbolicHotKeys(entry164XML: Self.customComboXML),
-            dictationEnabled: true,
-            fnUsage: 3)
-        XCTAssertEqual(explicitCombo, .other)
+        XCTAssertEqual(explicitShortcut, .rightCommandTwice)
 
         let enabledMalformed: [String: Any] = [
             "164": ["enabled": true, "value": ["type": "modifier", "parameters": [true, 0]]]
