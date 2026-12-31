@@ -557,6 +557,11 @@ extension DictationControllerTests {
         harness.controller.handleSecondaryHotkeyPress(using: harness.dependencies, mode: .literal, at: t0)
         let secondaryListening = await awaitEventually { harness.controller.partialText == harness.text }
         XCTAssertTrue(secondaryListening)
+        harness.controller.handleHotkeyPress(using: harness.dependencies, at: t0.addingTimeInterval(0.5))
+        XCTAssertEqual(harness.controller.phase, .listening)
+        XCTAssertEqual(harness.controller.textMode, .literal)
+        XCTAssertEqual(harness.controller.sessionModeOverride, .literal)
+        XCTAssertTrue(harness.insertions.isEmpty)
         harness.controller.handleHotkeyRelease(at: t0.addingTimeInterval(2))
         XCTAssertEqual(harness.controller.phase, .listening)
         harness.now = t0.addingTimeInterval(1)

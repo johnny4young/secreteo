@@ -94,6 +94,17 @@ final class SecondaryDictationShortcutTests: XCTestCase {
         XCTAssertNil(SecondaryDictationShortcut.restore(from: defaults))
         XCTAssertEqual(defaults.string(forKey: "unrelatedPreference"), "kept")
         XCTAssertEqual(defaults.volatileDomain(forName: UserDefaults.argumentDomain).count, 1)
+
+        // Temporary clear drops volatile overrides without erasing persisted values.
+        SecondaryDictationShortcut.save(validShortcut, to: defaults)
+        defaults.setVolatileDomain([
+            SecondaryDictationShortcut.keyCodeKey: Int(kVK_ANSI_L),
+            "unrelatedPreference": "kept",
+        ], forName: UserDefaults.argumentDomain)
+        SecondaryDictationShortcut.clear(in: defaults, temporary: true)
+        XCTAssertEqual(SecondaryDictationShortcut.restore(from: defaults), validShortcut)
+        XCTAssertEqual(defaults.string(forKey: "unrelatedPreference"), "kept")
+        XCTAssertEqual(defaults.volatileDomain(forName: UserDefaults.argumentDomain).count, 1)
     }
 
     func testConflictChecksIgnoreDisplayLabelAndDisabledFixedShortcuts() {

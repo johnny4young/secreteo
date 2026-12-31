@@ -81,9 +81,11 @@ struct HotkeySetting: Equatable {
         defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
     }
 
-    static func clear(in defaults: UserDefaults = .standard, keys: KeySet) {
-        for key in keys.all {
-            defaults.removeObject(forKey: key)
+    static func clear(in defaults: UserDefaults = .standard, keys: KeySet, temporary: Bool = false) {
+        if !temporary {
+            for key in keys.all {
+                defaults.removeObject(forKey: key)
+            }
         }
         var overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         for key in keys.all {

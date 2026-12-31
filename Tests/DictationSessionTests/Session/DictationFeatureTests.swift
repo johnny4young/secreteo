@@ -496,6 +496,49 @@ final class DictationFeatureTests: XCTestCase {
         XCTAssertNil(feature.controller.sessionModeOverride)
     }
 
+    func testSecondaryShortcutReadsGlobalModeDynamicallyAndModeChangeKeepsRegistration() async throws {
+        let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
+        feature.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        feature.start()
+        let custom = HotkeySetting(
+            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
+        feature.recordSecondaryShortcut(custom)
+        let registrationsBeforeModeChange = registrations.settings.count
+
+        // Changing explicit secondary mode must not unregister a live hotkey (which could strand key-up).
+        feature.secondaryShortcutModeBinding.wrappedValue = .polish
+        XCTAssertEqual(registrations.settings.count, registrationsBeforeModeChange)
+        XCTAssertEqual(registrations.active, 1)
+
+        // With override unset, switching global mode to Polish flips the pressed mode to Literal without re-syncing.
+        feature.defaults.removeObject(forKey: SecondaryDictationShortcut.modeKey)
+        var domain = feature.defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        domain.removeValue(forKey: SecondaryDictationShortcut.modeKey)
+        feature.defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
+        feature.recordSecondaryShortcut(custom)
+        let tracked = withObservationTracking {
+            feature.secondaryShortcutMode
+        } onChange: {}
+        XCTAssertEqual(tracked, .polish)
+
+        let observedChange = Mutex(false)
+        _ = withObservationTracking {
+            feature.secondaryShortcutMode
+        } onChange: {
+            observedChange.withLock { $0 = true }
+        }
+        feature.textSettings.setGlobalMode(.polish)
+        XCTAssertTrue(observedChange.withLock { $0 })
+        XCTAssertEqual(feature.secondaryShortcutMode, .literal)
+
+        registrations.press()
+
+        await waitUntil { feature.controller.isActive }
+        XCTAssertEqual(feature.controller.sessionModeOverride, .literal)
+        XCTAssertEqual(feature.controller.textMode, .literal)
+        feature.controller.cancel()
+    }
+
     func testPasteRowsAreOfferedOnlyToTheOwner() throws {
         let defaults = makeDefaults()
         defaults.set(true, forKey: DictationController.defaultsKey)

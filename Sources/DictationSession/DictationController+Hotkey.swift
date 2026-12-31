@@ -41,6 +41,7 @@ extension DictationController {
     }
 
     func handleHotkeyPress(using dependencies: DictationSessionDependencies, atUptime uptime: TimeInterval) {
+        guard !(isActive && secondaryOwnsSession) else { return }
         let wasActive = isActive
         toggle(using: dependencies)
         // Only a press that actually began this session can later finish it

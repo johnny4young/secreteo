@@ -40,8 +40,8 @@ enum SecondaryDictationShortcut {
         setting.save(to: defaults, keys: keys)
     }
 
-    static func clear(in defaults: UserDefaults) {
-        HotkeySetting.clear(in: defaults, keys: keys)
+    static func clear(in defaults: UserDefaults, temporary: Bool = false) {
+        HotkeySetting.clear(in: defaults, keys: keys, temporary: temporary)
     }
 
     static func conflicts(

@@ -10,6 +10,7 @@ extension DictationFeature {
 
     var secondaryShortcutMode: DictationTextMode {
         _ = preferenceRevision
+        _ = textSettings.globalMode
         return SecondaryDictationShortcut.mode(in: defaults)
     }
 
@@ -19,7 +20,6 @@ extension DictationFeature {
             set: {
                 let sanitized = SecondaryDictationShortcut.allowedModes.contains($0) ? $0 : .polish
                 self.store([SecondaryDictationShortcut.modeKey: sanitized.rawValue])
-                self.triggersChanged()
             })
     }
 
@@ -33,12 +33,7 @@ extension DictationFeature {
     }
 
     func clearSecondaryShortcut() {
-        var domain = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        for key in SecondaryDictationShortcut.keys.all {
-            if !usesTemporaryMeetingStore { defaults.removeObject(forKey: key) }
-            domain.removeValue(forKey: key)
-        }
-        defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
+        SecondaryDictationShortcut.clear(in: defaults, temporary: usesTemporaryMeetingStore)
         DictationPreferenceSignal.shared.revision += 1
         preferenceRevision += 1
         triggersChanged()
@@ -71,14 +66,13 @@ extension DictationFeature {
             secondaryShortcutIsUnavailable = false
             return
         }
-        let mode = SecondaryDictationShortcut.mode(in: defaults)
         secondaryShortcutRegistration = fixedShortcutRegistrar(
             setting,
             { [weak self] in
                 guard let self else { return }
                 self.controller.handleSecondaryHotkeyPress(
                     using: self.makeDictationSessionDependencies(capturesInstruction: false),
-                    mode: mode,
+                    mode: SecondaryDictationShortcut.mode(in: self.defaults),
                     atUptime: ProcessInfo.processInfo.systemUptime)
             },
             { [weak self] in
