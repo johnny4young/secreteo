@@ -99,13 +99,19 @@ def load_commands(output: str) -> Iterator[tuple[str, str]]:
             yield fields["cmd"], value.split(" (offset")[0]
 
 
+def version_exceeds(version: str, limit: str) -> bool:
+    left = [int(part) for part in version.split(".")]
+    right = [int(part) for part in limit.split(".")]
+    width = max(len(left), len(right))
+    return left + [0] * (width - len(left)) > right + [0] * (width - len(right))
+
+
 def linkage_problems(app: Path, name: str, output: str) -> list[str]:
     """What stops a binary from loading on the oldest macOS, which the build Mac's own libraries hide."""
     commands = list(load_commands(output))
     problems = []
     targets = [value for command, value in commands if command == "LC_BUILD_VERSION"]
-    oldest = [int(part) for part in MINIMUM_MACOS.split(".")]
-    if not targets or any([int(part) for part in target.split(".")] > oldest for target in targets):
+    if not targets or any(version_exceeds(target, MINIMUM_MACOS) for target in targets):
         problems.append(f"{name} targets macOS {targets}, expected at most {MINIMUM_MACOS}")
     for command, value in commands:
         if command == "LC_RPATH" and value.startswith("/") and value != "/usr/lib/swift":

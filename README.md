@@ -97,6 +97,13 @@ Secreteo ships a read-only stdio MCP helper (`secreteo-mcp`) inside the app bund
 claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
 ```
 
+To verify your database path, permissions, schema, sharing policy, and embedding readiness — or to print client config without editing files — run:
+
+```sh
+/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp --doctor [--db <path>]
+/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp --print-config <claude-code|cursor|json> [--db <path>]
+```
+
 It exposes three read-only tools — `list_dictations`, `search_dictations` (lexical + on-device semantic search), and `get_dictation` — and works with any MCP client that supports stdio servers.
 
 ## Troubleshooting
