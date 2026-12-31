@@ -83,6 +83,10 @@ final class DictateTextIntentSession {
             guard let self, let controller else { return }
             self.noteListeningReady(on: controller)
         }
+        result.onStopRequested = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.startDrainTimerOnceReady(on: controller)
+        }
         result.onInternalSessionEnded = { [weak self] in self?.handleEnd($0) }
         return result
     }
@@ -95,6 +99,14 @@ final class DictateTextIntentSession {
         maxCaptureTask = nil
         startMaxCaptureTimer(on: controller, sessionID: sessionID)
         startNoSpeechTimer(on: controller, sessionID: sessionID)
+        startDrainTimerOnceReady(on: controller)
+    }
+
+    /// A finish before the model is ready keeps its audio waiting, so its drain starts with the model.
+    private func startDrainTimerOnceReady(on controller: DictationController) {
+        guard listeningReady, let sessionID = ownedSessionID, controller.activeSessionID == sessionID,
+              controller.stopTask != nil else { return }
+        startDrainTimer(on: controller, sessionID: sessionID)
     }
 
     private func awaitOutcome(on controller: DictationController, sessionID: UUID) async throws -> String {
@@ -190,9 +202,6 @@ final class DictateTextIntentSession {
                 if controller.hasHeardSpeech { continue }
                 self.pendingTimeoutError = .noSpeech
                 controller.finishAndInsert()
-                if !self.hasResolved {
-                    self.startDrainTimer(on: controller, sessionID: sessionID)
-                }
                 return
             }
         }
@@ -236,13 +245,9 @@ final class DictateTextIntentSession {
     }
 
     private func timeoutAndCancel(on controller: DictationController, sessionID: UUID) {
-        pendingTimeoutError = .timedOut
-        if controller.activeSessionID == sessionID {
-            controller.cancel()
-        }
-        if !hasResolved {
-            resolve(.failure(.timedOut))
-        }
+        resolve(.failure(.timedOut))
+        controller.timeOutSession(
+            id: sessionID, message: L10n.text("Dictation timed out before it could finish. Run the action again."))
     }
 }
 

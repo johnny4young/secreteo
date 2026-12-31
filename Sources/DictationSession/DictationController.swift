@@ -496,7 +496,7 @@ extension DictationController {
             ?? { try await Task.sleep(for: $0) }
         let heard = keepsWords ? heardWords() : nil
         completeSession(id: id)
-        if let ended, ended.answersCaller {
+        if heard == nil, let ended, ended.answersCaller {
             _ = closesInternalDelivery()
             ended.onInternalSessionEnded?(.failed(message))
             return
@@ -507,6 +507,23 @@ extension DictationController {
         phase = .failed(message)
         if heard != nil { showPanel() }
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
+        ended?.onInternalSessionEnded?(.failed(message))
+    }
+
+    /// Ends a session whose transcription never settled; the words it showed stay for Copy.
+    func timeOutSession(id: UUID, message: String) {
+        guard activeSessionID == id else { return }
+        measurement?.finish(.pipelineFailed)
+        abandonCapture()
+        failSession(id: id, message: message, autoDismiss: false, keepsWords: true)
+    }
+
+    private func abandonCapture() {
+        session?.cancel()
+        stopTask?.cancel()
+        feed?.finish()
+        let source = microphone
+        Task { await source?.stop() }
     }
 
     private static var accessibilityRequiredMessage: String {
@@ -568,7 +585,7 @@ extension DictationController {
         let heard = heardWords()
         let recoveryDependencies = heard == nil ? nil : dependencies
         cancel()
-        if answersCaller { return }
+        if answersCaller, heard == nil { return }
         // Copy uses the session's sink; its destination and retry token stay cancelled.
         dependencies = recoveryDependencies
         recoveryText = heard ?? ""
@@ -600,9 +617,9 @@ extension DictationController {
     }
 
     /// Read before the session completes, while its text policy still applies.
-    /// An internal destination's words are not dictation, so Paste last never keeps them.
+    /// A rewrite's spoken instruction is not dictation, so a failure drops it. A Shortcut's words are kept.
     private func heardWords() -> String? {
-        guard dependencies?.deliversInternally != true else { return nil }
+        if let dependencies, dependencies.deliversInternally, !dependencies.answersCaller { return nil }
         let heard = textPolicy.applying(to: DictationAssembler.text(confirmed: confirmedText, partial: partialText))
         return DictationAssembler.hasLexicalContent(heard) ? heard : nil
     }
@@ -692,11 +709,8 @@ private extension DictationController {
             guard let self, activeSessionID == id else { return }
             // The session task then unwinds as cancelled; keep the real outcome.
             measurement?.finish(.pipelineFailed)
-            session?.cancel()
-            stopTask?.cancel()
-            feed?.finish()
             let source = microphone
-            Task { await source?.stop() }
+            abandonCapture()
             // The relay only overflows while nothing drains it: the model is still loading.
             // A source that reports its own failure lost the microphone instead.
             let lostMicrophone = (source as? any CaptureReportingSource)?.captureReport.failure != nil

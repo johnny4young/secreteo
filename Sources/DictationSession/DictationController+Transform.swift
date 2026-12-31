@@ -155,6 +155,7 @@ extension DictationController {
             await microphone?.stop()
             playCue(.stop)
         }
+        dependencies.onStopRequested()
     }
 }
 

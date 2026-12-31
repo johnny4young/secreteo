@@ -116,8 +116,10 @@ struct DictationSessionDependencies {
     var deliversInternally = false
     /// Called once the recognizer is bound and pause detection is armed.
     var onListeningReady: @MainActor () -> Void = {}
+    /// Called when the session stops listening to finish, whoever asked for it.
+    var onStopRequested: @MainActor () -> Void = {}
     /// Called after teardown on every way a session ends. A session with it answers its caller,
-    /// so its failures go there instead of the panel and its mode is locked.
+    /// so a failure with no words to keep stays off the panel, and its mode is locked.
     var onInternalSessionEnded: (@MainActor (DictationInternalSessionEnd) -> Void)?
     var answersCaller: Bool { deliversInternally && onInternalSessionEnded != nil }
     /// Delay before a one-shot readback checks whether the user manually fixed the last insertion.
