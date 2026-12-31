@@ -23,6 +23,7 @@ if [[ "${1:-}" != "--case" ]]; then
     rejects_ai_attribution_in_commit_messages
     accepts_human_co_author
     rejects_mutable_action
+    rejects_mutable_action_in_yaml_workflow
     accepts_pinned_action
     rejects_left_accent_bars
     rejects_oversized_test_file
@@ -208,8 +209,13 @@ case "${2:-}" in
     write_file .github/workflows/ci.yml $'steps:\n  - uses: actions/checkout@v7\n'
     assert_rejected 'full-length commit SHAs'
     ;;
+  rejects_mutable_action_in_yaml_workflow)
+    write_file .github/workflows/extra.yaml $'steps:\n  - uses: actions/checkout@v7\n'
+    assert_rejected 'full-length commit SHAs'
+    ;;
   accepts_pinned_action)
     write_file .github/workflows/ci.yml $'steps:\n  - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7\n'
+    write_file .github/workflows/extra.yaml $'steps:\n  - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v7\n'
     assert_pass
     ;;
   rejects_left_accent_bars)
