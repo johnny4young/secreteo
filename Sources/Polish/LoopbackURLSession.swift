@@ -15,7 +15,27 @@ enum LoopbackURLSession {
     }()
 
     /// Reads an HTTP response without following redirects and rejects payloads larger than `maximumBytes`.
+    /// The request's timeout bounds the whole exchange, so a slow drip cannot outlive it.
     static func perform(
+        _ request: URLRequest,
+        session: URLSession,
+        maximumBytes: Int
+    ) async throws -> (data: Data, response: HTTPURLResponse) {
+        try await withThrowingTaskGroup(of: (data: Data, response: HTTPURLResponse).self) { group in
+            group.addTask {
+                try await readBoundedResponse(request, session: session, maximumBytes: maximumBytes)
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(request.timeoutInterval))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw URLError(.timedOut) }
+            return result
+        }
+    }
+
+    private static func readBoundedResponse(
         _ request: URLRequest,
         session: URLSession,
         maximumBytes: Int

@@ -43,6 +43,7 @@ The [release dry run](RELEASING.md#dry-run) proves the Sparkle, hook and relaunc
 Delivery logic has only run against scratch pasteboards and injected events. These remain open:
 
 - A session-route paste verifies that the system-wide focused element belongs to the frontmost app's PID. Legitimate out-of-process XPC/ViewBridge fields (such as Open/Save panels) therefore fail closed to recovery instead of pasting blindly.
+- Caret and text reads in another app run off the main thread with 250 ms each, but the checks that the same regular field still has focus run on it, so an app that answers slowly can still hold up the interface for up to 100 ms per request.
 - The pasteboard offers no atomic compare and replace, so another app's write in the instant between the check and the replacement is lost.
 - Unverified pastes return the clipboard on a fixed 1.5 second timer, so an editor that stalls longer pastes the restored contents; verified pastes accelerate restoration to 50 ms after AX readback confirms delivery. Terminals are never verified, so they always wait the 1.5 seconds; a shorter delay needs a measurement in each terminal under load.
 - Terminal emulators use context-only AX readback (skipping baseline equality checks and post-paste verification polling so live TUI redraws neither refuse delivery nor stall for 750 ms). As a result, terminal deliveries report as dispatched rather than verified, so spoken correction and edit learning do not run in terminals, and a correction phrase is pasted as text.
@@ -110,7 +111,7 @@ A rule's host is a DNS name of two or more ASCII labels, or `localhost`: IP addr
 
 ## G22. Uncustomized macOS Dictation shortcut
 
-Settings warns about macOS Dictation's double-press shortcut only when `com.apple.symbolichotkeys` carries an enabled entry `164` and `Dictation Enabled` is on in `com.apple.assistant.support`. On an account where macOS Dictation is turned on without `164` ever having been written, the hardware-dependent default shortcut is not inferred, so Settings shows no warning until the shortcut has an explicit `164` entry.
+Settings warns about macOS Dictation's double-press shortcut when `Dictation Enabled` is on in `com.apple.assistant.support` and either `com.apple.symbolichotkeys` carries an enabled entry `164`, or entry `164` is absent or disabled while `com.apple.HIToolbox` `AppleFnUsageType` is `3` (Press 🌐 Key Twice). When entry `164` is absent and `AppleFnUsageType` is not `3` (such as a Mac without a Globe key whose default shortcut may be Right Command), that hardware-dependent default is not inferred, so Settings shows no warning until an enabled `164` entry exists.
 
 ## G23. Packaged web apps without HTTP(S) schemes
 

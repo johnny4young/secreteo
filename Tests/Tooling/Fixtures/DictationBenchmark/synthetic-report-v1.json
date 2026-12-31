@@ -35,7 +35,7 @@
   },
   "evidenceClass": "synthetic-fixture",
   "gate": "inconclusive",
-  "inputDigest": "6f74d2ce984f77312d0549819f73296d278e769c406ddadca1c6f5fca736570d",
+  "inputDigest": "2c9a2bfe194829053647e41a9b146876336d9ba280fd639c0189846d8c3aa831",
   "kind": "dictation-benchmark-report",
   "latency": [
     {
@@ -167,7 +167,7 @@
     "no-population-confidence-bound",
     "no-acceptance-thresholds-adopted"
   ],
-  "metricRegistryDigest": "2d8053c9b5787332d7b344553ab5dd3d746c866e7e7ec326bd34135db3bd4301",
+  "metricRegistryDigest": "4c8ae71adb45900cc4fd54df929af27949b053b47897c81c36666e7c936c952f",
   "modelDigests": [
     "6bd8f29788b203c2c450e1f34c8de0bd01b55eb7f05d55d24672b070251e1d64"
   ],
@@ -182,7 +182,7 @@
     "scoredExposureMs": 1000.0
   },
   "normalizerDigest": "239b79c3b2f0950798893f1b7c8b84374c456b62bab647e5c55421681b281f95",
-  "planDigest": "95d65248a18cca16f02a83205d6f86db6ab5eee4b9ffbe91b95507b41ad3d3dc",
+  "planDigest": "811014a239f6d3f44a37b3ca1f4937dcb818bfa613e5f0548782035daf2ee82f",
   "populationQualified": false,
   "precision": [
     {
