@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import DictationKit
+import os
 import XCTest
 
 @testable import DictationSession
@@ -268,6 +269,42 @@ final class TextInsertionReadbackTests: XCTestCase {
             release.wait(timeout: .now() + 5) == .success
         }
         XCTAssertNil(late)
+    }
+
+    func testAReadStartsWhileTheCooperativePoolIsBusy() async {
+        let release = DispatchSemaphore(value: 0)
+        let workers = ProcessInfo.processInfo.activeProcessorCount * 2
+        let block: @Sendable () -> Void = { _ = release.wait(timeout: .now() + 10) }
+        for _ in 0..<workers { Task.detached(priority: .userInitiated) { block() } }
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let read = Task {
+            await DictationTextReadback.offMain(budget: .seconds(20)) { started.withLock { $0 = true } }
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !started.withLock({ $0 }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(started.withLock { $0 }, "Waiting for a pool thread would use up the read's budget")
+        for _ in 0..<workers { release.signal() }
+        _ = await read.value
+    }
+
+    func testAnAbandonedReadNeverAsksTheApp() async {
+        let release = DispatchSemaphore(value: 0)
+        let blocking = await DictationTextReadback.offMain(budget: .milliseconds(20)) {
+            release.wait(timeout: .now() + 5) == .success
+        }
+        XCTAssertNil(blocking)
+        let asked = OSAllocatedUnfairLock(initialState: false)
+        let abandoned: Bool? = await DictationTextReadback.offMain(budget: .milliseconds(20)) {
+            asked.withLock { $0 = true }
+            return true
+        }
+        XCTAssertNil(abandoned)
+        release.signal()
+        let next = await DictationTextReadback.offMain(budget: .seconds(5)) { true }
+        XCTAssertEqual(next, true)
+        XCTAssertFalse(asked.withLock { $0 }, "Its last secure-field check is stale")
     }
 
     func testDeliveryUsesOnlyTheOffMainReadsWhenTheFieldHasThem() async {

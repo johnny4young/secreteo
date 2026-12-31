@@ -20,16 +20,30 @@ extension DictationTextReadback {
         return readback
     }
 
-    /// Outlasts the element's messaging timeout, so it only cuts off a read that ignores it.
-    static let readBudget: Duration = .milliseconds(150)
+    /// Outlasts the two messaging timeouts of a position read, so it only cuts off a read that ignores them.
+    static let readBudget: Duration = .milliseconds(250)
 
     /// Runs a blocking read off the main actor. Nil when it does not answer in time.
     static func offMain<Value: Sendable>(
         budget: Duration = readBudget, _ read: @escaping @Sendable () -> Value?
     ) async -> Value? {
-        let task = Task.detached(priority: .userInitiated) { read() }
+        // Once abandoned, a read still waiting for its turn must not ask the app for text.
+        let task = Task.detached(executorPreference: ReadExecutor.shared, priority: .userInitiated) {
+            Task.isCancelled ? nil : read()
+        }
         guard let answer = await DictationBoundedRace.awaitValue(task, budget: budget) else { return nil }
         return answer
+    }
+
+    /// Its own queue: a busy cooperative pool would use up a read's budget before it starts.
+    private final class ReadExecutor: TaskExecutor {
+        static let shared = ReadExecutor()
+        private let queue = DispatchQueue(label: "com.johnny4young.secreteo.ax-readback", qos: .userInitiated)
+
+        func enqueue(_ job: consuming ExecutorJob) {
+            let job = UnownedJob(job)
+            queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+        }
     }
 
     nonisolated static func characterCount(_ value: CFTypeRef) -> Int? {
@@ -48,16 +62,13 @@ extension DictationTextReadback {
         return count
     }
 
-    /// One batched request, so a slow app is waited for once.
+    /// Two requests, so each attribute has the whole messaging timeout to answer.
     nonisolated private static func copyPosition(from element: AXUIElement) -> Position? {
-        let attributes = [kAXSelectedTextRangeAttribute, kAXNumberOfCharactersAttribute] as CFArray
-        var values: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(element, attributes, [], &values) == .success,
-              let values = values as? [CFTypeRef], values.count == 2,
-              // A missing attribute arrives as an AXError value, which neither check accepts.
-              let range = TextInserter.checkedCFValue(values[0], as: .accessibilityValue),
+        guard let rangeValue = attribute(kAXSelectedTextRangeAttribute, of: element),
+              let range = TextInserter.checkedCFValue(rangeValue, as: .accessibilityValue),
               AXValueGetType(range) == .cfRange,
-              let count = characterCount(values[1]) else { return nil }
+              let countValue = attribute(kAXNumberOfCharactersAttribute, of: element),
+              let count = characterCount(countValue) else { return nil }
         var selection = CFRange()
         guard AXValueGetValue(range, .cfRange, &selection) else { return nil }
         return Position(selection: NSRange(location: selection.location, length: selection.length),
@@ -72,5 +83,11 @@ extension DictationTextReadback {
             element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &value) == .success,
             let value, CFGetTypeID(value) == CFStringGetTypeID() else { return nil }
         return value as? String
+    }
+
+    nonisolated private static func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
     }
 }
