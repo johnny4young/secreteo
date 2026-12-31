@@ -134,7 +134,8 @@ struct DictationSessionDependencies {
     /// personal vocabulary, an optional recipe, and the phrases kept by "literal".
     var polishDictation: (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome =
         { _, _, _, _, _ in .kept(.failed) }
-    var physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+    /// Whether confirmed sentences may go to Polish before capture ends.
+    var mayPolishLive: @MainActor () -> Bool = { false }
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
         await DictationScreenVocabularyReader.detached {
@@ -244,7 +245,8 @@ struct DictationSessionDependencies {
                     vocabulary: vocabulary, literalPhrases: kept,
                     recipe: recipe,
                     accentCorrections: replacements)
-            })
+            },
+            mayPolishLive: { [weak services] in services?.mayPolishLive == true })
     }
 }
 

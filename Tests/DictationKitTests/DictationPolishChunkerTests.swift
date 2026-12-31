@@ -140,6 +140,24 @@ struct DictationPolishChunkerTests {
         }
     }
 
+    @Test(arguments: [
+        "I mean, Tuesday.", "Sorry, Tuesday.", "No, Tuesday.", "Oh no, Tuesday.", "No wait, Tuesday.", "Wait, Tuesday.",
+        "Well, actually Tuesday.", "Make that Tuesday.", "Scratch that. On Tuesday.",
+        "Digo, el martes.", "Perd\u{F3}n, el martes.", "No, el martes.", "No, perd\u{F3}n, el martes.", "Mejor el martes.",
+        "Ay, espera, el martes.", "O sea, el martes.", "Mejor dicho, el martes.", "Quise decir el martes."
+    ])
+    func aCorrectionStaysWithTheSentenceBeforeIt(_ correction: String) {
+        let review = "The review with the client is on Monday."
+        let chunks = DictationPolishChunker.chunk("\(review) \(correction) We are ready for it.", minCharacters: 20)
+        #expect(chunks.first?.text.hasPrefix("\(review) \(correction.prefix(12))") == true)
+    }
+
+    @Test(arguments: ["No one is late today.", "No quiero ir hoy.", "I know what you mean.", "We leave at noon today."])
+    func ordinaryProseStillStartsAChunk(_ sentence: String) {
+        let chunks = DictationPolishChunker.chunk("The review with the client is on Monday. \(sentence)", minCharacters: 20)
+        #expect(chunks.count == 2)
+    }
+
     @Test
     func aLongListIsCutBetweenItsItems() {
         let text = (1...60).map { "- Item \($0), with its owner and the day we agreed on" }.joined(separator: "\n")

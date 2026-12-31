@@ -43,7 +43,8 @@ public enum DictationPolishChunker {
         let phrases = phrases
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.contains(where: \.isWhitespace) }
-        let segments = joiningPhrases(phrases, across: splitSegments(trimmed), of: trimmed).flatMap { segment in
+        let sentences = joiningCorrections(splitSegments(trimmed))
+        let segments = joiningPhrases(phrases, across: sentences, of: trimmed).flatMap { segment in
             segment.text.count > maximumCharacters
                 ? splitLongSegment(segment, maximumCharacters: maximumCharacters, keepingWhole: phrases)
                 : [segment]
@@ -223,6 +224,31 @@ public enum DictationPolishChunker {
         // Numbered list marker at start of line: "1. First item".
         return tokenStart == lineStart && !stripped.isEmpty && stripped.count <= 2 && stripped.allSatisfy(\.isNumber)
     }
+
+    /// "The review is on Monday. I mean, Tuesday." can only be repaired with both sentences in view.
+    private static func joiningCorrections(_ segments: [Chunk]) -> [Chunk] {
+        var joined: [Chunk] = []
+        for segment in segments {
+            if let last = joined.last, opensWithCorrection(segment.text) {
+                joined[joined.count - 1] = join(last, segment)
+            } else {
+                joined.append(segment)
+            }
+        }
+        return joined
+    }
+
+    /// Matches prose too ("Actually, it works"), which only makes a chunk longer.
+    private static func opensWithCorrection(_ sentence: String) -> Bool {
+        sentence.precomposedStringWithCanonicalMapping.range(
+            of: correctionOpening, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// A cue among the first three words, or a "no" set off by a pause among the first two.
+    private static let correctionOpening =
+        #"^\W*(?:(?:[\w']+\W+){0,2}(?:i\s+mean|i\s+meant|sorry|actually|rather|wait|scratch\s+that|correction"#
+        + #"|make\s+(?:that|it)|digo|quise\s+decir|perd[\x{F3}o]n|espera|mejor|o\s+sea|correcci[\x{F3}o]n"#
+        + #"|borra\s+eso|olvida\s+eso)\b|(?:[\w']+\W+)?no[,.;:!?\x{2026}\x{2014}])"#
 
     /// Joins the segments on both sides of a boundary that falls inside one of `phrases`.
     private static func joiningPhrases(_ phrases: [String], across segments: [Chunk], of text: String) -> [Chunk] {

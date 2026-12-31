@@ -248,30 +248,82 @@ struct DictationPolishDeliveryTests {
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
         try await eventually { harness.controller.confirmedText == first }
+        // The first chunk waited for the sentence after it.
+        #expect(await log.calls.isEmpty)
+        try await close(second, with: "Thanks.", in: harness)
         #expect(await TestPolling.untilAsync { await log.calls == [first] })
 
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
         try await eventually { harness.insertions.count == 1 }
-        #expect(harness.insertions == ["\(first.uppercased()) \(second.uppercased())"])
-        #expect(await log.calls == [first, second])
+        #expect(harness.insertions == ["\(first.uppercased()) \(second.uppercased()) THANKS."])
+        #expect(await log.calls == [first, "\(second) Thanks."])
         #expect(harness.controller.polishNotice == nil)
     }
 
+    /// Apple's model and Ollama keep the text on this Mac; any other server gets it only after capture has ended.
     @Test(arguments: [
-        (DictationModelMemory.liveCapturePolishFloorBytes, true),
-        (DictationModelMemory.liveCapturePolishFloorBytes - 1, false),
+        ("appleOnDevice", "ollama", true), ("appleOnDevice", "lmStudio", true), ("ollama", "ollama", true),
+        ("ollama", "lmStudio", false), ("ollama", "llamaOrMLX", false), ("ollama", "custom", false),
     ])
-    func polishRunsDuringLiveCaptureOnlyFromTheMemoryFloor(_ memory: UInt64, _ polishesLive: Bool) async throws {
-        let long = (1...20)
-            .map { "Verification step \($0) passed cleanly across every environment." }
-            .joined(separator: " ")
-        let harness = DictationControllerHarness(text: long)
+    func onlyAppleAndOllamaGetTextBeforeCaptureEnds(
+        _ engine: String, _ preset: String, _ polishesLive: Bool
+    ) async throws {
+        let harness = DictationControllerHarness(text: Self.long)
+        harness.set(engine, forKey: DictationPolishEngine.defaultsKey)
+        harness.set(preset, forKey: DictationPolishEngine.localServerPresetKey)
+        let defaults = harness.dependencies.defaults
+        try await expectPolish(live: polishesLive, in: harness) {
+            DictationPolishEngine.mayPolishLive(in: defaults, capability: .available)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func polishWaitsForCaptureToEndUnlessTheMacAllowsIt(_ isAllowed: Bool) async throws {
+        try await expectPolish(live: isAllowed, in: DictationControllerHarness(text: Self.long)) { isAllowed }
+    }
+
+    /// The last condition may change while the user speaks, even with chunks already waiting.
+    @Test
+    func aConditionLostMidSessionHoldsTheChunksStillWaiting() async throws {
+        let harness = DictationControllerHarness(text: Self.long)
         defer { harness.controller.cancel() }
         harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
         let events = OSAllocatedUnfairLock(initialState: [String]())
         var deps = harness.dependencies
-        deps.physicalMemory = memory
+        deps.mayPolishLive = { events.withLock { !$0.contains("polish") } }
+        deps.beginCapture = { { events.withLock { $0.append("captureEnded") } } }
+        deps.polishDictation = { text, _, _, _, _ in
+            events.withLock { $0.append("polish") }
+            return .polished(text)
+        }
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == Self.long }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: "Then we stop.", startTime: 4, endTime: 5))
+        try await eventually { events.withLock { !$0.isEmpty } }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(events.withLock { $0 } == ["polish"])
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["\(Self.long) Then we stop."])
+        #expect(events.withLock { Array($0.prefix(2)) } == ["polish", "captureEnded"])
+    }
+
+    /// About 1,900 characters: several chunks, and one request when nothing is ready.
+    private static let long = (1...29)
+        .map { "Verification step \($0) passed cleanly across every environment." }
+        .joined(separator: " ")
+
+    private func expectPolish(
+        live polishesLive: Bool, in harness: DictationControllerHarness, mayPolishLive: @escaping @MainActor () -> Bool
+    ) async throws {
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let events = OSAllocatedUnfairLock(initialState: [String]())
+        var deps = harness.dependencies
+        deps.mayPolishLive = mayPolishLive
         deps.beginCapture = { { events.withLock { $0.append("captureEnded") } } }
         deps.polishDictation = { text, _, _, _, _ in
             events.withLock { $0.append("polish") }
@@ -279,10 +331,10 @@ struct DictationPolishDeliveryTests {
         }
 
         harness.controller.toggle(using: deps)
-        try await eventually { harness.controller.partialText == long }
+        try await eventually { harness.controller.partialText == Self.long }
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: "Then we stop.", startTime: 4, endTime: 5))
-        try await eventually { harness.controller.confirmedText == long }
+        try await eventually { harness.controller.confirmedText == Self.long }
         if polishesLive {
             try await eventually { events.withLock { $0.contains("polish") } }
         } else {
@@ -294,10 +346,17 @@ struct DictationPolishDeliveryTests {
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
         try await eventually { harness.insertions.count == 1 }
-        #expect(harness.insertions == ["\(long) Then we stop."])
+        #expect(harness.insertions == ["\(Self.long) Then we stop."])
         if !polishesLive {
             #expect(events.withLock { $0 } == ["captureEnded", "polish"])
         }
+    }
+
+    /// Speaks `next`, so `spoken` joins the confirmed text.
+    private func close(_ spoken: String, with next: String, in harness: DictationControllerHarness) async throws {
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: next, startTime: 8, endTime: 9))
+        try await eventually { harness.controller.confirmedText.hasSuffix(spoken) }
     }
 
     @Test
@@ -418,6 +477,7 @@ struct DictationPolishDeliveryTests {
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: "Next.", startTime: 4, endTime: 5))
         try await eventually { harness.controller.confirmedText == first }
+        try await close("Next.", with: "Thanks.", in: harness)
         #expect(await TestPolling.untilAsync { await probe.seenVocabs.count == 1 })
 
         harness.now = harness.now.addingTimeInterval(1)
@@ -448,12 +508,14 @@ struct DictationPolishDeliveryTests {
         try await eventually { harness.controller.partialText == first }
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
-        try await eventually { harness.controller.confirmedText == first && polished.withLock { $0 } }
+        try await eventually { harness.controller.confirmedText == first }
+        try await close(second, with: "Thanks.", in: harness)
+        try await eventually { polished.withLock { $0 } }
         harness.now = harness.now.addingTimeInterval(1)
         harness.controller.toggle(using: deps)
         try await eventually { harness.insertions.count == 1 && records.count == 1 }
 
-        #expect(harness.insertions == ["\(first.uppercased()) \(second)"])
+        #expect(harness.insertions == ["\(first.uppercased()) \(second) Thanks."])
         #expect(harness.controller.polishNotice == "Only part of the text was polished.")
         #expect(harness.controller.hasAlternateText)
         #expect(harness.controller.incrementalPolish.isIdle)
@@ -474,7 +536,7 @@ struct DictationPolishDeliveryTests {
         var deps = harness.dependencies
         deps.timingLog = { records.append($0) }
         deps.polishDictation = { text, _, _, _, _ in
-            if text == second {
+            if text.hasSuffix(second) {
                 try? await Task.sleep(for: .seconds(30))
             }
             return .polished(text.uppercased())
@@ -534,7 +596,8 @@ struct DictationPolishDeliveryTests {
         batchGate.release()
         try await eventually { harness.insertions.count == 1 }
         #expect(harness.insertions == [harness.text])
-        #expect(calls.withLock { $0 } == [first, second])
+        // The running chunk gave way to the batch pass, so its text goes out again.
+        #expect(calls.withLock { $0 } == [first, "\(first) \(second)"])
     }
 
     @Test
@@ -578,6 +641,7 @@ struct DictationPolishDeliveryTests {
         harness.transcriptOutput?.yield(TranscriptSegment(
             meetingID: MeetingID(), channel: .microphone, text: second, startTime: 4, endTime: 5))
         try await eventually { harness.controller.confirmedText == first }
+        try await close(second, with: "Thanks.", in: harness)
         #expect(await TestPolling.untilAsync { await log.calls == [first] })
     }
 

@@ -608,7 +608,7 @@ final class DictationControllerHarness {
             admission: DictationAdmission.open,
             beginCapture: { {} },
             measurementSink: { [weak self] in self?.measurements.append($0) })
-        dependencies.physicalMemory = DictationModelMemory.liveCapturePolishFloorBytes
+        dependencies.mayPolishLive = { true }
         return dependencies
     }
 }

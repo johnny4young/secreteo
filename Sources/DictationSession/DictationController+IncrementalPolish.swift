@@ -4,8 +4,13 @@ import Foundation
 extension DictationController {
     func configureIncrementalPolish(dependencies: DictationSessionDependencies) {
         // Left unconfigured, the runner sends nothing before Stop.
-        guard dependencies.physicalMemory >= DictationModelMemory.liveCapturePolishFloorBytes else { return }
-        incrementalPolish.configure(polisher: chunkPolisher(dependencies))
+        guard dependencies.mayPolishLive() else { return }
+        let polish = chunkPolisher(dependencies)
+        incrementalPolish.configure { @MainActor text, policy, literalPhrases in
+            // Asked again for each chunk: the engine or the Mac's state may have changed since the last one.
+            guard dependencies.mayPolishLive() else { return .kept(.failed) }
+            return await polish(text, policy, literalPhrases)
+        }
     }
 
     func currentPolishPolicyKey() -> DictationPolishPolicyKey {

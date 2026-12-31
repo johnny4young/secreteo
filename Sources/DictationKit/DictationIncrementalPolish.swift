@@ -132,6 +132,11 @@ public final class DictationIncrementalPolish {
         dispatches = false
     }
 
+    /// The recognizer's last pass has a short budget, so a running chunk gives way and goes out again in `finish`.
+    public func cancelRunning() {
+        cancelInFlight()
+    }
+
     /// Runs `prepare` off the main actor, then updates; text that arrives meanwhile replaces what waits.
     public func schedule(
         policy: DictationPolishPolicyKey,
@@ -191,9 +196,10 @@ public final class DictationIncrementalPolish {
             invalidateCacheAndInFlight()
             return
         }
-        let eligible = chunks.indices.filter { index in
-            index < chunks.count - 1 || (chunks[index].endsSentence && chunks[index].text.count >= minCharacters)
-        }.map { makeKey(text: chunks[$0].text, policy: nextPolicy, literalPhrases: literalPhrases) }
+        // The last chunk waits for the sentence after it, which may correct it.
+        let eligible = chunks.dropLast().map {
+            makeKey(text: $0.text, policy: nextPolicy, literalPhrases: literalPhrases)
+        }
         cache = cache.filter { eligible.contains($0.key) }
         if let current = inFlight, !eligible.contains(current.key) { cancelInFlight() }
         queue = eligible.filter { cache[$0] == nil && inFlight?.key != $0 }
@@ -219,10 +225,10 @@ public final class DictationIncrementalPolish {
         cleanText: String,
         literalPhrases: [String],
         policy nextPolicy: DictationPolishPolicyKey,
-        polisher fallbackPolisher: ChunkPolisher? = nil,
+        polisher stopPolisher: ChunkPolisher? = nil,
         releaseDeadline: Duration = .seconds(5)
     ) async -> DictationIncrementalPolishResult {
-        let polisher = activePolisher ?? fallbackPolisher
+        let polisher = stopPolisher ?? activePolisher
         let deadline = ContinuousClock.now.advanced(by: releaseDeadline)
         stopDispatching()
         if policy != nextPolicy {
