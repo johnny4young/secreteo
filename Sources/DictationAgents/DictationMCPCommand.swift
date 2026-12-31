@@ -12,10 +12,21 @@ public enum DictationMCPCommand {
             instructions: DictationToolbox.serverInstructions,
             tools: DictationToolbox.tools(reader: .opening(
                 databaseURL(arguments: arguments, executable: executable), embedding: SystemSentenceEmbedding())))
-        while let line = readLine(strippingNewline: true) {
-            if let response = await server.handleLine(line) {
-                print(response)
-                fflush(stdout)
+        var reader = MCPStdioLineReader(fileDescriptor: STDIN_FILENO)
+        await serve(server: server, reader: &reader) { response in
+            print(response)
+            fflush(stdout)
+        }
+    }
+
+    static func serve(
+        server: MCPServer,
+        reader: inout MCPStdioLineReader,
+        writeLine: (String) -> Void
+    ) async {
+        while let frame = reader.nextLine() {
+            if let response = await server.handleFrame(frame) {
+                writeLine(response)
             }
         }
     }

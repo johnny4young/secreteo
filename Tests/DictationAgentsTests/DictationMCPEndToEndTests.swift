@@ -168,6 +168,103 @@ final class DictationMCPEndToEndTests: XCTestCase {
         XCTAssertEqual((listed["tools"] as? [[String: Any]])?.count, toolNames.count, "the tools stay listed")
     }
 
+    func testStdioServeCapsOversizedFramesAndContinuesServing() async throws {
+        let server = makeServer(try await populatedStore(sharing: true))
+
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(Darwin.pipe(&fds), 0)
+        let readFD = fds[0]
+        let writeFD = fds[1]
+        defer { _ = Darwin.close(readFD) }
+
+        let firstResponseReady = DispatchSemaphore(value: 0)
+        let pingLine = try line(id: 1, method: "ping") + "\n"
+        let prefix = #"{"jsonrpc":"2.0","id":2,"method":"ping","params":{"pad":""#
+        let suffix = #""}}"# + "\n"
+        let exactUnderLine = prefix
+            + String(repeating: "a", count: MCPServer.maxLineBytes - prefix.utf8.count - suffix.utf8.count)
+            + suffix
+        XCTAssertEqual(exactUnderLine.utf8.count - 1, MCPServer.maxLineBytes - 1)
+        let oversizedLine = Array(repeating: UInt8(ascii: "x"), count: MCPServer.maxLineBytes + 4096) + [0x0A]
+        let invalidUTF8Line: [UInt8] = [0xFF, 0xFE, 0x0A]
+        let toolsListNoNewline = try line(id: 3, method: "tools/list")
+
+        let writerFinished = Task<Void, Never> {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    defer {
+                        _ = Darwin.close(writeFD)
+                        continuation.resume()
+                    }
+                    Self.writeAll(Array(pingLine.utf8), to: writeFD)
+                    // Verify the first frame is answered interactively before the pipe closes.
+                    guard firstResponseReady.wait(timeout: .now() + 5) == .success else { return }
+                    Self.writeAll(Array(exactUnderLine.utf8), to: writeFD)
+                    Self.writeAll(oversizedLine, to: writeFD)
+                    Self.writeAll(invalidUTF8Line, to: writeFD)
+                    Self.writeAll(Array(toolsListNoNewline.utf8), to: writeFD)
+                }
+            }
+        }
+
+        var reader = MCPStdioLineReader(fileDescriptor: readFD)
+        var rawResponses: [String] = []
+        await DictationMCPCommand.serve(server: server, reader: &reader) { response in
+            rawResponses.append(response)
+            if rawResponses.count == 1 {
+                firstResponseReady.signal()
+            }
+        }
+        await writerFinished.value
+
+        let decoded = try rawResponses.map { response in
+            try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String: Any])
+        }
+        XCTAssertEqual(decoded.count, 5)
+
+        // 1: Interactive ping succeeds.
+        XCTAssertEqual(decoded[0]["id"] as? Int, 1)
+        XCTAssertNil(decoded[0]["error"])
+
+        // 2: Line just under 1 MiB succeeds.
+        XCTAssertEqual(decoded[1]["id"] as? Int, 2)
+        XCTAssertNil(decoded[1]["error"])
+
+        // 3: Oversized line returns -32600 "request too large" with null id.
+        let oversizedError = try XCTUnwrap(decoded[2]["error"] as? [String: Any])
+        XCTAssertEqual(oversizedError["code"] as? Int, -32600)
+        XCTAssertEqual(oversizedError["message"] as? String, "request too large")
+        XCTAssertTrue(decoded[2]["id"] is NSNull)
+
+        // 4: Invalid UTF-8 line returns -32700 parse error with null id.
+        let utf8Error = try XCTUnwrap(decoded[3]["error"] as? [String: Any])
+        XCTAssertEqual(utf8Error["code"] as? Int, -32700)
+        XCTAssertTrue(decoded[3]["id"] is NSNull)
+
+        // 5: Subsequent tools/list with EOF and no trailing newline succeeds.
+        XCTAssertEqual(decoded[4]["id"] as? Int, 3)
+        XCTAssertNil(decoded[4]["error"])
+        let tools = ((decoded[4]["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(tools.compactMap { $0["name"] as? String }, toolNames)
+    }
+
+    private static func writeAll(_ bytes: [UInt8], to fileDescriptor: Int32) {
+        bytes.withUnsafeBytes { rawBuffer in
+            guard let baseAddress = rawBuffer.baseAddress else { return }
+            var written = 0
+            while written < rawBuffer.count {
+                let count = Darwin.write(fileDescriptor, baseAddress.advanced(by: written), rawBuffer.count - written)
+                if count > 0 {
+                    written += count
+                } else if count < 0 && errno == EINTR {
+                    continue
+                } else {
+                    return
+                }
+            }
+        }
+    }
+
     // MARK: - Client
 
     private func makeServer(_ store: DictationStore) -> MCPServer {

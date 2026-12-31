@@ -149,6 +149,8 @@ public final class MCPServer: Sendable {
     static let protocolVersionMetaKey = "io.modelcontextprotocol/protocolVersion"
     static let clientCapabilitiesMetaKey = "io.modelcontextprotocol/clientCapabilities"
     static let serverInfoMetaKey = "io.modelcontextprotocol/serverInfo"
+    /// Maximum incoming JSON-RPC line size in UTF-8 bytes (1 MiB).
+    public static let maxLineBytes = 1_048_576
     static let unsupportedProtocolVersionErrorCode = -32022
     /// The tool list never changes while the process runs, but it describes this user's own server.
     static func cacheableFields() -> [String: Any] { ["ttlMs": 3_600_000, "cacheScope": "private"] }
@@ -175,6 +177,9 @@ public final class MCPServer: Sendable {
     /// Handles one incoming line. Returns the response JSON line, or nil
     /// for notifications (and empty lines), which get no response.
     public func handleLine(_ line: String) async -> String? {
+        guard line.utf8.count <= Self.maxLineBytes else {
+            return encode(error: -32600, message: "request too large", id: NSNull())
+        }
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -200,6 +205,10 @@ public final class MCPServer: Sendable {
         guard let id else { return nil }
 
         let params = message["params"] as? [String: Any] ?? [:]
+        return await dispatchRequest(method: method, params: params, id: id)
+    }
+
+    private func dispatchRequest(method: String, params: [String: Any], id: Any) async -> String {
         // The handshake selects a legacy version whatever _meta says.
         if method == "initialize" {
             return await dispatch(method: method, params: params, requestVersion: "", id: id)
@@ -422,5 +431,16 @@ public final class MCPServer: Sendable {
             return #"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}"#
         }
         return text
+    }
+
+    func handleFrame(_ frame: MCPStdioLineReader.Line) async -> String? {
+        switch frame {
+        case .text(let line):
+            return await handleLine(line)
+        case .tooLarge:
+            return encode(error: -32600, message: "request too large", id: NSNull())
+        case .invalidUTF8:
+            return encode(error: -32700, message: "parse error", id: NSNull())
+        }
     }
 }

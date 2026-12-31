@@ -289,4 +289,102 @@ final class MCPServerTests: XCTestCase {
         XCTAssertEqual((hugeID?["error"] as? [String: Any])?["code"] as? Int, -32600)
         XCTAssertTrue(hugeID?["id"] is NSNull)
     }
+
+    func testHandleLineEnforcesMaxLineBytes() async {
+        let server = makeServer()
+
+        // Exact 1 MiB valid JSON request succeeds.
+        let prefix = #"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":""#
+        let suffix = #""}}"#
+        let exactPadLength = MCPServer.maxLineBytes - prefix.utf8.count - suffix.utf8.count
+        let exactValid = prefix + String(repeating: "a", count: exactPadLength) + suffix
+        XCTAssertEqual(exactValid.utf8.count, MCPServer.maxLineBytes)
+        let exactResponse = await send(exactValid, to: server)
+        XCTAssertEqual(exactResponse?["id"] as? Int, 1)
+        XCTAssertNil(exactResponse?["error"])
+        XCTAssertNotNil(exactResponse?["result"])
+
+        // Exact 1 MiB non-JSON reaches JSON parsing and returns -32700 parse error.
+        let exactGarbage = "{" + String(repeating: "x", count: MCPServer.maxLineBytes - 1)
+        XCTAssertEqual(exactGarbage.utf8.count, MCPServer.maxLineBytes)
+        let exactGarbageResponse = await send(exactGarbage, to: server)
+        XCTAssertEqual((exactGarbageResponse?["error"] as? [String: Any])?["code"] as? Int, -32700)
+
+        // 1 MiB + 1 byte is rejected with -32600 "request too large" and null id.
+        let oversizedValid = prefix + String(repeating: "a", count: exactPadLength + 1) + suffix
+        XCTAssertEqual(oversizedValid.utf8.count, MCPServer.maxLineBytes + 1)
+        let oversizedResponse = await send(oversizedValid, to: server)
+        let oversizedError = oversizedResponse?["error"] as? [String: Any]
+        XCTAssertEqual(oversizedError?["code"] as? Int, -32600)
+        XCTAssertEqual(oversizedError?["message"] as? String, "request too large")
+        XCTAssertTrue(oversizedResponse?["id"] is NSNull)
+
+        // Byte cap applies to UTF-8 byte length, not character count.
+        let multibyteCount = MCPServer.maxLineBytes / 2 + 1
+        let multibyteLine = String(repeating: "é", count: multibyteCount)
+        XCTAssertLessThan(multibyteLine.count, MCPServer.maxLineBytes)
+        XCTAssertGreaterThan(multibyteLine.utf8.count, MCPServer.maxLineBytes)
+        let multibyteResponse = await send(multibyteLine, to: server)
+        XCTAssertEqual((multibyteResponse?["error"] as? [String: Any])?["code"] as? Int, -32600)
+        XCTAssertEqual((multibyteResponse?["error"] as? [String: Any])?["message"] as? String, "request too large")
+
+        // Oversized whitespace is rejected rather than trimmed into an ignored empty line.
+        let oversizedSpaces = String(repeating: " ", count: MCPServer.maxLineBytes + 1)
+        let spacesResponse = await send(oversizedSpaces, to: server)
+        XCTAssertEqual((spacesResponse?["error"] as? [String: Any])?["code"] as? Int, -32600)
+
+        // Subsequent normal request succeeds.
+        let followUp = await send(#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#, to: server)
+        XCTAssertEqual(followUp?["id"] as? Int, 2)
+        XCTAssertNil(followUp?["error"])
+    }
+
+    func testStdioLineReaderHandlesBoundariesChunkSplitsInvalidUTF8AndEOF() {
+        // Multi-byte UTF-8 ("é" = 0xC3 0xA9) split across chunks, CRLF, and EOF without newline.
+        let chunks: [[UInt8]] = [
+            Array("caf".utf8) + [0xC3],
+            [0xA9, 0x0D, 0x0A, 0xFF, 0xFE, 0x0A],
+            Array("last-no-newline".utf8)
+        ]
+        var index = 0
+        var reader = MCPStdioLineReader(maxLineBytes: 32) {
+            guard index < chunks.count else { return nil }
+            defer { index += 1 }
+            return chunks[index]
+        }
+
+        XCTAssertEqual(reader.nextLine(), .text("café"))
+        XCTAssertEqual(reader.nextLine(), .invalidUTF8)
+        XCTAssertEqual(reader.nextLine(), .text("last-no-newline"))
+        XCTAssertNil(reader.nextLine())
+
+        // Oversized line spanning multiple chunks drains through '\n' and resumes cleanly.
+        let drainChunks: [[UInt8]] = [
+            Array("12345".utf8),
+            Array("67890".utf8),
+            Array("abcdef\nok\n123456789".utf8)
+        ]
+        var drainIndex = 0
+        var drainReader = MCPStdioLineReader(maxLineBytes: 8) {
+            guard drainIndex < drainChunks.count else { return nil }
+            defer { drainIndex += 1 }
+            return drainChunks[drainIndex]
+        }
+
+        XCTAssertEqual(drainReader.nextLine(), .tooLarge)
+        XCTAssertEqual(drainReader.nextLine(), .text("ok"))
+        // Oversized line ending at EOF with no trailing newline emits tooLarge then nil.
+        XCTAssertEqual(drainReader.nextLine(), .tooLarge)
+        XCTAssertNil(drainReader.nextLine())
+
+        // Invalid UTF-8 at EOF with no trailing newline emits invalidUTF8 then nil.
+        var sentInvalid = false
+        var eofInvalidReader = MCPStdioLineReader(maxLineBytes: 8) {
+            guard !sentInvalid else { return nil }
+            sentInvalid = true
+            return [0x80, 0xC0]
+        }
+        XCTAssertEqual(eofInvalidReader.nextLine(), .invalidUTF8)
+        XCTAssertNil(eofInvalidReader.nextLine())
+    }
 }
