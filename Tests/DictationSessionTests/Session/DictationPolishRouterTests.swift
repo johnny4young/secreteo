@@ -33,6 +33,20 @@ final class DictationPolishRouterTests: XCTestCase {
         XCTAssertEqual(polished, "ollama|accent=no JS->Node.js")
     }
 
+    func testContextTermsReachBothOllamaAndAppleEngines() async throws {
+        let selected = EngineSelectionBox(.ollama)
+        let router = makeRouter(selected: selected)
+
+        let ollama = try await router.polish(
+            "hola", recipe: nil, vocabulary: [], accentCorrections: [], contextTerms: ["DictationCapsuleView"])
+        selected.engine = .appleOnDevice
+        let apple = try await router.polish(
+            "hola", recipe: nil, vocabulary: [], accentCorrections: [], contextTerms: ["Ospino"])
+
+        XCTAssertEqual(ollama, "ollama|context=DictationCapsuleView")
+        XCTAssertEqual(apple, "apple|context=Ospino")
+    }
+
     func testUnconfiguredOllamaNeverFallsThroughToAnotherEngine() async {
         let router = makeRouter(selected: EngineSelectionBox(.ollama), ollamaModel: nil)
 
@@ -239,11 +253,24 @@ private struct FixedPolisher: DictationTextPolishing {
     func polish(
         _: String, recipe: String?, vocabulary _: [String], accentCorrections: [DictationReplacement]
     ) async throws -> String {
+        try await polish("", recipe: recipe, vocabulary: [], accentCorrections: accentCorrections, contextTerms: [])
+    }
+
+    func polish(
+        _: String,
+        recipe: String?,
+        vocabulary _: [String],
+        accentCorrections: [DictationReplacement],
+        contextTerms: [String]
+    ) async throws -> String {
         var parts = [text]
         if let recipe { parts.append(recipe) }
         if !accentCorrections.isEmpty {
             let summary = accentCorrections.map { "\($0.trigger)->\($0.replacement)" }.joined(separator: ",")
             parts.append("accent=" + summary)
+        }
+        if !contextTerms.isEmpty {
+            parts.append("context=" + contextTerms.joined(separator: ","))
         }
         return parts.joined(separator: "|")
     }

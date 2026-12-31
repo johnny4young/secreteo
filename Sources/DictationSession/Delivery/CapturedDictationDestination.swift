@@ -22,6 +22,10 @@ struct CapturedDictationDestination {
     var lastInsertion: () -> DictationInsertion? = { nil }
     /// Arms boundary capture for the next insertion; off unless that insertion can be learned from.
     var armEditAnchors: (Bool) -> Void = { _ in }
+    /// Pinned non-secure target element with a bounded AX timeout, used only by opt-in Polish cursor context.
+    var cursorContextElement: DictationBrowserURLReader.AXElementBox?
+    /// True only while the pinned element still holds focus and remains non-secure.
+    var matchesCapturedFocus: () -> Bool = { false }
 
     static func unavailable(
         name: String?, bundleIdentifier: String? = nil, result: DictationDeliveryOutcome.Refusal
@@ -83,6 +87,16 @@ extension TextInserter {
             startDomainResolution: startDomainResolution)
     }
 
+    static func shouldAttachCursorContext(
+        security: FocusedFieldSecurity,
+        hasReadback: Bool,
+        processID: pid_t,
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> Bool {
+        security == .regular && hasReadback && DictationCursorContextReader.isPermittedProcess(
+            elementPID: processID, ownProcessID: ownProcessID)
+    }
+
     /// The destination for a field already read: only a regular one takes text.
     @MainActor
     static func pinnedDestination(
@@ -127,6 +141,11 @@ extension TextInserter {
         }
         destination.lastInsertion = { recorded.value }
         destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }
+        if shouldAttachCursorContext(
+            security: security, hasReadback: readback != nil, processID: application.processIdentifier) {
+            destination.cursorContextElement = DictationBrowserURLReader.AXElementBox(element: element)
+        }
+        destination.matchesCapturedFocus = { targetBox.value.validate() == nil }
         return destination
     }
 

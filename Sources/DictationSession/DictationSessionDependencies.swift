@@ -130,6 +130,12 @@ struct DictationSessionDependencies {
             DictationScreenVocabularyReader.readTerms(processID: pid)
         }
     }
+    /// Off-main-thread cursor-adjacent spelling hint extraction for Polish mode only.
+    var readCursorContext: @Sendable (pid_t, DictationBrowserURLReader.AXElementBox) async -> [String] = { pid, box in
+        await DictationCursorContextReader.detached {
+            DictationCursorContextReader.readTerms(processID: pid, element: box.element)
+        }
+    }
 
     func runtimeAcquirer(language: String?) -> () async throws -> LiveTranscriptionRuntime {
         if let acquireRuntimeForLanguage {

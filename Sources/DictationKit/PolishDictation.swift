@@ -24,6 +24,8 @@ public struct PolishDictation: Sendable {
 
     /// False while amounts stay in words, so none is written to save a rewrite.
     @TaskLocal public static var writesAmounts = true
+    /// Ephemeral cursor-adjacent spelling hints for Polish only; never protected terms.
+    @TaskLocal public static var contextTerms: [String] = []
 
     private let polisher: any DictationTextPolishing
     private let timeout: Duration
@@ -44,12 +46,13 @@ public struct PolishDictation: Sendable {
     ) async -> DictationPolishOutcome {
         guard DictationPolishFidelity.words(in: clean).count >= Self.minimumWords else { return .kept(.tooShort) }
         guard clean.count <= Self.maximumCharacters else { return .kept(.tooLong) }
+        let contextTerms = Self.contextTerms
         let candidate: String
         do {
             guard let result = try await withDeadline(timeout, {
                 try await polisher.polish(
                     clean, recipe: recipe, vocabulary: literalPhrases + vocabulary,
-                    accentCorrections: accentCorrections)
+                    accentCorrections: accentCorrections, contextTerms: contextTerms)
             })
             else {
                 return .kept(.timedOut)
@@ -63,10 +66,13 @@ public struct PolishDictation: Sendable {
         var seen = Set<String>()
         let allProtected = (protectedTerms + vocabulary + accentCorrections.map(\.replacement))
             .filter { seen.insert($0).inserted }
+        let rules = DictationPolishFidelity.Rules(
+            protectedTerms: allProtected,
+            literalPhrases: literalPhrases,
+            contextTerms: contextTerms,
+            allowsRestructuring: recipe != nil)
         func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
-            DictationPolishFidelity.violation(
-                original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
-                allowsRestructuring: recipe != nil)
+            DictationPolishFidelity.violation(original: clean, candidate: candidate, rules: rules)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }
         guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }

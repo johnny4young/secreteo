@@ -87,7 +87,7 @@ Two permissions only — Secreteo never asks for Screen & System Audio Recording
 | Permission | Why |
 |---|---|
 | Microphone | To hear you while you dictate |
-| Accessibility | To detect the trigger key, place and verify text in the focused field, learn opt-in corrections, and read opt-in words from the active window and, for website rules, the site a browser tab shows |
+| Accessibility | To detect the trigger key, place and verify text in the focused field, learn opt-in corrections, read opt-in words from the active window and near the cursor for Polish spelling, and, for website rules, read the site a browser tab shows |
 
 ## Connect to AI agents (MCP)
 

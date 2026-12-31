@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- ✍️ **Use text near the cursor for Polish spelling**: opt-in switch in Settings › Polish reads up to 240 UTF-16 units before the caret for one session only, feeding spelling hints to Polish without saving or logging them.
 - 🔌 **Bounded MCP request size**: `secreteo-mcp` caps incoming stdio requests at 1 MiB, answers oversized lines with a JSON-RPC invalid-request error, and keeps serving subsequent requests.
 - 🗂️ **Speech Models shows only Secreteo's models**: Settings › General now lists only the speech models Secreteo uses (no longer showing other apps' models from the shared folder), lets you download Parakeet Ultra directly from the list, and distinguishes Secreteo Dev from release claims.
 - 🧠 **Easier Ollama setup and faster Polish**: Settings › Polish now tells a missing Ollama from a stopped one, installs models that fit your Mac's memory, and leaves out embedding-only models. Polish turns thinking off on models that support it.

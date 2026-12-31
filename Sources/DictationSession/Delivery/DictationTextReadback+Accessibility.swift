@@ -30,7 +30,7 @@ extension DictationTextReadback {
         return readback
     }
 
-    static func characterCount(_ value: CFTypeRef) -> Int? {
+    nonisolated static func characterCount(_ value: CFTypeRef) -> Int? {
         guard let number = TextInserter.checkedCFValue(value, as: .number) else { return nil }
         // CFNumberGetValue's integer conversion and NSNumber equality can both
         // accept Double(2^63) as Int.max. Swift's exact floating conversion must

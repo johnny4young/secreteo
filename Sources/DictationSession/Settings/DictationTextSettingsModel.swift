@@ -23,6 +23,9 @@ final class DictationTextSettingsModel {
     var cleanModeInUse: Bool {
         globalMode.appliesCleanRules || (!hasInvalidProfiles && profiles.contains { $0.mode.appliesCleanRules })
     }
+    var polishModeInUse: Bool {
+        globalMode == .polish || (!hasInvalidProfiles && profiles.contains { $0.mode == .polish })
+    }
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let temporary: Bool
     @ObservationIgnored private var applicationDisplays: [String: DictationApplicationDisplay] = [:]

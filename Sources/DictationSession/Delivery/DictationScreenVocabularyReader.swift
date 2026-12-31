@@ -142,7 +142,7 @@ enum DictationScreenVocabularyReader {
         return snippets
     }
 
-    private static func isSecure(role: String?, subrole: String?) -> Bool {
+    static func isSecure(role: String?, subrole: String?) -> Bool {
         role == "AXSecureTextField" || subrole == "AXSecureTextField"
     }
 
@@ -176,7 +176,7 @@ enum DictationScreenVocabularyReader {
     }
 
     /// Returns the element's role only when both role and subrole inspection confirm it is not secure.
-    private static func inspectedRegularRole(of element: AXUIElement) -> String? {
+    static func inspectedRegularRole(of element: AXUIElement) -> String? {
         guard let role = stringAttribute(kAXRoleAttribute, of: element),
               !isSecure(role: role, subrole: nil) else { return nil }
         var subroleValue: CFTypeRef?
@@ -208,7 +208,7 @@ enum DictationScreenVocabularyReader {
         return nil
     }
 
-    private static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
+    static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
         guard status == .success, let value,

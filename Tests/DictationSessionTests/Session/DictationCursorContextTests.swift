@@ -1,0 +1,321 @@
+import ApplicationServices
+import DictationKit
+import Foundation
+import Testing
+
+@testable import DictationSession
+
+@Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
+@MainActor
+struct DictationCursorContextTests {
+    private final class PolishRecorder {
+        var vocabularies: [[String]] = []
+        var contextTerms: [[String]] = []
+    }
+
+    private func dictate(
+        _ harness: DictationControllerHarness, _ dependencies: DictationSessionDependencies
+    ) async throws {
+        harness.controller.toggle(using: dependencies)
+        try await eventually { harness.controller.partialText == harness.text }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: dependencies)
+    }
+
+    private static func dummyElementBox(pid: pid_t = 777) -> DictationBrowserURLReader.AXElementBox {
+        DictationBrowserURLReader.AXElementBox(element: AXUIElementCreateApplication(pid))
+    }
+
+    private static func destination(
+        harness: DictationControllerHarness?,
+        processID: pid_t = 777,
+        bundleIdentifier: String? = "com.example.Editor",
+        hasElement: Bool = true,
+        matchesFocus: @escaping () -> Bool = { true }
+    ) -> CapturedDictationDestination {
+        var dest = CapturedDictationDestination(
+            name: "Editor", processID: processID, bundleIdentifier: bundleIdentifier, canRetry: true
+        ) { text in
+            harness?.insertions.append(text)
+            return .verified
+        }
+        if hasElement { dest.cursorContextElement = dummyElementBox(pid: processID) }
+        dest.matchesCapturedFocus = matchesFocus
+        return dest
+    }
+
+    @Test
+    func rangeExtractionClampsBoundsAndRejectsInvalidValues() {
+        #expect(DictationCursorContextReader.extractPrecedingRange(location: 0, characterCount: 100) == nil)
+        #expect(DictationCursorContextReader.extractPrecedingRange(location: -1, characterCount: 100) == nil)
+        #expect(DictationCursorContextReader.extractPrecedingRange(location: 10, characterCount: 0) == nil)
+        #expect(DictationCursorContextReader.extractPrecedingRange(location: 101, characterCount: 100) == nil)
+        #expect(
+            DictationCursorContextReader.extractPrecedingRange(location: 50, characterCount: 100)
+                == NSRange(location: 0, length: 50))
+        #expect(
+            DictationCursorContextReader.extractPrecedingRange(location: 300, characterCount: 500)
+                == NSRange(location: 60, length: 240))
+    }
+
+    @Test
+    func floatingPoint2To63CharacterCountIsRejected() {
+        var value = Double(1 << 63)
+        let number = CFNumberCreate(nil, .doubleType, &value)!
+        #expect(DictationTextReadback.characterCount(number) == nil)
+    }
+
+    @Test
+    func leftEdgeTrimDropsPartialTokenFirstFullTokenAndBearerOrBasicArgument() {
+        #expect(
+            DictationCursorContextReader.trimEdgeFragment(
+                "Replying to Ospino about DictationCapsuleView: ", startsMidField: false)
+                == "Replying to Ospino about DictationCapsuleView: ")
+        #expect(DictationCursorContextReader.trimEdgeFragment("noWhitespaceAtAll", startsMidField: true) == nil)
+        #expect(DictationCursorContextReader.trimEdgeFragment("sk-1234567890abcdef Ospino", startsMidField: true) == nil)
+        #expect(
+            DictationCursorContextReader.trimEdgeFragment(
+                "tion: Bearer eyJhbGciOiJIUzI1NiJ9 Ospino", startsMidField: true) == "Ospino")
+        #expect(
+            DictationCursorContextReader.trimEdgeFragment(
+                "tion: Basic dXNlcjpwYXNz DictationCapsuleView", startsMidField: true) == "DictationCapsuleView")
+        #expect(
+            DictationCursorContextReader.trimEdgeFragment(
+                "rer eyJhbGciOiJIUzI1NiJ9 Ospino", startsMidField: true) == "Ospino")
+        #expect(
+            DictationCursorContextReader.trimEdgeFragment(
+                "https://example.com/secret Ospino DictationCapsuleView", startsMidField: true)
+                == "DictationCapsuleView")
+        #expect(
+            DictationCursorContextReader.trimEdgeFragment(
+                " Bearer secret123456 Ospino", startsMidField: true) == "Ospino")
+    }
+
+    @Test
+    func processAndAttachmentGuardsAllowWebKitHelpersAndRefuseOwnOrZeroPID() {
+        #expect(DictationCursorContextReader.isPermittedProcess(elementPID: 0, ownProcessID: 42) == false)
+        #expect(DictationCursorContextReader.isPermittedProcess(elementPID: 42, ownProcessID: 42) == false)
+        #expect(DictationCursorContextReader.isPermittedProcess(elementPID: 99, ownProcessID: 42) == true)
+        #expect(
+            TextInserter.shouldAttachCursorContext(
+                security: .regular, hasReadback: false, processID: 777, ownProcessID: 42) == false)
+        #expect(
+            TextInserter.shouldAttachCursorContext(
+                security: .secure, hasReadback: true, processID: 777, ownProcessID: 42) == false)
+        #expect(
+            TextInserter.shouldAttachCursorContext(
+                security: .regular, hasReadback: true, processID: 42, ownProcessID: 42) == false)
+        #expect(
+            TextInserter.shouldAttachCursorContext(
+                security: .regular, hasReadback: true, processID: 0, ownProcessID: 42) == false)
+        #expect(
+            TextInserter.shouldAttachCursorContext(
+                security: .regular, hasReadback: true, processID: 777, ownProcessID: 42) == true)
+        #expect(DictationScreenVocabularyReader.isSecure(role: "AXSecureTextField", subrole: nil) == true)
+        #expect(DictationScreenVocabularyReader.isSecure(role: "AXTextField", subrole: "AXSecureTextField") == true)
+        #expect(DictationScreenVocabularyReader.isSecure(role: "AXTextArea", subrole: nil) == false)
+    }
+
+    @Test
+    func cursorContextFeedsOnlyPolishWithoutLeakingToVocabularyOrPersisting() async throws {
+        let harness = DictationControllerHarness(text: "open dictation capsule view")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set("Ospino", forKey: DictationController.vocabularyKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        let recorder = PolishRecorder()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in ["DictationCapsuleView", "Ospino"] }
+        deps.polishDictation = { text, _, vocabulary, _, _ in
+            recorder.vocabularies.append(vocabulary)
+            recorder.contextTerms.append(PolishDictation.contextTerms)
+            return .polished("Open DictationCapsuleView")
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(harness.insertions == ["Open DictationCapsuleView"])
+        #expect(recorder.vocabularies == [["Ospino"]])
+        #expect(recorder.contextTerms == [["DictationCapsuleView", "Ospino"]])
+        #expect(harness.controller.cursorContextTask == nil)
+        #expect(harness.defaults.string(forKey: DictationController.vocabularyKey) == "Ospino")
+        #expect(harness.defaults.bool(forKey: DictationCursorContextReader.defaultsKey) == true)
+    }
+
+    @Test(arguments: [DictationTextMode.literal, DictationTextMode.clean])
+    func nonPolishModesNeverStartCursorContextRead(mode: DictationTextMode) async throws {
+        actor Counter {
+            var count = 0
+            func bump() { count += 1 }
+        }
+        let counter = Counter()
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        harness.set(mode.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in
+            await counter.bump()
+            return ["DictationCapsuleView"]
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(await counter.count == 0)
+    }
+
+    @Test
+    func focusChangeAtStopDropsCursorContextTerms() async throws {
+        let harness = DictationControllerHarness(text: "open dictation capsule view")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        var focusValid = true
+        let recorder = PolishRecorder()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in
+            Self.destination(harness: harness, matchesFocus: { focusValid })
+        }
+        deps.readCursorContext = { _, _ in ["DictationCapsuleView"] }
+        deps.polishDictation = { text, _, _, _, _ in
+            recorder.contextTerms.append(PolishDictation.contextTerms)
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        focusValid = false
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(recorder.contextTerms == [[]])
+    }
+
+    @Test
+    func cancelDuringHungSettleExitsCleanlyWithoutOpeningPanelOrTouchingNextSession() async throws {
+        actor Probe {
+            var started = false
+            func markStarted() { started = true }
+        }
+        let probe = Probe()
+        let harness = DictationControllerHarness(text: "open dictation capsule view")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        var polishCalls = 0
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in
+            await probe.markStarted()
+            try? await Task.sleep(for: .seconds(2))
+            return ["DictationCapsuleView"]
+        }
+        deps.polishDictation = { text, _, _, _, _ in
+            await MainActor.run { polishCalls += 1 }
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        try #require(await TestPolling.untilAsync { await probe.started })
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.phase == .delivering }
+        harness.controller.cancel()
+
+        // Allow any resumed settle task to drain.
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(polishCalls == 0)
+        #expect(harness.insertions.isEmpty)
+        #expect(harness.controller.cursorContextTask == nil)
+        #expect(harness.controller.phase == .idle)
+    }
+
+    @Test
+    func midSessionModeSwitchStartsAndCancelsCursorContextRead() async throws {
+        actor Probe {
+            var started = false
+            var cancelled = false
+            func markStarted() { started = true }
+            func markCancelled() { cancelled = true }
+        }
+        let probe = Probe()
+        let harness = DictationControllerHarness(text: "open dictation capsule view")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in
+            await probe.markStarted()
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            await probe.markCancelled()
+            return ["DictationCapsuleView"]
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == harness.text }
+        #expect(harness.controller.cursorContextTask == nil)
+
+        harness.controller.selectTextMode(.polish)
+        try #require(await TestPolling.untilAsync { await probe.started })
+        #expect(harness.controller.cursorContextTask != nil)
+
+        harness.controller.selectTextMode(.clean)
+        #expect(harness.controller.cursorContextTask == nil)
+        #expect(await TestPolling.untilAsync { await probe.cancelled })
+    }
+
+    @Test
+    func browserDomainResolutionAtDeliveryStartsNoCursorReadAndResolvingAwayCancels() async throws {
+        actor Counter {
+            var count = 0
+            func bump() { count += 1 }
+        }
+        let counter = Counter()
+        let harness = DictationControllerHarness(text: "check the build")
+        defer { harness.controller.cancel() }
+        harness.controller.browserDomainAwaitBudget = .seconds(1)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+        try DictationTextPreferences.storeProfiles([
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", mode: .clean),
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.Safari", domain: "github.com", mode: .polish)
+        ], in: harness.defaults, temporary: true)
+
+        var releaseHost: CheckedContinuation<String?, Never>?
+        let hostTask = Task<String?, Never> {
+            await withCheckedContinuation { continuation in releaseHost = continuation }
+        }
+        var deps = harness.dependencies
+        deps.readCursorContext = { _, _ in
+            await counter.bump()
+            return ["DictationCapsuleView"]
+        }
+        deps.polishDictation = { text, _, _, _, _ in .polished(text) }
+        deps.captureDestination = { [weak harness] in
+            var dest = Self.destination(harness: harness, bundleIdentifier: "com.apple.Safari")
+            dest.domainTask = hostTask
+            return dest
+        }
+
+        try await dictate(harness, deps)
+        try await eventually { releaseHost != nil && harness.controller.browserDomainWatcher == nil }
+        releaseHost?.resume(returning: "github.com")
+        try await eventually { harness.insertions.count == 1 }
+        #expect(await counter.count == 0)
+    }
+
+    private func eventually(_ condition: @MainActor () -> Bool) async throws {
+        _ = await TestPolling.until(condition)
+        try #require(condition(), "The real controller must reach the asserted lifecycle boundary")
+    }
+}

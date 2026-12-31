@@ -118,6 +118,7 @@ final class DictationController {
     @ObservationIgnored var cancelKey: (any GlobalHotkeyRegistration)?
     @ObservationIgnored var analysis = DictationSessionAnalysis()
     @ObservationIgnored var screenVocabularyTask: Task<[String], Never>?
+    @ObservationIgnored var cursorContextTask: Task<[String], Never>?
     @ObservationIgnored var browserDomainTask: Task<String?, Never>?
     @ObservationIgnored var browserDomainWatcher: Task<Void, Never>?
     @ObservationIgnored var textModeManuallyChosen = false
@@ -389,6 +390,7 @@ final class DictationController {
     func cancel() {
         cancelEditLearning()
         cancelScreenVocabularyRead()
+        cancelCursorContextRead()
         cancelBrowserDomainRead()
         releaseCancelKey()
         releaseSpeechGate()
@@ -450,6 +452,7 @@ extension DictationController {
     func completeSession(id: UUID) {
         guard activeSessionID == id else { return }
         cancelScreenVocabularyRead()
+        cancelCursorContextRead()
         cancelBrowserDomainRead()
         releaseCancelKey()
         releaseSpeechGate()
@@ -534,6 +537,7 @@ extension DictationController {
     }
 
     private func systemWillSleep() {
+        cancelCursorContextRead()
         cancelEditLearning()
         // A dispatched edit or replay must finish its clipboard restore without reviving Paste last.
         if isRetryingDelivery, let deliveryID, dispatched?.id == deliveryID {

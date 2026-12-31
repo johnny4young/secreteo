@@ -47,6 +47,7 @@ extension DictationController {
         } else {
             cancelScreenVocabularyRead()
         }
+        updateCursorContextReadForCurrentMode()
     }
 
     var textChoice: DictationTextChoice { textPolicy.choice }
@@ -73,6 +74,7 @@ extension DictationController {
         } else {
             cancelScreenVocabularyRead()
         }
+        updateCursorContextReadForCurrentMode()
     }
 
     static func textPolicy(
@@ -192,6 +194,9 @@ extension DictationController {
     private func polish(
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies
     ) async -> DictationDeliveryText? {
+        guard let rawContextTerms = await settleCursorContext(sessionID: sessionID) else { return nil }
+        let contextTerms = (!rawContextTerms.isEmpty && destination?.matchesCapturedFocus() == true)
+            ? rawContextTerms : []
         let replacements = textPolicy.replacements
         let vocabulary = textPolicy.effectiveVocabulary
         let literalPhrases = textPolicy.literalPhrases(in: original)
@@ -199,7 +204,9 @@ extension DictationController {
         let writesAmounts = textPolicy.writesAmounts
         let end = await runTransform(.polish, sessionID: sessionID, dependencies: dependencies) {
             .polish(await PolishDictation.$writesAmounts.withValue(writesAmounts) {
-                await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                await PolishDictation.$contextTerms.withValue(contextTerms) {
+                    await dependencies.polishDictation(clean, replacements, vocabulary, recipe, literalPhrases)
+                }
             })
         }
         switch end {
@@ -279,6 +286,7 @@ extension DictationController {
     }
 
     func resetPolicyForNewSession() {
+        cancelCursorContextRead()
         textPolicySealed = false
         textModeManuallyChosen = false
         translationManuallyChosen = false
@@ -291,6 +299,7 @@ extension DictationController {
         dependencies: DictationSessionDependencies
     ) {
         beginScreenVocabularyRead(dependencies: dependencies, processID: destination.processID)
+        beginCursorContextRead(dependencies: dependencies, destination: destination)
         beginBrowserDomainRead(sessionID: sessionID, destination: destination, dependencies: dependencies)
     }
 
@@ -371,10 +380,14 @@ extension DictationController {
         }
         if translationManuallyChosen { updated.translationTarget = textPolicy.translationTarget }
         if !updated.mode.appliesCleanRules { cancelScreenVocabularyRead() }
+        if updated.mode != .polish { cancelCursorContextRead() }
         textPolicy = updated
         // At delivery a fresh read would only add its own wait to the domain's.
         if !atDelivery, updated.mode.appliesCleanRules, screenVocabularyTask == nil {
             beginScreenVocabularyRead(dependencies: dependencies, processID: current.processID)
+        }
+        if !atDelivery, updated.mode == .polish, cursorContextTask == nil {
+            beginCursorContextRead(dependencies: dependencies, destination: current)
         }
     }
 
@@ -404,6 +417,52 @@ extension DictationController {
             readerTask, budget: DictationScreenVocabularyReader.deliveryAwaitBudget) ?? []
         guard !Task.isCancelled, activeSessionID == sessionID else { return }
         textPolicy.ephemeralVocabulary = terms
+    }
+
+    private func updateCursorContextReadForCurrentMode() {
+        if textPolicy.mode == .polish {
+            if cursorContextTask == nil, let dependencies, let destination {
+                beginCursorContextRead(dependencies: dependencies, destination: destination)
+            }
+        } else {
+            cancelCursorContextRead()
+        }
+    }
+
+    func beginCursorContextRead(
+        dependencies: DictationSessionDependencies,
+        destination: CapturedDictationDestination
+    ) {
+        cancelCursorContextRead()
+        guard DictationCursorContextReader.shouldRead(in: dependencies.defaults, mode: textPolicy.mode),
+              !dependencies.deliversInternally,
+              let processID = destination.processID,
+              DictationCursorContextReader.isPermittedProcess(elementPID: processID),
+              let element = destination.cursorContextElement else { return }
+        let read = dependencies.readCursorContext
+        cursorContextTask = Task { await read(processID, element) }
+    }
+
+    func cancelCursorContextRead() {
+        cursorContextTask?.cancel()
+        cursorContextTask = nil
+    }
+
+    func settleCursorContext(sessionID: UUID) async -> [String]? {
+        guard let readerTask = cursorContextTask else {
+            return (!Task.isCancelled && activeSessionID == sessionID) ? [] : nil
+        }
+        defer {
+            if cursorContextTask == readerTask { cursorContextTask = nil }
+        }
+        guard textPolicy.mode == .polish else {
+            readerTask.cancel()
+            return (!Task.isCancelled && activeSessionID == sessionID) ? [] : nil
+        }
+        let terms = await DictationBoundedRace.awaitValue(
+            readerTask, budget: DictationCursorContextReader.deliveryAwaitBudget) ?? []
+        guard !Task.isCancelled, activeSessionID == sessionID else { return nil }
+        return terms
     }
 
     func abandonPolish() {

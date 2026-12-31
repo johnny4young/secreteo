@@ -11,15 +11,22 @@ public protocol DictationTextPolishing: Sendable {
         vocabulary: [String],
         accentCorrections: [DictationReplacement]
     ) async throws -> String
+    func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement],
+        contextTerms: [String]
+    ) async throws -> String
 }
 
 extension DictationTextPolishing {
     public func polish(_ text: String) async throws -> String {
-        try await polish(text, recipe: nil, vocabulary: [], accentCorrections: [])
+        try await polish(text, recipe: nil, vocabulary: [], accentCorrections: [], contextTerms: [])
     }
 
     public func polish(_ text: String, recipe: String?) async throws -> String {
-        try await polish(text, recipe: recipe, vocabulary: [], accentCorrections: [])
+        try await polish(text, recipe: recipe, vocabulary: [], accentCorrections: [], contextTerms: [])
     }
 
     public func polish(
@@ -29,6 +36,16 @@ extension DictationTextPolishing {
         accentCorrections: [DictationReplacement]
     ) async throws -> String {
         try await polish(text, recipe: recipe, vocabulary: vocabulary)
+    }
+
+    public func polish(
+        _ text: String,
+        recipe: String?,
+        vocabulary: [String],
+        accentCorrections: [DictationReplacement],
+        contextTerms _: [String]
+    ) async throws -> String {
+        try await polish(text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
     }
 }
 

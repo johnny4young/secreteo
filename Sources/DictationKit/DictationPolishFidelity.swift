@@ -58,21 +58,31 @@ public enum DictationPolishFidelity {
         original: String, candidate: String, protectedTerms: [String] = [], literalPhrases: [String] = [],
         allowsRestructuring: Bool = false
     ) -> Violation? {
+        violation(
+            original: original,
+            candidate: candidate,
+            rules: Rules(
+                protectedTerms: protectedTerms,
+                literalPhrases: literalPhrases,
+                allowsRestructuring: allowsRestructuring))
+    }
+
+    public static func violation(original: String, candidate: String, rules: Rules) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
         if let before = dominantLanguage(of: original), let after = dominantLanguage(of: candidate),
            before != after {
             return .language
         }
-        if allowsRestructuring { candidate = strippingListMarkers(candidate) }
-        if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
+        if rules.allowsRestructuring { candidate = strippingListMarkers(candidate) }
+        if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: rules.allowsRestructuring) {
             return .numbers
         }
         if let violation = identifierViolation(
-            original: original, candidate: candidate, protectedTerms: protectedTerms) {
+            original: original, candidate: candidate, protectedTerms: rules.protectedTerms) {
             return violation
         }
-        if literalPhrases.contains(where: { phrase in
+        if rules.literalPhrases.contains(where: { phrase in
             containsWord(phrase, in: original, caseSensitive: true)
                 && !containsWord(phrase, in: candidate, caseSensitive: true)
                 && !containsWord(phrase.prefix(1).uppercased() + phrase.dropFirst(), in: candidate, caseSensitive: true)
@@ -81,10 +91,13 @@ public enum DictationPolishFidelity {
         }
         if !negationsMatch(
             proseOriginal: strippingIdentifiers(from: original),
-            proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
+            proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: rules.protectedTerms) {
             return .negation
         }
-        if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }
+        if !rules.allowsRestructuring,
+           !lengthMatches(original: original, candidate: candidate, contextTerms: rules.contextTerms) {
+            return .length
+        }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
         return nil
     }
@@ -212,11 +225,18 @@ public enum DictationPolishFidelity {
         return collapsed
     }
 
-    private static func lengthMatches(original: String, candidate: String) -> Bool {
+    private static func lengthMatches(original: String, candidate: String, contextTerms: [String]) -> Bool {
         let candidateCount = Double(words(in: candidate).count)
         let originalCount = Double(max(words(in: original).count, 1))
         let baseRatio = candidateCount / originalCount
         if baseRatio >= minimumLengthRatio && baseRatio <= maximumLengthRatio { return true }
+        let segmentDelta = Double(introducedContextSegmentDelta(
+            original: original, candidate: candidate, contextTerms: contextTerms))
+        let adjustedCount = candidateCount + segmentDelta
+        if segmentDelta > 0 {
+            let adjustedRatio = adjustedCount / originalCount
+            if adjustedRatio >= minimumLengthRatio && adjustedRatio <= maximumLengthRatio { return true }
+        }
         let normalized = original.precomposedStringWithCanonicalMapping
         guard let cue = selfCorrectionCueRanges(in: normalized).last else { return false }
         let discardedStart = DictationCleanCommands.startOfPrecedingClause(before: cue.lowerBound, in: normalized)
@@ -224,7 +244,8 @@ public enum DictationPolishFidelity {
         let survivingCount = Double(max(words(in: surviving).count, 1))
         let lowerBound = min(originalCount, survivingCount) * minimumLengthRatio
         let upperBound = max(originalCount, survivingCount) * maximumLengthRatio
-        return candidateCount >= lowerBound && candidateCount <= upperBound
+        if candidateCount >= lowerBound && candidateCount <= upperBound { return true }
+        return segmentDelta > 0 && adjustedCount >= lowerBound && adjustedCount <= upperBound
     }
 
     private static func isSubsequence(_ superset: [String], sub: [String]) -> Bool {
@@ -408,5 +429,55 @@ public enum DictationPolishFidelity {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+    }
+}
+
+extension DictationPolishFidelity {
+    public struct Rules: Sendable {
+        public var protectedTerms: [String]
+        public var literalPhrases: [String]
+        public var contextTerms: [String]
+        public var allowsRestructuring: Bool
+
+        public init(
+            protectedTerms: [String] = [],
+            literalPhrases: [String] = [],
+            contextTerms: [String] = [],
+            allowsRestructuring: Bool = false
+        ) {
+            self.protectedTerms = protectedTerms
+            self.literalPhrases = literalPhrases
+            self.contextTerms = contextTerms
+            self.allowsRestructuring = allowsRestructuring
+        }
+    }
+
+    static func introducedContextSegmentDelta(
+        original: String, candidate: String, contextTerms: [String]
+    ) -> Int {
+        guard !contextTerms.isEmpty else { return 0 }
+        var seen = Set<String>()
+        var delta = 0
+        for rawTerm in contextTerms {
+            let term = rawTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty, seen.insert(term.lowercased()).inserted,
+                  !containsWord(term, in: original, caseSensitive: false) else { continue }
+            let extraPerOccurrence = max(0, segmentCount(of: term) - words(in: term).count)
+            guard extraPerOccurrence > 0 else { continue }
+            delta += wordMatchCount(term, in: candidate, caseSensitive: false) * extraPerOccurrence
+        }
+        return delta
+    }
+
+    private static let camelBoundaryPattern = #"(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})"#
+
+    private static func segmentCount(of term: String) -> Int {
+        let chunks = term.split { !($0.isLetter || $0.isNumber || $0 == "'") }
+        guard let regex = try? NSRegularExpression(pattern: camelBoundaryPattern) else { return chunks.count }
+        return chunks.reduce(0) { total, chunk in
+            let text = String(chunk)
+            let range = NSRange(text.startIndex..., in: text)
+            return total + 1 + regex.numberOfMatches(in: text, range: range)
+        }
     }
 }

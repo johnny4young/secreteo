@@ -133,7 +133,8 @@ final class DictationSettingsUITests: SecreteoUITestCase {
 
         app.openSettingsTab(.polish)
         assertControlsExist([
-            "settings-dictation-polish-engine", "settings-dictation-polish-preview", "settings-dictation-recipes",
+            "settings-dictation-polish-engine", "settings-dictation-polish-cursor-context",
+            "settings-dictation-polish-preview", "settings-dictation-recipes",
             "settings-dictation-recipe-new", "settings-dictation-translate", "settings-dictation-rewrite-hotkey"
         ], in: app)
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-rewrite-taken").exists)
@@ -633,6 +634,27 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         defer { finishUITestApplication(app) }
         let toggle = app.control(withIdentifier: "settings-dictation-screen-vocabulary")
         XCTAssertTrue(app.revealInSettings(toggle, tab: .text))
+        XCTAssertTrue(toggle.isEnabled)
+        XCTAssertFalse(switchIsOn(toggle))
+
+        toggle.click()
+
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { self.switchIsOn(toggle) })
+    }
+
+    func testCursorContextStartsOffAndTogglesInPolishMode() throws {
+        for mode in ["literal", "clean"] {
+            let app = try launchEnabled(defaults: #""dictationTextMode":"\#(mode)""#)
+            let disabledToggle = app.control(withIdentifier: "settings-dictation-polish-cursor-context")
+            XCTAssertTrue(app.revealInSettings(disabledToggle, tab: .polish))
+            XCTAssertFalse(disabledToggle.isEnabled)
+            finishUITestApplication(app)
+        }
+
+        let app = try launchEnabled(defaults: #""dictationTextMode":"polish""#)
+        defer { finishUITestApplication(app) }
+        let toggle = app.control(withIdentifier: "settings-dictation-polish-cursor-context")
+        XCTAssertTrue(app.revealInSettings(toggle, tab: .polish))
         XCTAssertTrue(toggle.isEnabled)
         XCTAssertFalse(switchIsOn(toggle))
 

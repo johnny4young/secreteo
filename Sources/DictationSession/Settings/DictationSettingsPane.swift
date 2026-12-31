@@ -242,7 +242,14 @@ struct DictationPolishTab: View {
 
     var body: some View {
         let text = dictation.textSettings
-        SettingsCard { DictationPolishSettings(dictation: dictation) }
+        SettingsCard {
+            DictationPolishSettings(dictation: dictation)
+            SettingsSwitch(
+                Text("Use Text Near Cursor for Spelling"),
+                identifier: "settings-dictation-polish-cursor-context",
+                isOn: dictation.preference(DictationCursorContextReader.defaultsKey, default: false))
+                .disabled(!text.polishModeInUse)
+        }
         SettingsCard { DictationPolishPreview() }
         SettingsEyebrow(Text("Polish Recipes"))
         SettingsCard { DictationRecipeSettings(model: text) }

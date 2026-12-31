@@ -136,4 +136,70 @@ struct PolishDictationTests {
     func anAmountInWordsKeepsItsUnit(_ clean: String, _ rewrite: String, _ isAccepted: Bool) {
         #expect((DictationPolishFidelity.violation(original: clean, candidate: rewrite) == nil) == isAccepted)
     }
+
+    @Test
+    func contextTermsForwardWithoutBecomingProtectedAndAllowSegmentAdjustedLength() async {
+        actor Capture {
+            var contextTerms: [String] = []
+            func record(_ terms: [String]) { contextTerms = terms }
+        }
+        struct ContextPolisher: DictationTextPolishing {
+            let capture: Capture
+            let reply: @Sendable (String) -> String
+
+            func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String { reply(text) }
+
+            func polish(
+                _ text: String,
+                recipe _: String?,
+                vocabulary _: [String],
+                accentCorrections _: [DictationReplacement],
+                contextTerms: [String]
+            ) async throws -> String {
+                await capture.record(contextTerms)
+                return reply(text)
+            }
+        }
+
+        let capture = Capture()
+        let camelOutcome = await PolishDictation.$contextTerms.withValue(["DictationCapsuleView"]) {
+            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open DictationCapsuleView" })(
+                "open dictation capsule view")
+        }
+        #expect(camelOutcome == .polished("Open DictationCapsuleView"))
+        #expect(await capture.contextTerms == ["DictationCapsuleView"])
+
+        let snakeOutcome = await PolishDictation.$contextTerms.withValue(["user_profile_view"]) {
+            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open user_profile_view" })(
+                "open user profile view")
+        }
+        #expect(snakeOutcome == .polished("Open user_profile_view"))
+
+        let casingOutcome = await PolishDictation.$contextTerms.withValue(["DictationCapsuleView"]) {
+            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open DictationCapsuleView now" })(
+                "open dictationcapsuleview now")
+        }
+        #expect(casingOutcome == .polished("Open DictationCapsuleView now"))
+
+        // Context terms are never added to allProtected, so changing their casing never raises .protectedTerm.
+        let recased = await PolishDictation.$contextTerms.withValue(["DictationCapsuleView"]) {
+            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open dictationcapsuleview now" })(
+                "open DictationCapsuleView now")
+        }
+        #expect(recased == .polished("Open dictationcapsuleview now"))
+
+        // Unrelated shortening is still rejected as .length.
+        let shortened = DictationPolishFidelity.violation(
+            original: "please send the full quarterly report tomorrow morning",
+            candidate: "Send it.",
+            rules: .init(contextTerms: ["DictationCapsuleView"]))
+        #expect(shortened == .length)
+
+        // Duplicate context terms must not inflate segment count.
+        let duplicateAttempt = DictationPolishFidelity.violation(
+            original: "open dictation capsule view please check everything carefully",
+            candidate: "Open DictationCapsuleView",
+            rules: .init(contextTerms: ["DictationCapsuleView", "dictationcapsuleview"]))
+        #expect(duplicateAttempt == .length)
+    }
 }

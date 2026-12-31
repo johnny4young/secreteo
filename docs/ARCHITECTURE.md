@@ -78,11 +78,12 @@ A separate target exists only where it isolates compilation or tests. The dictat
 
 ### What dictation reads from other apps
 
-Both readers use Accessibility only, and only when the user opted in.
+All readers use Accessibility only, and only when the user opted in.
 
 | Reader | Reads | Limits |
 |---|---|---|
 | `DictationScreenVocabularyReader` | Up to 24 terms from the active window, held in RAM for that session only ([CTC spike](spikes/ctc-vocabulary-boosting.md)) | Up to 100 nodes, off the main thread; skips secure fields and editable bodies |
+| `DictationCursorContextReader` | Up to 20 spelling hints from text immediately before the caret for Polish mode only, held in RAM for that session only ([D40](DECISIONS.md#d40-text-near-the-cursor-guides-polish-spelling-only-for-one-session)) | Up to 240 UTF-16 code units, 75 ms deadline / 50 ms settle wait inside `polish(...)`, off the main thread; never mutates `AXUIElementSetMessagingTimeout`; rejects own/zero PID, unpinned, and secure fields; trims truncated left-edge tokens |
 | `DictationBrowserURLReader` | The active page's hostname of any app with a saved website rule, from `AXWebArea`'s `AXURL` | 200 ancestors, then 400 nodes and 40 levels, 300 ms in total, off the main thread beside capture; recognition waits at most 350 ms for it when a website rule sets a language, and delivery at most 75 ms; no Apple Events permission; runs only when the application has saved domain profiles |
 
 `DictationKit` holds the pure halves: `DictationScreenVocabulary`, and `DictationBrowserDomain` for hostname normalization and specificity matching.
