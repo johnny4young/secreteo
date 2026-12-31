@@ -9,6 +9,8 @@ enum DictationModelMemory: String, Equatable, Sendable {
     static let key = "modelMemoryProfile"
     /// Macs at or below 8 GiB default to Parakeet v3 instead of Parakeet Ultra.
     static let lightweightMemoryFloorBytes: UInt64 = 8 * 1_024 * 1_024 * 1_024
+    /// Polish may run during live capture only on Macs with at least this much. A chosen limit, not a measured one.
+    static let liveCapturePolishFloorBytes: UInt64 = 32 * 1_024 * 1_024 * 1_024
     static let defaultProfile: Self = .alwaysReady
 
     /// Memory pressure level that evicts an idle model for this profile.

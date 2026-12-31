@@ -2,6 +2,7 @@ import Foundation
 import DictationKit
 import LiveSpeech
 import SpeechCore
+import os
 import Testing
 
 @testable import DictationSession
@@ -241,6 +242,48 @@ struct DictationPolishDeliveryTests {
         #expect(harness.insertions == ["\(first.uppercased()) \(second.uppercased())"])
         #expect(await log.calls == [first, second])
         #expect(harness.controller.polishNotice == nil)
+    }
+
+    @Test(arguments: [
+        (DictationModelMemory.liveCapturePolishFloorBytes, true),
+        (DictationModelMemory.liveCapturePolishFloorBytes - 1, false),
+    ])
+    func polishRunsDuringLiveCaptureOnlyFromTheMemoryFloor(_ memory: UInt64, _ polishesLive: Bool) async throws {
+        let long = (1...20)
+            .map { "Verification step \($0) passed cleanly across every environment." }
+            .joined(separator: " ")
+        let harness = DictationControllerHarness(text: long)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        let events = OSAllocatedUnfairLock(initialState: [String]())
+        var deps = harness.dependencies
+        deps.physicalMemory = memory
+        deps.beginCapture = { { events.withLock { $0.append("captureEnded") } } }
+        deps.polishChunk = { text, _ in
+            events.withLock { $0.append("polish") }
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == long }
+        harness.transcriptOutput?.yield(TranscriptSegment(
+            meetingID: MeetingID(), channel: .microphone, text: "Then we stop.", startTime: 4, endTime: 5))
+        try await eventually { harness.controller.confirmedText == long }
+        if polishesLive {
+            try await eventually { events.withLock { $0.contains("polish") } }
+        } else {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(events.withLock { $0.contains("polish") } == polishesLive)
+        #expect(events.withLock { !$0.contains("captureEnded") })
+
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+        #expect(harness.insertions == ["\(long) Then we stop."])
+        if !polishesLive {
+            #expect(events.withLock { $0 } == ["captureEnded", "polish", "polish"])
+        }
     }
 
     @Test

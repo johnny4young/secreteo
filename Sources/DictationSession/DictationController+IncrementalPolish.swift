@@ -3,7 +3,9 @@ import Foundation
 
 extension DictationController {
     func configureIncrementalPolish(dependencies: DictationSessionDependencies) {
-        guard let polishChunk = dependencies.polishChunk else { return }
+        // Left unconfigured, the runner sends nothing before Stop.
+        guard let polishChunk = dependencies.polishChunk,
+              dependencies.physicalMemory >= DictationModelMemory.liveCapturePolishFloorBytes else { return }
         incrementalPolish.configure(polisher: polishChunk)
     }
 

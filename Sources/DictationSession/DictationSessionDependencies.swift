@@ -127,6 +127,7 @@ struct DictationSessionDependencies {
     /// Optional per-chunk polisher enabling mid-session streaming and context forwarding.
     /// Nil keeps single-shot `polishDictation` for short utterances in test fixtures.
     var polishChunk: (@Sendable (String, DictationPolishOptions) async -> DictationPolishOutcome)?
+    var physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
         await DictationScreenVocabularyReader.detached {

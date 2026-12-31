@@ -176,7 +176,7 @@ extension DictationController {
         guard textPolicy.mode == .polish || textPolicy.translationTarget != .off else {
             return DictationDeliveryText(text: clean)
         }
-        // The microphone is done; a large local model must not see live capture.
+        // The microphone is done. Below the live-capture memory floor, no local model has run before this.
         capture.end()
         var delivery = DictationDeliveryText(text: clean)
         if textPolicy.mode == .polish {

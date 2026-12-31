@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- ⚡ **Faster Polish on long dictations**: past about a minute of speech, Polish now works on finished sentences while you are still talking; without a recipe it no longer gives up past 2,000 characters; and it keeps your own words when the model answers a question you dictated or adds something you did not say.
+- ⚡ **Faster Polish on long dictations**: past about a minute of speech, Polish now works on finished sentences while you are still talking, on Macs with at least 32 GB of memory; without a recipe it no longer gives up past 2,000 characters; and it keeps your own words when the model answers a question you dictated or adds something you did not say.
 - 🩺 **MCP setup checks**: `secreteo-mcp --doctor` reports why an agent cannot read your history and how to fix it, and `--print-config` prints the setup for Claude Code, Cursor or any client that takes JSON.
 - ⚡ **Smoother delivery to slow apps**: Reading the caret and the text around it no longer holds up the panel or menu bar while a dictation is pasted into an app that answers slowly.
 - ⚠️ **Catches more macOS Dictation shortcut conflicts**: Settings › Dictation › Triggers now also warns when macOS's **Press 🌐 key to** setting starts Dictation, not only when Dictation's own shortcut is set.
