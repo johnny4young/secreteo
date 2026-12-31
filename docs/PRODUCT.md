@@ -9,7 +9,7 @@ The name comes from Spanish *secretear*, to speak quietly to someone in confiden
 - Dictate into any app with a shortcut, Fn hold, or mouse button.
 - On-device recognition with Parakeet or Apple Speech.
 - Text modes, recipes, voice corrections, and capitalization that follows the caret.
-- Polish and Rewrite through Apple Foundation Models or Ollama, plus on-device English–Spanish translation in Rewrite Selection on macOS 26+.
+- Polish and Rewrite through Apple Foundation Models or a local server (Ollama, LM Studio, `llama-server`, `mlx_lm.server` or a custom loopback URL), plus on-device English–Spanish translation in Rewrite Selection on macOS 26+.
 - Translate while pasting.
 - Local history, stats and search, off until you turn them on.
 - Shortcuts actions and a read-only MCP server.

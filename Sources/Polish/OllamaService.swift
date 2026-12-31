@@ -283,11 +283,19 @@ public enum OllamaService {
     }
     private struct Entry: Decodable {
         let name: String
-        let size: Int64?
+        let size: Size?
         let details: Details?
         let capabilities: [String]?
         let remoteHost: String?
         let remoteModel: String?
+    }
+    /// Some llama-server builds serve this route with an empty string as the size.
+    private struct Size: Decodable {
+        let bytes: Int64
+
+        init(from decoder: any Decoder) throws {
+            bytes = (try? decoder.singleValueContainer().decode(Int64.self)) ?? 0
+        }
     }
     private struct Details: Decodable {
         let parameterSize: String?
@@ -317,7 +325,7 @@ public enum OllamaService {
             return Model(
                 name: $0.name,
                 parameterSize: $0.details?.parameterSize ?? "",
-                bytes: $0.size ?? 0,
+                bytes: $0.size?.bytes ?? 0,
                 isRemote: isRemote,
                 isEmbeddingOnly: !isRemote && isEmbeddingOnly($0.name, capabilities: $0.capabilities))
         }

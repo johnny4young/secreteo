@@ -204,6 +204,35 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         }
     }
 
+    /// LM Studio answers unknown routes with HTTP 200 and an error object.
+    func testLMStudioErrorReplyToTagsFallsBackToOpenAIModels() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        CatalogStubProtocol.reset(responses: [
+            "/api/tags": .http(
+                status: 200, body: Data(#"{"error":"Unexpected endpoint or method. (GET /api/tags)"}"#.utf8)),
+            "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen2.5-7b-instruct"}]}"#.utf8))
+        ])
+        let models = try await LocalOpenAIServerCatalog.models(
+            for: .lmStudio, endpoint: try XCTUnwrap(LocalOpenAIServerPreset.lmStudio.defaultEndpoint), session: session)
+        XCTAssertEqual(models.map(\.name), ["qwen2.5-7b-instruct"])
+    }
+
+    /// Some llama-server builds serve `/api/tags` with an empty string as the size.
+    func testLlamaServerTagsWithoutANumericSizeAreRead() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let tags = #"""
+        {"models":[{"name":"qwen.gguf","model":"qwen.gguf","size":"","capabilities":["completion"],
+        "details":{"format":"gguf","parameter_size":""}}],"object":"list","data":[{"id":"qwen.gguf"}]}
+        """#
+        CatalogStubProtocol.reset(responses: ["/api/tags": .http(status: 200, body: Data(tags.utf8))])
+        let models = try await LocalOpenAIServerCatalog.models(
+            for: .llamaOrMLX, endpoint: try XCTUnwrap(LocalOpenAIServerPreset.llamaOrMLX.defaultEndpoint),
+            session: session)
+        XCTAssertEqual(models, [OllamaService.Model(name: "qwen.gguf", parameterSize: "", bytes: 0)])
+    }
+
     func testCustomEndpointFailsClosedOnRedirectOrUnreadableProbeAndModels() async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }

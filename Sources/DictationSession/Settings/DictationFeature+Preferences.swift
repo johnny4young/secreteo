@@ -150,10 +150,7 @@ extension DictationFeature {
     func polishEngineBinding(capability: FoundationModelsCapability) -> Binding<DictationPolishEngine> {
         Binding(
             get: { self.polishEngine(capability: capability) },
-            set: {
-                if $0 != .ollama { self.localServerLibrary.cancel() }
-                self.store([DictationPolishEngine.defaultsKey: $0.rawValue])
-            })
+            set: { self.store([DictationPolishEngine.defaultsKey: $0.rawValue]) })
     }
 
     var polishOllamaModelBinding: Binding<String> {
@@ -168,10 +165,7 @@ extension DictationFeature {
     var polishLocalServerPresetBinding: Binding<LocalOpenAIServerPreset> {
         Binding(
             get: { self.polishLocalServerPreset },
-            set: {
-                if $0 == .ollama { self.localServerLibrary.cancel() }
-                self.store([DictationPolishEngine.localServerPresetKey: $0.rawValue])
-            })
+            set: { self.store([DictationPolishEngine.localServerPresetKey: $0.rawValue]) })
     }
 
     var polishLocalServerCustomURL: String {
@@ -179,27 +173,13 @@ extension DictationFeature {
         return DictationPolishEngine.customLocalServerURLString(in: defaults)
     }
 
+    /// Rejected input clears the saved URL, so Polish never runs on an address Settings shows as invalid.
     func commitCustomLocalServerURL(_ raw: String) {
-        let previous = DictationPolishEngine.customLocalServerURLString(in: defaults)
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            store([DictationPolishEngine.localServerCustomURLKey: ""])
-            if previous.isEmpty {
-                localServerLibrary.refresh(preset: .custom, endpoint: nil, using: environment.localServer)
-            }
-            return
-        }
-        // Clear any prior saved URL on rejected input so runtime routing matches the inline error state.
-        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else {
-            store([DictationPolishEngine.localServerCustomURLKey: ""])
-            if previous.isEmpty {
-                localServerLibrary.refresh(preset: .custom, endpoint: nil, using: environment.localServer)
-            }
-            return
-        }
-        let normalizedString = normalized.absoluteString
-        store([DictationPolishEngine.localServerCustomURLKey: normalizedString])
-        if previous == normalizedString { refreshLocalServerModels() }
+        let normalized = (try? LocalOpenAIServerCatalog.validateEndpoint(raw).get())?.absoluteString ?? ""
+        let isUnchanged = normalized == polishLocalServerCustomURL
+        store([DictationPolishEngine.localServerCustomURLKey: normalized])
+        // Settings refreshes on a new endpoint; committing the same one again is a retry.
+        if isUnchanged { refreshLocalServerModels() }
     }
 
     func polishLocalServerModelBinding(for preset: LocalOpenAIServerPreset) -> Binding<String> {

@@ -154,17 +154,10 @@ struct LocalServerPolishSettings: View {
     }
 
     private func commitCustomURL() {
-        let trimmed = trimmedDraft
-        if trimmed.isEmpty {
-            dictation.commitCustomLocalServerURL("")
-            return
+        if let url = try? LocalOpenAIServerCatalog.validateEndpoint(customURLDraft).get() {
+            customURLDraft = url.absoluteString
         }
-        guard case .success(let normalized) = LocalOpenAIServerCatalog.validateEndpoint(trimmed) else {
-            dictation.commitCustomLocalServerURL(trimmed)
-            return
-        }
-        customURLDraft = normalized.absoluteString
-        dictation.commitCustomLocalServerURL(normalized.absoluteString)
+        dictation.commitCustomLocalServerURL(customURLDraft)
     }
 
     private static func message(for error: LocalOpenAIServerCatalog.EndpointValidationError) -> String {

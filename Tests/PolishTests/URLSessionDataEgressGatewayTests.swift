@@ -194,16 +194,27 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
     func testNonDefaultLoopbackPortProceedsWhenTagsReturnsNotOllama() async throws {
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:1234/v1"))
         let body = Data(#"{"choices":[]}"#.utf8)
-        for status in [404, 405, 501] {
+        let lmStudioError = Data(#"{"error":"Unexpected endpoint or method. (GET /api/tags)"}"#.utf8)
+        for (status, tags) in [(404, Data()), (405, Data()), (501, Data()), (200, lmStudioError)] {
             EgressStubProtocol.reset(
                 reply: .http(status: 200, headers: [:], body: body),
-                tagsReply: .http(status: status, headers: [:], body: Data()))
+                tagsReply: .http(status: status, headers: [:], body: tags))
             let (request, metadata) = try polishRequest(endpoint: endpoint)
             let response = try await perform(request, metadata)
             XCTAssertEqual(response.statusCode, 200, "HTTP \(status)")
             XCTAssertEqual(
                 EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
                 ["/api/tags", "/v1/chat/completions"])
+        }
+    }
+
+    func testOllamaPortFailsClosedWhenTagsReturnsNotOllama() async throws {
+        for (status, tags) in [(404, Data()), (200, Data(#"{"error":"unknown route"}"#.utf8))] {
+            EgressStubProtocol.reset(tagsReply: .http(status: status, headers: [:], body: tags))
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint)
+
+            await assertRejected(request, metadata, with: .unreadableModelList)
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"])
         }
     }
 

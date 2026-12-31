@@ -23,17 +23,11 @@ struct LocalServerModelsAccess: Sendable {
                 return nil
             })
         }
-        if arguments.contains("-seed-local-server-empty") {
-            return Self(models: { _, _ in [] })
-        }
-        if arguments.contains("-seed-local-server-embeddings-only") {
-            return Self(models: { _, _ in
-                [.init(name: "text-embedding-nomic", parameterSize: "", bytes: 0, isEmbeddingOnly: true)]
-            })
-        }
         let cloud = OllamaService.Model(name: "gemma4:cloud", parameterSize: "", bytes: 0, isRemote: true)
-        if arguments.contains("-seed-local-server-cloud-only") {
-            return Self(models: { _, _ in [cloud] })
+        if arguments.contains("-seed-local-server-unusable-models") {
+            return Self(models: { _, _ in
+                [cloud, .init(name: "text-embedding-nomic", parameterSize: "", bytes: 0, isEmbeddingOnly: true)]
+            })
         }
         let local = [
             OllamaService.Model(name: "qwen2.5-7b-instruct", parameterSize: "", bytes: 0),

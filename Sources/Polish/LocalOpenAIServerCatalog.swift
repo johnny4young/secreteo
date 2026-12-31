@@ -65,9 +65,7 @@ public enum LocalOpenAIServerCatalog {
               components.query == nil,
               components.fragment == nil
         else { return .failure(.disallowedURLComponents) }
-        guard isCanonicalLoopbackHost(host),
-              DataEgressDestination.scope(forHost: host) == .localDevice
-        else { return .failure(.notLoopback) }
+        guard DataEgressDestination.scope(forHost: host) == .localDevice else { return .failure(.notLoopback) }
         guard hasSafePath(components.percentEncodedPath) else { return .failure(.invalidURL) }
         if !host.contains(":") { components.host = host.lowercased() }
         components.path = normalizedBasePath(components.path)
@@ -141,6 +139,10 @@ public enum LocalOpenAIServerCatalog {
         do {
             return .ollamaModels(try OllamaService.parseModels(data))
         } catch {
+            // Ollama always sends `models`; LM Studio answers an unknown route with 200 and an error object.
+            if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["models"] == nil {
+                return .notOllama
+            }
             throw DataEgressGatewayError.unreadableModelList
         }
     }
@@ -225,39 +227,6 @@ public enum LocalOpenAIServerCatalog {
     private struct OpenAIModelEntry: Decodable {
         let id: String?
         let type: String?
-    }
-
-    private static func isCanonicalLoopbackHost(_ rawHost: String) -> Bool {
-        let lower = rawHost.lowercased()
-        if lower == "::1" || lower == "[::1]" { return true }
-        if isCanonicalLoopbackIPv4(lower) { return true }
-        guard !lower.hasSuffix("..") else { return false }
-        let dnsHost = lower.hasSuffix(".") ? String(lower.dropLast()) : lower
-        if dnsHost == "localhost" { return true }
-        guard dnsHost.hasSuffix(".localhost") else { return false }
-        return dnsHost.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(isValidDNSLabel)
-    }
-
-    private static func isCanonicalLoopbackIPv4(_ host: String) -> Bool {
-        let octets = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard octets.count == 4, octets.first == "127" else { return false }
-        return octets.allSatisfy { octet in
-            guard !octet.isEmpty,
-                  octet.allSatisfy({ ("0"..."9").contains($0) }),
-                  octet.count == 1 || octet.first != "0",
-                  let value = Int(octet)
-            else { return false }
-            return value >= 0 && value <= 255
-        }
-    }
-
-    private static func isValidDNSLabel(_ label: Substring) -> Bool {
-        guard !label.isEmpty,
-              label.count <= 63,
-              let first = label.first, let last = label.last,
-              first != "-", last != "-"
-        else { return false }
-        return label.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
     }
 
     private static func hasSafePath(_ percentEncodedPath: String) -> Bool {

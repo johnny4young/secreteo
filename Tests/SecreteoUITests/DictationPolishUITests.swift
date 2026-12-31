@@ -316,14 +316,15 @@ final class DictationPolishUITests: SecreteoUITestCase {
         XCTAssertTrue(missingApp.revealInSettings(missing, tab: .polish))
         XCTAssertTrue(missingApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
 
-        let emptyApp = try XCUIApplication.launchSettings(
+        let unusableApp = try XCUIApplication.launchSettings(
             #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"llamaOrMLX""#,
-            arguments: ["-seed-local-server-empty"])
-        defer { finishUITestApplication(emptyApp) }
-        let empty = emptyApp.control(withIdentifier: "settings-dictation-polish-local-empty")
-        XCTAssertTrue(emptyApp.revealInSettings(empty, tab: .polish))
-        XCTAssertFalse(emptyApp.control(withIdentifier: "settings-dictation-polish-local-model").exists)
-        XCTAssertTrue(emptyApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
+            arguments: ["-seed-local-server-unusable-models"])
+        defer { finishUITestApplication(unusableApp) }
+        let empty = unusableApp.control(withIdentifier: "settings-dictation-polish-local-empty")
+        XCTAssertTrue(unusableApp.revealInSettings(empty, tab: .polish))
+        XCTAssertFalse(unusableApp.control(withIdentifier: "settings-dictation-polish-local-model").exists)
+        XCTAssertTrue(unusableApp.control(withIdentifier: "settings-dictation-polish-local-cloud-hidden").exists)
+        XCTAssertTrue(unusableApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
 
         let cloudApp = try XCUIApplication.launchSettings(
             #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio","dictationPolishLocalServerModel.lmStudio":"gemma4:cloud""#,
@@ -334,24 +335,6 @@ final class DictationPolishUITests: SecreteoUITestCase {
         let cloudModel = cloudApp.control(withIdentifier: "settings-dictation-polish-local-model")
         XCTAssertTrue(renderedText(of: cloudModel).contains("gemma4:cloud (Cloud)"))
         XCTAssertTrue(cloudApp.control(withIdentifier: "settings-dictation-polish-local-cloud-hidden").exists)
-
-        let cloudOnlyApp = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
-            arguments: ["-seed-local-server-cloud-only"])
-        defer { finishUITestApplication(cloudOnlyApp) }
-        let cloudOnlyEmpty = cloudOnlyApp.control(withIdentifier: "settings-dictation-polish-local-empty")
-        XCTAssertTrue(cloudOnlyApp.revealInSettings(cloudOnlyEmpty, tab: .polish))
-        XCTAssertFalse(cloudOnlyApp.control(withIdentifier: "settings-dictation-polish-local-model").exists)
-        XCTAssertTrue(cloudOnlyApp.control(withIdentifier: "settings-dictation-polish-local-cloud-hidden").exists)
-
-        let embeddingsApp = try XCUIApplication.launchSettings(
-            #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
-            arguments: ["-seed-local-server-embeddings-only"])
-        defer { finishUITestApplication(embeddingsApp) }
-        let embeddingsEmpty = embeddingsApp.control(withIdentifier: "settings-dictation-polish-local-empty")
-        XCTAssertTrue(embeddingsApp.revealInSettings(embeddingsEmpty, tab: .polish))
-        XCTAssertFalse(embeddingsApp.control(withIdentifier: "settings-dictation-polish-local-model").exists)
-        XCTAssertTrue(embeddingsApp.control(withIdentifier: "settings-dictation-polish-local-retry").exists)
 
         let checkingApp = try XCUIApplication.launchSettings(
             #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#,
