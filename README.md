@@ -35,14 +35,14 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 - **Learns from your fixes in 1 click:** with opt-in post-paste learning, fix a misheard word after pasting and an **Always write** pill offers to remember it (or use **Teach Replacement** from History), enriching Personal Vocabulary alongside bilingual phonetic matching (`cubernetis` → `Kubernetes`) and JSON dictionary backup.
 - **Clean mode without an LLM:** removes filler words, formats spoken punctuation, self-corrections (`scratch that`, `borra eso`), bilingual spoken URLs/paths (`https://github.com/secreteo`), and amounts (`$20.50`, `35%`; left in words while **Correct the Last Dictation by Voice** is on), keeps a command as words after `literal`, and expands multiline voice snippets.
 - **Verified delivery & recovery:** verifies via Accessibility readback that text entered readable fields (and blocks stray pastes when focus shifts or a field is secure, restoring your clipboard ~50 ms after paste), opening a keyboard-driven recovery card with **Reinsert** and **Paste Without Restoring** whenever delivery is refused.
-- **Local Polish & Selection Rewrite:** optional refinement (opt-in `⌃⌥⌘R` on any selection) via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
+- **Local Polish & Selection Rewrite:** optional refinement (opt-in `⌃⌥⌘R` on any selection) via Apple Intelligence or a local server on this Mac (Ollama, LM Studio, `llama-server`, `mlx_lm.server`), guided by your Personal Vocabulary and learned accent patterns.
 - **Private History & integrations:** optional local database with lexical + on-device semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).
 
 ## Why Secreteo
 
 Compared with cloud dictation suites and newer local-first utilities, Secreteo combines:
 
-- **Zero-cloud local speech & Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device with no accounts, no telemetry, no cloud fallback or cloud text retention, and optional refinement only through Apple Intelligence or a loopback Ollama model on this Mac.
+- **Zero-cloud speech, opt-in local Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device with no accounts, no telemetry, no cloud fallback or cloud text retention, and optional refinement only through Apple Intelligence or a server on this Mac. Ollama models are checked to be local; any other server decides where its model runs, so Secreteo asks before the first use.
 - **Native bilingual ES ↔ EN code-switching:** Automatic mode filters to Latin-script English and Spanish so short replies never drift into Cyrillic, with per-app rules (a Code / Terminal preset covers terminal apps) and per-website rules read via Accessibility (no Automation permission).
 - **Verified delivery:** Accessibility readback checks that text landed in readable fields, restores your clipboard ~50 ms after verified paste, and opens a recovery card whenever focus shifts or a field is secure.
 - **Read-only agent access (`secreteo-mcp`):** local stdio MCP server with lexical + on-device semantic search gated by an explicit opt-in toggle.
@@ -77,7 +77,7 @@ Nothing by default. Audio and text stay on the device.
 | Speech model download from Hugging Face | Once per model, after you agree |
 | Apple Speech or Translation language pack from Apple | Once per language, when you prepare it in Settings and macOS lacks it |
 | Update check through Sparkle | On schedule or when you ask |
-| Polish through Ollama | When you use it or open its settings, to local models on the Ollama server on this Mac (`http://localhost:11434`) |
+| Polish through a local server | When you use it or open its settings, to the loopback address of the server you choose (Ollama by default, at `http://localhost:11434`). A server other than Ollama may send the text on, so Secreteo asks before the first use |
 | Ollama model download, by Ollama itself | When you press **Install** next to a model in Settings › Polish |
 
 ## Permissions

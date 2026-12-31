@@ -9,7 +9,7 @@ Secreteo is a set of SwiftPM libraries, one thin app target that XcodeGen genera
 | `Apps/Secreteo` | The app target: `@main`, plist, catalogs, assets and the Sparkle wrapper. `project.yml` generates its project | `AppUI`, `secreteo-mcp`, Sparkle |
 | `AppUI` | Composition root, status item, menu rows, Settings window, onboarding window, launch at login, single-instance lock, move to Applications | `DictationSession` |
 | `DictationSession` | Session controller, capture, speech gate and measurement; text delivery; triggers; the panel, Settings panes, history window, menu dashboard, onboarding steps and App Intents | `DictationKit`, `DictationOwnership`, `DictationStore`, `LiveSpeech`, `MicCapture`, `Polish`, `SpeechCore`, `LocalModelStore` |
-| `Polish` | The prompt, Apple Foundation Models, the Ollama client and the loopback-only gateway | `DictationKit` |
+| `Polish` | The prompt, Apple Foundation Models, the Ollama and local loopback OpenAI-compatible server catalog, and the loopback-only gateway | `DictationKit` |
 | `DictationKit` | The dictation domain, pure text rules and the on-device sentence embedding the app and the MCP server share | `SpeechCore` |
 | `DictationStore` | The GRDB database: history, search, sentence vectors and statistics | `DictationKit`, `SpeechCore`, GRDB |
 | `DictationAgents` | The read-only MCP server and its dictation tools | `DictationKit`, `DictationStore`, `SpeechCore` |
@@ -70,7 +70,7 @@ A separate target exists only where it isolates compilation or tests. The dictat
 
 - `SECRETEO_GLOBAL_DICTATION` is `YES` in every configuration, so every build creates `DictationFeature` ([D28](DECISIONS.md#d28-release-builds-run-global-dictation-from-010)). The Info.plist key it fills is still the switch.
 - The panel lives in `DictationSession` because it reads the controller's internal state.
-- The session reaches Polish through the `DictationTextPolishing` port ([D24](DECISIONS.md#d24-polish-runs-only-on-this-mac-and-keeps-no-journal)).
+- The session reaches Polish through the `DictationTextPolishing` port ([D24](DECISIONS.md#d24-polish-sends-text-only-to-a-loopback-address-and-keeps-no-journal)).
 - `ModifierKeyPTT`, `MouseButtonPTT` and `SpaceMuteMonitor` share `EventTapThread`, which owns each session event tap, its dedicated run-loop thread and its teardown.
 - `ModifierKeyPTT` runs its session event tap on a dedicated background run loop with an idle fast path, so main-thread stalls never delay typing.
 - `SpaceMuteMonitor` runs a session event tap on its own background run loop only while an opted-in hands-free dictation is listening ([D39](DECISIONS.md#d39-holding-space-mutes-a-hands-free-dictation-only-when-asked)), deferring `Space` for up to 250 ms, flushing pending spaces in FIFO order ahead of any other input, and marking muted capture chunks with `AudioChunk.isMuted`.
