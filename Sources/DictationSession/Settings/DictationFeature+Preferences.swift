@@ -154,12 +154,71 @@ extension DictationFeature {
     }
 
     var polishOllamaModelBinding: Binding<String> {
-        Binding(
+        polishLocalServerModelBinding(for: .ollama)
+    }
+
+    /// A stored server nobody accepted shows as Ollama, so Settings never contacts it.
+    var polishLocalServerPreset: LocalOpenAIServerPreset {
+        _ = preferenceRevision
+        let stored = DictationPolishEngine.localServerPreset(in: defaults)
+        return DictationPolishEngine.isAccepted(stored, in: defaults) ? stored : .ollama
+    }
+
+    /// False when the user has to accept the server first. The current one then stays.
+    func choosePolishLocalServer(_ preset: LocalOpenAIServerPreset) -> Bool {
+        guard DictationPolishEngine.isAccepted(preset, in: defaults) else { return false }
+        store([DictationPolishEngine.localServerPresetKey: preset.rawValue])
+        return true
+    }
+
+    func acceptPolishLocalServer(_ preset: LocalOpenAIServerPreset) {
+        store(DictationPolishEngine.acceptance(of: preset))
+    }
+
+    var polishLocalServerCustomURL: String {
+        _ = preferenceRevision
+        return DictationPolishEngine.customLocalServerURLString(in: defaults)
+    }
+
+    /// Rejected input clears the saved URL, so Polish never runs on an address Settings shows as invalid.
+    func commitCustomLocalServerURL(_ raw: String) {
+        let normalized = (try? LocalOpenAIServerCatalog.validateEndpoint(raw).get())?.absoluteString ?? ""
+        let isUnchanged = normalized == polishLocalServerCustomURL
+        store([DictationPolishEngine.localServerCustomURLKey: normalized])
+        // Settings refreshes on a new endpoint; committing the same one again is a retry.
+        if isUnchanged { refreshLocalServerModels() }
+    }
+
+    /// Leaving the field saves only a valid draft, so an unfinished edit never erases a working URL.
+    /// Returns the text to show: the saved URL replaces an invalid draft, because Polish keeps using it.
+    func leaveCustomLocalServerURL(draft: String) -> String {
+        let saved = polishLocalServerCustomURL
+        guard let url = try? LocalOpenAIServerCatalog.validateEndpoint(draft).get() else {
+            return saved.isEmpty ? draft : saved
+        }
+        if url.absoluteString != saved { commitCustomLocalServerURL(draft) }
+        return url.absoluteString
+    }
+
+    func polishLocalServerModelBinding(for preset: LocalOpenAIServerPreset) -> Binding<String> {
+        let key = DictationPolishEngine.localServerModelKey(for: preset)
+        return Binding(
             get: {
                 _ = self.preferenceRevision
-                return DictationPolishEngine.ollamaModel(in: self.defaults) ?? ""
+                return DictationPolishEngine.localServerModel(for: preset, in: self.defaults) ?? ""
             },
-            set: { self.store([DictationPolishEngine.ollamaModelKey: $0]) })
+            set: { self.store([key: $0]) })
+    }
+
+    func refreshLocalServerModels() {
+        let preset = polishLocalServerPreset
+        guard preset != .ollama else {
+            localServerLibrary.cancel()
+            refreshOllamaModels()
+            return
+        }
+        let endpoint = DictationPolishEngine.localServerEndpoint(for: preset, in: defaults)
+        localServerLibrary.refresh(preset: preset, endpoint: endpoint, using: environment.localServer)
     }
 
     var panelSurfaceBinding: Binding<DictationPanelSurface> {

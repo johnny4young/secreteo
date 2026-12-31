@@ -45,6 +45,7 @@ final class OpenAICompatibleChatCodecTests: XCTestCase {
             disableThinking: true)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(urlRequest.httpBody)) as? [String: Any])
         XCTAssertEqual(body["reasoning_effort"] as? String, "none")
+        XCTAssertEqual(body["chat_template_kwargs"] as? [String: Bool], ["enable_thinking": false])
     }
 
     func testParsesChatContentAndRejectsOtherShapes() throws {

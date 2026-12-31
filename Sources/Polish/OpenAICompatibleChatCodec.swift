@@ -29,7 +29,11 @@ enum OpenAICompatibleChatCodec {
         ]
         if let maxTokens { body["max_tokens"] = maxTokens }
         // Thinking models otherwise burn the tight Polish token budget before answering.
-        if disableThinking { body["reasoning_effort"] = "none" }
+        if disableThinking {
+            body["reasoning_effort"] = "none"
+            // The only switch `mlx_lm.server` and older llama-server builds read.
+            body["chat_template_kwargs"] = ["enable_thinking": false]
+        }
 
         var urlRequest = URLRequest(url: endpoint.appendingPathComponent("chat/completions"))
         urlRequest.httpMethod = "POST"
