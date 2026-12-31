@@ -70,9 +70,7 @@ struct LocalServerPolishSettings: View {
                 }
                 // Picking another server, closing the window or quitting reports no focus change.
                 .onDisappear(perform: leaveCustomURL)
-                .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
-                    leaveCustomURL()
-                }
+                .onReceive(dictation.settingsWindowCloses, perform: leaveCustomURL)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     leaveCustomURL()
                 }

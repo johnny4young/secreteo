@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import Polish
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -164,6 +165,52 @@ struct LocalServerCustomURLCommitTests {
             #expect(feature.leaveCustomLocalServerURL(draft: draft) == saved)
             #expect(feature.polishLocalServerCustomURL == saved)
         }
+    }
+
+    @Test
+    func onlyClosingSettingsSavesTheURLBeingEdited() async throws {
+        let suite = ScratchDefaults("LocalServerCustomURLCloseTests")
+        defer { suite.remove() }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: [],
+            defaults: suite.defaults,
+            environment: .disposable(permissionsAreMissing: false))
+        let saved = "http://127.0.0.1:9000/v1"
+        feature.commitCustomLocalServerURL(saved)
+        let settings = Self.window(LocalServerPolishSettings(dictation: feature, preset: .custom))
+        let other = Self.window(Text(verbatim: "History"))
+        defer { settings.contentView = nil }
+        settings.contentView?.layoutSubtreeIfNeeded()
+        let field = try #require(Self.textField(in: settings.contentView))
+        for _ in 0..<100 where field.stringValue != saved { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(field.stringValue == saved)
+
+        #expect(settings.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor())
+        editor.selectAll(nil)
+        editor.insertText("http://127.0.0.1:91")
+        try await Task.sleep(for: .milliseconds(50))
+
+        other.close()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(feature.polishLocalServerCustomURL == saved)
+        #expect(field.stringValue == "http://127.0.0.1:91")
+
+        feature.settingsWindowClosed()
+        #expect(feature.polishLocalServerCustomURL == "http://127.0.0.1:91/v1")
+    }
+
+    private static func window(_ view: some View) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view.frame(width: 500, height: 200)))
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private static func textField(in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view.subviews.lazy.compactMap { textField(in: $0) }.first
     }
 }
 
