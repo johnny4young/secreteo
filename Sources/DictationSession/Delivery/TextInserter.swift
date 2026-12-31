@@ -144,8 +144,9 @@ enum TextInserter {
         guard await clipboard.waitForRestoration(on: pasteboard) else { return .refused(.cancelled) }
         if let failure = await failureAfterModifiers(to: target, effects: effects) { return .refused(failure) }
 
-        let prepared = target.readback?.prepare(sanitized, inTerminal: target.isTerminal) { target.validate() == nil }
-            ?? (text: sanitized, baseline: nil)
+        let prepared = await target.readback?.prepare(sanitized, inTerminal: target.isTerminal) {
+            target.validate() == nil
+        } ?? (text: sanitized, baseline: nil)
         let output = prepared.text
         let baseline = prepared.baseline
         guard !Task.isCancelled else { return .refused(.cancelled) }
@@ -163,11 +164,11 @@ enum TextInserter {
             return .refused(Task.isCancelled ? .cancelled : .clipboardUnavailable)
         }
         // Saving the clipboard can block, so the target is asked after a run loop turn.
-        guard await clipboard.letRunLoopTurn(holding: pasteboard) else {
-            clipboard.restore(loan, on: pasteboard)
-            return .refused(.cancelled)
+        let failure: DictationDeliveryOutcome.Refusal? = await clipboard.holding(pasteboard) {
+            guard await letRunLoopTurn() else { return .cancelled }
+            return await failureBeforeBorrowedPost(loan: loan, to: target, context: context)
         }
-        if let failure = failureBeforeBorrowedPost(loan: loan, to: target, context: context) {
+        if let failure {
             clipboard.restore(loan, on: pasteboard)
             return .refused(failure)
         }
@@ -211,8 +212,8 @@ enum TextInserter {
     @MainActor
     private static func failureBeforeBorrowedPost(
         loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
-    ) -> DictationDeliveryOutcome.Refusal? {
-        if let failure = failureBeforePosting(to: target, baseline: context.baseline) { return failure }
+    ) async -> DictationDeliveryOutcome.Refusal? {
+        if let failure = await failureBeforePosting(to: target, baseline: context.baseline) { return failure }
         // AX IPC can let another clipboard owner publish during validation.
         // Never send that owner's text as if it were this dictation; retiring
         // the loan never writes over that newer owner.
@@ -244,7 +245,7 @@ enum TextInserter {
     private static func insertDirectWithoutRestoring(
         _ context: DirectInsertContext, into target: Target
     ) async -> DictationDeliveryOutcome {
-        if let failure = failureBeforePosting(to: target, baseline: context.baseline) {
+        if let failure = await failureBeforePosting(to: target, baseline: context.baseline) {
             return .refused(failure)
         }
         guard context.effects.isProcessLive(target.processID) else {
@@ -272,12 +273,12 @@ enum TextInserter {
     @MainActor
     private static func failureBeforePosting(
         to target: Target, baseline: DictationTextReadback.Position?
-    ) -> DictationDeliveryOutcome.Refusal? {
+    ) async -> DictationDeliveryOutcome.Refusal? {
         let failure = target.validate()
         guard !Task.isCancelled else { return .cancelled }
         if let failure { return failure }
         if let baseline {
-            let current = target.readback?.position()
+            let current = await target.readback?.currentPosition()
             guard !Task.isCancelled else { return .cancelled }
             guard let current, current.isValid else { return .focusUnavailable }
             guard current == baseline else { return .targetChanged }

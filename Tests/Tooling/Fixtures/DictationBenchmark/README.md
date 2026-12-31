@@ -91,6 +91,10 @@ adopted by this version.
   dispatch-after-cancel counterexamples as `fail`. Otherwise the
   verdict remains `inconclusive`; no attempt receipts means `not-run`. Absence of
   an observed violation does not demonstrate safe delivery
+- `vocabularyRecall` and final-text `zeroEdit` / `editShare` are scored by
+  string-level helpers beside `summarize()` without altering the content-free
+  `dictation-benchmark-input` v1 schema; adding or changing them refreshes the
+  plan and report registry digests.
 
 The registry does not estimate semantic correctness, critical-token exact match,
 resource/privacy/endurance limits, cluster-aware confidence intervals, paired

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import DictationKit
+import os
 import XCTest
 
 @testable import DictationSession
@@ -243,13 +244,133 @@ final class TextInsertionReadbackTests: XCTestCase {
             elapsed, TextInserter.restoreDelay,
             "Verified pastes must restore well before the unverified fallback window")
     }
+
+    func testOnlyAnotherAppsFieldIsReadOffTheMainActor() {
+        let external = DictationTextReadback.accessibility(AXUIElementCreateApplication(getppid()))
+        XCTAssertNotNil(external?.readPosition)
+        XCTAssertNotNil(external?.readString)
+        let own = DictationTextReadback.accessibility(AXUIElementCreateApplication(getpid()))
+        XCTAssertNotNil(own)
+        XCTAssertNil(own?.readPosition, "Accessibility runs our own views' accessors on the calling thread")
+        XCTAssertNil(own?.readString)
+    }
+
+    func testABlockedReadLeavesTheMainActorFreeAndGivesUpAtItsBudget() async {
+        let mainActorRan = DispatchSemaphore(value: 0)
+        Task { mainActorRan.signal() }
+        let answered = await DictationTextReadback.offMain(budget: .seconds(10)) {
+            mainActorRan.wait(timeout: .now() + 5) == .success
+        }
+        XCTAssertEqual(answered, true)
+
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let late = await DictationTextReadback.offMain(budget: .milliseconds(20)) {
+            release.wait(timeout: .now() + 5) == .success
+        }
+        XCTAssertNil(late)
+    }
+
+    func testAReadStartsWhileTheCooperativePoolIsBusy() async {
+        let release = DispatchSemaphore(value: 0)
+        let workers = ProcessInfo.processInfo.activeProcessorCount * 2
+        let block: @Sendable () -> Void = { _ = release.wait(timeout: .now() + 10) }
+        for _ in 0..<workers { Task.detached(priority: .userInitiated) { block() } }
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let read = Task {
+            await DictationTextReadback.offMain(budget: .seconds(20)) { started.withLock { $0 = true } }
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !started.withLock({ $0 }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(started.withLock { $0 }, "Waiting for a pool thread would use up the read's budget")
+        for _ in 0..<workers { release.signal() }
+        _ = await read.value
+    }
+
+    func testAnAbandonedReadNeverAsksTheApp() async {
+        let release = DispatchSemaphore(value: 0)
+        let blocking = await DictationTextReadback.offMain(budget: .milliseconds(20)) {
+            release.wait(timeout: .now() + 5) == .success
+        }
+        XCTAssertNil(blocking)
+        let asked = OSAllocatedUnfairLock(initialState: false)
+        let abandoned: Bool? = await DictationTextReadback.offMain(budget: .milliseconds(20)) {
+            asked.withLock { $0 = true }
+            return true
+        }
+        XCTAssertNil(abandoned)
+        release.signal()
+        let next = await DictationTextReadback.offMain(budget: .seconds(5)) { true }
+        XCTAssertEqual(next, true)
+        XCTAssertFalse(asked.withLock { $0 }, "Its last secure-field check is stale")
+    }
+
+    func testDeliveryUsesOnlyTheOffMainReadsWhenTheFieldHasThem() async {
+        let receiver = TextReadbackHarness()
+        defer { receiver.board.releaseGlobally() }
+        receiver.providesContext = true
+        var positionReads = 0
+        receiver.offMainPosition = { positionReads = $0 }
+        receiver.selection = NSRange(location: 6, length: 0)
+        let result = await receiver.insert("No borres")
+        XCTAssertEqual(result, .verified)
+        XCTAssertEqual(positionReads, 4, "Prepare, before the paste, and twice to verify")
+        XCTAssertEqual(receiver.requestedSpans.count, 3, "Both sides of the caret, then the inserted span")
+        XCTAssertEqual(receiver.synchronousReads, 0)
+    }
+
+    func testFieldThatTurnsSecureBetweenContextReadsIsNotReadAgain() async {
+        let receiver = TextReadbackHarness()
+        defer { receiver.board.releaseGlobally() }
+        receiver.providesContext = true
+        receiver.offMainPosition = { _ in }
+        receiver.readOverride = { _ in
+            receiver.targetFailure = .secureField
+            return "e "
+        }
+        let result = await receiver.insert("No borres")
+        XCTAssertEqual(result, .refused(.secureField))
+        XCTAssertEqual(receiver.requestedSpans.count, 1)
+        XCTAssertEqual(receiver.posts, 0)
+    }
+
+    func testUnansweredContextKeepsTheCaretCheckBeforePosting() async {
+        let receiver = TextReadbackHarness()
+        defer { receiver.board.releaseGlobally() }
+        receiver.providesContext = true
+        receiver.offMainPosition = { if $0 == 2 { receiver.selection.location += 1 } }
+        receiver.readOverride = { _ in nil }
+        let result = await receiver.insert("No borres")
+        XCTAssertEqual(result, .refused(.targetChanged))
+        XCTAssertEqual(receiver.posts, 0)
+    }
+
+    func testAnotherDeliveryWaitsWhileTheFieldIsReadBeforePosting() async {
+        let first = TextReadbackHarness()
+        defer { first.board.releaseGlobally() }
+        let second = TextReadbackHarness(board: first.board)
+        var waiting: Task<DictationDeliveryOutcome, Never>?
+        first.offMainPosition = { read in
+            guard read == 2 else { return }
+            waiting = Task { await second.insert("Second") }
+            try? await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(second.validations, 0, "The held clipboard comes before any check of the target")
+        }
+        let firstResult = await first.insert("First")
+        let secondResult = await waiting?.value
+        XCTAssertEqual(firstResult, .verified)
+        XCTAssertEqual(secondResult, .verified)
+        XCTAssertEqual(second.document, "Before Second after")
+    }
 }
 
 /// Deterministic receiver behind the real inserter. This does not grant AX or
 /// post a native event; the separate app receiver remains the native oracle.
 @MainActor
 final class TextReadbackHarness {
-    let board = NSPasteboard(name: .init("com.johnny4young.secreteo.dictation-test." + UUID().uuidString))
+    let board: NSPasteboard
     var document = "Before 📝 after"
     var selection = NSRange(location: 7, length: 2)
     var posts = 0
@@ -262,13 +383,21 @@ final class TextReadbackHarness {
     var onValidate: ((Int) -> Void)?
     var positionOverride: (() -> DictationTextReadback.Position?)?
     var readOverride: ((NSRange) -> String?)?
+    /// Gives the field off-main reads; called with the number of each position read before it answers.
+    var offMainPosition: ((Int) async -> Void)?
+    var synchronousReads = 0
     /// Off by default so verification tests see only the inserted span.
     var providesContext = false
     var contextSpans: [NSRange] = []
     var caretCase: DictationCaretCase?
     var clock = ContinuousClock.now
 
-    init() { board.setString("Original clipboard", forType: .string) }
+    init(
+        board: NSPasteboard = .init(name: .init("com.johnny4young.secreteo.dictation-test." + UUID().uuidString))
+    ) {
+        self.board = board
+        board.setString("Original clipboard", forType: .string)
+    }
 
     func insert(_ text: String) async -> DictationDeliveryOutcome {
         var readback = DictationTextReadback(position: { [self] in
@@ -286,6 +415,7 @@ final class TextReadbackHarness {
             }
             readback.caretCase = caretCase
         }
+        if let offMainPosition { readback = readOffMain(readback, onPosition: offMainPosition) }
         let target = TextInserter.Target(processID: 101, readback: readbackAvailable ? readback : nil) { [self] in
             validations += 1
             onValidate?(validations)
@@ -303,5 +433,23 @@ final class TextReadbackHarness {
                 afterPost?()
                 return true
             }))
+    }
+
+    private func readOffMain(
+        _ readback: DictationTextReadback, onPosition: @escaping (Int) async -> Void
+    ) -> DictationTextReadback {
+        func synchronous<Value>() -> Value? {
+            synchronousReads += 1
+            return nil
+        }
+        var reads = 0
+        return DictationTextReadback(
+            position: { synchronous() }, string: { _ in synchronous() }, now: readback.now, pause: readback.pause,
+            context: readback.context.map { _ in { _ in synchronous() } }, caretCase: readback.caretCase,
+            readPosition: {
+                reads += 1
+                await onPosition(reads)
+                return readback.position()
+            }, readString: { readback.string($0) })
     }
 }
