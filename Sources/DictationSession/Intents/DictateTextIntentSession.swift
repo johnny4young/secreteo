@@ -9,245 +9,215 @@ enum DictationInternalSessionEnd: Equatable {
     case noSpeech
     case ownershipLost
     case cancelled
-    case failed(String)
+    case failed(String, keptWords: Bool)
 }
 
-/// Runs a single headless dictation capture for `DictateTextIntent`, returning
-/// the cleaned text once the session is torn down.
+/// Runs a single headless dictation capture for `DictateTextIntent`, returning the
+/// cleaned text once the next action can dictate again.
 @MainActor
 final class DictateTextIntentSession {
-    typealias Wait = @MainActor (Duration) async throws -> Void
+    /// One at a time, as the session moves on. Only `noSpeech` runs beside another, `capture`.
+    enum Deadline: CaseIterable {
+        case preparing, noSpeech, capture, drain, release
 
-    static let defaultNoSpeechTimeout: Duration = .seconds(15)
-    static let defaultMaxCaptureTimeout: Duration = .seconds(60)
-    static let defaultDrainTimeout: Duration = .seconds(5)
+        var duration: Duration {
+            switch self {
+            case .preparing, .capture: .seconds(60)
+            case .noSpeech: .seconds(15)
+            case .drain: .seconds(5)
+            case .release: .seconds(2)
+            }
+        }
+    }
 
-    private let noSpeechTimeout: Duration
-    private let maxCaptureTimeout: Duration
-    private let drainTimeout: Duration
-    private let waitForNoSpeech: Wait
-    private let waitForMaxCapture: Wait
-    private let waitForDrain: Wait
+    typealias Wait = @MainActor (Deadline) async throws -> Void
 
+    /// Audio that waited for a cold model may need more than one drain, but never more than this.
+    static let drainLimit = 6
+
+    private let wait: Wait
+    private weak var controller: DictationController?
+    private var sessionID: UUID?
+    private var isReady = false
     private var capturedText: String?
-    private var continuation: CheckedContinuation<String, Error>?
-    private var hasResolved = false
-    private var listeningReady = false
-    private var pendingEnd: DictationInternalSessionEnd?
-    private var pendingTimeoutError: SecreteoDictationIntentError?
-    private var ownedSessionID: UUID?
 
+    private var stage: Deadline?
+    private var stageTask: Task<Void, Never>?
     private var noSpeechTask: Task<Void, Never>?
-    private var maxCaptureTask: Task<Void, Never>?
-    private var drainTask: Task<Void, Never>?
+    private var drains = 0
+    private var drained: Transcription?
+    private var isTimingOut = false
 
-    init(
-        noSpeechTimeout: Duration = defaultNoSpeechTimeout,
-        maxCaptureTimeout: Duration = defaultMaxCaptureTimeout,
-        drainTimeout: Duration = defaultDrainTimeout,
-        waitForNoSpeech: @escaping Wait = { try await Task.sleep(for: $0) },
-        waitForMaxCapture: @escaping Wait = { try await Task.sleep(for: $0) },
-        waitForDrain: @escaping Wait = { try await Task.sleep(for: $0) }
-    ) {
-        self.noSpeechTimeout = noSpeechTimeout
-        self.maxCaptureTimeout = maxCaptureTimeout
-        self.drainTimeout = drainTimeout
-        self.waitForNoSpeech = waitForNoSpeech
-        self.waitForMaxCapture = waitForMaxCapture
-        self.waitForDrain = waitForDrain
+    private var outcome: Result<String, SecreteoDictationIntentError>?
+    private var isReleased = false
+    private var continuation: CheckedContinuation<String, Error>?
+
+    init(wait: @escaping Wait = { try await Task.sleep(for: $0.duration) }) {
+        self.wait = wait
     }
 
     func run(on controller: DictationController, using base: DictationSessionDependencies) async throws -> String {
         try Task.checkCancellation()
-        let dependencies = dependencies(from: base, controller: controller)
+        let dependencies = dependencies(from: base)
         guard let sessionID = controller.start(using: dependencies) else {
             if let refusal = dependencies.admission.refusalNow(for: .global) {
                 try DictationController.dictationIntentOutcome(for: refusal).throwUnlessAccepted()
             }
             throw SecreteoDictationIntentError.busy
         }
-        ownedSessionID = sessionID
-        return try await awaitOutcome(on: controller, sessionID: sessionID)
+        self.controller = controller
+        self.sessionID = sessionID
+        enter(.preparing)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                answerOnceReleased()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel() }
+        }
     }
 
-    private func dependencies(
-        from base: DictationSessionDependencies, controller: DictationController
-    ) -> DictationSessionDependencies {
+    private func dependencies(from base: DictationSessionDependencies) -> DictationSessionDependencies {
         var result = base.deliveringInternally(named: L10n.text("Shortcuts dictation")) { [weak self] text in
             self?.capturedText = text
         }
         // Nothing is pasted, so this never prompts for Accessibility.
         result.canInsert = { true }
         result.triggersMayArm = { false }
-        result.onListeningReady = { [weak self, weak controller] in
-            guard let self, let controller else { return }
-            self.noteListeningReady(on: controller)
-        }
-        result.onStopRequested = { [weak self, weak controller] in
-            guard let self, let controller else { return }
-            self.startDrainTimerOnceReady(on: controller)
-        }
-        result.onInternalSessionEnded = { [weak self] in self?.handleEnd($0) }
+        result.onListeningReady = { [weak self] in self?.listeningReady() }
+        result.onStopRequested = { [weak self] in self?.stopRequested() }
+        result.onInternalSessionEnded = { [weak self] in self?.ended($0) }
+        result.onLeaseReleased = { [weak self] in self?.leaseReleased() }
         return result
     }
 
-    private func noteListeningReady(on controller: DictationController) {
-        listeningReady = true
-        guard !hasResolved, continuation != nil, let sessionID = ownedSessionID else { return }
-        // Preparing had this long too; a permission prompt or a cold model never shortens the capture.
-        maxCaptureTask?.cancel()
-        maxCaptureTask = nil
-        startMaxCaptureTimer(on: controller, sessionID: sessionID)
-        startNoSpeechTimer(on: controller, sessionID: sessionID)
-        startDrainTimerOnceReady(on: controller)
-    }
+    // MARK: Stages
 
-    /// A finish before the model is ready keeps its audio waiting, so its drain starts with the model.
-    private func startDrainTimerOnceReady(on controller: DictationController) {
-        guard listeningReady, let sessionID = ownedSessionID, controller.activeSessionID == sessionID,
-              controller.stopTask != nil else { return }
-        startDrainTimer(on: controller, sessionID: sessionID)
-    }
-
-    private func awaitOutcome(on controller: DictationController, sessionID: UUID) async throws -> String {
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                self.continuation = continuation
-                if let pendingEnd {
-                    self.pendingEnd = nil
-                    self.handleEnd(pendingEnd)
-                    return
-                }
-                if Task.isCancelled {
-                    self.cancelOwnedSession(on: controller, sessionID: sessionID)
-                    return
-                }
-                self.startMaxCaptureTimer(on: controller, sessionID: sessionID)
-                if self.listeningReady {
-                    self.startNoSpeechTimer(on: controller, sessionID: sessionID)
-                }
-            }
-        } onCancel: {
-            Task { @MainActor [weak self, weak controller] in
-                guard let self, let controller else { return }
-                self.cancelOwnedSession(on: controller, sessionID: sessionID)
-            }
+    /// A finish before the model is ready leaves its audio waiting, so the drain starts here.
+    private func listeningReady() {
+        isReady = true
+        if controller?.stopTask == nil {
+            enter(.capture)
+            watchForSpeech()
+        } else {
+            enter(.drain)
         }
     }
 
-    private func handleEnd(_ end: DictationInternalSessionEnd) {
-        guard !hasResolved else { return }
-        guard continuation != nil else {
-            pendingEnd = end
-            return
+    private func stopRequested() {
+        if isReady { enter(.drain) }
+    }
+
+    private func enter(_ next: Deadline) {
+        guard outcome == nil || next == .release else { return }
+        if next != .capture { noSpeechTask?.cancel() }
+        stage = next
+        drained = transcription
+        stageTask?.cancel()
+        stageTask = Task { [weak self, wait] in
+            repeat {
+                do { try await wait(next) } catch { return }
+                guard !Task.isCancelled else { return }
+            } while self?.isStillDraining == true
+            self?.expired(next)
         }
+    }
+
+    private func expired(_ deadline: Deadline) {
+        switch deadline {
+        case .preparing, .drain:
+            timeOut()
+        case .capture, .noSpeech:
+            if let controller, controller.activeSessionID == sessionID { controller.finishAndInsert() }
+            // Finishing moves to the drain or ends the session; anything else has no session left.
+            if outcome == nil, stage != .drain { timeOut() }
+        case .release:
+            isReleased = true
+            answerOnceReleased()
+        }
+    }
+
+    /// Captions still arriving, or delivery begun, since the last look.
+    private var isStillDraining: Bool {
+        guard stage == .drain else { return false }
+        drains += 1
+        defer { drained = transcription }
+        return drains < Self.drainLimit && drained != transcription
+    }
+
+    private func watchForSpeech() {
+        noSpeechTask = Task { [weak self, wait] in
+            // A preview can still be withdrawn, so words only put this off.
+            repeat {
+                do { try await wait(.noSpeech) } catch { return }
+                guard !Task.isCancelled else { return }
+            } while self?.controller?.hasHeardSpeech == true
+            self?.expired(.noSpeech)
+        }
+    }
+
+    private func timeOut() {
+        isTimingOut = true
+        if let sessionID {
+            controller?.timeOutSession(id: sessionID, message: L10n.text("Dictation timed out before it could finish."))
+        }
+        settle(.failure(.timedOut(keptWords: false)))
+    }
+
+    private func cancel() {
+        guard outcome == nil else { return }
+        if let controller, controller.activeSessionID == sessionID { controller.cancel() }
+        settle(.failure(.cancelled))
+    }
+
+    // MARK: Answer
+
+    private func ended(_ end: DictationInternalSessionEnd) {
         switch end {
         case .delivered:
-            if let text = capturedText {
-                resolve(.success(text))
-            } else {
-                resolve(.failure(pendingTimeoutError ?? .noSpeech))
-            }
+            settle(capturedText.map { .success($0) } ?? .failure(.noSpeech))
         case .empty, .noSpeech:
-            resolve(.failure(pendingTimeoutError ?? .noSpeech))
+            settle(.failure(.noSpeech))
         case .ownershipLost:
-            resolve(.failure(.notOwner))
+            settle(.failure(.notOwner))
         case .cancelled:
-            resolve(.failure(pendingTimeoutError ?? .cancelled))
-        case .failed(let message):
-            resolve(.failure(.failed(message)))
+            settle(.failure(.cancelled))
+        case .failed(let message, let keptWords):
+            settle(.failure(isTimingOut ? .timedOut(keptWords: keptWords) : .failed(message)))
         }
     }
 
-    private func cancelOwnedSession(on controller: DictationController, sessionID: UUID) {
-        guard !hasResolved else { return }
-        pendingTimeoutError = pendingTimeoutError ?? .cancelled
-        if controller.activeSessionID == sessionID {
-            controller.cancel()
-        } else {
-            resolve(.failure(.cancelled))
-        }
+    private func leaseReleased() {
+        isReleased = true
+        // A session that was replaced ends without saying so.
+        settle(.failure(.cancelled))
+        answerOnceReleased()
     }
 
-    private func resolve(_ result: Result<String, SecreteoDictationIntentError>) {
-        guard !hasResolved else { return }
-        hasResolved = true
-        cancelTimers()
-        let continuation = self.continuation
+    /// The first outcome stands.
+    private func settle(_ result: Result<String, SecreteoDictationIntentError>) {
+        guard outcome == nil else { return }
+        outcome = result
+        enter(.release)
+    }
+
+    /// An answer before the lease is free would make the shortcut's next dictation busy.
+    private func answerOnceReleased() {
+        guard isReleased, let outcome, let continuation else { return }
+        stageTask?.cancel()
         self.continuation = nil
-        continuation?.resume(with: result.mapError { $0 as Error })
+        continuation.resume(with: outcome.mapError { $0 as Error })
     }
 
-    private func cancelTimers() {
-        noSpeechTask?.cancel()
-        noSpeechTask = nil
-        maxCaptureTask?.cancel()
-        maxCaptureTask = nil
-        drainTask?.cancel()
-        drainTask = nil
+    private struct Transcription: Equatable {
+        var confirmed: String
+        var partial: String
+        var phase: DictationController.Phase
     }
 
-    private func startNoSpeechTimer(on controller: DictationController, sessionID: UUID) {
-        guard noSpeechTask == nil, !hasResolved else { return }
-        let timeout = noSpeechTimeout
-        let wait = waitForNoSpeech
-        noSpeechTask = Task { [weak self, weak controller] in
-            while true {
-                do { try await wait(timeout) } catch { return }
-                guard let self, let controller, !self.hasResolved, !Task.isCancelled,
-                      controller.activeSessionID == sessionID, controller.phase == .listening,
-                      controller.stopTask == nil
-                else { return }
-                // A preview can still be withdrawn, so words only put this off.
-                if controller.hasHeardSpeech { continue }
-                self.pendingTimeoutError = .noSpeech
-                controller.finishAndInsert()
-                return
-            }
-        }
-    }
-
-    private func startMaxCaptureTimer(on controller: DictationController, sessionID: UUID) {
-        guard maxCaptureTask == nil, !hasResolved else { return }
-        let timeout = maxCaptureTimeout
-        let wait = waitForMaxCapture
-        maxCaptureTask = Task { [weak self, weak controller] in
-            do { try await wait(timeout) } catch { return }
-            guard let self, let controller, !self.hasResolved, !Task.isCancelled else { return }
-            guard controller.activeSessionID == sessionID else {
-                self.timeoutAndCancel(on: controller, sessionID: sessionID)
-                return
-            }
-            self.pendingTimeoutError = .timedOut
-            switch controller.phase {
-            case .listening:
-                controller.finishAndInsert()
-                if !self.hasResolved {
-                    self.startDrainTimer(on: controller, sessionID: sessionID)
-                }
-            case .delivering:
-                self.startDrainTimer(on: controller, sessionID: sessionID)
-            default:
-                self.timeoutAndCancel(on: controller, sessionID: sessionID)
-            }
-        }
-    }
-
-    private func startDrainTimer(on controller: DictationController, sessionID: UUID) {
-        guard drainTask == nil, !hasResolved else { return }
-        let timeout = drainTimeout
-        let wait = waitForDrain
-        drainTask = Task { [weak self, weak controller] in
-            do { try await wait(timeout) } catch { return }
-            guard let self, let controller, !self.hasResolved, !Task.isCancelled else { return }
-            self.timeoutAndCancel(on: controller, sessionID: sessionID)
-        }
-    }
-
-    private func timeoutAndCancel(on controller: DictationController, sessionID: UUID) {
-        resolve(.failure(.timedOut))
-        controller.timeOutSession(
-            id: sessionID, message: L10n.text("Dictation timed out before it could finish. Run the action again."))
+    private var transcription: Transcription? {
+        controller.map { Transcription(confirmed: $0.confirmedText, partial: $0.partialText, phase: $0.phase) }
     }
 }
 

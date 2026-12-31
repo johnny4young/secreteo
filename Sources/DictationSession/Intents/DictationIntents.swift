@@ -132,10 +132,11 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
     case needsAccessibility
     case busy
     case nothingToPaste
+    case wordsWaiting
     case notShared
     case noSpeech
     case cancelled
-    case timedOut
+    case timedOut(keptWords: Bool)
     /// The reason the panel would have shown, already localized.
     case failed(String)
 
@@ -160,6 +161,9 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
             LocalizedStringResource("Secreteo is finishing the current dictation. Run the action again when it's done.")
         case .nothingToPaste:
             LocalizedStringResource("There's no recent dictation to paste.")
+        case .wordsWaiting:
+            LocalizedStringResource(
+                "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again.")
         case .notShared:
             LocalizedStringResource(
                 "Turn on “Let Agents and Shortcuts Read History” in Secreteo Settings.")
@@ -167,8 +171,10 @@ enum SecreteoDictationIntentError: Error, Equatable, CustomLocalizedStringResour
             LocalizedStringResource("No speech was heard. Run the action again to dictate.")
         case .cancelled:
             LocalizedStringResource("Dictation was cancelled.")
-        case .timedOut:
+        case .timedOut(keptWords: false):
             LocalizedStringResource("Dictation timed out before it could finish. Run the action again.")
+        case .timedOut(keptWords: true):
+            LocalizedStringResource("Dictation timed out before it could finish. Its words are waiting in Secreteo.")
         case .failed(let message):
             LocalizedStringResource(stringLiteral: message)
         }
@@ -192,6 +198,8 @@ enum SecreteoAppIntentBridge {
         case needsAccessibility
         case busy
         case nothingToPaste
+        /// Undelivered words are on screen until the user discards them.
+        case wordsWaiting
 
         func throwUnlessAccepted() throws {
             switch self {
@@ -203,6 +211,7 @@ enum SecreteoAppIntentBridge {
             case .needsAccessibility: throw SecreteoDictationIntentError.needsAccessibility
             case .busy: throw SecreteoDictationIntentError.busy
             case .nothingToPaste: throw SecreteoDictationIntentError.nothingToPaste
+            case .wordsWaiting: throw SecreteoDictationIntentError.wordsWaiting
             }
         }
     }

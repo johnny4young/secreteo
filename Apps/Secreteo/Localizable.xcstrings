@@ -9182,6 +9182,54 @@
           }
         }
       }
+    },
+    "Dictation timed out before it could finish." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish. Its words are waiting in Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish. Its words are waiting in Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar. Sus palabras te esperan en Secreteo."
+          }
+        }
+      }
+    },
+    "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay palabras anteriores esperándote en Secreteo. Copia lo que necesites, elige Descartar y ejecuta la acción de nuevo."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

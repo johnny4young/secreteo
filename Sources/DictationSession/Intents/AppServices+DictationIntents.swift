@@ -60,8 +60,10 @@ extension DictationController {
         if let refusal = dependencies.admission.refusalNow(for: .global) {
             return Self.dictationIntentOutcome(for: refusal)
         }
-        if isActive || holdsProtectedRecovery || isRetryingDelivery {
-            return .busy
+        if isActive || isRetryingDelivery { return .busy }
+        if holdsProtectedRecovery {
+            showPanel()
+            return .wordsWaiting
         }
         return .accepted
     }

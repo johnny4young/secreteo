@@ -41,7 +41,7 @@ final class DictateTextIntentTests: XCTestCase {
         XCTAssertEqual(preflight(), .busy)
         controller.phase = .recovery(.ownershipChanged)
         controller.recoveryText = "Saved recovery."
-        XCTAssertEqual(preflight(), .busy)
+        XCTAssertEqual(preflight(), .wordsWaiting)
         XCTAssertEqual(controller.recoveryText, "Saved recovery.")
         controller.phase = .idle
         controller.recoveryText = ""
@@ -139,8 +139,8 @@ final class DictateTextIntentTests: XCTestCase {
             }, finish),
             ("cancel", "Draft.", .cancelled, { _ in }, { $0.cancel() }),
             ("sleep with no words", "", .cancelled, { _ in }, { $0.lastText.onSystemSleep?() }),
-            ("failure with no words", "", .failed("boom"), { _ in }, {
-                $0.failSession(id: $0.activeSessionID!, message: "boom", keepsWords: true)
+            ("failure with no words", "", .failed(DictationMicrophoneReadiness.Failure.interrupted.message), { _ in }, {
+                $0.microphoneReadiness?.failCapture()
             })
         ]
         for item in cases {
@@ -189,23 +189,6 @@ final class DictateTextIntentTests: XCTestCase {
         XCTAssertEqual(harness.controller.recoveryText, "Long talk.")
     }
 
-    func testAMicrophoneFailureOrSleepKeepsTheWordsInRecovery() async {
-        let interrupted = DictationMicrophoneReadiness.Failure.interrupted.message
-        let cases: [(String, SecreteoDictationIntentError, @MainActor (DictationControllerHarness) async -> Void)] = [
-            ("failure", .failed(interrupted), { await $0.microphone.signalFailure(.sourceFailed) }),
-            ("sleep", .cancelled, { $0.controller.lastText.onSystemSleep?() })
-        ]
-        for (name, error, end) in cases {
-            let harness = DictationControllerHarness(text: "Long talk.")
-            defer { harness.controller.cancel() }
-            let task = dictate(harness)
-            await heard(harness)
-            await end(harness)
-            await assertFails(task, with: error, name)
-            assertKeepsWords(harness, message: interrupted, name)
-        }
-    }
-
     func testAFailureSaysItsReason() {
         XCTAssertEqual(
             String(localized: SecreteoDictationIntentError.failed("The microphone stopped.").localizedStringResource),
@@ -222,10 +205,12 @@ final class DictateTextIntentTests: XCTestCase {
 
         let replaced = DictationControllerHarness(text: "Replacement.")
         defer { replaced.controller.cancel() }
-        let stale = dictate(replaced)
+        let deadlines = Deadlines()
+        let stale = dictate(replaced, deadlines: deadlines)
         await heard(replaced)
         let replacement = replace(replaced)
         stale.cancel()
+        await deadlines.expire(.release)
         await assertFails(stale, with: .cancelled)
         XCTAssertEqual(replaced.controller.activeSessionID, replacement)
     }
@@ -251,195 +236,303 @@ final class DictateTextIntentTests: XCTestCase {
     }
 
     func testTheNoSpeechDeadlineWaitsForTheModel() async {
-        let model = PreparationGate()
-        let deadline = PreparationGate()
+        let (model, deadlines) = (PreparationGate(), Deadlines())
         let harness = DictationControllerHarness(text: "")
-        var dependencies = harness.dependencies
-        let acquire = dependencies.acquireRuntime
-        dependencies.acquireRuntime = { await model.wait(); return try await acquire() }
-        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-            waitForNoSpeech: { _ in await deadline.wait() }))
-        let loading = await TestPolling.until { model.started && harness.controller.phase == .listening }
-        XCTAssertTrue(loading)
-        for _ in 0..<5 { await Task.yield() }
-        XCTAssertFalse(deadline.started)
+        let task = dictate(harness, using: loading(harness, until: model), deadlines: deadlines)
+        await loading(harness, model)
+        XCTAssertEqual(deadlines.waits, [.preparing])
         model.release()
-        let armed = await TestPolling.until { deadline.started }
-        XCTAssertTrue(armed)
-        harness.now += 1
-        deadline.release()
+        await deadlines.expire(.noSpeech)
         await assertFails(task, with: .noSpeech)
         XCTAssertEqual(harness.controller.phase, .idle)
     }
 
     func testTheNoSpeechDeadlineWaitsForAVoiceWithoutCaptionsYet() async throws {
-        let deadline = DeadlineSteps()
+        let deadlines = Deadlines()
         let harness = DictationControllerHarness(text: "")
         var dependencies = harness.dependencies
         dependencies.acquireRuntime = { LiveTranscriptionRuntime(engine: LateCaptionEngine(), lane: nil) {} }
         dependencies.makePauseDetector = { onPause in
             DictationPauseDetector(pause: 60, load: { { _ in .speech } }, onPause: onPause)
         }
-        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-            waitForNoSpeech: { _ in await deadline.wait() }))
+        let task = dictate(harness, using: dependencies, deadlines: deadlines)
         await heard(harness)
         let voice = await TestPolling.until { harness.controller.analysis.pause?.heardSpeech == true }
         XCTAssertTrue(voice)
-        await deadline.expire()
+        await deadlines.expire(.noSpeech)
+        let checksAgain = await TestPolling.until { deadlines.count(.noSpeech) == 2 }
+        XCTAssertTrue(checksAgain)
         XCTAssertNil(harness.controller.stopTask)
         harness.controller.finishAndInsert()
         let text = try await task.value
         XCTAssertEqual(text, "All of it.")
-        deadline.finish()
     }
 
     func testANoisePreviewDoesNotHoldTheNoSpeechDeadline() async {
         for noise in [".", "DDDDD"] {
-            let deadline = DeadlineSteps()
+            let deadlines = Deadlines()
             let harness = DictationControllerHarness(text: "")
             var dependencies = harness.dependencies
             dependencies.acquireRuntime = {
                 LiveTranscriptionRuntime(engine: PreviewEngine(preview: noise), lane: nil) {}
             }
-            let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-                waitForNoSpeech: { _ in await deadline.wait() }))
+            let task = dictate(harness, using: dependencies, deadlines: deadlines)
             let shown = await TestPolling.until { harness.controller.partialText == noise }
             XCTAssertTrue(shown, noise)
             harness.now += 1
-            await deadline.expire(waitsAgain: false)
+            await deadlines.expire(.noSpeech)
             await assertFails(task, with: .noSpeech, noise)
         }
     }
 
-    func testPreparingDoesNotShortenTheCaptureLimit() async throws {
-        let model = PreparationGate()
-        let limit = DeadlineSteps()
+    func testPreparingAndCaptureEachHaveTheirOwnLimit() async throws {
+        let (model, deadlines) = (PreparationGate(), Deadlines())
         let harness = DictationControllerHarness(text: "Long talk.")
-        var dependencies = harness.dependencies
-        let acquire = dependencies.acquireRuntime
-        dependencies.acquireRuntime = { await model.wait(); return try await acquire() }
-        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-            waitForMaxCapture: { _ in await limit.wait() }))
-        let loading = await TestPolling.until { model.started && limit.waits == 1 }
-        XCTAssertTrue(loading)
+        let task = dictate(harness, using: loading(harness, until: model), deadlines: deadlines)
+        await loading(harness, model)
         model.release()
         await heard(harness)
-        XCTAssertEqual(limit.waits, 2)
-        await limit.expire(1)
-        XCTAssertNil(harness.controller.stopTask, "the time spent preparing is not capture")
-        harness.controller.finishAndInsert()
-        let text = try await task.value
-        XCTAssertEqual(text, "Long talk.")
-        limit.finish()
-    }
-
-    func testTheCaptureLimitReturnsWhatWasHeard() async throws {
-        let limit = DeadlineSteps()
-        let harness = DictationControllerHarness(text: "Long talk.")
-        let task = dictate(harness, session: DictateTextIntentSession(waitForMaxCapture: { _ in await limit.wait() }))
-        await heard(harness)
-        await limit.expireCapture()
+        XCTAssertEqual(Set(deadlines.waits), [.preparing, .capture, .noSpeech])
+        await deadlines.expire(.capture)
         let text = try await task.value
         XCTAssertEqual(text, "Long talk.")
     }
 
-    func testAStalledTranscriptionTimesOut() async {
-        let (engine, limit, drain) = (PreparationGate(), DeadlineSteps(), PreparationGate())
-        defer { engine.release() }
-        let harness = DictationControllerHarness(text: "")
-        var dependencies = harness.dependencies
-        dependencies.acquireRuntime = {
-            LiveTranscriptionRuntime(engine: StalledDrainEngine(release: engine), lane: nil) {}
-        }
-        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-            waitForMaxCapture: { _ in await limit.wait() }, waitForDrain: { _ in await drain.wait() }))
-        await heard(harness)
-        await limit.expireCapture()
-        let stalled = await TestPolling.until { engine.started && drain.started }
-        XCTAssertTrue(stalled)
-        drain.release()
-        await assertFails(task, with: .timedOut)
-        XCTAssertEqual(harness.controller.phase, .idle)
-        XCTAssertNil(harness.controller.activeSessionID)
-    }
-
-    func testAStalledTranscriptionKeepsItsWordsHoweverItWasFinished() async {
-        let finishes: [(String, @MainActor (DictationControllerHarness, @Sendable () -> Void) -> Void)] = [
-            ("pause", { _, pause in pause() }),
-            ("shortcut", { harness, _ in _ = harness.controller.performIntent(.toggle, using: harness.dependencies) }),
-            ("strip", { harness, _ in harness.controller.finishAndInsert() })
-        ]
-        for (name, finish) in finishes {
-            let (engine, drain) = (PreparationGate(), PreparationGate())
-            defer { engine.release() }
-            let harness = DictationControllerHarness(text: "Long talk.")
-            defer { harness.controller.cancel() }
-            var pause: (@Sendable () -> Void)?
-            var dependencies = harness.dependencies
-            dependencies.acquireRuntime = {
-                LiveTranscriptionRuntime(engine: StalledDrainEngine(release: engine, text: "Long talk."), lane: nil) {}
-            }
-            dependencies.makePauseDetector = { onPause in
-                pause = onPause
-                return DictationPauseDetector(pause: 60, load: { { _ in .silence } }, onPause: onPause)
-            }
-            let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-                waitForDrain: { _ in await drain.wait() }))
-            await heard(harness)
-            XCTAssertFalse(drain.started, name)
-            finish(harness, pause!)
-            let stalled = await TestPolling.until { engine.started && drain.started }
-            XCTAssertTrue(stalled, name)
-            drain.release()
-            await assertFails(task, with: .timedOut, name)
-            assertKeepsWords(harness, message: L10n.text(
-                "Dictation timed out before it could finish. Run the action again."), name)
-        }
-    }
-
-    func testAFinishWhileTheModelLoadsDrainsOnlyOnceItIsReady() async throws {
-        let (model, drain) = (PreparationGate(), PreparationGate())
-        defer { drain.release() }
-        let harness = DictationControllerHarness(text: "Long talk.", consumerGate: PreparationGate())
-        var dependencies = harness.dependencies
-        let acquire = dependencies.acquireRuntime
-        dependencies.acquireRuntime = { await model.wait(); return try await acquire() }
-        let task = dictate(harness, using: dependencies, session: DictateTextIntentSession(
-            waitForDrain: { _ in await drain.wait() }))
-        let loading = await TestPolling.until { model.started && harness.controller.phase == .listening }
-        XCTAssertTrue(loading)
-        harness.now += 1
+    /// The preparing limit never becomes the drain of a finish that is still waiting for the model.
+    func testAFinishWhileTheModelLoadsGetsAWholeDrainOnceItIsReady() async throws {
+        let (model, captions, deadlines) = (PreparationGate(), PreparationGate(), Deadlines())
+        let harness = DictationControllerHarness(text: "Long talk.", consumerGate: captions)
+        let task = dictate(harness, using: loading(harness, until: model), deadlines: deadlines)
+        await loading(harness, model)
         harness.controller.finishAndInsert()
         for _ in 0..<5 { await Task.yield() }
-        XCTAssertFalse(drain.started, "a cold load is not a stalled transcription")
+        XCTAssertEqual(deadlines.waits, [.preparing])
         model.release()
-        let draining = await TestPolling.until { drain.started && harness.consumerGate?.started == true }
+        let draining = await TestPolling.until { deadlines.count(.drain) == 1 && captions.started }
         XCTAssertTrue(draining)
-        harness.consumerGate?.release()
+        XCTAssertEqual(deadlines.waits, [.preparing, .drain])
+        captions.release()
         let text = try await task.value
         XCTAssertEqual(text, "Long talk.")
+
+        let (never, limits) = (PreparationGate(), Deadlines())
+        let stuck = DictationControllerHarness(text: "Never heard.")
+        let expired = dictate(stuck, using: loading(stuck, until: never), deadlines: limits)
+        await loading(stuck, never)
+        stuck.controller.finishAndInsert()
+        await limits.expire(.preparing)
+        let ended = await TestPolling.until { !stuck.controller.isActive }
+        XCTAssertTrue(ended)
+        never.release()
+        await assertFails(expired, with: .timedOut(keptWords: false))
+        XCTAssertEqual(limits.count(.drain), 0)
+        XCTAssertEqual(stuck.controller.phase, .idle)
     }
 
-    func testTheCaptureLimitAnswersEvenWhenItsSessionIsGone() async {
-        let limit = DeadlineSteps()
+    func testTheDrainRestartsWhileCaptionsArriveUpToItsLimit() async {
+        for progresses in [true, false] {
+            let deadlines = Deadlines()
+            let harness = DictationControllerHarness(text: "Long")
+            defer { harness.controller.cancel() }
+            var output: AsyncThrowingStream<TranscriptSegment, Error>.Continuation?
+            var dependencies = harness.dependencies
+            dependencies.acquireRuntime = {
+                LiveTranscriptionRuntime(engine: ManualEngine { output = $0 }, lane: nil) {}
+            }
+            let task = dictate(harness, using: dependencies, deadlines: deadlines)
+            let ready = await TestPolling.until { output != nil && deadlines.count(.capture) == 1 }
+            XCTAssertTrue(ready)
+            output?.yield(.caption("Long", at: 0))
+            await heard(harness)
+            harness.controller.finishAndInsert()
+            let rounds = progresses ? DictateTextIntentSession.drainLimit : 1
+            for round in 1...rounds {
+                let waiting = await TestPolling.until { deadlines.count(.drain) == round }
+                XCTAssertTrue(waiting, "round \(round)")
+                guard waiting else { break }
+                if progresses {
+                    let shown = harness.controller.partialText
+                    output?.yield(.caption("talk\(round)", at: Double(round)))
+                    let moved = await TestPolling.until { harness.controller.partialText != shown }
+                    XCTAssertTrue(moved)
+                }
+                await deadlines.expire(.drain)
+            }
+            await assertFails(task, with: .timedOut(keptWords: true))
+            XCTAssertEqual(deadlines.count(.drain), rounds)
+            XCTAssertTrue(harness.controller.recoveryText.hasPrefix("Long"))
+        }
+    }
+
+    /// Every finish, with the model still loading, just ready, or stalled after its first words.
+    func testEveryFinishAnswersInEveryStage() async {
+        enum Stage: CaseIterable { case loading, ready, stalled }
+        typealias Finish = (
+            name: String, end: @MainActor (DictationControllerHarness, Deadlines, (@Sendable () -> Void)?) async -> Void)
+        let finishes: [Finish] = [
+            ("pause", { _, _, pause in pause?() }),
+            ("shortcut", { harness, _, _ in
+                _ = harness.controller.performIntent(.toggle, using: harness.dependencies)
+            }),
+            ("strip", { harness, _, _ in harness.controller.finishAndInsert() }),
+            ("cap", { harness, deadlines, _ in
+                await deadlines.expire(deadlines.count(.capture) > 0 ? .capture : .preparing)
+                let acted = await TestPolling.until {
+                    !harness.controller.isActive || harness.controller.stopTask != nil
+                }
+                XCTAssertTrue(acted)
+            }),
+            ("cancel", { harness, _, _ in harness.controller.cancel() }),
+            ("sleep", { harness, _, _ in harness.controller.lastText.onSystemSleep?() }),
+            ("failure", { harness, _, _ in await harness.microphone.signalFailure(.sourceFailed) })
+        ]
+        let interrupted = DictationMicrophoneReadiness.Failure.interrupted.message
+        for stage in Stage.allCases {
+            for (finish, end) in finishes where !(stage == .loading && finish == "pause") {
+                let name = "\(finish), \(stage)"
+                let (model, engine, deadlines) = (PreparationGate(), PreparationGate(), Deadlines())
+                let harness = DictationControllerHarness(text: "Long talk.")
+                defer { harness.controller.cancel() }
+                var pause: (@Sendable () -> Void)?
+                var dependencies = loading(harness, until: model)
+                if stage == .stalled {
+                    dependencies.acquireRuntime = {
+                        await model.wait()
+                        return LiveTranscriptionRuntime(
+                            engine: StalledDrainEngine(release: engine, text: "Long talk."), lane: nil) {}
+                    }
+                }
+                dependencies.makePauseDetector = { onPause in
+                    pause = onPause
+                    return DictationPauseDetector(pause: 60, load: { { _ in .silence } }, onPause: onPause)
+                }
+                let lease = LeaseCounter()
+                dependencies.admission = lease.admission
+                let task = dictate(harness, using: dependencies, deadlines: deadlines)
+                await loading(harness, model)
+                if stage != .loading {
+                    model.release()
+                    await heard(harness)
+                }
+                await end(harness, deadlines, pause)
+                model.release()
+
+                switch (finish, stage) {
+                case ("cancel", _), ("sleep", .loading):
+                    await assertFails(task, with: .cancelled, name)
+                    XCTAssertEqual(harness.controller.recoveryText, "", name)
+                case ("sleep", _):
+                    await assertFails(task, with: .cancelled, name)
+                    assertKeepsWords(harness, message: interrupted, name)
+                case ("failure", .loading):
+                    await assertFails(task, with: .failed(interrupted), name)
+                    XCTAssertEqual(harness.controller.phase, .idle, name)
+                case ("failure", _):
+                    await assertFails(task, with: .failed(interrupted), name)
+                    assertKeepsWords(harness, message: interrupted, name)
+                case ("cap", .loading):
+                    await assertFails(task, with: .timedOut(keptWords: false), name)
+                    XCTAssertEqual(harness.controller.phase, .idle, name)
+                case (_, .stalled):
+                    await deadlines.expire(.drain)
+                    await assertFails(task, with: .timedOut(keptWords: true), name)
+                    assertKeepsWords(
+                        harness, message: L10n.text("Dictation timed out before it could finish."), name)
+                default:
+                    let text = try? await task.value
+                    XCTAssertEqual(text, "Long talk.", name)
+                }
+                XCTAssertEqual(lease.held, 0, "\(name): the next action must be able to dictate")
+                engine.release()
+            }
+        }
+    }
+
+    func testTheAnswerWaitsForTheLeaseButNotForever() async throws {
+        let restore = PreparationGate()
+        let harness = DictationControllerHarness(text: "Hello.")
+        let deadlines = Deadlines()
+        let lease = LeaseCounter(settle: { await restore.wait() })
+        var dependencies = harness.dependencies
+        dependencies.admission = lease.admission
+        var answered = false
+        let task = dictate(harness, using: dependencies, deadlines: deadlines)
+        let watch = Task { _ = try await task.value; answered = true }
+        await heard(harness)
+        harness.controller.finishAndInsert()
+        let settling = await TestPolling.until { restore.started && deadlines.count(.release) == 1 }
+        XCTAssertTrue(settling)
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertFalse(answered)
+        await deadlines.expire(.release)
+        try await watch.value
+        XCTAssertEqual(lease.held, 1)
+        restore.release()
+    }
+
+    func testBackToBackActionsBothDictate() async throws {
+        let harness = DictationControllerHarness(text: "Hello.")
+        let lease = LeaseCounter()
+        var dependencies = harness.dependencies
+        dependencies.admission = lease.admission
+        for _ in 0..<2 {
+            let task = dictate(harness, using: dependencies)
+            await heard(harness)
+            harness.controller.finishAndInsert()
+            let text = try await task.value
+            XCTAssertEqual(text, "Hello.")
+            XCTAssertEqual(harness.controller.preflightTextDictationIntent(using: dependencies), .accepted)
+        }
+    }
+
+    func testASessionThatIsGoneStillAnswers() async {
         let harness = DictationControllerHarness(text: "Replacement.")
         defer { harness.controller.cancel() }
-        let task = dictate(harness, session: DictateTextIntentSession(waitForMaxCapture: { _ in await limit.wait() }))
+        let deadlines = Deadlines()
+        let task = dictate(harness, deadlines: deadlines)
         await heard(harness)
         let replacement = replace(harness)
-        await limit.expireCapture()
-        await assertFails(task, with: .timedOut)
+        await deadlines.expire(.capture)
+        await deadlines.expire(.release)
+        await assertFails(task, with: .timedOut(keptWords: false))
         XCTAssertEqual(harness.controller.activeSessionID, replacement)
+        XCTAssertNil(harness.controller.stopTask)
+    }
+
+    func testOnlyATimeoutThatLostTheWordsAsksToRunAgain() {
+        let texts = [false, true].map {
+            String(localized: SecreteoDictationIntentError.timedOut(keptWords: $0).localizedStringResource)
+        }
+        XCTAssertEqual(texts.map { $0.contains("Run the action again") }, [true, false])
     }
 
     // MARK: Helpers
 
     private func dictate(
         _ harness: DictationControllerHarness, using dependencies: DictationSessionDependencies? = nil,
-        session: DictateTextIntentSession = DictateTextIntentSession()
+        deadlines: Deadlines = Deadlines()
     ) -> Task<String, Error> {
         let dependencies = dependencies ?? harness.dependencies
+        let session = DictateTextIntentSession(wait: deadlines.wait)
         return Task { try await session.run(on: harness.controller, using: dependencies) }
+    }
+
+    private func loading(
+        _ harness: DictationControllerHarness, until model: PreparationGate
+    ) -> DictationSessionDependencies {
+        var dependencies = harness.dependencies
+        let acquire = dependencies.acquireRuntime
+        dependencies.acquireRuntime = { await model.wait(); return try await acquire() }
+        return dependencies
+    }
+
+    /// Recording while the model still loads.
+    private func loading(
+        _ harness: DictationControllerHarness, _ model: PreparationGate, line: UInt = #line
+    ) async {
+        let ready = await TestPolling.until { model.started && harness.controller.phase == .listening }
+        XCTAssertTrue(ready, line: line)
+        harness.now += 1
     }
 
     /// Listening with its words shown, and long enough that finishing delivers them.
@@ -497,43 +590,71 @@ final class DictateTextIntentTests: XCTestCase {
     }
 }
 
-/// A deadline that can be waited for again, expired one wait at a time.
+/// Deadlines that pass when a test says so, or late enough to fail it instead of hanging the suite.
 @MainActor
-private final class DeadlineSteps {
-    private(set) var waits = 0
-    private var pending: [Int: CheckedContinuation<Void, Never>] = [:]
+private final class Deadlines {
+    private(set) var waits: [DictateTextIntentSession.Deadline] = []
+    private var expired: [DictateTextIntentSession.Deadline: Int] = [:]
 
-    func wait() async {
-        waits += 1
-        let index = waits
-        await withCheckedContinuation { pending[index] = $0 }
-    }
-
-    /// Expires one wait, the latest by default, and lets its timer act on it.
-    func expire(_ index: Int? = nil, waitsAgain: Bool = true) async {
-        let ready = await TestPolling.until { !self.pending.isEmpty }
-        XCTAssertTrue(ready)
-        let before = waits
-        pending.removeValue(forKey: index ?? waits)?.resume()
-        if index == nil, waitsAgain {
-            let again = await TestPolling.until { self.waits > before }
-            XCTAssertTrue(again, "the deadline must be checked again")
-        } else {
-            for _ in 0..<5 { await Task.yield() }
+    func wait(_ deadline: DictateTextIntentSession.Deadline) async throws {
+        waits.append(deadline)
+        let turn = count(deadline)
+        let giveUp = ContinuousClock.now + .seconds(25)
+        while expired[deadline, default: 0] < turn, ContinuousClock.now < giveUp {
+            try await Task.sleep(for: .milliseconds(2))
         }
     }
 
-    /// The first wait bounds preparing; the second is the capture's own.
-    func expireCapture() async {
-        let capturing = await TestPolling.until { self.waits == 2 }
-        XCTAssertTrue(capturing)
-        await expire(2)
-        finish()
-    }
+    func count(_ deadline: DictateTextIntentSession.Deadline) -> Int { waits.count { $0 == deadline } }
 
-    func finish() {
-        pending.values.forEach { $0.resume() }
-        pending = [:]
+    /// Expires the wait in progress, once there is one.
+    func expire(_ deadline: DictateTextIntentSession.Deadline, line: UInt = #line) async {
+        let waiting = await TestPolling.until { self.count(deadline) > self.expired[deadline, default: 0] }
+        XCTAssertTrue(waiting, "\(deadline) never started", line: line)
+        expired[deadline] = count(deadline)
+    }
+}
+
+/// One lease at a time, as between apps.
+@MainActor
+private final class LeaseCounter {
+    private(set) var held = 0
+    private let settle: () async -> Void
+
+    init(settle: @escaping () async -> Void = {}) { self.settle = settle }
+
+    var admission: DictationAdmission {
+        DictationAdmission(
+            acquire: { [self] _ in
+                guard held == 0 else { return .failure(.busy) }
+                held += 1
+                return .success(DictationLease(settle: settle, end: { [self] in held -= 1 }))
+            },
+            isEligible: { true })
+    }
+}
+
+private extension TranscriptSegment {
+    static func caption(_ text: String, at start: TimeInterval) -> TranscriptSegment {
+        TranscriptSegment(meetingID: MeetingID(), channel: .microphone, text: text, startTime: start, endTime: start + 1)
+    }
+}
+
+/// Hands its output to the test.
+private struct ManualEngine: TranscriptionEngine {
+    let receive: @MainActor @Sendable (AsyncThrowingStream<TranscriptSegment, Error>.Continuation) -> Void
+    let descriptor = EngineDescriptor(
+        id: "manual", displayName: "Manual", realTimeFactor: 0, runsOnDevice: true, approximateMemoryMB: 0)
+
+    func transcribe(
+        _ audio: AsyncStream<AudioChunk>, hints: TranscriptionHints
+    ) -> AsyncThrowingStream<TranscriptSegment, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                await receive(continuation)
+                for await _ in audio {}
+            }
+        }
     }
 }
 

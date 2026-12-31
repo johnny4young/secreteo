@@ -121,6 +121,8 @@ struct DictationSessionDependencies {
     /// Called after teardown on every way a session ends. A session with it answers its caller,
     /// so a failure with no words to keep stays off the panel, and its mode is locked.
     var onInternalSessionEnded: (@MainActor (DictationInternalSessionEnd) -> Void)?
+    /// Called last, when another session can start.
+    var onLeaseReleased: @MainActor () -> Void = {}
     var answersCaller: Bool { deliversInternally && onInternalSessionEnded != nil }
     /// Delay before a one-shot readback checks whether the user manually fixed the last insertion.
     var waitForEditLearning: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }

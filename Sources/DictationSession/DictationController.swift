@@ -279,6 +279,7 @@ final class DictationController {
                 id: sessionID, dependencies: dependencies, measurement: measurement, capture: capture)
             capture.end()
             await lease.releaseAfterDelivery()
+            dependencies.onLeaseReleased()
         }
         return sessionID
     }
@@ -498,7 +499,7 @@ extension DictationController {
         completeSession(id: id)
         if heard == nil, let ended, ended.answersCaller {
             _ = closesInternalDelivery()
-            ended.onInternalSessionEnded?(.failed(message))
+            ended.onInternalSessionEnded?(.failed(message, keptWords: false))
             return
         }
         destination = nil
@@ -507,7 +508,7 @@ extension DictationController {
         phase = .failed(message)
         if heard != nil { showPanel() }
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
-        ended?.onInternalSessionEnded?(.failed(message))
+        ended?.onInternalSessionEnded?(.failed(message, keptWords: heard != nil))
     }
 
     /// Ends a session whose transcription never settled; the words it showed stay for Copy.
