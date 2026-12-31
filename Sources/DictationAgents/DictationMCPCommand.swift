@@ -2,20 +2,47 @@ import DictationKit
 import DictationStore
 import Foundation
 
-/// `secreteo-mcp [--db <path>]`: a local MCP server over stdio. Register it with e.g.
+/// `secreteo-mcp [--db <path>] | --doctor [--db <path>] | --print-config <client> [--db <path>]`.
+/// Register it with e.g.
 ///
 ///     claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
 public enum DictationMCPCommand {
-    public static func run(arguments: [String], executable: URL) async {
-        let server = MCPServer(
-            serverName: "secreteo", serverVersion: version(executable: executable),
-            instructions: DictationToolbox.serverInstructions,
-            tools: DictationToolbox.tools(reader: .opening(
-                databaseURL(arguments: arguments, executable: executable), embedding: SystemSentenceEmbedding())))
-        var reader = MCPStdioLineReader(fileDescriptor: STDIN_FILENO)
-        await serve(server: server, reader: &reader) { response in
-            print(response)
+    @discardableResult
+    public static func run(arguments: [String], executable: URL) async -> Int32 {
+        switch DictationMCPCLI.parse(arguments: arguments, executable: executable) {
+        case .usage(let message):
+            print(message)
             fflush(stdout)
+            return DictationMCPCLI.exitUsage
+        case .doctor(let databaseURL):
+            let report = await DictationMCPDoctor.inspect(
+                databaseURL: databaseURL, executable: executable, embedding: SystemSentenceEmbedding())
+            print(report.rendered())
+            fflush(stdout)
+            return report.isHealthy ? DictationMCPCLI.exitOK : DictationMCPCLI.exitUnhealthy
+        case .printConfig(let client, let explicitDatabaseURL):
+            guard let rendered = DictationMCPConfigRenderer.render(
+                client: client, executable: executable, databaseURL: explicitDatabaseURL)
+            else {
+                print("Failed to render MCP configuration.")
+                fflush(stdout)
+                return DictationMCPCLI.exitUnhealthy
+            }
+            print(rendered)
+            fflush(stdout)
+            return DictationMCPCLI.exitOK
+        case .serve(let databaseURL):
+            let server = MCPServer(
+                serverName: "secreteo", serverVersion: version(executable: executable),
+                instructions: DictationToolbox.serverInstructions,
+                tools: DictationToolbox.tools(reader: .opening(
+                    databaseURL, embedding: SystemSentenceEmbedding())))
+            var reader = MCPStdioLineReader(fileDescriptor: STDIN_FILENO)
+            await serve(server: server, reader: &reader) { response in
+                print(response)
+                fflush(stdout)
+            }
+            return DictationMCPCLI.exitOK
         }
     }
 
