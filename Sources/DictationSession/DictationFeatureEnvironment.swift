@@ -20,6 +20,7 @@ struct DictationFeatureEnvironment {
     var openKeyboardSettings: @MainActor () -> Void = {}
     var openAppleIntelligenceSettings: @MainActor () -> Void = {}
     var ollama = OllamaAccess()
+    var localServer = LocalServerModelsAccess()
     var openURL: @MainActor (URL) -> Void = { _ in }
     /// Nil when no real model is involved.
     var models: DictationModels?
@@ -57,6 +58,7 @@ struct DictationFeatureEnvironment {
                 }
             },
             ollama: .live,
+            localServer: .live,
             openURL: { NSWorkspace.shared.open($0) },
             models: models,
             appleSpeechAssets: .live,
@@ -96,6 +98,7 @@ struct DictationFeatureEnvironment {
             environment.systemDictationShortcut = { .rightCommandTwice }
         }
         environment.ollama = .seeded(by: arguments)
+        environment.localServer = .seeded(by: arguments)
         return environment
     }
 

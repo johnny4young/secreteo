@@ -79,14 +79,14 @@ final class DictationMCPCommandTests: XCTestCase {
         let executable = helpers.appendingPathComponent("secreteo-mcp")
 
         XCTAssertEqual(
-            DictationMCPCommand.databaseURL(arguments: [], executable: executable),
-            DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo.dev"))
+            DictationMCPCLI.parse(arguments: [], executable: executable),
+            .serve(databaseURL: DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo.dev")))
         XCTAssertEqual(
-            DictationMCPCommand.databaseURL(arguments: ["--db", "/tmp/x.sqlite"], executable: executable).path,
-            "/tmp/x.sqlite")
+            DictationMCPCLI.parse(arguments: ["--db", "/tmp/x.sqlite"], executable: executable),
+            .serve(databaseURL: URL(fileURLWithPath: "/tmp/x.sqlite")))
         XCTAssertEqual(
-            DictationMCPCommand.databaseURL(arguments: [], executable: URL(fileURLWithPath: "/usr/local/bin/x")),
-            DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo"))
+            DictationMCPCLI.parse(arguments: [], executable: URL(fileURLWithPath: "/usr/local/bin/x")),
+            .serve(databaseURL: DictationStore.defaultURL(bundleIdentifier: "com.johnny4young.secreteo")))
     }
 
     func testAHistoryWithoutItsLogFilesAsksToOpenTheApp() async throws {

@@ -29,7 +29,11 @@ enum OpenAICompatibleChatCodec {
         ]
         if let maxTokens { body["max_tokens"] = maxTokens }
         // Thinking models otherwise burn the tight Polish token budget before answering.
-        if disableThinking { body["reasoning_effort"] = "none" }
+        if disableThinking {
+            body["reasoning_effort"] = "none"
+            // The only switch `mlx_lm.server` and older llama-server builds read.
+            body["chat_template_kwargs"] = ["enable_thinking": false]
+        }
 
         var urlRequest = URLRequest(url: endpoint.appendingPathComponent("chat/completions"))
         urlRequest.httpMethod = "POST"
@@ -71,8 +75,7 @@ enum OpenAICompatibleChatCodec {
 
     static func responseContent(data: Data, statusCode: Int) throws -> String {
         guard (200..<300).contains(statusCode) else {
-            let body = String(data: data.prefix(300), encoding: .utf8) ?? ""
-            throw PolishProviderError.providerFailed("HTTP \(statusCode): \(body)")
+            throw PolishProviderError.providerFailed("HTTP \(statusCode)")
         }
         return try parseContent(data)
     }

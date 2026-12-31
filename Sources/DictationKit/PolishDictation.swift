@@ -8,6 +8,18 @@ public enum DictationPolishSkip: Equatable, Sendable {
     case timedOut
     case failed
     case changedMeaning(DictationPolishFidelity.Violation)
+
+    /// A fixed tag for the timing log: never dictated text or an engine's message.
+    public var diagnosticTag: String {
+        switch self {
+        case .tooShort: "tooShort"
+        case .tooLong: "tooLong"
+        case .unavailable: "unavailable"
+        case .timedOut: "timedOut"
+        case .failed: "failed"
+        case .changedMeaning(let violation): "changedMeaning.\(violation)"
+        }
+    }
 }
 
 public enum DictationPolishOutcome: Equatable, Sendable {
@@ -24,6 +36,8 @@ public struct PolishDictation: Sendable {
 
     /// False while amounts stay in words, so none is written to save a rewrite.
     @TaskLocal public static var writesAmounts = true
+    /// False after Clean, which already wrote every list the destination may take.
+    @TaskLocal public static var mayStartList = true
 
     private let polisher: any DictationTextPolishing
     private let timeout: Duration
@@ -66,7 +80,7 @@ public struct PolishDictation: Sendable {
         func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
             DictationPolishFidelity.violation(
                 original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
-                allowsRestructuring: recipe != nil)
+                allowsRestructuring: recipe != nil, mayStartList: Self.mayStartList)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }
         guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }
