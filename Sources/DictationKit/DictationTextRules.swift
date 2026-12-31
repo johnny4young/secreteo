@@ -4,7 +4,7 @@ import Foundation
 /// trigger as a standalone word, type the replacement instead. The
 /// replacement is the user's spelling authority — applied verbatim,
 /// including its casing.
-public struct DictationReplacement: Codable, Equatable, Sendable {
+public struct DictationReplacement: Codable, Equatable, Hashable, Sendable {
     public let trigger: String
     public let replacement: String
 

@@ -101,6 +101,34 @@ public enum DictationPolishChunker {
         return chunks
     }
 
+    /// Joins neighbours that have no rewrite yet, so releasing the key costs fewer requests.
+    static func coalescing(
+        _ chunks: [Chunk],
+        targetCharacters: Int = defaultTargetCharacters,
+        isReady: (Chunk) -> Bool
+    ) -> [Chunk] {
+        var joined: [Chunk] = []
+        var lastIsReady = true
+        for chunk in chunks {
+            let ready = isReady(chunk)
+            if !ready, !lastIsReady, let last = joined.last {
+                let text = last.text + resolvedSeparator(previous: last, next: chunk) + chunk.text
+                if text.count <= targetCharacters {
+                    joined[joined.count - 1] = Chunk(
+                        text: text,
+                        separatorAfter: chunk.separatorAfter,
+                        endsSentence: chunk.endsSentence,
+                        endsWithListItem: chunk.endsWithListItem,
+                        startsWithListItem: last.startsWithListItem)
+                    continue
+                }
+            }
+            joined.append(chunk)
+            lastIsReady = ready
+        }
+        return joined
+    }
+
     public static func stitch(
         _ chunks: [Chunk],
         texts: [String],

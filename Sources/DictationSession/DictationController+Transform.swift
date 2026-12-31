@@ -173,7 +173,6 @@ extension DictationController {
         _ clean: String, original: String, sessionID: UUID, dependencies: DictationSessionDependencies,
         capture: DictationCaptureOwnership
     ) async -> DictationDeliveryText? {
-        if textPolicy.mode != .polish { incrementalPolish.cancel() }
         guard textPolicy.mode == .polish || textPolicy.translationTarget != .off else {
             return DictationDeliveryText(text: clean)
         }
@@ -221,17 +220,16 @@ extension DictationController {
             return nil
         case .finished(.polish(.polished(let polished))):
             measurement?.notePolish(DictationSessionPolishDiagnostics(
-                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: [], releaseToPasteSeconds: nil))
+                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: []))
             reviseHistory(text: polished, original: original, mode: .polish)
             return DictationDeliveryText(text: polished, alternate: clean)
         case .finished(.polish(.kept(let skip))):
             measurement?.notePolish(DictationSessionPolishDiagnostics(
-                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: [skip.diagnosticTag],
-                releaseToPasteSeconds: nil))
+                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: [skip.diagnosticTag]))
             polishNotice = Self.polishNotice(for: skip)
         case .skipped, .finished(.translation), .finished(.chunkedPolish):
             measurement?.notePolish(DictationSessionPolishDiagnostics(
-                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: ["skipped"], releaseToPasteSeconds: nil))
+                chunkCount: 1, reusedChunkCount: 0, fallbackReasons: ["skipped"]))
             polishNotice = L10n.text("Pasted without polish.")
         }
         reviseHistory(text: clean, original: original, mode: .clean)
@@ -254,8 +252,7 @@ extension DictationController {
             measurement?.notePolish(DictationSessionPolishDiagnostics(
                 chunkCount: result.chunkCount,
                 reusedChunkCount: result.reusedChunkCount,
-                fallbackReasons: result.fallbackReasons,
-                releaseToPasteSeconds: nil))
+                fallbackReasons: result.fallbackReasons))
             if result.polishedChunkCount == 0 {
                 polishNotice = result.firstSkip.flatMap(Self.polishNotice(for:))
                 reviseHistory(text: clean, original: original, mode: .clean)
@@ -269,9 +266,8 @@ extension DictationController {
             reviseHistory(text: clean, original: original, mode: .clean)
             return DictationDeliveryText(text: clean)
         case .skipped:
-            incrementalPolish.cancel()
             measurement?.notePolish(DictationSessionPolishDiagnostics(
-                chunkCount: 0, reusedChunkCount: 0, fallbackReasons: ["skipped"], releaseToPasteSeconds: nil))
+                chunkCount: 0, reusedChunkCount: 0, fallbackReasons: ["skipped"]))
             polishNotice = L10n.text("Pasted without polish.")
         case .finished(.polish), .finished(.translation):
             polishNotice = L10n.text("Pasted without polish.")
@@ -347,7 +343,6 @@ extension DictationController {
         translationManuallyChosen = false
         recognizerLanguageBound = false
         screenVocabularySettled = false
-        incrementalPolish.cancel()
     }
 
     func beginSessionReaders(

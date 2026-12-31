@@ -3,10 +3,7 @@ import Foundation
 
 extension DictationController {
     func configureIncrementalPolish(dependencies: DictationSessionDependencies) {
-        guard let polishChunk = dependencies.polishChunk else {
-            incrementalPolish.cancel()
-            return
-        }
+        guard let polishChunk = dependencies.polishChunk else { return }
         incrementalPolish.configure(polisher: polishChunk)
     }
 

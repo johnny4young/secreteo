@@ -25,18 +25,6 @@ public struct DictationPolishPolicyKey: Equatable, Hashable, Sendable {
     public var protectedTerms: [String] {
         replacements.map(\.replacement) + vocabulary
     }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(mode)
-        hasher.combine(recipe)
-        for pair in replacements {
-            hasher.combine(pair.trigger)
-            hasher.combine(pair.replacement)
-        }
-        hasher.combine(replacements.count)
-        hasher.combine(vocabulary)
-        hasher.combine(writesAmounts)
-    }
 }
 
 public struct DictationIncrementalPolishResult: Equatable, Sendable {
@@ -188,8 +176,12 @@ public final class DictationIncrementalPolish {
             invalidateCacheAndInFlight()
             policy = nextPolicy
         }
-        let chunks = DictationPolishChunker.chunk(
-            cleanText, minWords: minWords, minCharacters: minCharacters)
+        let chunks = DictationPolishChunker.coalescing(
+            DictationPolishChunker.chunk(cleanText, minWords: minWords, minCharacters: minCharacters)
+        ) { chunk in
+            let key = makeKey(text: chunk.text, policy: nextPolicy, literalPhrases: literalPhrases)
+            return cache[key] != nil || inFlight?.key == key
+        }
         guard !chunks.isEmpty else {
             return DictationIncrementalPolishResult(
                 text: cleanText, chunkCount: 0, polishedChunkCount: 0,
@@ -273,10 +265,7 @@ public final class DictationIncrementalPolish {
         inFlight = InFlight(id: taskID, key: key, generation: generation, task: task)
         let result = await awaitWithDeadline(task, limit: min(perChunkTimeout, remaining))
         if inFlight?.id == taskID { inFlight = nil }
-        guard let result else {
-            task.cancel()
-            return (.kept(.timedOut), false)
-        }
+        guard let result else { return (.kept(.timedOut), false) }
         if generation == context.generation { cache[key] = result }
         return (result, false)
     }
@@ -289,7 +278,7 @@ public final class DictationIncrementalPolish {
     ) async -> (outcome: DictationPolishOutcome, reused: Bool) {
         let remaining = ContinuousClock.now.duration(to: deadline)
         guard let result = await awaitWithDeadline(current.task, limit: remaining) else {
-            if inFlight?.id == current.id { clearInFlight() }
+            if inFlight?.id == current.id { inFlight = nil }
             return (.kept(.timedOut), false)
         }
         if generation == finishGeneration { cache[key] = result }
@@ -344,19 +333,25 @@ public final class DictationIncrementalPolish {
         }
     }
 
+    /// Nil when the deadline wins. The group waits for `task`, so only cancelling it lets the deadline hold.
     private func awaitWithDeadline(
         _ task: Task<DictationPolishOutcome?, Never>,
         limit: Duration
     ) async -> DictationPolishOutcome? {
-        guard limit > .zero, !Task.isCancelled else { return nil }
+        guard limit > .zero, !Task.isCancelled else {
+            task.cancel()
+            return nil
+        }
         return await withTaskGroup(of: DictationPolishOutcome?.self) { group in
             group.addTask { await task.value }
             group.addTask {
                 try? await Task.sleep(for: limit)
                 return nil
             }
-            defer { group.cancelAll() }
-            return await group.next().flatMap { $0 }
+            let first = await group.next().flatMap { $0 }
+            if first == nil { task.cancel() }
+            group.cancelAll()
+            return first
         }
     }
 

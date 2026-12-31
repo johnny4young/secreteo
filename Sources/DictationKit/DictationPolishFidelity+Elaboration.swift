@@ -128,6 +128,8 @@ extension DictationPolishFidelity {
             return false
         }
         guard startsWithInterrogative(original), candSentences.last?.isDeclarative == true else { return false }
+        // "When the build passes, run the tests" opens like a question without being one.
+        if candSentences.count <= origSentences.count, startsWithInterrogative(candSentences[0].text) { return false }
         return candTokens.contains { !isKnown($0, in: origKnowledge) }
     }
 

@@ -125,14 +125,38 @@ struct DictationIncrementalPolishTests {
             perChunkTimeout: .milliseconds(80))
 
         runner.update(cleanText: c1, literalPhrases: [], policy: policy)
+        let start = ContinuousClock.now
         let result = await runner.finish(
             cleanText: "\(c1) \(c2)",
             literalPhrases: [],
             policy: policy,
             releaseDeadline: .milliseconds(150))
+        #expect(start.duration(to: .now) < .seconds(3))
         #expect(result.polishedChunkCount == 1)
         #expect(result.fallbackReasons == ["timedOut"])
         #expect(result.text == "\(c1.uppercased()) \(c2)")
+    }
+
+    @Test @MainActor
+    func textNotYetPolishedAtReleaseGoesOutInOneRequest() async {
+        let probe = CallProbe()
+        let runner = DictationIncrementalPolish()
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        runner.configure(polisher: { text, options in
+            await probe.enter(text: text, options: options)
+            await probe.exit(cancelled: false)
+            return .polished(text)
+        })
+        let ready = "First complete sentence with enough words to flush."
+        runner.update(cleanText: ready, literalPhrases: [], policy: policy)
+        #expect(await waitUntil { await probe.calls.count == 1 })
+
+        let rest = "Second complete sentence with enough words to flush.\n\n"
+            + "Third complete sentence with enough words to flush."
+        let result = await runner.finish(cleanText: "\(ready) \(rest)", literalPhrases: [], policy: policy)
+        #expect(await probe.calls.map(\.text) == [ready, rest])
+        #expect(result.text == "\(ready) \(rest)")
+        #expect(result.reusedChunkCount == 1)
     }
 
     @Test
@@ -187,8 +211,10 @@ struct DictationIncrementalPolishTests {
             perChunkTimeout: .seconds(5))
 
         runner.update(cleanText: c1, literalPhrases: [], policy: policy)
+        let start = ContinuousClock.now
         let result = await runner.finish(
             cleanText: c1, literalPhrases: [], policy: policy, releaseDeadline: .milliseconds(80))
+        #expect(start.duration(to: .now) < .seconds(3))
         #expect(result.reusedChunkCount == 0)
         #expect(result.fallbackReasons == ["timedOut"])
     }

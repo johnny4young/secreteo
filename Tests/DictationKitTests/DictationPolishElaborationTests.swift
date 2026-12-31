@@ -86,6 +86,7 @@ struct DictationPolishElaborationTests {
         ("it cost 20 US dollars and 50 US dollars today", "It cost US$20 and US$50 today."),
         ("we should deploy FastAPI and PostgreSQL today", "We should deploy FastAPI and PostgreSQL today."),
         ("send it to https://example.com/docs right away", "Send it to https://example.com/docs right away."),
+        ("when the bill passes run the unit tests", "When the build passes, run the unit tests."),
         ("the release costs twenty dollars today", "The release costs twenty dollars today."),
     ])
     func normalCleanupAndProtectedTermsStayAllowed(_ original: String, _ candidate: String) {
