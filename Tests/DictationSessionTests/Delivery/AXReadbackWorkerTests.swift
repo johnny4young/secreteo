@@ -25,8 +25,8 @@ final class AXReadbackWorkerTests: XCTestCase {
         var ticks = 0
         let ticker = Task { @MainActor in
             while !Task.isCancelled {
-                ticks += 1
                 try? await Task.sleep(for: .milliseconds(5))
+                if !Task.isCancelled { ticks += 1 }
             }
         }
         defer {
@@ -83,9 +83,8 @@ final class AXReadbackWorkerTests: XCTestCase {
                 return .value("late")
             }
         }
-        while !entered.withLock({ $0 }) {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        let didEnter = await waitUntil { entered.withLock { $0 } }
+        XCTAssertTrue(didEnter)
         task.cancel()
         let outcome = await task.value
         XCTAssertEqual(outcome, .cancelled)

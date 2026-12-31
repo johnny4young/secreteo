@@ -411,14 +411,20 @@ final class TextInsertionReadbackTests: XCTestCase {
         let shortCircuit = TextReadbackHarness()
         defer { shortCircuit.board.releaseGlobally() }
         var shortCircuitReads = 0
+        var validationsAtStringRead = 0
         shortCircuit.readPositionOverride = {
             shortCircuitReads += 1
             return .value(.init(selection: shortCircuit.selection, characterCount: shortCircuit.document.utf16.count))
         }
-        shortCircuit.readStringOverride = { _ in .timedOut }
+        shortCircuit.readStringOverride = { _ in
+            validationsAtStringRead = shortCircuit.validations
+            return .timedOut
+        }
         let shortCircuitOutcome = await shortCircuit.insert("No borres")
         XCTAssertEqual(shortCircuitOutcome, .dispatched)
         XCTAssertEqual(shortCircuitReads, 3, "Timed-out string read must skip the second position check")
+        XCTAssertEqual(shortCircuit.validations, validationsAtStringRead,
+                       "Timed-out string read must skip target.validate()")
 
         let asyncSecond = TextReadbackHarness()
         defer { asyncSecond.board.releaseGlobally() }

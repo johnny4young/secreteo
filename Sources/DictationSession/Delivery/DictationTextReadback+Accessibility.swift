@@ -68,26 +68,30 @@ extension DictationTextReadback {
         let status = AXUIElementCopyMultipleAttributeValues(
             element, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
         if status == .cannotComplete { return .timedOut }
-        guard status == .success, let values, CFArrayGetCount(values) == 2,
-              let rangePtr = CFArrayGetValueAtIndex(values, 0),
-              let countPtr = CFArrayGetValueAtIndex(values, 1) else {
+        guard status == .success, let values, CFArrayGetCount(values) == 2 else {
             return .empty
         }
-        let rangeRef = Unmanaged<CFTypeRef>.fromOpaque(rangePtr).takeUnretainedValue()
-        let countRef = Unmanaged<CFTypeRef>.fromOpaque(countPtr).takeUnretainedValue()
-        if isCannotCompleteError(rangeRef) || isCannotCompleteError(countRef) {
-            return .timedOut
+        return withExtendedLifetime(values) {
+            guard let rangePtr = CFArrayGetValueAtIndex(values, 0),
+                  let countPtr = CFArrayGetValueAtIndex(values, 1) else {
+                return .empty
+            }
+            let rangeRef = Unmanaged<CFTypeRef>.fromOpaque(rangePtr).takeUnretainedValue()
+            let countRef = Unmanaged<CFTypeRef>.fromOpaque(countPtr).takeUnretainedValue()
+            if isCannotCompleteError(rangeRef) || isCannotCompleteError(countRef) {
+                return .timedOut
+            }
+            guard let range = TextInserter.checkedCFValue(rangeRef, as: .accessibilityValue),
+                  AXValueGetType(range) == .cfRange,
+                  let count = characterCount(countRef) else {
+                return .empty
+            }
+            var selection = CFRange()
+            guard AXValueGetValue(range, .cfRange, &selection) else { return .empty }
+            return .value(Position(
+                selection: NSRange(location: selection.location, length: selection.length),
+                characterCount: count))
         }
-        guard let range = TextInserter.checkedCFValue(rangeRef, as: .accessibilityValue),
-              AXValueGetType(range) == .cfRange,
-              let count = characterCount(countRef) else {
-            return .empty
-        }
-        var selection = CFRange()
-        guard AXValueGetValue(range, .cfRange, &selection) else { return .empty }
-        return .value(Position(
-            selection: NSRange(location: selection.location, length: selection.length),
-            characterCount: count))
     }
 
     nonisolated private static func copyString(

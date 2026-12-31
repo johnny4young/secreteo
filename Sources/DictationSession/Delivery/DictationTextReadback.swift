@@ -157,8 +157,8 @@ struct DictationTextReadback {
                 guard target.validate() == nil, !Task.isCancelled, now() < deadline else { return false }
                 let stringResult = await stringOutcome(span)
                 guard !Task.isCancelled, now() < deadline,
+                      case .value(let observed) = stringResult,
                       target.validate() == nil, !Task.isCancelled, now() < deadline else { return false }
-                guard case .value(let observed) = stringResult else { return false }
                 guard await positionOutcome() == .value(expected),
                       !Task.isCancelled, now() < deadline,
                       target.validate() == nil, !Task.isCancelled, now() < deadline else { return false }
