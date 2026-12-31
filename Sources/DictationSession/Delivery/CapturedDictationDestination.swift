@@ -95,7 +95,7 @@ extension TextInserter {
                                 bundleIdentifier: application.bundleIdentifier,
                                 result: security == .secure ? .secureField : .focusUnavailable)
         }
-        var readback = DictationTextReadback.accessibility(element)
+        var readback = DictationTextReadback.accessibility(element, processID: application.processIdentifier)
         let preservesCode = caretCase?.preservesCodeTokens(
             bundleIdentifier: application.bundleIdentifier, activeDomain: nil) ?? false
         readback?.caretCase = preservesCode ? nil : caretCase

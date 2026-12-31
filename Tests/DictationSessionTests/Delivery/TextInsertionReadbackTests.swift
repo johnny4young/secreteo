@@ -243,13 +243,208 @@ final class TextInsertionReadbackTests: XCTestCase {
             elapsed, TextInserter.restoreDelay,
             "Verified pastes must restore well before the unverified fallback window")
     }
+
+    func testTimedOutReadbackInPrepareFallsBackWithoutContextCorruption() async {
+        var contextCalls = 0
+        let readback = DictationTextReadback(
+            position: { .init(selection: NSRange(location: 4, length: 0), characterCount: 10) },
+            string: { _ in nil },
+            context: { _ in
+                contextCalls += 1
+                return "ab"
+            },
+            readPosition: { .timedOut },
+            readContext: { _ in
+                contextCalls += 1
+                return .value("ab")
+            })
+        let prepared = await readback.prepareAsync("hello") { true }
+        XCTAssertEqual(prepared.text, "hello")
+        XCTAssertNil(prepared.baseline)
+        XCTAssertEqual(contextCalls, 0)
+    }
+
+    func testContextReadAfterAsyncPrepareRevalidatesTarget() async {
+        var targetFailure: DictationDeliveryOutcome.Refusal?
+        var contextCalls = 0
+        let readback = DictationTextReadback(
+            position: { .init(selection: NSRange(location: 4, length: 0), characterCount: 10) },
+            string: { _ in nil },
+            context: { _ in
+                contextCalls += 1
+                return "ab"
+            },
+            readPosition: {
+                await Task.yield()
+                targetFailure = .secureField
+                return .value(.init(selection: NSRange(location: 4, length: 0), characterCount: 10))
+            },
+            readContext: { _ in
+                contextCalls += 1
+                return .value("ab")
+            })
+        let prepared = await readback.prepareAsync("hello") { targetFailure == nil }
+        XCTAssertEqual(prepared.text, "hello")
+        XCTAssertNil(prepared.baseline)
+        XCTAssertEqual(contextCalls, 0)
+    }
+
+    func testAdmitsFailureBetweenBeforeAndAfterSkipsAfterRead() async {
+        var contextSpans: [NSRange] = []
+        var admitted = true
+        let readback = DictationTextReadback(
+            position: { .init(selection: NSRange(location: 4, length: 0), characterCount: 10) },
+            string: { _ in nil },
+            context: { _ in nil },
+            readPosition: { .value(.init(selection: NSRange(location: 4, length: 0), characterCount: 10)) },
+            readContext: { span in
+                contextSpans.append(span)
+                admitted = false
+                return .value("ab")
+            })
+        let prepared = await readback.prepareAsync("hello") { admitted }
+        XCTAssertEqual(prepared.text, "hello")
+        XCTAssertNil(prepared.baseline)
+        XCTAssertEqual(contextSpans.count, 1, "Must stop after before-read when admits() turns false")
+    }
+
+    func testTimedOutReadbackInPrePostFailsClosed() async {
+        let receiver = TextReadbackHarness()
+        defer { receiver.board.releaseGlobally() }
+        var reads = 0
+        receiver.readPositionOverride = {
+            reads += 1
+            if reads == 1 {
+                return .value(.init(selection: receiver.selection, characterCount: receiver.document.utf16.count))
+            }
+            return .timedOut
+        }
+        let result = await receiver.insert("No borres")
+        XCTAssertEqual(result, .refused(.focusUnavailable))
+        XCTAssertEqual(receiver.posts, 0)
+        XCTAssertEqual(receiver.board.string(forType: .string), "Original clipboard")
+    }
+
+    func testCancelledReadbackInPrePostReturnsCancelled() async {
+        let receiver = TextReadbackHarness()
+        defer { receiver.board.releaseGlobally() }
+        var reads = 0
+        var task: Task<DictationDeliveryOutcome, Never>?
+        receiver.readPositionOverride = {
+            reads += 1
+            if reads == 1 {
+                return .value(.init(selection: receiver.selection, characterCount: receiver.document.utf16.count))
+            }
+            task?.cancel()
+            await Task.yield()
+            return .timedOut
+        }
+        task = Task { await receiver.insert("No borres") }
+        let result = await task?.value
+        task = nil
+        XCTAssertEqual(result, .refused(.cancelled))
+        XCTAssertEqual(receiver.posts, 0)
+        XCTAssertEqual(receiver.board.string(forType: .string), "Original clipboard")
+    }
+
+    func testConcurrentInsertWaitsDuringAsyncPrePostValidation() async {
+        let clipboard = DictationClipboard()
+        let first = TextReadbackHarness(clipboard: clipboard)
+        defer { first.board.releaseGlobally() }
+        let second = TextReadbackHarness(sharedBoard: first.board, clipboard: clipboard)
+        var enteredPrePost: CheckedContinuation<Void, Never>?
+        var releasePrePost: CheckedContinuation<AXReadbackWorker.ReadOutcome<DictationTextReadback.Position>, Never>?
+        var firstReads = 0
+        first.readPositionOverride = {
+            firstReads += 1
+            if firstReads == 2 {
+                enteredPrePost?.resume()
+                enteredPrePost = nil
+                return await withCheckedContinuation { releasePrePost = $0 }
+            }
+            return .value(.init(selection: first.selection, characterCount: first.document.utf16.count))
+        }
+        let entered = Task { @MainActor in
+            await withCheckedContinuation { enteredPrePost = $0 }
+        }
+        let firstTask = Task { await first.insert("First") }
+        await entered.value
+
+        var secondFinished = false
+        let secondTask = Task { @MainActor in
+            let outcome = await second.insert("Second")
+            secondFinished = true
+            return outcome
+        }
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertFalse(secondFinished, "Second insert must wait instead of failing with clipboardUnavailable")
+
+        releasePrePost?.resume(
+            returning: .value(.init(selection: first.selection, characterCount: first.document.utf16.count)))
+        let firstOutcome = await firstTask.value
+        let secondOutcome = await secondTask.value
+        XCTAssertEqual(firstOutcome, .verified)
+        XCTAssertEqual(secondOutcome, .verified)
+        XCTAssertEqual(first.posts, 1)
+        XCTAssertEqual(second.posts, 1)
+    }
+
+    func testTimedOutReadbackInVerifyStopsPollingImmediately() async {
+        let receiver = TextReadbackHarness()
+        defer { receiver.board.releaseGlobally() }
+        var reads = 0
+        receiver.readPositionOverride = {
+            reads += 1
+            if reads <= 2 {
+                return .value(.init(selection: receiver.selection, characterCount: receiver.document.utf16.count))
+            }
+            return .timedOut
+        }
+        let result = await receiver.insert("No borres")
+        XCTAssertEqual(result, .dispatched)
+        XCTAssertEqual(reads, 3, "Expected 1 prepare + 1 pre-post + 1 verify read before stopping")
+        XCTAssertEqual(receiver.posts, 1)
+        XCTAssertEqual(receiver.board.string(forType: .string), "No borres")
+    }
+
+    func testVerifySecondPositionReadUsesAsyncHookAndShortCircuits() async {
+        let shortCircuit = TextReadbackHarness()
+        defer { shortCircuit.board.releaseGlobally() }
+        var shortCircuitReads = 0
+        shortCircuit.readPositionOverride = {
+            shortCircuitReads += 1
+            return .value(.init(selection: shortCircuit.selection, characterCount: shortCircuit.document.utf16.count))
+        }
+        shortCircuit.readStringOverride = { _ in .timedOut }
+        let shortCircuitOutcome = await shortCircuit.insert("No borres")
+        XCTAssertEqual(shortCircuitOutcome, .dispatched)
+        XCTAssertEqual(shortCircuitReads, 3, "Timed-out string read must skip the second position check")
+
+        let asyncSecond = TextReadbackHarness()
+        defer { asyncSecond.board.releaseGlobally() }
+        var syncPositionCalls = 0
+        var asyncPositionCalls = 0
+        asyncSecond.positionOverride = {
+            syncPositionCalls += 1
+            return .init(selection: asyncSecond.selection, characterCount: asyncSecond.document.utf16.count)
+        }
+        asyncSecond.readPositionOverride = {
+            asyncPositionCalls += 1
+            return .value(.init(selection: asyncSecond.selection, characterCount: asyncSecond.document.utf16.count))
+        }
+        let asyncOutcome = await asyncSecond.insert("No borres")
+        XCTAssertEqual(asyncOutcome, .verified)
+        XCTAssertEqual(syncPositionCalls, 0)
+        XCTAssertEqual(asyncPositionCalls, 4, "Prepare + pre-post + two verify reads must all use readPosition")
+    }
 }
 
 /// Deterministic receiver behind the real inserter. This does not grant AX or
 /// post a native event; the separate app receiver remains the native oracle.
 @MainActor
 final class TextReadbackHarness {
-    let board = NSPasteboard(name: .init("com.johnny4young.secreteo.dictation-test." + UUID().uuidString))
+    let board: NSPasteboard
+    private let clipboard: DictationClipboard
     var document = "Before 📝 after"
     var selection = NSRange(location: 7, length: 2)
     var posts = 0
@@ -262,13 +457,23 @@ final class TextReadbackHarness {
     var onValidate: ((Int) -> Void)?
     var positionOverride: (() -> DictationTextReadback.Position?)?
     var readOverride: ((NSRange) -> String?)?
+    var readPositionOverride: (@MainActor () async -> AXReadbackWorker.ReadOutcome<DictationTextReadback.Position>)?
+    var readStringOverride: (@MainActor (NSRange) async -> AXReadbackWorker.ReadOutcome<String>)?
     /// Off by default so verification tests see only the inserted span.
     var providesContext = false
     var contextSpans: [NSRange] = []
     var caretCase: DictationCaretCase?
     var clock = ContinuousClock.now
 
-    init() { board.setString("Original clipboard", forType: .string) }
+    init(sharedBoard: NSPasteboard? = nil, clipboard: DictationClipboard = .shared) {
+        self.clipboard = clipboard
+        if let sharedBoard {
+            board = sharedBoard
+        } else {
+            board = NSPasteboard(name: .init("com.johnny4young.secreteo.dictation-test." + UUID().uuidString))
+            board.setString("Original clipboard", forType: .string)
+        }
+    }
 
     func insert(_ text: String) async -> DictationDeliveryOutcome {
         var readback = DictationTextReadback(position: { [self] in
@@ -286,6 +491,15 @@ final class TextReadbackHarness {
             }
             readback.caretCase = caretCase
         }
+        if let readPositionOverride {
+            readback.readPosition = readPositionOverride
+        }
+        if let readStringOverride {
+            readback.readString = { [self] span in
+                requestedSpans.append(span)
+                return await readStringOverride(span)
+            }
+        }
         let target = TextInserter.Target(processID: 101, readback: readbackAvailable ? readback : nil) { [self] in
             validations += 1
             onValidate?(validations)
@@ -302,6 +516,6 @@ final class TextReadbackHarness {
                 }
                 afterPost?()
                 return true
-            }))
+            }), clipboard: clipboard)
     }
 }

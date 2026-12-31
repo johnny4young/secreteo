@@ -2,18 +2,13 @@ import ApplicationServices
 import Foundation
 
 extension DictationTextReadback {
-    static func accessibility(_ element: AXUIElement) -> Self? {
+    static func accessibility(_ element: AXUIElement, processID: pid_t? = nil) -> Self? {
         // Timeout applies to this exact AX object, not equal instances or all
         // clients. Do not change the process-global system-wide timeout.
         guard AXUIElementSetMessagingTimeout(element, 0.1) == .success else { return nil }
         let read: (NSRange) -> String? = { span in
-            var range = CFRange(location: span.location, length: span.length)
-            guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
-            var value: CFTypeRef?
-            guard AXUIElementCopyParameterizedAttributeValue(
-                element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &value) == .success,
-                  let value, CFGetTypeID(value) == CFStringGetTypeID() else { return nil }
-            return value as? String
+            guard case .value(let text) = copyString(span, from: element) else { return nil }
+            return text
         }
         var readback = Self(position: {
             guard let rangeValue = attribute(kAXSelectedTextRangeAttribute, of: element),
@@ -27,10 +22,25 @@ extension DictationTextReadback {
                             characterCount: count)
         }, string: read)
         readback.context = read
+
+        var elementPID: pid_t = 0
+        if AXUIElementGetPid(element, &elementPID) == .success,
+           AXReadbackWorker.shouldRunOffMain(expectedPID: processID, elementPID: elementPID) {
+            let worker = AXReadbackWorker()
+            let box = DictationBrowserURLReader.AXElementBox(element: element)
+            let readAsync: @MainActor (NSRange) async -> AXReadbackWorker.ReadOutcome<String> = { span in
+                await worker.read { copyString(span, from: box.element) }
+            }
+            readback.readPosition = {
+                await worker.read { copyPosition(from: box.element) }
+            }
+            readback.readString = readAsync
+            readback.readContext = readAsync
+        }
         return readback
     }
 
-    static func characterCount(_ value: CFTypeRef) -> Int? {
+    nonisolated static func characterCount(_ value: CFTypeRef) -> Int? {
         guard let number = TextInserter.checkedCFValue(value, as: .number) else { return nil }
         // CFNumberGetValue's integer conversion and NSNumber equality can both
         // accept Double(2^63) as Int.max. Swift's exact floating conversion must
@@ -46,7 +56,64 @@ extension DictationTextReadback {
         return count
     }
 
-    private static func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
+    nonisolated private static func copyPosition(
+        from element: AXUIElement
+    ) -> AXReadbackWorker.ReadOutcome<Position> {
+        // One batched IPC keeps two slow replies from blowing the single-read budget.
+        let attributes = [
+            kAXSelectedTextRangeAttribute as CFString,
+            kAXNumberOfCharactersAttribute as CFString
+        ] as CFArray
+        var values: CFArray?
+        let status = AXUIElementCopyMultipleAttributeValues(
+            element, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
+        if status == .cannotComplete { return .timedOut }
+        guard status == .success, let values, CFArrayGetCount(values) == 2,
+              let rangePtr = CFArrayGetValueAtIndex(values, 0),
+              let countPtr = CFArrayGetValueAtIndex(values, 1) else {
+            return .empty
+        }
+        let rangeRef = Unmanaged<CFTypeRef>.fromOpaque(rangePtr).takeUnretainedValue()
+        let countRef = Unmanaged<CFTypeRef>.fromOpaque(countPtr).takeUnretainedValue()
+        if isCannotCompleteError(rangeRef) || isCannotCompleteError(countRef) {
+            return .timedOut
+        }
+        guard let range = TextInserter.checkedCFValue(rangeRef, as: .accessibilityValue),
+              AXValueGetType(range) == .cfRange,
+              let count = characterCount(countRef) else {
+            return .empty
+        }
+        var selection = CFRange()
+        guard AXValueGetValue(range, .cfRange, &selection) else { return .empty }
+        return .value(Position(
+            selection: NSRange(location: selection.location, length: selection.length),
+            characterCount: count))
+    }
+
+    nonisolated private static func copyString(
+        _ span: NSRange, from element: AXUIElement
+    ) -> AXReadbackWorker.ReadOutcome<String> {
+        var range = CFRange(location: span.location, length: span.length)
+        guard let parameter = AXValueCreate(.cfRange, &range) else { return .empty }
+        var value: CFTypeRef?
+        let status = AXUIElementCopyParameterizedAttributeValue(
+            element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &value)
+        if status == .cannotComplete { return .timedOut }
+        guard status == .success, let value, CFGetTypeID(value) == CFStringGetTypeID(),
+              let text = value as? String else {
+            return .empty
+        }
+        return .value(text)
+    }
+
+    nonisolated private static func isCannotCompleteError(_ value: CFTypeRef) -> Bool {
+        guard let axValue = TextInserter.checkedCFValue(value, as: .accessibilityValue),
+              AXValueGetType(axValue) == .axError else { return false }
+        var error = AXError.success
+        return AXValueGetValue(axValue, .axError, &error) && error == .cannotComplete
+    }
+
+    nonisolated private static func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
         return value
