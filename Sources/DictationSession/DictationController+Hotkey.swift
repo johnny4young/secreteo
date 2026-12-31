@@ -1,3 +1,4 @@
+import DictationKit
 import Foundation
 
 extension DictationController {
@@ -54,6 +55,49 @@ extension DictationController {
     }
 
     func handleHotkeyRelease(atUptime uptime: TimeInterval) {
+        guard !secondaryOwnsSession else { return }
+        releaseOwnedHotkey(atUptime: uptime)
+    }
+
+    /// Test convenience taking wall-clock dates; production callers use `atUptime:`.
+    func handleSecondaryHotkeyPress(
+        using dependencies: DictationSessionDependencies, mode: DictationTextMode, at now: Date
+    ) {
+        handleSecondaryHotkeyPress(using: dependencies, mode: mode, atUptime: now.timeIntervalSinceReferenceDate)
+    }
+
+    /// Test convenience taking wall-clock dates; production callers use `atUptime:`.
+    func handleSecondaryHotkeyRelease(at now: Date) {
+        handleSecondaryHotkeyRelease(atUptime: now.timeIntervalSinceReferenceDate)
+    }
+
+    func handleSecondaryHotkeyPress(
+        using dependencies: DictationSessionDependencies, mode: DictationTextMode, atUptime uptime: TimeInterval
+    ) {
+        if !isActive {
+            var overridden = dependencies
+            overridden.textModeOverride = mode
+            toggle(using: overridden)
+            if isActive {
+                pressedAtUptime = uptime
+                pressedSessionID = activeSessionID
+                secondaryOwnsSession = true
+            }
+            return
+        }
+        // Only the trigger that began this session may finish it via tap-to-toggle.
+        guard secondaryOwnsSession, activeSessionID != nil else { return }
+        pressedAtUptime = nil
+        pressedSessionID = nil
+        toggle(using: dependencies)
+    }
+
+    func handleSecondaryHotkeyRelease(atUptime uptime: TimeInterval) {
+        guard secondaryOwnsSession else { return }
+        releaseOwnedHotkey(atUptime: uptime)
+    }
+
+    private func releaseOwnedHotkey(atUptime uptime: TimeInterval) {
         let ownsSession = activeSessionID != nil && pressedSessionID == activeSessionID
         let heldLongEnough = pressedAtUptime.map { uptime - $0 > Self.holdThreshold } ?? false
         pressedAtUptime = nil

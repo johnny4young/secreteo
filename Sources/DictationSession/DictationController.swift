@@ -90,6 +90,9 @@ final class DictationController {
     /// True while the active session was started by the mouse button, so
     /// only that button's release may deliver (`MousePTTGesture`).
     var mouseOwnsSession = false
+    /// True while the active session was started by the secondary one-shot trigger.
+    var secondaryOwnsSession = false
+    var sessionModeOverride: DictationTextMode?
     var modifierTrigger = ModifierTriggerState()
     var spaceMute = SpaceMuteTriggerState()
     var microphone: (any AudioCaptureSource)?
@@ -245,6 +248,8 @@ final class DictationController {
         targetApp = destination.name
         panelAnchor = dependencies.locatePanelAnchor()
         textPolicy = Self.textPolicy(for: dependencies, destination: destination)
+        sessionModeOverride = dependencies.deliversInternally ? nil : dependencies.textModeOverride
+        secondaryOwnsSession = false
         sessionLanguage = dependencies.resolvedLanguage(languageOverride: textPolicy.languageOverride)
         resetPolicyForNewSession()
         sessionEngine = nil
@@ -408,6 +413,7 @@ final class DictationController {
         sessionFeedbackWait = nil
         activeSessionID = nil
         textPolicy = .inert
+        sessionModeOverride = nil
         sessionClock = nil
         confirmedText = ""
         partialText = ""
@@ -415,6 +421,7 @@ final class DictationController {
         retireMicrophoneReadiness()
         retireSpaceMute()
         mouseOwnsSession = false
+        secondaryOwnsSession = false
         modifierTrigger.resetSessionState()
         stopTask?.cancel()
         stopTask = nil
@@ -455,6 +462,7 @@ extension DictationController {
         releaseSpeechGate()
         activeSessionID = nil
         textPolicy = .inert
+        sessionModeOverride = nil
         sessionClock = nil
         pressedAtUptime = nil
         pressedSessionID = nil
@@ -466,6 +474,7 @@ extension DictationController {
         stopTask = nil
         retireMicrophoneReadiness()
         mouseOwnsSession = false
+        secondaryOwnsSession = false
         modifierTrigger.resetSessionState()
     }
 

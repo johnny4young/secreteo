@@ -453,6 +453,120 @@ extension DictationControllerTests {
         XCTAssertEqual(receiver.requestedSpans.count, 1, "Feedback tests need an actual observed edit")
     }
 
+    func testSecondaryTriggerOverridesOneTurnAndSurvivesLateBrowserDomain() async throws {
+        let harness = DictationControllerHarness(text: "Hello world.")
+        defer { harness.controller.cancel() }
+        let profiles = [
+            DictationApplicationTextProfile(
+                bundleIdentifier: "com.example.browser", domain: nil, mode: .clean),
+            DictationApplicationTextProfile(
+                bundleIdentifier: "com.example.browser", domain: "mail.example.com", mode: .literal),
+        ]
+        let encoded = String(data: try JSONEncoder().encode(profiles), encoding: .utf8) ?? "[]"
+        harness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(encoded, forKey: DictationTextPreferences.profilesKey)
+
+        var domainResolved = false
+        var dependencies = harness.dependencies
+        dependencies.captureDestination = {
+            CapturedDictationDestination(
+                name: "Browser",
+                bundleIdentifier: "com.example.browser",
+                domainTask: Task {
+                    try? await Task.sleep(for: .milliseconds(20))
+                    return "mail.example.com"
+                },
+                applyResolvedDomain: { _ in domainResolved = true },
+                canRetry: true,
+                insert: { text in
+                    harness.insertions.append(text)
+                    return .dispatched
+                })
+        }
+
+        let start = harness.now
+        harness.controller.handleSecondaryHotkeyPress(using: dependencies, mode: .polish, at: start)
+        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        XCTAssertEqual(harness.controller.textMode, .polish)
+        let settled = await awaitEventually { domainResolved && harness.controller.partialText == harness.text }
+        XCTAssertTrue(settled)
+        XCTAssertEqual(harness.controller.textMode, .polish)
+        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+
+        harness.now = start.addingTimeInterval(1)
+        harness.controller.handleSecondaryHotkeyRelease(at: harness.now)
+        let delivered = await awaitEventually { harness.insertions == [harness.text] }
+        XCTAssertTrue(delivered)
+        XCTAssertNil(harness.controller.sessionModeOverride)
+
+        // Next primary turn reverts to the profile mode.
+        var nextDeps = harness.dependencies
+        nextDeps.captureDestination = {
+            CapturedDictationDestination(
+                name: "Browser", bundleIdentifier: "com.example.browser",
+                activeDomain: "mail.example.com", canRetry: true, insert: { _ in .dispatched })
+        }
+        harness.controller.handleHotkeyPress(using: nextDeps, at: start.addingTimeInterval(2))
+        XCTAssertEqual(harness.controller.textMode, .literal)
+        XCTAssertNil(harness.controller.sessionModeOverride)
+    }
+
+    func testSecondaryTriggerManualSwitchCancelAndOwnershipGuards() async {
+        let harness = DictationControllerHarness(text: "Keep me literal.")
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+
+        // Manual capsule choice clears the trigger override badge.
+        harness.controller.handleSecondaryHotkeyPress(using: harness.dependencies, mode: .polish, at: harness.now)
+        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        harness.controller.selectTextMode(.literal)
+        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertEqual(harness.controller.textMode, .literal)
+        harness.controller.cancel()
+
+        harness.controller.handleSecondaryHotkeyPress(using: harness.dependencies, mode: .polish, at: harness.now)
+        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        harness.controller.selectTextChoice(.init(mode: .clean))
+        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertEqual(harness.controller.textMode, .clean)
+        harness.controller.cancel()
+
+        // Internal delivery does not expose the override badge.
+        var internalDeps = harness.dependencies
+        internalDeps.deliversInternally = true
+        harness.controller.handleSecondaryHotkeyPress(using: internalDeps, mode: .polish, at: harness.now)
+        XCTAssertEqual(harness.controller.textMode, .polish)
+        XCTAssertNil(harness.controller.sessionModeOverride)
+        harness.controller.cancel()
+
+        // Secondary press is ignored during a primary-owned session.
+        let t0 = harness.now
+        harness.controller.handleHotkeyPress(using: harness.dependencies, at: t0)
+        let primaryListening = await awaitEventually { harness.controller.partialText == harness.text }
+        XCTAssertTrue(primaryListening)
+        harness.controller.handleSecondaryHotkeyPress(
+            using: harness.dependencies, mode: .literal, at: t0.addingTimeInterval(0.5))
+        XCTAssertEqual(harness.controller.phase, .listening)
+        XCTAssertEqual(harness.controller.textMode, .clean)
+        XCTAssertNil(harness.controller.sessionModeOverride)
+        harness.controller.handleSecondaryHotkeyRelease(at: t0.addingTimeInterval(2))
+        XCTAssertEqual(harness.controller.phase, .listening)
+        harness.controller.cancel()
+
+        // Primary release cannot end a secondary-owned session, and secondary tap recovers a lost key-up.
+        harness.controller.handleSecondaryHotkeyPress(using: harness.dependencies, mode: .literal, at: t0)
+        let secondaryListening = await awaitEventually { harness.controller.partialText == harness.text }
+        XCTAssertTrue(secondaryListening)
+        harness.controller.handleHotkeyRelease(at: t0.addingTimeInterval(2))
+        XCTAssertEqual(harness.controller.phase, .listening)
+        harness.now = t0.addingTimeInterval(1)
+        harness.controller.handleSecondaryHotkeyPress(
+            using: harness.dependencies, mode: .literal, at: t0.addingTimeInterval(1))
+        let delivered = await awaitEventually { harness.insertions == [harness.text] }
+        XCTAssertTrue(delivered)
+        XCTAssertNil(harness.controller.sessionModeOverride)
+    }
+
 }
 
 @MainActor

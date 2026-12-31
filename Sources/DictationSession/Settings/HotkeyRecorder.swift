@@ -5,15 +5,29 @@ import SwiftUI
 /// "Click, press your combo": a minimal hotkey recorder. While armed, a
 /// LOCAL key monitor captures the next combination; Esc cancels.
 struct HotkeyRecorder: View {
+    struct Labels {
+        let title: Text
+        let identifier: String
+        var emptyLabel = Text("Off")
+        var clearIdentifier: String?
+        var clearLabel: String?
+
+        static let dictation = Labels(
+            title: Text("Dictation Shortcut"),
+            identifier: "settings-dictation-hotkey-recorder")
+    }
+
     @State private var recording = false
     @State private var monitor: Any?
-    let setting: HotkeySetting
+    let setting: HotkeySetting?
     let onRecord: (HotkeySetting) -> Void
     let onRecordingChange: (Bool) -> Void
+    var labels: Labels = .dictation
+    var onClear: (() -> Void)?
 
     var body: some View {
         HStack {
-            Text("Dictation Shortcut")
+            labels.title
                 .accessibilityHidden(true)
             Spacer()
             Button {
@@ -23,8 +37,11 @@ struct HotkeyRecorder: View {
                     if recording {
                         Text("Press keys…")
                             .foregroundStyle(SecreteoDesign.accent)
-                    } else {
+                    } else if let setting {
                         SettingsKeyCaps(shortcut: setting.label)
+                    } else {
+                        labels.emptyLabel
+                            .foregroundStyle(SecreteoDesign.secondaryText)
                     }
                 }
                 // The gaps between the keys take the click too.
@@ -32,10 +49,24 @@ struct HotkeyRecorder: View {
             }
             .buttonStyle(.secreteoPress(radius: 6, outset: 4))
             .settingsFocusRing(radius: 6, inset: -4)
-            .accessibilityLabel(Text("Dictation Shortcut"))
-            .accessibilityValue(recording ? L10n.text("Press keys…") : setting.label)
+            .accessibilityLabel(labels.title)
+            .accessibilityValue(recording ? L10n.text("Press keys…") : (setting?.label ?? L10n.text("Off")))
             .accessibilityHint(L10n.text("Press Space or Return to record a new shortcut, or Escape to cancel."))
-            .accessibilityIdentifier("settings-dictation-hotkey-recorder")
+            .accessibilityIdentifier(labels.identifier)
+            if let onClear, setting != nil, !recording,
+               let clearIdentifier = labels.clearIdentifier, let clearLabel = labels.clearLabel {
+                Button(action: onClear) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(SecreteoDesign.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.secreteoPress(radius: 6))
+                .settingsFocusRing(radius: 6)
+                .accessibilityLabel(clearLabel)
+                .accessibilityIdentifier(clearIdentifier)
+                .help(clearLabel)
+            }
         }
         .onDisappear(perform: stopRecording)
         // Leaving the window does not take the view down, and an armed recorder would keep listening.

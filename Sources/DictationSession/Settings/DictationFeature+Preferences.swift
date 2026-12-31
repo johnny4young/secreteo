@@ -119,7 +119,7 @@ extension DictationFeature {
             },
             set: {
                 self.store([PasteLastShortcut.defaultsKey: $0])
-                self.syncPasteLastShortcut()
+                self.triggersChanged()
             })
     }
 

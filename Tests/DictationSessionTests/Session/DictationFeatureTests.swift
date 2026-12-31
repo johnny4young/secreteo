@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import DictationKit
 import CryptoKit
 import Darwin
@@ -274,7 +275,17 @@ final class DictationFeatureTests: XCTestCase {
     }
 
     private nonisolated static func forgetPasteLastChoice() {
-        forgetChoices([PasteLastShortcut.defaultsKey, RewriteSelectionShortcut.defaultsKey])
+        forgetChoices([
+            PasteLastShortcut.defaultsKey,
+            RewriteSelectionShortcut.defaultsKey,
+            SecondaryDictationShortcut.keyCodeKey,
+            SecondaryDictationShortcut.modifiersKey,
+            SecondaryDictationShortcut.labelKey,
+            SecondaryDictationShortcut.modeKey,
+            HotkeySetting.keyCodeKey,
+            HotkeySetting.modifiersKey,
+            HotkeySetting.labelKey,
+        ])
     }
 
     private nonisolated static func forgetChoices(_ keys: [String]) {
@@ -405,6 +416,84 @@ final class DictationFeatureTests: XCTestCase {
         await waitUntil { feature.controller.phase == verified }
         XCTAssertEqual(feature.controller.phase, verified)
         feature.controller.cancel()
+    }
+
+    func testSecondaryShortcutGatingConflictsAndDynamicResync() throws {
+        let (feature, registrations) = try pasteLastFeature()
+        feature.start()
+        XCTAssertNil(feature.secondaryShortcut)
+        XCTAssertEqual(registrations.active, 0)
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+
+        let custom = HotkeySetting(
+            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
+        feature.recordSecondaryShortcut(custom)
+        XCTAssertEqual(registrations.settings, [custom])
+        XCTAssertEqual(registrations.active, 1)
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+
+        // Recording pauses it without reporting a conflict.
+        feature.shortcutRecording(true)
+        XCTAssertEqual(registrations.active, 0)
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+        feature.shortcutRecording(false)
+        XCTAssertEqual(registrations.active, 1)
+
+        // Disabling dictation disarms it.
+        feature.defaults.set(false, forKey: DictationController.defaultsKey)
+        feature.triggersChanged()
+        XCTAssertEqual(registrations.active, 0)
+        feature.defaults.set(true, forKey: DictationController.defaultsKey)
+        feature.triggersChanged()
+        XCTAssertEqual(registrations.active, 1)
+
+        // Conflict with primary shortcut rejects registration.
+        feature.recordSecondaryShortcut(HotkeySetting.default)
+        XCTAssertEqual(registrations.active, 0)
+        XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
+
+        // Conflict with Paste Last toggles live when Paste Last turns on/off.
+        feature.recordSecondaryShortcut(PasteLastShortcut.setting)
+        XCTAssertEqual(registrations.active, 1)
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+        feature.pasteLastShortcutBinding.wrappedValue = true
+        XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
+        feature.pasteLastShortcutBinding.wrappedValue = false
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+
+        // Conflict with Rewrite Selection toggles live when Rewrite Selection turns on/off.
+        feature.recordSecondaryShortcut(RewriteSelectionShortcut.setting)
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+        feature.rewriteSelectionShortcutBinding.wrappedValue = true
+        XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
+        feature.rewriteSelectionShortcutBinding.wrappedValue = false
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+
+        // Taken by another app marks unavailable until cleared.
+        registrations.isTaken = true
+        feature.recordSecondaryShortcut(custom)
+        XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
+        feature.clearSecondaryShortcut()
+        XCTAssertNil(feature.secondaryShortcut)
+        XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
+    }
+
+    func testPressingSecondaryShortcutStartsSessionWithModeOverride() async throws {
+        let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
+        feature.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
+        feature.start()
+        let custom = HotkeySetting(
+            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
+        feature.recordSecondaryShortcut(custom)
+        feature.secondaryShortcutModeBinding.wrappedValue = .literal
+
+        registrations.press()
+
+        await waitUntil { feature.controller.isActive }
+        XCTAssertEqual(feature.controller.sessionModeOverride, .literal)
+        XCTAssertEqual(feature.controller.textMode, .literal)
+        feature.controller.cancel()
+        XCTAssertNil(feature.controller.sessionModeOverride)
     }
 
     func testPasteRowsAreOfferedOnlyToTheOwner() throws {
