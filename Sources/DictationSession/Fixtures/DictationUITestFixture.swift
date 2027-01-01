@@ -12,6 +12,8 @@ final class DictationUITestFixture {
     let correctsByVoice: Bool
     /// Return submitted the first dictation, so the correction has no insertion to change.
     let submitsInsertion: Bool
+    /// The field still holds the first dictation but refuses to change it.
+    let rejectsCorrection: Bool
     let receiver = DictationFixtureReceiver()
     private var sessions = 0
     let recoversDestination: Bool
@@ -78,6 +80,7 @@ final class DictationUITestFixture {
             ? sentence + String(repeating: " The team reads this plan again on Monday.", count: 50) : sentence
         correctsByVoice = arguments.contains("-seed-dictation-correction")
         submitsInsertion = arguments.contains("-seed-dictation-correction-submitted")
+        rejectsCorrection = arguments.contains("-seed-dictation-correction-rejected")
     }
 
     func nextSessionText() -> String {
@@ -275,7 +278,12 @@ final class DictationUITestFixture {
         var destination = CapturedDictationDestination(name: "Dictation test receiver", canRetry: true) {
             fixture.receiver.insert($0)
         }
-        destination.lastInsertion = { fixture.submitsInsertion ? nil : fixture.receiver.last }
+        destination.lastInsertion = {
+            guard !fixture.submitsInsertion, let last = fixture.receiver.last else { return nil }
+            guard fixture.rejectsCorrection else { return last }
+            return DictationInsertion(
+                text: last.text, insertedAt: last.insertedAt, isIntact: last.isIntact, edit: { _, _ in nil })
+        }
         return destination
     }
 

@@ -40,10 +40,22 @@ final class DictationCorrectionUITests: SecreteoUITestCase {
 
     @MainActor
     func testARefusedCorrectionShowsItsWordsWithCopyAndNoReinsert() throws {
+        try assertRefusedCorrectionKeepsWords(
+            seed: "-seed-dictation-correction-submitted", screenshot: "pr-recovery-correction-refused")
+    }
+
+    @MainActor
+    func testACorrectionTheFieldRejectsShowsItsWordsWithCopyAndNoReinsert() throws {
+        try assertRefusedCorrectionKeepsWords(
+            seed: "-seed-dictation-correction-rejected", screenshot: "pr-recovery-correction-rejected")
+    }
+
+    @MainActor
+    private func assertRefusedCorrectionKeepsWords(seed: String, screenshot: String) throws {
         let english = UITestLocale.environmentLocale == "en"
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += ["-seed-dictation", "-seed-dictation-delivery", "-seed-dictation-verified",
-                                "-seed-dictation-correction", "-seed-dictation-correction-submitted"]
+                                "-seed-dictation-correction", seed]
         if english { app.launchArguments.append("-seed-dictation-english") }
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =
             #"{"globalDictationEnabled":true,"dictationCorrectionCommands":true}"#
@@ -64,7 +76,7 @@ final class DictationCorrectionUITests: SecreteoUITestCase {
             english ? "change notes to files" : "cambia notas por archivos"))
         XCTAssertTrue(app.buttons["dictation-recovery-copy"].waitForStableFrame(timeout: 5))
         XCTAssertFalse(app.buttons["dictation-recovery-reinsert"].exists)
-        attachScreenshot(named: "pr-recovery-correction-refused")
+        attachScreenshot(named: screenshot)
         let discard = app.buttons["dictation-recovery-discard"]
         XCTAssertTrue(discard.waitForStableFrame(timeout: 5))
         discard.click()
