@@ -22,6 +22,8 @@ struct CapturedDictationDestination {
     var lastInsertion: () -> DictationInsertion? = { nil }
     /// Arms boundary capture for the next insertion; off unless that insertion can be learned from.
     var armEditAnchors: (Bool) -> Void = { _ in }
+    /// Keeps the profile's Return off for this destination.
+    var withholdReturn: () -> Void = {}
 
     static func unavailable(
         name: String?, bundleIdentifier: String? = nil, result: DictationDeliveryOutcome.Refusal
@@ -52,10 +54,12 @@ extension TextInserter {
         var route: EventRoute = .process
         var insertMethod: DictationInsertMethod = .paste
         var pressReturnAfterInsert: Bool = false
+        /// Outlasts the policy, which applies again once a browser site is known.
+        var withholdsReturn = false
 
         mutating func apply(_ policy: (insertMethod: DictationInsertMethod, pressReturn: Bool)) {
             insertMethod = policy.insertMethod
-            pressReturnAfterInsert = policy.pressReturn
+            pressReturnAfterInsert = policy.pressReturn && !withholdsReturn
         }
     }
 
@@ -139,6 +143,10 @@ extension TextInserter {
             await insert(
                 text, into: targetBox.value, pasteboard: pasteboard,
                 restoresClipboard: false, onVerified: recordInsertion)
+        }
+        destination.withholdReturn = {
+            targetBox.value.withholdsReturn = true
+            targetBox.value.pressReturnAfterInsert = false
         }
         destination.lastInsertion = { recorded.value }
         destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }

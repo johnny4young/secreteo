@@ -50,7 +50,7 @@ extension DictationController {
             return outcome
         case .pasteLast:
             if pasteLastDictation(using: dependencies) { return outcome }
-            if holdsProtectedRecovery, holdsCallerWords { return .wordsWaiting }
+            if holdsOnlyCopy { return .wordsWaiting }
             return dependencies.canInsert() ? .busy : .needsAccessibility
         }
     }

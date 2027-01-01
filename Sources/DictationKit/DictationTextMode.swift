@@ -37,7 +37,7 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
     public var preservesCodeTokens: Bool?
     /// Nil follows the global dictation language.
     public var language: DictationLanguageChoice?
-    /// Nil uses paste-and-restore; `.type` posts Unicode key events, except for multiline text, which is pasted.
+    /// Nil uses paste-and-restore; `.type` posts Unicode key events, except for text with line breaks or tabs, which is pasted.
     public var insertMethod: DictationInsertMethod?
     /// Sends Return after a verified insertion; terminals never verify, so it has no effect there.
     public var pressReturnAfterInsert: Bool?

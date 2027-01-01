@@ -72,8 +72,13 @@ final class DictationController {
 
     enum CopyStatus: Equatable { case idle, copied, failed }
     var recoveryText = "" {
-        didSet { recoveryDelivery = nil }
+        didSet {
+            recoveryDelivery = nil
+            recoveryIsOnlyCopy = false
+        }
     }
+    /// True when Paste last holds other words, so replacing the card would lose these.
+    @ObservationIgnored var recoveryIsOnlyCopy = false
     /// What Reinsert sends again. Kept only while `recoveryText` is; set after it.
     @ObservationIgnored var recoveryDelivery: DictationDeliveryText?
     /// Unresolved recovery words hold an accepted update's relaunch, since memory is their only copy.
@@ -645,6 +650,7 @@ extension DictationController {
 
     /// Dictate Text never touches Paste last, so recovery is the only place that has its words.
     var holdsCallerWords: Bool { dependencies?.answersCaller == true }
+    var holdsOnlyCopy: Bool { holdsProtectedRecovery && (holdsCallerWords || recoveryIsOnlyCopy) }
 
     private func keepAfterFailure(_ heard: String?, lists: DictationListForms?, renewsPasteLast: Bool) {
         guard let heard else {
@@ -653,6 +659,7 @@ extension DictationController {
         }
         if renewsPasteLast, !holdsCallerWords { sessionLastText.remember(heard, lists: lists) }
         recoveryText = heard
+        recoveryIsOnlyCopy = !renewsPasteLast
         holdRecoveryForUpdate()
         copyStatus = .idle
     }

@@ -139,8 +139,8 @@ enum TextInserter {
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
-        // Typing a line break presses Return, which can send a message or run a command, so those texts are pasted.
-        if target.insertMethod == .type, !sanitized.contains(where: \.isNewline) {
+        if target.insertMethod == .type || target.pressReturnAfterInsert { await effects.waitForKeyRelease() }
+        if target.insertMethod == .type, !containsControlKeys(sanitized) {
             return await insertByTyping(sanitized, into: target, effects: effects, onVerified: onVerified)
         }
         // A posted event may not have read the clipboard yet. Do not replace it
@@ -292,6 +292,8 @@ enum TextInserter {
     struct Effects {
         var waitForModifiers: () async -> Bool
         var post: (pid_t) -> Bool
+        /// Lets a held key go before the user's own input is counted.
+        var waitForKeyRelease: () async -> Void = {}
         var isProcessLive: (pid_t) -> Bool = { _ in true }
         /// Session-stream paste for `EventRoute.session` targets only.
         var postToSession: () -> Bool = { false }
@@ -306,6 +308,7 @@ enum TextInserter {
             Self(
                 waitForModifiers: TextInserter.waitForModifierRelease,
                 post: TextInserter.postCommandV,
+                waitForKeyRelease: { await TextInserter.waitForKeyRelease() },
                 isProcessLive: { processID in
                     guard processID > 0,
                           let application = NSRunningApplication(processIdentifier: processID)

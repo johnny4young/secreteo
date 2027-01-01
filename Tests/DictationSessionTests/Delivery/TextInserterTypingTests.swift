@@ -64,8 +64,8 @@ final class TextInserterTypingTests: XCTestCase {
         XCTAssertEqual(probe.events, ["text:20", "text:5", "return"])
     }
 
-    func testMultilineTextIsPastedSoItsLineBreaksNeverPressReturn() async {
-        for text in ["uno\ndos", "uno\r\ndos", "uno\rdos", "uno\u{2028}dos"] {
+    func testTextWithControlKeysIsPastedInsteadOfTyped() async {
+        for text in ["uno\ndos", "uno\r\ndos", "uno\rdos", "uno\u{2028}dos", "uno\tdos", "uno\u{1B}dos"] {
             for isTerminal in [false, true] {
                 let board = makeBoard()
                 defer { board.releaseGlobally() }
@@ -114,12 +114,29 @@ final class TextInserterTypingTests: XCTestCase {
         XCTAssertEqual(outcome, .verified)
     }
 
-    func testReadbackRejectsProgressThatGoesBackwards() async {
-        for positions in [[caret(3), caret(2), caret(5)], [caret(3), caret(0), caret(5)]] {
-            let readback = field(positions, text: "abcde")
-            let verified = await readback.verify("abcde", from: caret(0), target: target(readback: readback))
-            XCTAssertFalse(verified)
+    func testReadbackWaitsOutPositionsReadWhileTypedTextLands() async {
+        let selected = Position(selection: NSRange(location: 2, length: 10), characterCount: 15)
+        let torn = [
+            // Selection and count from different chunks, then a selection past the new count.
+            (caret(0), [caret(0, of: 3), caret(3, of: 5), caret(5)]),
+            (selected, [Position(selection: selected.selection, characterCount: 6), caret(7, of: 10)])
+        ]
+        for (baseline, positions) in torn {
+            let typed = field(positions, text: "abcde")
+            let verified = await typed.verify("abcde", from: baseline, target: target(readback: typed))
+            XCTAssertTrue(verified)
+
+            let pasted = field(positions, text: "abcde")
+            let paste = TextInserter.Target(processID: 101, readback: pasted, validate: { nil })
+            let pasteVerified = await pasted.verify("abcde", from: baseline, target: paste)
+            XCTAssertFalse(pasteVerified)
         }
+    }
+
+    func testReadbackFailsTypedTextThatSettlesElsewhere() async {
+        let readback = field([caret(3), caret(4)], text: "abcde")
+        let verified = await readback.verify("abcde", from: caret(0), target: target(readback: readback))
+        XCTAssertFalse(verified)
     }
 
     // MARK: Interruption
@@ -149,6 +166,32 @@ final class TextInserterTypingTests: XCTestCase {
         for type in [CGEventType.keyDown, .leftMouseDown, .rightMouseDown] {
             XCTAssertEqual(TextInserter.userInputCount { $0 == type ? 1 : 0 }, 1, "\(type.rawValue)")
         }
+    }
+
+    func testAHeldKeyIsReleasedBeforeUserInputIsCounted() async {
+        for (method, pressReturn) in [(DictationInsertMethod.type, false), (.paste, true)] {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            let probe = TypingProbe()
+            probe.onKeyRelease = { probe.inputs += 3 }
+            var destination = target(readback: landed("send"), pressReturn: pressReturn)
+            destination.insertMethod = method
+            let outcome = await TextInserter.insert(
+                "send", into: destination, pasteboard: board, effects: probe.effects, clipboard: DictationClipboard())
+            XCTAssertEqual(outcome, .verified)
+            XCTAssertEqual(probe.keyWaits, 1)
+            XCTAssertEqual(probe.events.contains("return"), pressReturn)
+        }
+    }
+
+    func testWaitingForAHeldKeyIsBounded() async {
+        var held = [true, true, false]
+        var pauses = 0
+        await TextInserter.waitForKeyRelease(isKeyHeld: { held.removeFirst() }, pause: { pauses += 1 })
+        XCTAssertEqual(pauses, 2)
+        pauses = 0
+        await TextInserter.waitForKeyRelease(isKeyHeld: { true }, pause: { pauses += 1 })
+        XCTAssertEqual(pauses, 25)
     }
 
     func testTypingSurvivesAnUnansweredFocusCheck() async {
@@ -214,6 +257,7 @@ final class TextInserterTypingTests: XCTestCase {
         harness.controller.retryUndeliveredText()
         XCTAssertFalse(harness.controller.isRetryingDelivery)
         XCTAssertEqual(attempts, 1)
+        XCTAssertTrue(harness.controller.lastText.isPartlyTyped)
         let saved = await TestPolling.until { savedRecord != nil }
         XCTAssertTrue(saved)
         XCTAssertEqual(savedRecord?.delivery, .notDelivered)
@@ -267,6 +311,38 @@ final class TextInserterTypingTests: XCTestCase {
                 XCTAssertEqual(learned, 1, "\(method) \(name)")
             }
         }
+    }
+
+    func testPasteLastNeverPressesReturnOverAPartlyTypedText() async {
+        let harness = DictationControllerHarness(text: "Hola")
+        defer { harness.controller.cancel() }
+        var outcome = DictationDeliveryOutcome.refused(.targetChanged)
+        var withheld = 0
+        var deps = harness.dependencies
+        deps.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Chat", canRetry: true) { _ in outcome }
+            destination.withholdReturn = { withheld += 1 }
+            return destination
+        }
+        harness.controller.lastText.remember("Hola mundo")
+        // Each Paste last delivers, and only one that follows a partial text holds Return back.
+        for (next, expected) in [
+            (DictationDeliveryOutcome.refused(.targetChanged), 0), (.refused(.typingInterrupted), 0),
+            (.refused(.targetChanged), 1), (.verified, 2), (.verified, 2)
+        ] {
+            outcome = next
+            XCTAssertTrue(harness.controller.pasteLastDictation(using: deps))
+            let finished = await TestPolling.until { !harness.controller.isRetryingDelivery }
+            XCTAssertTrue(finished)
+            XCTAssertEqual(withheld, expected, "\(next)")
+        }
+    }
+
+    func testAWithheldReturnOutlastsTheSitePolicy() {
+        var destination = target()
+        destination.withholdsReturn = true
+        destination.apply((.type, true))
+        XCTAssertFalse(destination.pressReturnAfterInsert)
     }
 
     // MARK: Terminals
@@ -344,6 +420,8 @@ private final class TypingProbe {
     var now = ContinuousClock.now
     var onChunk: () -> Void = {}
     var onPaste: () -> Void = {}
+    var onKeyRelease: () -> Void = {}
+    var keyWaits = 0
 
     func answerFocus() -> DictationDeliveryOutcome.Refusal? {
         guard unanswered > 0 else { return refusal }
@@ -358,6 +436,10 @@ private final class TypingProbe {
                 self.events.append("paste")
                 self.onPaste()
                 return true
+            },
+            waitForKeyRelease: {
+                self.keyWaits += 1
+                self.onKeyRelease()
             },
             isProcessLive: { _ in self.isLive },
             postUnicodeChunk: { chunk, _, _ in

@@ -97,15 +97,13 @@ struct DictationTextReadback {
         let expected = Position(selection: NSRange(location: baseline.selection.location + length, length: 0),
                                 characterCount: baseline.characterCount - baseline.selection.length + length)
         let span = NSRange(location: baseline.selection.location, length: length)
-        let baseCount = baseline.characterCount - baseline.selection.length
-        var previousDelta = 0
         let deadline = now().advanced(by: Self.observationWindow)
         // Both the deadline and attempt count bound even an injected or stalled
         // clock. AX has its own per-message timeout, not a real-time guarantee.
         for _ in 0..<30 {
             guard !Task.isCancelled, now() < deadline, target.validate() == nil,
                   !Task.isCancelled, now() < deadline else { return false }
-            guard let current = await currentPosition(), current.isValid,
+            guard let current = await currentPosition(), current.isValid || target.insertMethod == .type,
                   !Task.isCancelled, now() < deadline else { return false }
             if current == expected {
                 // Metadata IPC may have serviced a secure-field/focus change.
@@ -120,21 +118,9 @@ struct DictationTextReadback {
                 // are not confirmation of the literal output we sent.
                 return observed.map { $0.utf16.elementsEqual(text.utf16) } ?? false
             }
-            // Keep polling unchanged editors (also covers replacing a selection longer than the output).
-            // Once progress has advanced, regressing back to baseline fails immediately.
-            if current != baseline || previousDelta > 0 {
-                // Only typing passes through partial states.
-                guard target.insertMethod == .type,
-                      current.selection.length == 0,
-                      current.selection.location >= baseline.selection.location
-                else { return false }
-                let delta = current.selection.location - baseline.selection.location
-                guard delta >= previousDelta, delta <= length,
-                      current.characterCount >= baseCount,
-                      current.characterCount - baseCount == delta
-                else { return false }
-                previousDelta = delta
-            }
+            // Typing passes through partial states, and its position can come from two different ones because
+            // it takes two requests. Only the final state counts. A paste lands whole, so any other state fails it.
+            guard current == baseline || target.insertMethod == .type else { return false }
             do { try await pause() } catch { return false }
         }
         return false

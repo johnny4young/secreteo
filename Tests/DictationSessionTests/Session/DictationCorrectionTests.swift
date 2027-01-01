@@ -292,6 +292,12 @@ struct DictationCorrectionDeliveryTests {
         #expect(command.controller.lastText.current == "ship it on friday")
         command.controller.copyPendingText()
         #expect(copied == ["change friday to monday"])
+
+        #expect(!command.controller.pasteLastDictation(using: correcting), "Paste last would lose the phrase")
+        #expect(command.controller.performIntent(.pasteLast, using: correcting) == .wordsWaiting)
+        #expect(command.controller.recoveryText == "change friday to monday")
+        command.controller.cancel()
+        #expect(command.controller.pasteLastDictation(using: correcting))
     }
 
     @Test

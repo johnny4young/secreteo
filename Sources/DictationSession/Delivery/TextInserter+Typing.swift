@@ -102,6 +102,30 @@ extension TextInserter {
         [.keyDown, .leftMouseDown, .rightMouseDown].reduce(0) { $0 &+ counter($1) }
     }
 
+    /// Typed, a line break presses Return and a tab completes a command or changes field, so those texts are pasted.
+    static func containsControlKeys(_ text: String) -> Bool {
+        text.unicodeScalars.contains {
+            switch $0.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator: true
+            default: false
+            }
+        }
+    }
+
+    /// A key held since the dictation would repeat as if the user were typing. Gives up after half a second.
+    @MainActor
+    static func waitForKeyRelease(
+        isKeyHeld: () -> Bool = {
+            // Modifiers have their own wait, and Caps Lock can stay on.
+            (0..<128).contains { !(54...63).contains($0) && CGEventSource.keyState(.hidSystemState, key: $0) }
+        },
+        pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(20)) }
+    ) async {
+        for _ in 0..<25 {
+            guard isKeyHeld(), (try? await pause()) != nil else { return }
+        }
+    }
+
     @MainActor
     static func insertByTyping(
         _ text: String,
