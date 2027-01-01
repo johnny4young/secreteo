@@ -157,6 +157,53 @@ struct DictationSharedDictionaryTests {
     }
 
     @Test
+    func replacementTombstonesNeedNoTextAndMergeLikeAnyOther() throws {
+        let t1 = date("2026-05-01T10:00:00.000Z")
+        let t2 = date("2026-05-01T10:00:01.000Z")
+        func rule(_ text: String, _ updatedAt: Date, deletedAt: Date? = nil) -> DictationSharedDictionary {
+            DictationSharedDictionary(replacements: [
+                .init(trigger: "k8s", replacement: text, updatedAt: updatedAt, deletedAt: deletedAt)
+            ])
+        }
+
+        // A peer may still hold the text, so writing clears it too.
+        let withText = rule("Kubernetes", t1, deletedAt: t2)
+        let stored = withText.pruned(now: t2)
+        #expect(stored.replacements.map(\.replacement) == [""])
+        #expect(DictationSharedDictionary.decode(try stored.encode()) == .document(stored))
+
+        for (other, isTombstone, text) in [
+            (withText, true, ""), (rule("Live", t2), true, ""), (rule("Newer", t2.addingTimeInterval(1)), false, "Newer")
+        ] {
+            let merged = stored.merging(with: other)
+            #expect(merged == other.merging(with: stored))
+            #expect(merged.replacements.map(\.isTombstone) == [isTombstone])
+            #expect(merged.replacements.map(\.replacement) == [text])
+        }
+    }
+
+    @Test
+    func unknownDocumentFieldsSurviveMergingAndRewriting() throws {
+        func document(_ json: String) throws -> DictationSharedDictionary {
+            guard case .document(let document) = DictationSharedDictionary.decode(Data(json.utf8)) else {
+                throw DictationDictionaryBackup.Failure.invalidFormat
+            }
+            return document
+        }
+        let lhs = try document(#"{"version":1,"vocabulary":[],"future":{"cursor":7},"both":"b"}"#)
+        let rhs = try document(#"{"version":1,"replacements":[],"other":[1,null],"both":"a"}"#)
+        let merged = lhs.merging(with: rhs)
+        #expect(merged == rhs.merging(with: lhs))
+
+        let data = try merged.pruned(now: date("2026-05-01T10:00:00.000Z")).encode()
+        #expect(DictationSharedDictionary.decode(data) == .document(merged))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["version", "vocabulary", "replacements", "future", "other", "both"])
+        #expect(object["future"] as? [String: Int] == ["cursor": 7])
+        #expect(object["both"] as? String == "a")
+    }
+
+    @Test
     func decodesNewerVersionWithoutCorruptErrorAndRejectsMalformedPayloads() {
         let v2 = Data(#"{"version":2,"futureLayout":{"entries":[1,2,3]}}"#.utf8)
         #expect(DictationSharedDictionary.decode(v2) == .newerVersion(2))

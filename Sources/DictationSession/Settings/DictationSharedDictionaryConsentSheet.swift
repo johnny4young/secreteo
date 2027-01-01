@@ -16,6 +16,11 @@ struct DictationSharedDictionaryConsentSheet: View {
                     .font(.secreteo(.footnote))
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
+                Text("Deleted terms and replacement triggers stay in that file for at least 90 days.")
+                    .font(.secreteo(.footnote))
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-dictation-dictionary-sync-retention")
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Not shared")

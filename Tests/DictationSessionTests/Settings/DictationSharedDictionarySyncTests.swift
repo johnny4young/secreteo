@@ -371,40 +371,159 @@ struct DictationSharedDictionarySyncTests {
     }
 
     @Test
-    func disableClearsBaselineSoOfflineDeletionDoesNotTombstoneOnReenable() async throws {
-        let suite = ScratchDefaults("SharedDictDisableBaseline")
+    func reenablingKeepsNewerPeerChangesAndPublishesNoOfflineDeletion() async throws {
+        let suite = ScratchDefaults("SharedDictPausedBaseline")
         defer { suite.remove() }
         let root = try makeScratchDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let clock = Mutex(Date(timeIntervalSince1970: 1_777_000_000))
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
         let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
-
         let feature = try DictationFeature(
             usesTemporaryStore: true,
             arguments: ["-use-temp-store"],
             defaults: suite.defaults,
             environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
-        feature.store([DictationController.vocabularyKey: "Alpha, Beta"])
+        func rules(_ pairs: KeyValuePairs<String, String>) -> String {
+            DictationTextRules.encode(pairs.map { DictationReplacement(trigger: $0.key, replacement: $0.value) })
+        }
+        feature.store([
+            DictationController.vocabularyKey: "alpha, gone, Beta, later",
+            DictationController.replacementsKey: rules(["k8s": "K8s", "gone rule": "Gone", "offline": "Offline"])
+        ])
         feature.confirmEnableSharedDictionary()
         await feature.scheduleSharedDictionarySync()?.value
-
         feature.disableSharedDictionary()
         #expect(feature.sharedDictionary.status == .idle)
-        #expect(suite.defaults.string(forKey: DictationFeature.sharedDictionaryBaselineKey) == nil)
 
-        // Delete Beta while sharing is off, then re-enable.
-        clock.withLock { $0 = $0.addingTimeInterval(10) }
-        feature.store([DictationController.vocabularyKey: "Alpha"])
+        let peerTime = base.addingTimeInterval(100)
+        let peer = DictationSharedDictionary(
+            vocabulary: [
+                .init(term: "ALPHA", updatedAt: peerTime),
+                .init(term: "gone", updatedAt: base, deletedAt: peerTime),
+                .init(term: "LATER", updatedAt: peerTime)
+            ],
+            replacements: [
+                .init(trigger: "k8s", replacement: "Kubernetes", updatedAt: peerTime),
+                .init(trigger: "gone rule", replacement: "", updatedAt: base, deletedAt: peerTime)
+            ])
+        _ = try peerStore.update { $0.merging(with: peer) }.get()
+        let whileOff = try Data(contentsOf: peerStore.stateFile)
+
+        // Deletes Beta and the offline rule, and edits "later" after the peer did.
+        clock.withLock { $0 = base.addingTimeInterval(150) }
+        feature.store([
+            DictationController.vocabularyKey: "alpha, gone, Later",
+            DictationController.replacementsKey: rules(["k8s": "K8s", "gone rule": "Gone"])
+        ])
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(try Data(contentsOf: peerStore.stateFile) == whileOff)
+
+        clock.withLock { $0 = base.addingTimeInterval(200) }
         feature.confirmEnableSharedDictionary()
         await feature.scheduleSharedDictionarySync()?.value
 
-        guard case .success(let doc) = peerStore.read() else {
-            Issue.record("Expected readable shared file")
-            return
+        #expect(feature.customVocabularyTerms == ["ALPHA", "Later", "Beta"])
+        #expect(feature.storedReplacements == [
+            DictationReplacement(trigger: "k8s", replacement: "Kubernetes"),
+            DictationReplacement(trigger: "offline", replacement: "Offline")
+        ])
+        let final = try peerStore.read().get()
+        #expect(final.vocabulary.filter(\.isTombstone).map(\.key) == ["gone"])
+        #expect(final.replacements.filter(\.isTombstone).map(\.key) == ["gone rule"])
+        #expect(final.vocabulary.filter { !$0.isTombstone }.map(\.term) == ["ALPHA", "Beta", "Later"])
+        #expect(final.replacements.first { $0.key == "k8s" }?.replacement == "Kubernetes")
+
+        // Sharing is active again, so a deletion is published.
+        feature.store([DictationController.vocabularyKey: "ALPHA, Later"])
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(try peerStore.read().get().vocabulary.first { $0.key == "beta" }?.isTombstone == true)
+    }
+
+    @Test(arguments: [false, true])
+    func firstEnableTakesSharedTextAndKeepsTermsThePeerOnceDeleted(editsDuringFlight: Bool) async throws {
+        let suite = ScratchDefaults("SharedDictFirstEnable")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        let older = base.addingTimeInterval(-100)
+        let shared = DictationSharedDictionary(
+            vocabulary: [
+                .init(term: "ALPHA", updatedAt: older),
+                .init(term: "kept", updatedAt: older, deletedAt: base.addingTimeInterval(5))
+            ],
+            replacements: [
+                .init(trigger: "k8s", replacement: "Kubernetes", updatedAt: older),
+                .init(trigger: "kept rule", replacement: "", updatedAt: older, deletedAt: older)
+            ])
+        _ = try peerStore.update { _ in shared }.get()
+        let keptRule = DictationReplacement(trigger: "kept rule", replacement: "Kept")
+        feature.store([
+            DictationController.vocabularyKey: "alpha, kept",
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "k8s", replacement: "K8s"), keptRule
+            ])
+        ])
+
+        feature.confirmEnableSharedDictionary()
+        if editsDuringFlight {
+            try await sync(feature, root: root) {
+                feature.store([DictationController.vocabularyKey: "alpha, kept, New"])
+            }
+        } else {
+            await feature.scheduleSharedDictionarySync()?.value
         }
-        let beta = try #require(doc.vocabulary.first { $0.key == "beta" })
-        #expect(!beta.isTombstone)
-        #expect(feature.customVocabularyTerms == ["Alpha", "Beta"])
+
+        let added = editsDuringFlight ? ["New"] : []
+        #expect(feature.customVocabularyTerms == ["ALPHA", "kept"] + added)
+        #expect(feature.storedReplacements == [
+            DictationReplacement(trigger: "k8s", replacement: "Kubernetes"), keptRule
+        ])
+        let final = try peerStore.read().get()
+        #expect(final.vocabulary.map(\.term) == ["ALPHA", "kept"] + added)
+        #expect(final.replacements.map(\.replacement) == ["Kubernetes", "Kept"])
+        #expect(final.vocabulary.allSatisfy { !$0.isTombstone } && final.replacements.allSatisfy { !$0.isTombstone })
+    }
+
+    @Test
+    func rewriteKeepsUnknownDocumentFieldsAndDropsDeletedReplacementText() async throws {
+        let suite = ScratchDefaults("SharedDictRewrite")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        try Data(#"{"version":1,"vocabulary":[],"future":{"cursor":7}}"#.utf8).write(to: peerStore.stateFile)
+        feature.store([
+            DictationController.replacementsKey: DictationTextRules.encode([
+                DictationReplacement(trigger: "my address", replacement: "221B Baker Street")
+            ])
+        ])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(try String(contentsOf: peerStore.stateFile, encoding: .utf8).contains("221B Baker Street"))
+
+        feature.store([DictationController.replacementsKey: "[]"])
+        await feature.scheduleSharedDictionarySync()?.value
+        let final = try peerStore.read().get()
+        #expect(final.replacements.map(\.isTombstone) == [true])
+        #expect(final.replacements.map(\.replacement) == [""])
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: peerStore.stateFile)) as? [String: Any]
+        #expect(object?["future"] as? [String: Int] == ["cursor": 7])
     }
 
     @Test
@@ -851,7 +970,6 @@ struct DictationSharedDictionarySyncTests {
             let epochBeforeDisable = feature.sharedDictionary.localEpoch
             feature.disableSharedDictionary()
             #expect(feature.sharedDictionary.localEpoch > epochBeforeDisable)
-            #expect(suite.defaults.string(forKey: DictationFeature.sharedDictionaryBaselineKey) == nil)
             feature.store([DictationController.vocabularyKey: "Alpha"])
             feature.confirmEnableSharedDictionary()
         }

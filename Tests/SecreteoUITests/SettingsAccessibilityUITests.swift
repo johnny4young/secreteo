@@ -90,6 +90,9 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertFalse(isOn())
         syncSwitch.click()
         XCTAssertTrue(consentSheet.waitForExistenceFast(timeout: 5))
+        XCTAssertEqual(
+            renderedText(of: app.control(withIdentifier: "settings-dictation-dictionary-sync-retention")),
+            "Deleted terms and replacement triggers stay in that file for at least 90 days.")
         attachScreenshot(named: "pr-settings-light-sync-consent")
         app.buttons["settings-dictation-dictionary-sync-confirm"].click()
         XCTAssertTrue(consentSheet.waitForDisappearance(timeout: 5))

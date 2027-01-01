@@ -2,6 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     "%.1f seconds" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18,6 +19,7 @@
       }
     },
     "%@ (Cloud)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34,6 +36,7 @@
       }
     },
     "%@ (Embeddings Only)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50,6 +53,7 @@
       }
     },
     "%@ (Not Installed)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -66,6 +70,7 @@
       }
     },
     "%@ is not responding on %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99,6 +104,7 @@
       }
     },
     "%d days" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -115,6 +121,7 @@
       }
     },
     "%d dictations · ~%d min saved" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -131,6 +138,7 @@
       }
     },
     "%d min" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -147,6 +155,7 @@
       }
     },
     "%d min ago" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -163,6 +172,7 @@
       }
     },
     "%d of %d" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -179,6 +189,7 @@
       }
     },
     "%d of %d characters" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -195,6 +206,7 @@
       }
     },
     "%d words" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -211,6 +223,7 @@
       }
     },
     "%d words in %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -227,6 +240,7 @@
       }
     },
     "%d words inserted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -243,6 +257,7 @@
       }
     },
     "%d words sent to %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -259,6 +274,7 @@
       }
     },
     "%d words sent." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -275,6 +291,7 @@
       }
     },
     "1 dictation · ~%d min saved" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -291,6 +308,7 @@
       }
     },
     "1 word" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -307,6 +325,7 @@
       }
     },
     "1 word in %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -323,6 +342,7 @@
       }
     },
     "1 word inserted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -339,6 +359,7 @@
       }
     },
     "1 word sent to %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -355,6 +376,7 @@
       }
     },
     "1 word sent." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -371,6 +393,7 @@
       }
     },
     "30 days" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -387,6 +410,7 @@
       }
     },
     "7 days" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -403,6 +427,7 @@
       }
     },
     "About" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -419,6 +444,7 @@
       }
     },
     "Accessibility" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -435,6 +461,7 @@
       }
     },
     "Accessibility Allowed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -451,6 +478,7 @@
       }
     },
     "Add" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -467,6 +495,7 @@
       }
     },
     "Add Application Profile…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -483,6 +512,7 @@
       }
     },
     "Add Preset" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -499,6 +529,7 @@
       }
     },
     "Add Replacement" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -515,6 +546,7 @@
       }
     },
     "Add Term" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -531,6 +563,7 @@
       }
     },
     "Add Website…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -547,6 +580,7 @@
       }
     },
     "Add another way “%@” is heard" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -563,6 +597,7 @@
       }
     },
     "Added: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -579,6 +614,7 @@
       }
     },
     "Adds “%@” → “%@” to your text replacements." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -595,6 +631,7 @@
       }
     },
     "All Apps" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -611,6 +648,7 @@
       }
     },
     "Allow" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -627,6 +665,7 @@
       }
     },
     "Allow Accessibility" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -643,6 +682,7 @@
       }
     },
     "Allow Accessibility…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -659,6 +699,7 @@
       }
     },
     "Allow Microphone" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -675,6 +716,7 @@
       }
     },
     "Allow microphone access in System Settings, then try dictation again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -691,6 +733,7 @@
       }
     },
     "Allowed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -707,6 +750,7 @@
       }
     },
     "Also Keep the Words Before Clean Mode" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -723,6 +767,7 @@
       }
     },
     "Also used by %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -734,326 +779,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "También lo usa %@"
-          }
-        }
-      }
-    },
-    "Always write “%@”" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Always write “%@”"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escribir siempre “%@”"
-          }
-        }
-      }
-    },
-    "Another app handles dictation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another app handles dictation"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app se encarga del dictado"
-          }
-        }
-      }
-    },
-    "Another app handles dictation on this Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another app handles dictation on this Mac"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app se encarga del dictado en esta Mac"
-          }
-        }
-      }
-    },
-    "Another app handles dictation on this Mac. Open Secreteo Settings to use Secreteo." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another app handles dictation on this Mac. Open Secreteo Settings to use Secreteo."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app se encarga del dictado en esta Mac. Abre los Ajustes de Secreteo para usar Secreteo."
-          }
-        }
-      }
-    },
-    "Another app is using this shortcut." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another app is using this shortcut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app está usando este atajo."
-          }
-        }
-      }
-    },
-    "Another app took over dictation, so nothing was inserted. Copy your text to keep it." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another app took over dictation, so nothing was inserted. Copy your text to keep it."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app se encargó del dictado, así que no se insertó nada. Copia tu texto para conservarlo."
-          }
-        }
-      }
-    },
-    "Another shortcut already uses ⌃⌥⌘R." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another shortcut already uses ⌃⌥⌘R."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otro atajo ya usa ⌃⌥⌘R."
-          }
-        }
-      }
-    },
-    "Another shortcut already uses ⌃⌥⌘V." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another shortcut already uses ⌃⌥⌘V."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otro atajo ya usa ⌃⌥⌘V."
-          }
-        }
-      }
-    },
-    "App" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App"
-          }
-        }
-      }
-    },
-    "Appends this word to Heard." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appends this word to Heard."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agrega esta palabra a Lo que se oye."
-          }
-        }
-      }
-    },
-    "Apple Intelligence" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence"
-          }
-        }
-      }
-    },
-    "Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence está desactivado (Ajustes del Sistema → Apple Intelligence y Siri)"
-          }
-        }
-      }
-    },
-    "Apple Intelligence is unavailable: %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence is unavailable: %@."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Intelligence no está disponible: %@."
-          }
-        }
-      }
-    },
-    "Apple Speech" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech"
-          }
-        }
-      }
-    },
-    "Apple Speech could not start. Try Parakeet in Dictation settings." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech could not start. Try Parakeet in Dictation settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech no pudo iniciarse. Prueba Parakeet en los ajustes de Dictado."
-          }
-        }
-      }
-    },
-    "Apple Speech does not support this language. Choose Parakeet in Dictation settings." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech does not support this language. Choose Parakeet in Dictation settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech no admite este idioma. Elige Parakeet en los ajustes de Dictado."
-          }
-        }
-      }
-    },
-    "Apple Speech is unavailable on this Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech is unavailable on this Mac."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech no está disponible en esta Mac."
-          }
-        }
-      }
-    },
-    "Apple Speech is unavailable. Choose Parakeet in Dictation settings." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech is unavailable. Choose Parakeet in Dictation settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Speech no está disponible. Elige Parakeet en los ajustes de Dictado."
-          }
-        }
-      }
-    },
-    "Application Profiles" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Application Profiles"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Perfiles por app"
-          }
-        }
-      }
-    },
-    "Application profiles could not be read. Dictation uses the default mode until you reset them." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Application profiles could not be read. Dictation uses the default mode until you reset them."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudieron leer los perfiles por app. El dictado usa el modo predeterminado hasta que los restablezcas."
           }
         }
       }
@@ -1075,7 +800,348 @@
         }
       }
     },
+    "Always write “%@”" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always write “%@”"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribir siempre “%@”"
+          }
+        }
+      }
+    },
+    "Another app handles dictation" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app handles dictation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra app se encarga del dictado"
+          }
+        }
+      }
+    },
+    "Another app handles dictation on this Mac" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app handles dictation on this Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra app se encarga del dictado en esta Mac"
+          }
+        }
+      }
+    },
+    "Another app handles dictation on this Mac. Open Secreteo Settings to use Secreteo." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app handles dictation on this Mac. Open Secreteo Settings to use Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra app se encarga del dictado en esta Mac. Abre los Ajustes de Secreteo para usar Secreteo."
+          }
+        }
+      }
+    },
+    "Another app is using this shortcut." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app is using this shortcut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra app está usando este atajo."
+          }
+        }
+      }
+    },
+    "Another app took over dictation, so nothing was inserted. Copy your text to keep it." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app took over dictation, so nothing was inserted. Copy your text to keep it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra app se encargó del dictado, así que no se insertó nada. Copia tu texto para conservarlo."
+          }
+        }
+      }
+    },
+    "Another shortcut already uses ⌃⌥⌘R." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another shortcut already uses ⌃⌥⌘R."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro atajo ya usa ⌃⌥⌘R."
+          }
+        }
+      }
+    },
+    "Another shortcut already uses ⌃⌥⌘V." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another shortcut already uses ⌃⌥⌘V."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro atajo ya usa ⌃⌥⌘V."
+          }
+        }
+      }
+    },
+    "App" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
+        }
+      }
+    },
+    "Appends this word to Heard." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appends this word to Heard."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrega esta palabra a Lo que se oye."
+          }
+        }
+      }
+    },
+    "Apple Intelligence" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence"
+          }
+        }
+      }
+    },
+    "Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri)" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence is turned off (System Settings → Apple Intelligence & Siri)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence está desactivado (Ajustes del Sistema → Apple Intelligence y Siri)"
+          }
+        }
+      }
+    },
+    "Apple Intelligence is unavailable: %@." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence is unavailable: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Intelligence no está disponible: %@."
+          }
+        }
+      }
+    },
+    "Apple Speech" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech"
+          }
+        }
+      }
+    },
+    "Apple Speech could not start. Try Parakeet in Dictation settings." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech could not start. Try Parakeet in Dictation settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech no pudo iniciarse. Prueba Parakeet en los ajustes de Dictado."
+          }
+        }
+      }
+    },
+    "Apple Speech does not support this language. Choose Parakeet in Dictation settings." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech does not support this language. Choose Parakeet in Dictation settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech no admite este idioma. Elige Parakeet en los ajustes de Dictado."
+          }
+        }
+      }
+    },
+    "Apple Speech is unavailable on this Mac." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech is unavailable on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech no está disponible en esta Mac."
+          }
+        }
+      }
+    },
+    "Apple Speech is unavailable. Choose Parakeet in Dictation settings." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech is unavailable. Choose Parakeet in Dictation settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Speech no está disponible. Elige Parakeet en los ajustes de Dictado."
+          }
+        }
+      }
+    },
+    "Application Profiles" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application Profiles"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perfiles por app"
+          }
+        }
+      }
+    },
+    "Application profiles could not be read. Dictation uses the default mode until you reset them." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application profiles could not be read. Dictation uses the default mode until you reset them."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer los perfiles por app. El dictado usa el modo predeterminado hasta que los restablezcas."
+          }
+        }
+      }
+    },
     "Audio capture was interrupted. Nothing was inserted. Try dictating again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1092,6 +1158,7 @@
       }
     },
     "Audio level" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1108,6 +1175,7 @@
       }
     },
     "Automatic" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1124,6 +1192,7 @@
       }
     },
     "Back" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1174,6 +1243,7 @@
       }
     },
     "Browser" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1190,6 +1260,7 @@
       }
     },
     "Bullet list" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1206,6 +1277,7 @@
       }
     },
     "Button %d" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1222,6 +1294,7 @@
       }
     },
     "Cancel" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1238,6 +1311,7 @@
       }
     },
     "Cancel dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1254,6 +1328,7 @@
       }
     },
     "Cancel rewrite" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1270,6 +1345,7 @@
       }
     },
     "Capsule Appearance" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1286,6 +1362,7 @@
       }
     },
     "Capsule with your words" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1301,7 +1378,25 @@
         }
       }
     },
+    "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captura un dictado local en modo Limpio con tu vocabulario y devuelve el texto sin pegarlo en otra app."
+          }
+        }
+      }
+    },
     "Changed “%@” to “%@”." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1318,6 +1413,7 @@
       }
     },
     "Chat" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1334,6 +1430,7 @@
       }
     },
     "Check Again" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1350,6 +1447,7 @@
       }
     },
     "Check for Updates…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1365,7 +1463,25 @@
         }
       }
     },
+    "Choose English or Spanish for Apple Speech in Dictation settings." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose English or Spanish for Apple Speech in Dictation settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige inglés o español para Apple Speech en los ajustes de Dictado."
+          }
+        }
+      }
+    },
     "Choose a local server in Settings to polish dictations." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1382,6 +1498,7 @@
       }
     },
     "Choose a local server model in Settings to polish dictations." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1397,23 +1514,8 @@
         }
       }
     },
-    "Choose English or Spanish for Apple Speech in Dictation settings." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose English or Spanish for Apple Speech in Dictation settings."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige inglés o español para Apple Speech en los ajustes de Dictado."
-          }
-        }
-      }
-    },
     "Choose a valid dictionary JSON file." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1430,6 +1532,7 @@
       }
     },
     "Choose an Ollama model in Settings to polish dictations." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1446,6 +1549,7 @@
       }
     },
     "Choose an application with a valid bundle identifier. Profiles are limited to 64." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1462,6 +1566,7 @@
       }
     },
     "Choose another" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1478,6 +1583,7 @@
       }
     },
     "Clean" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1494,6 +1600,7 @@
       }
     },
     "Clear" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1510,6 +1617,7 @@
       }
     },
     "Clear Dictated Text" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1526,6 +1634,7 @@
       }
     },
     "Clear Search" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1542,6 +1651,7 @@
       }
     },
     "Click a mouse button…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1558,6 +1668,7 @@
       }
     },
     "Close" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1574,6 +1685,7 @@
       }
     },
     "Close in meaning" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1590,6 +1702,7 @@
       }
     },
     "Cloud models are not listed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1606,6 +1719,7 @@
       }
     },
     "Code" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1622,6 +1736,7 @@
       }
     },
     "Code / Terminal" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1638,6 +1753,7 @@
       }
     },
     "Collapsed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1654,6 +1770,7 @@
       }
     },
     "Concise" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1670,6 +1787,7 @@
       }
     },
     "Continue" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1686,6 +1804,7 @@
       }
     },
     "Continue Without the Model" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1702,6 +1821,7 @@
       }
     },
     "Copied" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1718,6 +1838,7 @@
       }
     },
     "Copied from Portavoz" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1734,6 +1855,7 @@
       }
     },
     "Copied. You can paste the text yourself." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1750,6 +1872,7 @@
       }
     },
     "Copy" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1766,6 +1889,7 @@
       }
     },
     "Copy Homebrew Command" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1782,6 +1906,7 @@
       }
     },
     "Copy “ollama pull %@”" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1798,6 +1923,7 @@
       }
     },
     "Copying from Portavoz" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1814,6 +1940,7 @@
       }
     },
     "Correct the Last Dictation by Voice" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1830,6 +1957,7 @@
       }
     },
     "Could not access the shared dictionary file." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1846,6 +1974,7 @@
       }
     },
     "Could not change this setting." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1862,6 +1991,7 @@
       }
     },
     "Could not download %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1878,6 +2008,7 @@
       }
     },
     "Could not export the dictionary." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1894,6 +2025,7 @@
       }
     },
     "Could not move Secreteo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1910,6 +2042,7 @@
       }
     },
     "Could not open Secreteo from Applications." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1926,6 +2059,7 @@
       }
     },
     "Could not prepare English for Apple Speech." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1942,6 +2076,7 @@
       }
     },
     "Could not prepare Spanish for Apple Speech." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1958,6 +2093,7 @@
       }
     },
     "Could not read that dictionary file." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1974,6 +2110,7 @@
       }
     },
     "Could not remove the model." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1990,6 +2127,7 @@
       }
     },
     "Could not reset dictation. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2006,6 +2144,7 @@
       }
     },
     "Could not take over dictation. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2022,6 +2161,7 @@
       }
     },
     "Couldn't copy. Your text is still here." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2038,6 +2178,7 @@
       }
     },
     "Custom" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2054,6 +2195,7 @@
       }
     },
     "Cut" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2070,6 +2212,7 @@
       }
     },
     "Default" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2086,6 +2229,7 @@
       }
     },
     "Delete" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2102,6 +2246,7 @@
       }
     },
     "Delete %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2118,6 +2263,7 @@
       }
     },
     "Delete All" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2134,6 +2280,7 @@
       }
     },
     "Delete Statistics" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2150,6 +2297,7 @@
       }
     },
     "Delete every saved dictation?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2166,6 +2314,7 @@
       }
     },
     "Delete your dictation statistics?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2181,7 +2330,25 @@
         }
       }
     },
+    "Deleted terms and replacement triggers stay in that file for at least 90 days." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted terms and replacement triggers stay in that file for at least 90 days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos y los activadores de reemplazos eliminados quedan en ese archivo al menos 90 días."
+          }
+        }
+      }
+    },
     "Deleted the last dictation." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2198,6 +2365,7 @@
       }
     },
     "Deleted “%@”." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2214,6 +2382,7 @@
       }
     },
     "Delivery didn't complete. Copy your text to keep it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2230,6 +2399,7 @@
       }
     },
     "Delivery didn't complete. Reinsert into the original field, or copy your text." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2246,6 +2416,7 @@
       }
     },
     "Dictate" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2262,6 +2433,7 @@
       }
     },
     "Dictate Anywhere" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2278,6 +2450,7 @@
       }
     },
     "Dictate Here" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2293,7 +2466,25 @@
         }
       }
     },
+    "Dictate Text" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate Text"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictar texto"
+          }
+        }
+      }
+    },
     "Dictate once below" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2310,6 +2501,7 @@
       }
     },
     "Dictated Text" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2326,6 +2518,7 @@
       }
     },
     "Dictating" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2342,6 +2535,7 @@
       }
     },
     "Dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2358,6 +2552,7 @@
       }
     },
     "Dictation History" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2373,23 +2568,8 @@
         }
       }
     },
-    "Dictation history, audio, shortcuts, and credentials stay inside Secreteo." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation history, audio, shortcuts, and credentials stay inside Secreteo."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El historial de dictado, el audio, los atajos y las credenciales se quedan en Secreteo."
-          }
-        }
-      }
-    },
     "Dictation History…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2406,6 +2586,7 @@
       }
     },
     "Dictation Indicator" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2422,6 +2603,7 @@
       }
     },
     "Dictation Key" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2438,6 +2620,7 @@
       }
     },
     "Dictation Shortcut" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2454,6 +2637,7 @@
       }
     },
     "Dictation Statistics" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2470,6 +2654,7 @@
       }
     },
     "Dictation could not start." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2486,6 +2671,7 @@
       }
     },
     "Dictation failed: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2502,6 +2688,7 @@
       }
     },
     "Dictation history could not be loaded." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2517,7 +2704,25 @@
         }
       }
     },
+    "Dictation history, audio, shortcuts, and credentials stay inside Secreteo." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation history, audio, shortcuts, and credentials stay inside Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El historial de dictado, el audio, los atajos y las credenciales se quedan en Secreteo."
+          }
+        }
+      }
+    },
     "Dictation is off" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2534,6 +2739,7 @@
       }
     },
     "Dictation is off. Turn it on in Secreteo Settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2550,6 +2756,7 @@
       }
     },
     "Dictation is ready to turn on here" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2566,6 +2773,7 @@
       }
     },
     "Dictation is unavailable right now." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2582,6 +2790,7 @@
       }
     },
     "Dictation is unavailable right now. Open Secreteo Settings to see why." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2598,6 +2807,7 @@
       }
     },
     "Dictation needs the Accessibility permission to type into other apps — grant it in System Settings and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2614,6 +2824,7 @@
       }
     },
     "Dictation never types into password fields." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2630,6 +2841,7 @@
       }
     },
     "Dictation statistics could not be loaded." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2645,7 +2857,76 @@
         }
       }
     },
+    "Dictation timed out before it could finish." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish. Its words are waiting in Secreteo." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish. Its words are waiting in Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar. Sus palabras te esperan en Secreteo."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish. Run the action again." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish. Run the action again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar. Ejecuta la acción de nuevo."
+          }
+        }
+      }
+    },
+    "Dictation was cancelled." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation was cancelled."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado fue cancelado."
+          }
+        }
+      }
+    },
     "Dictations" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2662,6 +2943,7 @@
       }
     },
     "Dictionary Backup" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2678,6 +2960,7 @@
       }
     },
     "Dictionary exported." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2694,6 +2977,7 @@
       }
     },
     "Dictionary exported. %d entries exceeded the backup limits and were left out." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2710,6 +2994,7 @@
       }
     },
     "Dictionary exported. 1 entry exceeded the backup limits and was left out." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2726,6 +3011,7 @@
       }
     },
     "Discard" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2742,6 +3028,7 @@
       }
     },
     "Done" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2758,6 +3045,7 @@
       }
     },
     "Double-Tap for Hands-Free Dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2774,6 +3062,7 @@
       }
     },
     "Download" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2790,6 +3079,7 @@
       }
     },
     "Download %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2806,6 +3096,7 @@
       }
     },
     "Download English and Spanish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2822,6 +3113,7 @@
       }
     },
     "Download English and Spanish in System Settings › Language & Region to translate on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2838,6 +3130,7 @@
       }
     },
     "Download Ollama" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2854,6 +3147,7 @@
       }
     },
     "Download Parakeet Ultra" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2870,6 +3164,7 @@
       }
     },
     "Download Speech Model" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2886,6 +3181,7 @@
       }
     },
     "Downloaded" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2902,6 +3198,7 @@
       }
     },
     "Downloading" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2918,6 +3215,7 @@
       }
     },
     "Downloading %@…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2934,6 +3232,7 @@
       }
     },
     "Downloading Parakeet Ultra…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2950,6 +3249,7 @@
       }
     },
     "Downloading Speech Model…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2966,6 +3266,7 @@
       }
     },
     "Drag into the list, then turn it on." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2982,6 +3283,7 @@
       }
     },
     "Duplicate" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2998,6 +3300,7 @@
       }
     },
     "Duplicate %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3013,7 +3316,25 @@
         }
       }
     },
+    "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay palabras anteriores esperándote en Secreteo. Copia lo que necesites, elige Descartar y ejecuta la acción de nuevo."
+          }
+        }
+      }
+    },
     "Edit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3030,6 +3351,7 @@
       }
     },
     "Edit %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3063,6 +3385,7 @@
       }
     },
     "Edit Recipes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3079,6 +3402,7 @@
       }
     },
     "Email" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3095,6 +3419,7 @@
       }
     },
     "English" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3111,6 +3436,7 @@
       }
     },
     "English and Spanish are not downloaded yet, so dictation is pasted untranslated." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3127,6 +3453,7 @@
       }
     },
     "Enter a valid domain such as github.com. Profiles are limited to 64." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3143,6 +3470,7 @@
       }
     },
     "Enter a valid http:// or https:// URL." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3159,6 +3487,7 @@
       }
     },
     "Enter a valid local server URL in Settings to polish dictations." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3175,6 +3504,7 @@
       }
     },
     "Expanded" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3191,6 +3521,7 @@
       }
     },
     "Export Dictionary…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3207,6 +3538,7 @@
       }
     },
     "Export…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3223,6 +3555,7 @@
       }
     },
     "Filter Out Filler Words" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3239,6 +3572,7 @@
       }
     },
     "Finds your saved dictations that contain these words, newest first, then those that say the same in other words. Works only while Secreteo lets agents and Shortcuts read the history." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3255,6 +3589,7 @@
       }
     },
     "Finish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3271,6 +3606,7 @@
       }
     },
     "Fn (🌐)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3287,6 +3623,7 @@
       }
     },
     "Focus moved, so nothing was copied. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3303,6 +3640,7 @@
       }
     },
     "Formal" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3319,6 +3657,7 @@
       }
     },
     "Friendly" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3335,6 +3674,7 @@
       }
     },
     "From now on, “%@” is written “%@”." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3351,6 +3691,7 @@
       }
     },
     "General" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3367,6 +3708,7 @@
       }
     },
     "Glass" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3383,6 +3725,7 @@
       }
     },
     "Globe Key" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3399,6 +3742,7 @@
       }
     },
     "Heard" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3415,6 +3759,7 @@
       }
     },
     "History" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3431,6 +3776,7 @@
       }
     },
     "History is off. New dictations are not saved." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3446,23 +3792,8 @@
         }
       }
     },
-    "Hold a Key to Dictate" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hold a Key to Dictate"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mantener una tecla para dictar"
-          }
-        }
-      }
-    },
     "Hold Space to Mute" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3478,23 +3809,25 @@
         }
       }
     },
-    "Holding a key needs Accessibility permission." : {
+    "Hold a Key to Dictate" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Holding a key needs Accessibility permission."
+            "value" : "Hold a Key to Dictate"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantener una tecla requiere el permiso de Accesibilidad."
+            "value" : "Mantener una tecla para dictar"
           }
         }
       }
     },
     "Holding Space to mute needs Accessibility permission." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3510,7 +3843,25 @@
         }
       }
     },
+    "Holding a key needs Accessibility permission." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holding a key needs Accessibility permission."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener una tecla requiere el permiso de Accesibilidad."
+          }
+        }
+      }
+    },
     "I will send the report tomorrow" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3527,6 +3878,7 @@
       }
     },
     "I will send the report tomorrow before noon." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3543,6 +3895,7 @@
       }
     },
     "Import" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3559,6 +3912,7 @@
       }
     },
     "Import Dictionary…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3575,6 +3929,7 @@
       }
     },
     "Import Settings from Portavoz…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3591,6 +3946,7 @@
       }
     },
     "Import from Portavoz" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3607,6 +3963,7 @@
       }
     },
     "Imported %d dictionary entries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3623,6 +3980,7 @@
       }
     },
     "Imported 1 dictionary entry." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3639,6 +3997,7 @@
       }
     },
     "Import…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3655,6 +4014,7 @@
       }
     },
     "Inserted" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3671,6 +4031,7 @@
       }
     },
     "Inserting…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3687,6 +4048,7 @@
       }
     },
     "Install" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3703,6 +4065,7 @@
       }
     },
     "Install %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3719,6 +4082,7 @@
       }
     },
     "Instruction" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3735,6 +4099,7 @@
       }
     },
     "It could not write to its folder in Application Support." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3751,6 +4116,7 @@
       }
     },
     "Just now" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3767,6 +4133,7 @@
       }
     },
     "Keep Dictation Statistics" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3783,6 +4150,7 @@
       }
     },
     "Keep Dictations For" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3816,6 +4184,7 @@
       }
     },
     "Keep talking. Your words appear once the model is ready." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3832,6 +4201,7 @@
       }
     },
     "Kept on this Mac for %d days" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3848,6 +4218,7 @@
       }
     },
     "Kept only in memory. Copy it before quitting Secreteo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3864,6 +4235,7 @@
       }
     },
     "Language" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3880,6 +4252,7 @@
       }
     },
     "Last dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3896,6 +4269,7 @@
       }
     },
     "Last dictation · %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3912,6 +4286,7 @@
       }
     },
     "Learn From Your Corrections" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3928,6 +4303,7 @@
       }
     },
     "Let Agents and Shortcuts Read History" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3944,6 +4320,7 @@
       }
     },
     "License" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3977,6 +4354,7 @@
       }
     },
     "Limit" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3993,6 +4371,7 @@
       }
     },
     "Listening…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4009,6 +4388,7 @@
       }
     },
     "Literal" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4025,6 +4405,7 @@
       }
     },
     "Loading speech model…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4041,6 +4422,7 @@
       }
     },
     "Loading the speech model" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4057,6 +4439,7 @@
       }
     },
     "Local Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4073,6 +4456,7 @@
       }
     },
     "Match Capitalization to the Cursor" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4089,6 +4473,7 @@
       }
     },
     "Microphone" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4105,6 +4490,7 @@
       }
     },
     "Microphone Allowed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4121,6 +4507,7 @@
       }
     },
     "Model" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4137,6 +4524,7 @@
       }
     },
     "Model Memory" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4153,6 +4541,7 @@
       }
     },
     "Model preparation was interrupted. You can try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4169,6 +4558,7 @@
       }
     },
     "Model “%@” is not available on the local server." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4185,6 +4575,7 @@
       }
     },
     "Models could not be downloaded. Check your connection and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4201,6 +4592,7 @@
       }
     },
     "Models could not be prepared. Try again, or continue setup and download them later." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4217,6 +4609,7 @@
       }
     },
     "Models could not be saved. Check available disk space and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4233,6 +4626,7 @@
       }
     },
     "More" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4249,6 +4643,7 @@
       }
     },
     "Move Secreteo to Applications?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4265,6 +4660,7 @@
       }
     },
     "Move to Applications" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4281,6 +4677,7 @@
       }
     },
     "Muted" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4297,6 +4694,7 @@
       }
     },
     "Name" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4313,6 +4711,7 @@
       }
     },
     "New Recipe…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4329,6 +4728,7 @@
       }
     },
     "No dictations counted in this period yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4345,6 +4745,7 @@
       }
     },
     "No dictations match." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4361,6 +4762,7 @@
       }
     },
     "No microphone audio arrived. Check the microphone in Dictation settings and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4377,6 +4779,7 @@
       }
     },
     "No microphone is available. Choose an input in Dictation settings and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4393,6 +4796,7 @@
       }
     },
     "No speech detected" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4408,7 +4812,25 @@
         }
       }
     },
+    "No speech was heard. Run the action again to dictate." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No speech was heard. Run the action again to dictate."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se detectó voz. Ejecuta la acción de nuevo para dictar."
+          }
+        }
+      }
+    },
     "None" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4425,6 +4847,7 @@
       }
     },
     "Not Downloaded" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4441,6 +4864,7 @@
       }
     },
     "Not Now" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4457,6 +4881,7 @@
       }
     },
     "Not delivered" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4473,6 +4898,7 @@
       }
     },
     "Not ready yet" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4489,6 +4915,7 @@
       }
     },
     "Not saved to your dictation history." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4505,6 +4932,7 @@
       }
     },
     "Not shared" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4521,6 +4949,7 @@
       }
     },
     "Nothing was heard. Say how again, or choose a recipe." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4537,6 +4966,7 @@
       }
     },
     "Nothing was inserted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4553,6 +4983,7 @@
       }
     },
     "Nothing was replaced. Copy the rewrite instead." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4569,6 +5000,7 @@
       }
     },
     "Nothing was saved in Secreteo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4585,6 +5017,7 @@
       }
     },
     "Off" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4601,6 +5034,7 @@
       }
     },
     "Offers to save a replacement when you fix a word right after pasting." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4617,6 +5051,7 @@
       }
     },
     "Ollama" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4632,7 +5067,25 @@
         }
       }
     },
+    "Ollama Model" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ollama Model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo de Ollama"
+          }
+        }
+      }
+    },
     "Ollama has no Polish models yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4649,6 +5102,7 @@
       }
     },
     "Ollama is not installed on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4664,23 +5118,8 @@
         }
       }
     },
-    "Ollama Model" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ollama Model"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modelo de Ollama"
-          }
-        }
-      }
-    },
     "Ollama is not responding on localhost:11434. Install it and run “ollama serve”." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4697,6 +5136,7 @@
       }
     },
     "Ollama is not running on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4713,6 +5153,7 @@
       }
     },
     "Ollama model “%@” is not installed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4729,6 +5170,7 @@
       }
     },
     "Ollama's model list could not be read." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4745,6 +5187,7 @@
       }
     },
     "On" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4761,6 +5204,7 @@
       }
     },
     "On-device translation only supports English and Spanish." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4777,6 +5221,7 @@
       }
     },
     "On-device translation requires macOS 26 or later." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4793,6 +5238,7 @@
       }
     },
     "Only Not Delivered" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4809,6 +5255,7 @@
       }
     },
     "Only a small indicator" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4825,6 +5272,7 @@
       }
     },
     "Only part of the text was polished." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4841,6 +5289,7 @@
       }
     },
     "Open Apple Intelligence & Siri Settings" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4857,6 +5306,7 @@
       }
     },
     "Open Dictations" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4873,6 +5323,7 @@
       }
     },
     "Open Keyboard Settings" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4889,6 +5340,7 @@
       }
     },
     "Open Ollama" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4905,6 +5357,7 @@
       }
     },
     "Open Settings to export your dictionary." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4921,6 +5374,7 @@
       }
     },
     "Open Settings to import a dictionary." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4937,6 +5391,7 @@
       }
     },
     "Open at Login" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4953,6 +5408,7 @@
       }
     },
     "Open at Login and permissions need it there." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4969,6 +5425,7 @@
       }
     },
     "Opens your saved dictations in Secreteo, optionally searching for words." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4985,6 +5442,7 @@
       }
     },
     "Or hold your dictation shortcut and say how to rewrite it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5001,6 +5459,7 @@
       }
     },
     "Original" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5017,6 +5476,7 @@
       }
     },
     "Other" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5033,6 +5493,7 @@
       }
     },
     "Parakeet" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5049,6 +5510,7 @@
       }
     },
     "Parakeet Ultra" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5065,6 +5527,7 @@
       }
     },
     "Parakeet by NVIDIA, CC BY 4.0" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5081,6 +5544,7 @@
       }
     },
     "Password fields cannot be rewritten." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5097,6 +5561,7 @@
       }
     },
     "Paste" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5113,6 +5578,7 @@
       }
     },
     "Paste Last Dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5129,6 +5595,7 @@
       }
     },
     "Paste Without Polish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5145,6 +5612,7 @@
       }
     },
     "Paste Without Restoring" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5161,6 +5629,7 @@
       }
     },
     "Paste Without Restoring Clipboard" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5177,6 +5646,7 @@
       }
     },
     "Paste the Last Dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5193,6 +5663,7 @@
       }
     },
     "Paste the Original" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5209,6 +5680,7 @@
       }
     },
     "Paste untranslated" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5225,6 +5697,7 @@
       }
     },
     "Paste without polish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5241,6 +5714,7 @@
       }
     },
     "Pasted without polish." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5257,6 +5731,7 @@
       }
     },
     "Pasted without polish: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5273,6 +5748,7 @@
       }
     },
     "Pasted without polish: the dictation is too long to polish." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5289,6 +5765,7 @@
       }
     },
     "Pasted without polish: the model could not rewrite it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5305,6 +5782,7 @@
       }
     },
     "Pasted without polish: the rewrite changed a fact, name or number." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5321,6 +5799,7 @@
       }
     },
     "Pasted without polish: the rewrite changed the language." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5337,6 +5816,7 @@
       }
     },
     "Pasted without polish: the rewrite took too long." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5353,6 +5833,7 @@
       }
     },
     "Pasted without translation." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5369,6 +5850,7 @@
       }
     },
     "Pasted without translation: download the languages in Settings first." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5385,6 +5867,7 @@
       }
     },
     "Pasted without translation: on-device translation requires macOS 26 or later." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5401,6 +5884,7 @@
       }
     },
     "Pasted without translation: the dictation's language was not clear." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5417,6 +5901,7 @@
       }
     },
     "Pasted without translation: the translation changed a fact, name or number." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5433,6 +5918,7 @@
       }
     },
     "Pasted without translation: the translator could not finish." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5449,6 +5935,7 @@
       }
     },
     "Pasted without translation: this language pair is not available on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5465,6 +5952,7 @@
       }
     },
     "Pastes your last dictation into the app in front, while Secreteo still remembers it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5481,6 +5969,7 @@
       }
     },
     "Pause Length" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5497,6 +5986,7 @@
       }
     },
     "Period" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5513,6 +6003,7 @@
       }
     },
     "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5529,6 +6020,7 @@
       }
     },
     "Play Start and Stop Sounds" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5545,6 +6037,7 @@
       }
     },
     "Polish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5560,23 +6053,8 @@
         }
       }
     },
-    "Polish only uses local servers on this Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Polish only uses local servers on this Mac."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pulir solo usa servidores locales en esta Mac."
-          }
-        }
-      }
-    },
     "Polish Recipe" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5593,6 +6071,7 @@
       }
     },
     "Polish Recipes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5609,6 +6088,7 @@
       }
     },
     "Polish With" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5625,6 +6105,7 @@
       }
     },
     "Polish is unavailable right now." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5641,6 +6122,7 @@
       }
     },
     "Polish only uses Ollama on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5656,7 +6138,25 @@
         }
       }
     },
+    "Polish only uses local servers on this Mac." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polish only uses local servers on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulir solo usa servidores locales en esta Mac."
+          }
+        }
+      }
+    },
     "Polish only uses models on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5673,6 +6173,7 @@
       }
     },
     "Polish: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5689,6 +6190,7 @@
       }
     },
     "Polishing…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5705,6 +6207,7 @@
       }
     },
     "Practice" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5721,6 +6224,7 @@
       }
     },
     "Practice: Dictate once below" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5737,6 +6241,7 @@
       }
     },
     "Prepare" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5753,6 +6258,7 @@
       }
     },
     "Prepare English for Apple Speech" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5769,6 +6275,7 @@
       }
     },
     "Prepare Spanish for Apple Speech" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5785,6 +6292,7 @@
       }
     },
     "Prepare the Apple Speech language asset in Dictation settings first." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5801,6 +6309,7 @@
       }
     },
     "Prepare the English Apple Speech asset in Dictation settings first." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5817,6 +6326,7 @@
       }
     },
     "Prepare the Spanish Apple Speech asset in Dictation settings first." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5833,6 +6343,7 @@
       }
     },
     "Preparing English for Apple Speech…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5849,6 +6360,7 @@
       }
     },
     "Preparing Spanish for Apple Speech…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5865,6 +6377,7 @@
       }
     },
     "Preparing dictation…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5881,6 +6394,7 @@
       }
     },
     "Preparing microphone…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5897,6 +6411,7 @@
       }
     },
     "Preparing the speech model for this Mac" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5913,6 +6428,7 @@
       }
     },
     "Press Space or Return to record a new shortcut, or Escape to cancel." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5929,6 +6445,7 @@
       }
     },
     "Press Space or Return, then click a mouse button to set it, or Escape to cancel." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5945,6 +6462,7 @@
       }
     },
     "Press keys…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5961,6 +6479,7 @@
       }
     },
     "Preview" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5977,6 +6496,7 @@
       }
     },
     "Prioritize Vocabulary Over Punctuation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5993,6 +6513,7 @@
       }
     },
     "Push-to-Talk Mouse Button" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6009,6 +6530,7 @@
       }
     },
     "Quit Secreteo" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6025,6 +6547,7 @@
       }
     },
     "Reading the selection…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6041,6 +6564,7 @@
       }
     },
     "Ready" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6057,6 +6581,7 @@
       }
     },
     "Recommended for this Mac (%@)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6073,6 +6598,7 @@
       }
     },
     "Reinsert" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6089,6 +6615,7 @@
       }
     },
     "Release Command, Option, Control, and Shift, then try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6105,6 +6632,7 @@
       }
     },
     "Remove" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6121,6 +6649,7 @@
       }
     },
     "Remove %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6137,6 +6666,7 @@
       }
     },
     "Remove %@?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6153,6 +6683,7 @@
       }
     },
     "Remove Application Profile" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6169,6 +6700,7 @@
       }
     },
     "Remove credentials, query parameters, and fragments from the URL." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6185,6 +6717,7 @@
       }
     },
     "Remove the Push-to-Talk Mouse Button" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6201,6 +6734,7 @@
       }
     },
     "Remove “%@”" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6217,6 +6751,7 @@
       }
     },
     "Removed: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6233,6 +6768,7 @@
       }
     },
     "Replace" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6249,6 +6785,7 @@
       }
     },
     "Replaced in %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6265,6 +6802,7 @@
       }
     },
     "Replaced." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6281,6 +6819,7 @@
       }
     },
     "Replaced: %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6297,6 +6836,7 @@
       }
     },
     "Replacing…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6313,6 +6853,7 @@
       }
     },
     "Reset Application Profiles" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6329,6 +6870,7 @@
       }
     },
     "Reset Dictation State" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6345,6 +6887,7 @@
       }
     },
     "Reset Recipes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6361,6 +6904,7 @@
       }
     },
     "Reset Text Replacements" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6377,6 +6921,7 @@
       }
     },
     "Retry Shortcut" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6393,6 +6938,7 @@
       }
     },
     "Return to %@ and the original field to reinsert, or copy your text." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6409,6 +6955,7 @@
       }
     },
     "Rewrite Selection" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6425,6 +6972,7 @@
       }
     },
     "Rewrite Selection…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6441,6 +6989,7 @@
       }
     },
     "Rewrite instruction" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6457,6 +7006,7 @@
       }
     },
     "Rewrite line" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6473,6 +7023,7 @@
       }
     },
     "Rewrite the Selection" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6489,6 +7040,7 @@
       }
     },
     "Rewrite the whole line?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6505,6 +7057,7 @@
       }
     },
     "Rewriting needs the Accessibility permission. Grant it in System Settings and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6521,6 +7074,7 @@
       }
     },
     "Rewriting…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6537,6 +7091,7 @@
       }
     },
     "Right Command" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6553,6 +7108,7 @@
       }
     },
     "Right Option" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6569,6 +7125,7 @@
       }
     },
     "Save" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6585,6 +7142,7 @@
       }
     },
     "Save Dictation History" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6601,6 +7159,7 @@
       }
     },
     "Saved" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6617,6 +7176,7 @@
       }
     },
     "Saved to your dictation history." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6633,6 +7193,7 @@
       }
     },
     "Saving to your dictation history…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6649,6 +7210,7 @@
       }
     },
     "Say how" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6665,6 +7227,7 @@
       }
     },
     "Search" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6681,6 +7244,7 @@
       }
     },
     "Search Dictations" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6697,6 +7261,7 @@
       }
     },
     "Secreteo can correct only its last insertion while it is unchanged in a field it can read." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6713,6 +7278,7 @@
       }
     },
     "Secreteo could not start." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6729,6 +7295,7 @@
       }
     },
     "Secreteo is finishing the current dictation. Run the action again when it's done." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6745,6 +7312,7 @@
       }
     },
     "Secreteo is still opening. Run the action again in a moment." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6761,6 +7329,7 @@
       }
     },
     "Select All" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6777,6 +7346,7 @@
       }
     },
     "Select at least three words to rewrite." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6793,6 +7363,7 @@
       }
     },
     "Select at most 2,000 characters to rewrite." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6809,6 +7380,7 @@
       }
     },
     "Select some text first, then try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6825,6 +7397,7 @@
       }
     },
     "Selected" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6841,6 +7414,7 @@
       }
     },
     "Sent, not verified" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6857,6 +7431,7 @@
       }
     },
     "Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6873,6 +7448,7 @@
       }
     },
     "Server URL" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6889,6 +7465,7 @@
       }
     },
     "Set Up Dictation…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6905,6 +7482,7 @@
       }
     },
     "Set Up Secreteo" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6921,6 +7499,7 @@
       }
     },
     "Set to Do Nothing…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6937,6 +7516,7 @@
       }
     },
     "Set 🌐 Key to Do Nothing…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6953,6 +7533,7 @@
       }
     },
     "Sets Type Instead to this vocabulary term." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6969,6 +7550,7 @@
       }
     },
     "Settings" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6985,6 +7567,7 @@
       }
     },
     "Settings Tabs" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7001,6 +7584,7 @@
       }
     },
     "Settings…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7017,6 +7601,7 @@
       }
     },
     "Share Dictionary" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7033,6 +7618,7 @@
       }
     },
     "Share Dictionary With Portavoz" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7049,6 +7635,7 @@
       }
     },
     "Shared dictionary is busy. Secreteo will try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7065,6 +7652,7 @@
       }
     },
     "Shared dictionary is unavailable in this sandboxed build." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7081,6 +7669,7 @@
       }
     },
     "Shared dictionary locking is not supported on this volume." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7097,6 +7686,7 @@
       }
     },
     "Shared dictionary requires a newer version of Secreteo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7113,6 +7703,7 @@
       }
     },
     "Shared on this Mac" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7128,7 +7719,25 @@
         }
       }
     },
+    "Shortcuts dictation" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortcuts dictation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictado de Atajos"
+          }
+        }
+      }
+    },
     "Show Elapsed Time" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7145,6 +7754,7 @@
       }
     },
     "Show Older Dictations" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7161,6 +7771,7 @@
       }
     },
     "Show Only a Small Indicator" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7177,6 +7788,7 @@
       }
     },
     "Show a Backdrop" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7193,6 +7805,7 @@
       }
     },
     "Shows or hides rules for specific apps and websites." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7209,6 +7822,7 @@
       }
     },
     "Silero VAD by Silero Team, MIT" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7225,6 +7839,7 @@
       }
     },
     "Skip" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7241,6 +7856,7 @@
       }
     },
     "Skip Dictations Without Speech" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7257,6 +7873,7 @@
       }
     },
     "So macOS Dictation doesn't also start, change its shortcut or turn it off." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7273,6 +7890,7 @@
       }
     },
     "So macOS doesn't also react, set “Press 🌐 key to” to “Do Nothing”." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7289,6 +7907,7 @@
       }
     },
     "Solid" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7305,6 +7924,7 @@
       }
     },
     "Source Code" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7321,6 +7941,7 @@
       }
     },
     "Spanish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7337,6 +7958,7 @@
       }
     },
     "Speaking" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7353,6 +7975,7 @@
       }
     },
     "Speech" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7369,6 +7992,7 @@
       }
     },
     "Speech Engine" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7385,6 +8009,7 @@
       }
     },
     "Speech Model" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7401,6 +8026,7 @@
       }
     },
     "Speech Models" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7417,6 +8043,7 @@
       }
     },
     "Speech Recognition" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7433,6 +8060,7 @@
       }
     },
     "Speech model on this Mac" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7449,6 +8077,7 @@
       }
     },
     "Standing by" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7465,6 +8094,7 @@
       }
     },
     "Start a dictation with “change Friday to Monday”, “delete Friday” or “scratch that”." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7481,6 +8111,7 @@
       }
     },
     "Starts dictation into the app in front, or finishes the one in progress, without bringing Secreteo forward." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7497,6 +8128,7 @@
       }
     },
     "Status update" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7513,6 +8145,7 @@
       }
     },
     "Step %d of %d" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7529,6 +8162,7 @@
       }
     },
     "Stop After a Pause" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7545,6 +8179,7 @@
       }
     },
     "Stop Dictating" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7561,6 +8196,7 @@
       }
     },
     "System Default" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7577,6 +8213,7 @@
       }
     },
     "Teach Replacement" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7593,6 +8230,7 @@
       }
     },
     "Teach replacement: %@ to %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7609,6 +8247,7 @@
       }
     },
     "Text" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7625,6 +8264,7 @@
       }
     },
     "Text Mode" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7641,6 +8281,7 @@
       }
     },
     "Text Replacements" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7708,6 +8349,7 @@
       }
     },
     "Text mode" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7724,6 +8366,7 @@
       }
     },
     "Text wasn’t sent" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7740,6 +8383,7 @@
       }
     },
     "That dictionary file has no usable entries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7756,6 +8400,7 @@
       }
     },
     "That dictionary file is empty." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7772,6 +8417,7 @@
       }
     },
     "That dictionary file is too large." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7788,6 +8434,7 @@
       }
     },
     "That dictionary file was created by a newer version of Secreteo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7804,6 +8451,7 @@
       }
     },
     "The application chooser needs a Settings window. Open Settings and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7820,6 +8468,7 @@
       }
     },
     "The clipboard changed, so nothing was copied. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7836,6 +8485,7 @@
       }
     },
     "The destination changed. Copy your text to keep it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7852,6 +8502,7 @@
       }
     },
     "The dictation could not be deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7868,6 +8519,7 @@
       }
     },
     "The dictation session ended unexpectedly. Nothing was typed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7884,6 +8536,7 @@
       }
     },
     "The dictations could not be deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7900,6 +8553,7 @@
       }
     },
     "The download failed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7916,6 +8570,7 @@
       }
     },
     "The history setting could not be saved." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7932,6 +8587,7 @@
       }
     },
     "The languages were not downloaded. Try again when you are online." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7948,6 +8604,7 @@
       }
     },
     "The local server has no Polish models yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7964,6 +8621,7 @@
       }
     },
     "The local server is not responding on %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7980,6 +8638,7 @@
       }
     },
     "The local server is not responding on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7996,6 +8655,7 @@
       }
     },
     "The local server's model list could not be read." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8012,6 +8672,7 @@
       }
     },
     "The microphone sent unusable audio. Check the input device and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8028,6 +8689,7 @@
       }
     },
     "The model could not rewrite it. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8043,23 +8705,8 @@
         }
       }
     },
-    "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el modelo del dispositivo aún no está listo (revisa Ajustes del Sistema → Apple Intelligence y Siri)"
-          }
-        }
-      }
-    },
     "The original field can't be verified. Your text is still available to copy." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8076,6 +8723,7 @@
       }
     },
     "The rewrite changed a fact, name or number, so it is not offered. Try another recipe." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8092,6 +8740,7 @@
       }
     },
     "The rewrite changed the language, so it is not offered." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8108,6 +8757,7 @@
       }
     },
     "The rewrite took too long. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8124,6 +8774,7 @@
       }
     },
     "The saved shortcut is invalid. Using %@ instead." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8140,6 +8791,7 @@
       }
     },
     "The selection changed, so nothing was replaced. Copy the rewrite instead." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8156,6 +8808,7 @@
       }
     },
     "The selection is already in that language." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8172,6 +8825,7 @@
       }
     },
     "The selection's language was not clear, so it was not translated." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8187,23 +8841,8 @@
         }
       }
     },
-    "The shared dictionary file could not be read and was left unchanged." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The shared dictionary file could not be read and was left unchanged."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo leer el archivo del diccionario compartido y no se modificó."
-          }
-        }
-      }
-    },
     "The server you choose decides where the model runs, so your text may leave this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8219,7 +8858,25 @@
         }
       }
     },
+    "The shared dictionary file could not be read and was left unchanged." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The shared dictionary file could not be read and was left unchanged."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el archivo del diccionario compartido y no se modificó."
+          }
+        }
+      }
+    },
     "The speech model is not installed. Download it in Settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8236,6 +8893,7 @@
       }
     },
     "The speech model took too long to load. Nothing was inserted. Try again in a moment." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8252,6 +8910,7 @@
       }
     },
     "The statistics could not be deleted." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8268,6 +8927,7 @@
       }
     },
     "The statistics setting could not be saved." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8284,6 +8944,7 @@
       }
     },
     "The translation changed a fact, name or number, so it is not offered." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8300,6 +8961,7 @@
       }
     },
     "The translation took too long. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8316,6 +8978,7 @@
       }
     },
     "The translator could not translate it. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8332,6 +8995,7 @@
       }
     },
     "There's no recent dictation to paste." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8348,6 +9012,7 @@
       }
     },
     "Third-Party Notices" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8364,6 +9029,7 @@
       }
     },
     "This app does not let Secreteo read its selection." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8380,6 +9046,7 @@
       }
     },
     "This field did not accept the correction. Nothing changed." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8396,6 +9063,7 @@
       }
     },
     "This language pair is not available on this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8412,6 +9080,7 @@
       }
     },
     "This model runs outside this Mac." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8428,6 +9097,7 @@
       }
     },
     "This recipe could not be saved." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8444,6 +9114,7 @@
       }
     },
     "Time saved" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8460,6 +9131,7 @@
       }
     },
     "Today" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8492,23 +9164,8 @@
         }
       }
     },
-    "Translate and replace first, then select the result to rewrite its tone or style." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Translate and replace first, then select the result to rewrite its tone or style."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Traduce y reemplaza primero, luego selecciona el resultado para reescribir su tono o estilo."
-          }
-        }
-      }
-    },
     "Translate Dictation Into" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8525,6 +9182,7 @@
       }
     },
     "Translate Into" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8541,6 +9199,7 @@
       }
     },
     "Translate and Rewrite" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8556,7 +9215,25 @@
         }
       }
     },
+    "Translate and replace first, then select the result to rewrite its tone or style." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate and replace first, then select the result to rewrite its tone or style."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traduce y reemplaza primero, luego selecciona el resultado para reescribir su tono o estilo."
+          }
+        }
+      }
+    },
     "Translate into" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8573,6 +9250,7 @@
       }
     },
     "Translate to English" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8589,6 +9267,7 @@
       }
     },
     "Translate to Spanish" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8605,6 +9284,7 @@
       }
     },
     "Translating…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8621,6 +9301,7 @@
       }
     },
     "Triggers" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8637,6 +9318,7 @@
       }
     },
     "Try Again" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8653,6 +9335,7 @@
       }
     },
     "Try Dictation…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8669,6 +9352,7 @@
       }
     },
     "Try It Here" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8685,6 +9369,7 @@
       }
     },
     "Turn On Dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8701,6 +9386,7 @@
       }
     },
     "Turn On History" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8717,6 +9403,7 @@
       }
     },
     "Turn on “Let Agents and Shortcuts Read History” in Secreteo Settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8733,6 +9420,7 @@
       }
     },
     "Turning this off stops all reading and writing immediately." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8749,6 +9437,7 @@
       }
     },
     "Type Instead" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8765,6 +9454,7 @@
       }
     },
     "Typed" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8781,6 +9471,7 @@
       }
     },
     "Unavailable — Using System Default" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8797,6 +9488,7 @@
       }
     },
     "Undo" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8813,6 +9505,7 @@
       }
     },
     "Update Available…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8829,6 +9522,7 @@
       }
     },
     "Update Portavoz or turn off its dictation to use Secreteo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8845,6 +9539,7 @@
       }
     },
     "Update Secreteo to keep dictating." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8861,6 +9556,7 @@
       }
     },
     "Use" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8877,6 +9573,7 @@
       }
     },
     "Use %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8892,39 +9589,8 @@
         }
       }
     },
-    "Use a loopback address on this Mac." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use a loopback address on this Mac."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa una dirección local (loopback) en esta Mac."
-          }
-        }
-      }
-    },
-    "Use a server other than Ollama?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use a server other than Ollama?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Usar un servidor que no sea Ollama?"
-          }
-        }
-      }
-    },
     "Use Default Shortcut" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8941,6 +9607,7 @@
       }
     },
     "Use Secreteo for Dictation" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8957,6 +9624,7 @@
       }
     },
     "Use Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8973,6 +9641,7 @@
       }
     },
     "Use Words From Active Window" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8988,7 +9657,42 @@
         }
       }
     },
+    "Use a loopback address on this Mac." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a loopback address on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa una dirección local (loopback) en esta Mac."
+          }
+        }
+      }
+    },
+    "Use a server other than Ollama?" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a server other than Ollama?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Usar un servidor que no sea Ollama?"
+          }
+        }
+      }
+    },
     "Version" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9005,6 +9709,7 @@
       }
     },
     "Vocabulary" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9072,6 +9777,7 @@
       }
     },
     "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9088,6 +9794,7 @@
       }
     },
     "Voice Detection" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9104,6 +9811,7 @@
       }
     },
     "Voice Detector" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9120,6 +9828,7 @@
       }
     },
     "Warming up" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9136,6 +9845,7 @@
       }
     },
     "Website" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9152,6 +9862,7 @@
       }
     },
     "While Dictating" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9168,6 +9879,7 @@
       }
     },
     "Window" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9184,6 +9896,7 @@
       }
     },
     "Words" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9200,6 +9913,7 @@
       }
     },
     "Words you dictate here appear in this field." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9216,6 +9930,7 @@
       }
     },
     "Yesterday" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9232,6 +9947,7 @@
       }
     },
     "Your clipboard couldn't be backed up, so nothing was copied. Copy something else and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9248,6 +9964,7 @@
       }
     },
     "Your clipboard couldn't be backed up, so nothing was inserted. Clear it to reinsert, paste without restoring it, or copy your text." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9264,6 +9981,7 @@
       }
     },
     "Your clipboard couldn't be backed up, so nothing was inserted. Copy your text to keep it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9280,6 +9998,7 @@
       }
     },
     "Your clipboard couldn't be backed up, so nothing was inserted. Reinsert after clearing it, or copy your text." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9296,6 +10015,7 @@
       }
     },
     "Your dictations will appear here." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9312,6 +10032,7 @@
       }
     },
     "Your dictionary already has all of these entries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9328,6 +10049,7 @@
       }
     },
     "Your preferred microphone is unavailable. Using the Mac's microphone for this dictation." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9344,6 +10066,7 @@
       }
     },
     "Your preferred microphone is unavailable. Using the system default for this dictation." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9360,6 +10083,7 @@
       }
     },
     "Your recipes could not be read. Polish uses the built-in ones until you reset them." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9376,6 +10100,7 @@
       }
     },
     "Your saved Polish Recipes could not be read, so none were added." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9392,6 +10117,7 @@
       }
     },
     "Your saved Text Replacements could not be read, so none were added." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9408,6 +10134,7 @@
       }
     },
     "Your saved Text Replacements could not be read, so the dictionary was not exported." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9424,6 +10151,7 @@
       }
     },
     "Your text replacements could not be read. Dictation runs without them until you reset them." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9440,6 +10168,7 @@
       }
     },
     "before noon" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9456,6 +10185,7 @@
       }
     },
     "hold" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9472,6 +10202,7 @@
       }
     },
     "in %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9488,6 +10219,7 @@
       }
     },
     "macOS 26 or later is required" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9504,6 +10236,7 @@
       }
     },
     "or" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9520,6 +10253,7 @@
       }
     },
     "right ⌘" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9536,6 +10270,7 @@
       }
     },
     "right ⌥" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9551,7 +10286,25 @@
         }
       }
     },
+    "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the on-device model is not ready yet (check System Settings → Apple Intelligence & Siri)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el modelo del dispositivo aún no está listo (revisa Ajustes del Sistema → Apple Intelligence y Siri)"
+          }
+        }
+      }
+    },
     "the practice field" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9568,6 +10321,7 @@
       }
     },
     "this device does not support Apple Intelligence" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9584,6 +10338,7 @@
       }
     },
     "um," : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9600,6 +10355,7 @@
       }
     },
     "unpolished" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9616,6 +10372,7 @@
       }
     },
     "untranslated" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9632,6 +10389,7 @@
       }
     },
     "word" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9648,6 +10406,7 @@
       }
     },
     "words" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9664,6 +10423,7 @@
       }
     },
     "you know," : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9675,150 +10435,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "o sea,"
-          }
-        }
-      }
-    },
-    "Dictate Text" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictate Text"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictar texto"
-          }
-        }
-      }
-    },
-    "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Captura un dictado local en modo Limpio con tu vocabulario y devuelve el texto sin pegarlo en otra app."
-          }
-        }
-      }
-    },
-    "Shortcuts dictation" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shortcuts dictation"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictado de Atajos"
-          }
-        }
-      }
-    },
-    "No speech was heard. Run the action again to dictate." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No speech was heard. Run the action again to dictate."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se detectó voz. Ejecuta la acción de nuevo para dictar."
-          }
-        }
-      }
-    },
-    "Dictation was cancelled." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation was cancelled."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El dictado fue cancelado."
-          }
-        }
-      }
-    },
-    "Dictation timed out before it could finish. Run the action again." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation timed out before it could finish. Run the action again."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El dictado agotó el tiempo antes de terminar. Ejecuta la acción de nuevo."
-          }
-        }
-      }
-    },
-    "Dictation timed out before it could finish." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation timed out before it could finish."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El dictado agotó el tiempo antes de terminar."
-          }
-        }
-      }
-    },
-    "Dictation timed out before it could finish. Its words are waiting in Secreteo." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dictation timed out before it could finish. Its words are waiting in Secreteo."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El dictado agotó el tiempo antes de terminar. Sus palabras te esperan en Secreteo."
-          }
-        }
-      }
-    },
-    "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hay palabras anteriores esperándote en Secreteo. Copia lo que necesites, elige Descartar y ejecuta la acción de nuevo."
           }
         }
       }

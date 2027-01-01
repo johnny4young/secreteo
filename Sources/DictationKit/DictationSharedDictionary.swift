@@ -62,22 +62,33 @@ public struct DictationSharedDictionary: Equatable, Sendable {
     public let version: Int
     public var vocabulary: [VocabularyEntry]
     public var replacements: [ReplacementEntry]
+    private var extraFields: [String: JSONValue]
 
     public init(
         version: Int = Self.currentVersion,
         vocabulary: [VocabularyEntry] = [],
         replacements: [ReplacementEntry] = []
     ) {
+        self.init(version: version, vocabulary: vocabulary, replacements: replacements, extraFields: [:])
+    }
+
+    private init(
+        version: Int,
+        vocabulary: [VocabularyEntry],
+        replacements: [ReplacementEntry],
+        extraFields: [String: JSONValue]
+    ) {
         self.version = version
         self.vocabulary = Self.deduplicate(vocabulary)
         self.replacements = Self.deduplicate(replacements)
+        self.extraFields = extraFields
     }
 }
 
 /// What the last-writer-wins merge needs from either kind of entry.
 private protocol DictationSharedEntry {
     var key: String { get }
-    var updatedAt: Date { get }
+    var updatedAt: Date { get set }
     var deletedAt: Date? { get set }
     var metadata: [String: JSONValue]? { get set }
     var extraFields: [String: JSONValue] { get set }
@@ -343,7 +354,8 @@ extension DictationSharedDictionary {
         let payload = EncodedPayload(
             version: version,
             vocabulary: vocabulary.sorted { $0.key < $1.key },
-            replacements: replacements.sorted { $0.key < $1.key })
+            replacements: replacements.sorted { $0.key < $1.key },
+            extraFields: extraFields)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(payload)
@@ -367,7 +379,8 @@ extension DictationSharedDictionary {
         return .document(Self(
             version: header.version,
             vocabulary: payload.vocabulary ?? [],
-            replacements: payload.replacements ?? []))
+            replacements: payload.replacements ?? [],
+            extraFields: payload.extraFields))
     }
 
     /// Deterministically merges two documents using per-key LWW timestamps.
@@ -376,15 +389,42 @@ extension DictationSharedDictionary {
         Self(
             version: max(version, other.version),
             vocabulary: vocabulary + other.vocabulary,
-            replacements: replacements + other.replacements)
+            replacements: replacements + other.replacements,
+            extraFields: Self.mergeMetadataMap(extraFields, other.extraFields) ?? [:])
     }
 
-    /// Drops tombstones whose `deletedAt` is strictly older than the 90-day retention window.
+    /// What a written file keeps: no tombstone strictly older than the 90-day window, and no deleted replacement text.
     public func pruned(now: Date) -> Self {
-        Self(
-            version: version,
-            vocabulary: Self.withoutExpiredTombstones(vocabulary, now: now),
-            replacements: Self.withoutExpiredTombstones(replacements, now: now))
+        var copy = self
+        copy.vocabulary = Self.withoutExpiredTombstones(vocabulary, now: now)
+        copy.replacements = Self.withoutExpiredTombstones(replacements, now: now).map { entry in
+            var entry = entry
+            if entry.isTombstone { entry.replacement = "" }
+            return entry
+        }
+        return copy
+    }
+
+    /// Adapts a list that was never synced: with no shared history, its timestamps cannot be compared,
+    /// so the live entries of `shared` win and its tombstones delete nothing.
+    public mutating func yieldVocabulary(to shared: Self) {
+        vocabulary = Self.yielding(vocabulary, to: shared.vocabulary)
+    }
+
+    /// The same as `yieldVocabulary(to:)`, for replacements.
+    public mutating func yieldReplacements(to shared: Self) {
+        replacements = Self.yielding(replacements, to: shared.replacements)
+    }
+
+    private static func yielding<Entry: DictationSharedEntry>(_ entries: [Entry], to shared: [Entry]) -> [Entry] {
+        let sharedByKey = Dictionary(uniqueKeysWithValues: shared.map { ($0.key, $0) })
+        return entries.compactMap { entry in
+            guard let existing = sharedByKey[entry.key] else { return entry }
+            guard existing.isTombstone else { return nil }
+            var revived = entry
+            revived.updatedAt = monotonicTimestamp(now: entry.updatedAt, after: existing.effectiveDate)
+            return revived
+        }
     }
 
     private static func withoutExpiredTombstones<Entry: DictationSharedEntry>(
@@ -512,12 +552,32 @@ extension DictationSharedDictionary {
     private struct DecodedPayload: Decodable {
         let vocabulary: [VocabularyEntry]?
         let replacements: [ReplacementEntry]?
+        let extraFields: [String: JSONValue]
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: DynamicCodingKey.self)
+            vocabulary = try container.decodeIfPresent([VocabularyEntry].self, forKey: .vocabulary)
+            replacements = try container.decodeIfPresent([ReplacementEntry].self, forKey: .replacements)
+            extraFields = try decodeExtraFields(
+                from: container, excluding: ["version", "vocabulary", "replacements"])
+        }
     }
 
     private struct EncodedPayload: Encodable {
         let version: Int
         let vocabulary: [VocabularyEntry]
         let replacements: [ReplacementEntry]
+        let extraFields: [String: JSONValue]
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: DynamicCodingKey.self)
+            try container.encode(version, forKey: .version)
+            try container.encode(vocabulary, forKey: .vocabulary)
+            try container.encode(replacements, forKey: .replacements)
+            for (field, value) in extraFields {
+                try container.encode(value, forKey: DynamicCodingKey(stringValue: field))
+            }
+        }
     }
 }
 
@@ -533,6 +593,9 @@ private struct DynamicCodingKey: CodingKey {
         return nil
     }
 
+    static let version = Self(stringValue: "version")
+    static let vocabulary = Self(stringValue: "vocabulary")
+    static let replacements = Self(stringValue: "replacements")
     static let key = Self(stringValue: "key")
     static let term = Self(stringValue: "term")
     static let trigger = Self(stringValue: "trigger")
