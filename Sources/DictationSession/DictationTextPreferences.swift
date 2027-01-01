@@ -20,6 +20,8 @@ struct DictationTextPreferenceSnapshot: Sendable {
     var recipes: [DictationRecipe] = []
     /// Translation after the text mode; a session choice may change it until Stop.
     var translationTarget: DictationTranslationTarget = .off
+    var insertMethod: DictationInsertMethod = .paste
+    var pressReturnAfterInsert: Bool = false
     var lexicon = DictationLexicon.system
 
     /// No session: nothing optional applies.
@@ -99,8 +101,13 @@ enum DictationTextPreferences {
     static func snapshot(
         in defaults: UserDefaults, bundleIdentifier: String?, activeDomain: String? = nil
     ) -> DictationTextPreferenceSnapshot {
+        let profiles = profiles(in: defaults)
         let profile = DictationBrowserDomain.matchingProfile(
-            in: profiles(in: defaults), bundleIdentifier: bundleIdentifier, activeHost: activeDomain)
+            in: profiles, bundleIdentifier: bundleIdentifier, activeHost: activeDomain)
+        // The site may not be known yet, and Return can send a message that its own rule holds back.
+        let siteMayRefuseReturn = activeDomain == nil && profiles.contains {
+            $0.bundleIdentifier == bundleIdentifier && $0.domain != nil && !$0.pressesReturnAfterInsert
+        }
         return DictationTextPreferenceSnapshot(
             mode: profile?.mode ?? globalMode(in: defaults),
             removeFillers: DictationController.fillerFilterEnabled(in: defaults),
@@ -113,7 +120,9 @@ enum DictationTextPreferences {
             languageOverride: profile?.language,
             recipeID: profile.map(\.polishRecipeID) ?? globalRecipeID(in: defaults),
             recipes: recipes(in: defaults),
-            translationTarget: profile?.translationTarget ?? globalTranslationTarget(in: defaults))
+            translationTarget: profile?.translationTarget ?? globalTranslationTarget(in: defaults),
+            insertMethod: profile?.effectiveInsertMethod ?? .paste,
+            pressReturnAfterInsert: !siteMayRefuseReturn && profile?.pressesReturnAfterInsert == true)
     }
 
     /// `nil` when the saved list cannot be read; writing it back would erase it.

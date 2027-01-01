@@ -57,8 +57,12 @@ extension DictationController {
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
-            failSession(id: sessionID, message: L10n.text(
-                "Secreteo can correct only its last insertion while it is unchanged in a field it can read."))
+            // The phrase may have been meant as text, so Copy offers it; Paste last keeps the text it refers to.
+            failSession(
+                id: sessionID,
+                message: L10n.text(
+                    "Secreteo can correct only its last insertion while it is unchanged in a field it can read."),
+                keepsWords: true, renewsPasteLast: false)
             return true
         }
         dispatched = (sessionID, false)

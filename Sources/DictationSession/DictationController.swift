@@ -72,8 +72,13 @@ final class DictationController {
 
     enum CopyStatus: Equatable { case idle, copied, failed }
     var recoveryText = "" {
-        didSet { recoveryDelivery = nil }
+        didSet {
+            recoveryDelivery = nil
+            recoveryIsOnlyCopy = false
+        }
     }
+    /// True when Paste last holds other words, so replacing the card would lose these.
+    @ObservationIgnored var recoveryIsOnlyCopy = false
     /// What Reinsert sends again. Kept only while `recoveryText` is; set after it.
     @ObservationIgnored var recoveryDelivery: DictationDeliveryText?
     /// Unresolved recovery words hold an accepted update's relaunch, since memory is their only copy.
@@ -504,7 +509,10 @@ extension DictationController {
 
     /// - Parameter keepsWords: a capture failure leaves what was heard reachable for Copy
     ///   and Paste last, since nothing else can bring those words back.
-    func failSession(id: UUID, message: String, autoDismiss: Bool = true, keepsWords: Bool = false) {
+    /// - Parameter renewsPasteLast: false leaves those words to Copy alone.
+    func failSession(
+        id: UUID, message: String, autoDismiss: Bool = true, keepsWords: Bool = false, renewsPasteLast: Bool = true
+    ) {
         guard activeSessionID == id else { return }
         let ended = dependencies
         let wait: @MainActor (Duration) async throws -> Void = sessionFeedbackWait
@@ -519,7 +527,7 @@ extension DictationController {
         }
         destination = nil
         if heard != nil { deliveryID = id }
-        keepAfterFailure(heard, lists: lists)
+        keepAfterFailure(heard, lists: lists, renewsPasteLast: renewsPasteLast)
         phase = .failed(message)
         if heard != nil { showPanel() }
         if autoDismiss, heard == nil { scheduleFeedbackDismiss(after: Self.failureFeedbackDuration, wait: wait) }
@@ -642,14 +650,16 @@ extension DictationController {
 
     /// Dictate Text never touches Paste last, so recovery is the only place that has its words.
     var holdsCallerWords: Bool { dependencies?.answersCaller == true }
+    var holdsOnlyCopy: Bool { holdsProtectedRecovery && (holdsCallerWords || recoveryIsOnlyCopy) }
 
-    private func keepAfterFailure(_ heard: String?, lists: DictationListForms?) {
+    private func keepAfterFailure(_ heard: String?, lists: DictationListForms?, renewsPasteLast: Bool) {
         guard let heard else {
             dependencies = nil
             return
         }
-        if !holdsCallerWords { sessionLastText.remember(heard, lists: lists) }
+        if renewsPasteLast, !holdsCallerWords { sessionLastText.remember(heard, lists: lists) }
         recoveryText = heard
+        recoveryIsOnlyCopy = !renewsPasteLast
         holdRecoveryForUpdate()
         copyStatus = .idle
     }

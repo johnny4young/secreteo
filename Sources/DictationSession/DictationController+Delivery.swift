@@ -40,13 +40,16 @@ extension DictationController {
         }
     }
 
-    var canRetryDelivery: Bool { destination?.canRetry == true }
+    var canRetryDelivery: Bool {
+        if case .recovery(.typingInterrupted) = phase { return false }
+        return destination?.canRetry == true
+    }
     var canPasteWithoutRestoringClipboard: Bool {
         canRetryDelivery && destination?.insertWithoutRestoringClipboard != nil
     }
 
     func retryUndeliveredText() {
-        guard case .recovery = phase, !isRetryingDelivery,
+        guard case .recovery(let failure) = phase, failure != .typingInterrupted, !isRetryingDelivery,
               let id = deliveryID, let destination, destination.canRetry,
               case .success(let lease) = dependencies?.admission.acquire(.global) else { return }
         // The lease holds the relaunch from here; another refusal holds it again.
@@ -71,8 +74,8 @@ extension DictationController {
     /// False when nothing was sent.
     @discardableResult
     func pasteLastDictation(using dependencies: DictationSessionDependencies, alternate: Bool = false) -> Bool {
-        // Pasting older text would close the card with the only copy of a Shortcut's words.
-        if holdsProtectedRecovery, holdsCallerWords { showPanel(); return false }
+        // Pasting older text would close the card with the only copy of its words.
+        if holdsOnlyCopy { showPanel(); return false }
         guard !isActive, retryDeliveryTask == nil,
               case .success(let lease) = dependencies.admission.acquire(dependencies.admissionKind)
         else { return false }
@@ -88,6 +91,7 @@ extension DictationController {
         learnableCorrection = nil
         self.dependencies = dependencies
         let captured = dependencies.captureDestination()
+        if store.isPartlyTyped { captured.withholdReturn() }
         targetApp = captured.name
         let id = UUID()
         deliveryID = id
@@ -152,6 +156,7 @@ extension DictationController {
                 text, app: destination?.name, alternate: delivery.alternate,
                 isOriginal: delivery.alternateIsOriginal, lists: delivery.lists)
         }
+        if !holdsCallerWords { sessionLastText.noteDelivery(result) }
         recordHistory(result, id: id)
         if case .refused(let failure) = result {
             recoveryText = text
