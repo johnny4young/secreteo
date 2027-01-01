@@ -6328,6 +6328,22 @@
         }
       }
     },
+    "Reset" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer"
+          }
+        }
+      }
+    },
     "Reset Application Profiles" : {
       "localizations" : {
         "en" : {
@@ -6376,6 +6392,22 @@
         }
       }
     },
+    "Reset Shared Dictionary…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Shared Dictionary…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer diccionario compartido…"
+          }
+        }
+      }
+    },
     "Reset Text Replacements" : {
       "localizations" : {
         "en" : {
@@ -6388,6 +6420,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restablecer reemplazos de texto"
+          }
+        }
+      }
+    },
+    "Reset the shared dictionary?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the shared dictionary?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer el diccionario compartido?"
           }
         }
       }
@@ -9339,6 +9387,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu diccionario ya tiene todas estas entradas."
+          }
+        }
+      }
+    },
+    "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu diccionario de Secreteo se conserva y se comparte de nuevo. El archivo dañado se aparta."
           }
         }
       }

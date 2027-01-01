@@ -189,7 +189,7 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertEqual(removeModel.label, "Remove Sample Voice Detector")
     }
 
-    func testSharedDictionaryCorruptStatusIsShownWhenEnabled() throws {
+    func testADamagedSharedDictionaryIsReportedAndCanBeReset() throws {
         let app = try XCUIApplication.launchSettings(
             #""sharedDictionaryPortavozEnabled":true"#,
             arguments: ["-seed-dictation-corrupt-shared-dictionary"])
@@ -202,6 +202,24 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertEqual(
             renderedText(of: status),
             "The shared dictionary file could not be read and was left unchanged.")
+
+        let reset = app.buttons["settings-dictation-dictionary-sync-reset"]
+        XCTAssertTrue(app.revealInSettings(reset))
+        attachScreenshot(named: "pr-settings-shared-dictionary-damaged")
+        reset.click()
+        let confirm = app.buttons["settings-dictation-dictionary-sync-reset-confirm"]
+        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
+        attachScreenshot(named: "pr-settings-shared-dictionary-reset-confirm")
+        try requireForeground(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(confirm.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(reset.exists, "Cancelling changes nothing")
+
+        reset.click()
+        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
+        confirm.click()
+        XCTAssertTrue(reset.waitForDisappearance(timeout: 5))
+        XCTAssertFalse(status.exists, "Sharing works again")
     }
 
     func testHistoryLightModeEscapeAndAccessibility() throws {
