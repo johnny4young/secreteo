@@ -335,4 +335,51 @@ final class ModifierKeyGestureTests: XCTestCase {
         XCTAssertEqual(events.withLock { $0 }, ["tap", "tap"])
         router.invalidate()
     }
+
+    func testOnlyTypedDeliveryEventsAreInvisibleToModifierPTT() {
+        let events = Mutex<[String]>([])
+        let delivery = DispatchQueue(label: "test.modifier-ptt-synthetic-ignore")
+        let clock = Mutex<ContinuousClock.Instant>(.now)
+        let router = ModifierKeyTapRouter(
+            setting: .rightOption,
+            allowsDoubleTap: true,
+            timing: ModifierKeyTapRouter.Timing(
+                startDelay: .milliseconds(100),
+                doubleTapWindow: .milliseconds(300),
+                now: { clock.withLock { $0 } }),
+            deliveryQueue: delivery,
+            callbacks: ModifierKeyTapRouter.Callbacks(
+                onPress: { _ in events.withLock { $0.append("press") } },
+                onRelease: { _ in events.withLock { $0.append("release") } },
+                onChord: { _ in events.withLock { $0.append("chord") } },
+                onTap: { _, isDouble in events.withLock { $0.append(isDouble ? "double" : "tap") } }))
+        let handles = EventTapThread.modifierPTT(router: router)
+        let userInfo = Unmanaged.passUnretained(handles).toOpaque()
+        let proxy = OpaquePointer(bitPattern: 1)!
+        let rightOpt = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | ModifierKeySetting.rightOption.flag)
+
+        func send(_ type: CGEventType, keyCode: Int, flags: CGEventFlags = [], tag: Int64 = 0) {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: type == .keyDown)!
+            event.type = type
+            event.flags = flags
+            if tag != 0 {
+                event.setIntegerValueField(.eventSourceUserData, value: tag)
+            }
+            _ = EventTapThread.eventTapCallback(proxy, type, event, userInfo)
+        }
+
+        send(.flagsChanged, keyCode: kVK_RightOption, flags: rightOpt)
+        clock.withLock { $0 += .milliseconds(40) }
+        send(.flagsChanged, keyCode: kVK_RightOption, flags: [])
+        clock.withLock { $0 += .milliseconds(40) }
+        // Typed text between taps is ignored, so the double tap still pairs.
+        send(.keyDown, keyCode: 0, tag: TextInserter.typedEventTag)
+        // Hold Space to Mute forwards the user's own press with its tag, and that press still counts.
+        send(.flagsChanged, keyCode: kVK_RightOption, flags: rightOpt, tag: SpaceMuteSetting.syntheticEventTag)
+        clock.withLock { $0 += .milliseconds(40) }
+        send(.flagsChanged, keyCode: kVK_RightOption, flags: [])
+        delivery.sync {}
+        XCTAssertEqual(events.withLock { $0 }, ["tap", "double"])
+        router.invalidate()
+    }
 }

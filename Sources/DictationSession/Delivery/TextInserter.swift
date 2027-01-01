@@ -139,6 +139,10 @@ enum TextInserter {
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
+        if target.insertMethod == .type || target.pressReturnAfterInsert { await effects.waitForKeyRelease() }
+        if target.insertMethod == .type, !containsControlKeys(sanitized) {
+            return await insertByTyping(sanitized, into: target, effects: effects, onVerified: onVerified)
+        }
         // A posted event may not have read the clipboard yet. Do not replace it
         // for this dictation until the earlier restoration window has ended.
         guard await clipboard.waitForRestoration(on: pasteboard) else { return .refused(.cancelled) }
@@ -187,12 +191,19 @@ enum TextInserter {
     private static func post(
         on loan: DictationClipboard.Loan, to target: Target, context: DirectInsertContext
     ) async -> DictationDeliveryOutcome {
+        let baselineInputs = context.effects.userInputCount()
         guard postPasteEvent(to: target, effects: context.effects) else {
             context.clipboard.restore(loan, on: context.pasteboard)
             return .refused(.eventUnavailable)
         }
         context.clipboard.restoreLater(loan, on: context.pasteboard, after: restoreDelay)
-        let outcome = await verifyPosted(context, into: target)
+        let outcome = await finalizeVerifiedOutcome(
+            output: context.output,
+            baseline: context.baseline,
+            into: target,
+            effects: context.effects,
+            baselineInputs: baselineInputs,
+            onVerified: context.onVerified)
         if outcome == .verified {
             context.clipboard.accelerateRestoration(loan, on: context.pasteboard, after: verifiedRestoreDelay)
         }
@@ -227,18 +238,6 @@ enum TextInserter {
         target.route == .session ? effects.postToSession() : effects.post(target.processID)
     }
 
-    @MainActor
-    private static func verifyPosted(
-        _ context: DirectInsertContext, into target: Target
-    ) async -> DictationDeliveryOutcome {
-        // Beyond post, no observation failure can make retry safe.
-        guard let baseline = context.baseline, let readback = target.readback else { return .dispatched }
-        guard await readback.verify(context.output, from: baseline, target: target) else { return .dispatched }
-        context.onVerified?(
-            NSRange(location: baseline.selection.location, length: context.output.utf16.count), context.output)
-        return .verified
-    }
-
     /// Explicit recovery paste when the user accepts losing an uncapturable clipboard.
     /// Keeps every target, focus, secure-field, and process check, and clears the board afterwards.
     @MainActor
@@ -258,7 +257,7 @@ enum TextInserter {
     }
 
     @MainActor
-    private static func failureAfterModifiers(
+    static func failureAfterModifiers(
         to target: Target, effects: Effects
     ) async -> DictationDeliveryOutcome.Refusal? {
         guard await effects.waitForModifiers() else {
@@ -271,7 +270,7 @@ enum TextInserter {
     }
 
     @MainActor
-    private static func failureBeforePosting(
+    static func failureBeforePosting(
         to target: Target, baseline: DictationTextReadback.Position?
     ) async -> DictationDeliveryOutcome.Refusal? {
         let failure = target.validate()
@@ -293,14 +292,23 @@ enum TextInserter {
     struct Effects {
         var waitForModifiers: () async -> Bool
         var post: (pid_t) -> Bool
+        /// Lets a held key go before the user's own input is counted.
+        var waitForKeyRelease: () async -> Void = {}
         var isProcessLive: (pid_t) -> Bool = { _ in true }
         /// Session-stream paste for `EventRoute.session` targets only.
         var postToSession: () -> Bool = { false }
+        var postUnicodeChunk: (String, pid_t, EventRoute) -> Bool = TextInserter.postUnicodeChunk
+        var postReturn: (pid_t, EventRoute) -> Bool = TextInserter.postReturnKey
+        var physicalModifiersHeld: () -> Bool = TextInserter.physicalModifiersHeld
+        var userInputCount: () -> UInt32 = { TextInserter.userInputCount() }
+        var pauseBetweenChunks: () async throws -> Void = { try await Task.sleep(for: .milliseconds(5)) }
+        var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
 
         static var live: Self {
             Self(
                 waitForModifiers: TextInserter.waitForModifierRelease,
                 post: TextInserter.postCommandV,
+                waitForKeyRelease: { await TextInserter.waitForKeyRelease() },
                 isProcessLive: { processID in
                     guard processID > 0,
                           let application = NSRunningApplication(processIdentifier: processID)

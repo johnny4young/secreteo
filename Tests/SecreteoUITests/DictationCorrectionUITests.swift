@@ -38,4 +38,36 @@ final class DictationCorrectionUITests: SecreteoUITestCase {
         XCTAssertFalse(learn.exists)
     }
 
+    @MainActor
+    func testARefusedCorrectionShowsItsWordsWithCopyAndNoReinsert() throws {
+        let english = UITestLocale.environmentLocale == "en"
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments += ["-seed-dictation", "-seed-dictation-delivery", "-seed-dictation-verified",
+                                "-seed-dictation-correction", "-seed-dictation-correction-submitted"]
+        if english { app.launchArguments.append("-seed-dictation-english") }
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =
+            #"{"globalDictationEnabled":true,"dictationCorrectionCommands":true}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+        XCTAssertTrue(app.prepareForInteraction())
+        let dictate = app.buttons["menu-bar-dictate"]
+        for attempt in 0..<2 {
+            XCTAssertTrue(dictate.waitForStableFrame(timeout: 5))
+            dictate.click()
+            XCTAssertTrue(app.staticTexts["dictation-panel-transcript"].waitForExistenceFast(timeout: 5))
+            dictate.click()
+            if attempt == 0 { XCTAssertTrue(waitForQuietDelivery(app)) }
+        }
+        XCTAssertTrue(app.staticTexts["dictation-recovery-title"].waitForExistenceFast(timeout: 5))
+        let words = app.descendants(matching: .any)["dictation-recovery-text"]
+        XCTAssertTrue(renderedText(of: words).lowercased().contains(
+            english ? "change notes to files" : "cambia notas por archivos"))
+        XCTAssertTrue(app.buttons["dictation-recovery-copy"].waitForStableFrame(timeout: 5))
+        XCTAssertFalse(app.buttons["dictation-recovery-reinsert"].exists)
+        attachScreenshot(named: "pr-recovery-correction-refused")
+        let discard = app.buttons["dictation-recovery-discard"]
+        XCTAssertTrue(discard.waitForStableFrame(timeout: 5))
+        discard.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !discard.exists })
+    }
 }

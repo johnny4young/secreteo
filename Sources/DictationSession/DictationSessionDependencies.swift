@@ -34,6 +34,8 @@ struct DictationSessionDependencies {
     var captureDestination: () -> CapturedDictationDestination
     var copyText: (String) -> Bool
     var defaults: UserDefaults
+    /// Some Macs lack a dictionary, and misspelled vocabulary then stays as heard, so a test brings its own.
+    var lexicon = DictationLexicon.system
     /// The disposable app writes learned preferences to its volatile domain only.
     var storesPreferencesTemporarily = false
     var now: () -> Date = Date.init
@@ -181,6 +183,11 @@ struct DictationSessionDependencies {
             startDomainResolution: { pid, bundleID, focused in
                 DictationBrowserURLReader.startResolution(
                     processID: pid, bundleIdentifier: bundleID, focusedElement: focused, defaults: defaults)
+            },
+            deliveryPolicy: { bundleID, host in
+                let policy = DictationTextPreferences.snapshot(
+                    in: defaults, bundleIdentifier: bundleID, activeDomain: host)
+                return (policy.insertMethod, policy.pressReturnAfterInsert)
             })
     }
 
