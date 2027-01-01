@@ -108,7 +108,8 @@ extension DictationController {
             preservesCodeTokens: textPolicy.preservesCodeTokens,
             writesAmounts: textPolicy.writesAmounts,
             // The replacement lands inside a sentence, where a list would break the line.
-            formatsLists: false)
+            formatsLists: false,
+            lexicon: textPolicy.lexicon)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame

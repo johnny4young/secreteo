@@ -88,6 +88,7 @@ extension DictationController {
         var policy = DictationTextPreferences.snapshot(
             in: dependencies.defaults, bundleIdentifier: destination.bundleIdentifier,
             activeDomain: destination.activeDomain)
+        policy.lexicon = dependencies.lexicon
         if let mode = dependencies.textModeOverride {
             policy.mode = mode
             policy.recipeID = nil

@@ -334,10 +334,19 @@ public enum OllamaService {
     }
 
     /// Pinned to the fixed loopback service.
+    /// Not a default argument below: its async closure would also be compiled into the calling module, and the
+    /// linker can run one copy's code in the other's smaller frame, which corrupts the task.
+    public static func dictationPolisher(
+        model: String,
+        gateway: any DataEgressGateway
+    ) -> OpenAICompatibleDictationPolisher {
+        dictationPolisher(model: model, gateway: gateway, supportsThinking: { await supportsThinking(model: $0) })
+    }
+
     public static func dictationPolisher(
         model: String,
         gateway: any DataEgressGateway,
-        supportsThinking: @escaping @Sendable (String) async -> Bool = { await supportsThinking(model: $0) }
+        supportsThinking: @escaping @Sendable (String) async -> Bool
     ) -> OpenAICompatibleDictationPolisher {
         OpenAICompatibleDictationPolisher(
             endpoint: openAIEndpoint,
