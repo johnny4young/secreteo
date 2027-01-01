@@ -71,7 +71,10 @@ extension DictationController {
         guard let updated = await last.edit(edit.range, edit.replacement) else {
             guard activeSessionID == sessionID else { return true }
             measurement?.finish(.deliveryRejected)
-            failSession(id: sessionID, message: L10n.text("This field did not accept the correction. Nothing changed."))
+            failSession(
+                id: sessionID,
+                message: L10n.text("This field did not accept the correction. Nothing changed."),
+                keepsWords: true, renewsPasteLast: false)
             return true
         }
         guard activeSessionID == sessionID else { return true }

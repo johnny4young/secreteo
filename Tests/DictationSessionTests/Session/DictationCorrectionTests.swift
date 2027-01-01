@@ -261,18 +261,25 @@ struct DictationCorrectionDeliveryTests {
         #expect(receiver.text == beforeCommand)
     }
 
-    @Test(arguments: [false, true])
-    func aRefusedCorrectionKeepsItsWordsForCopyOnly(wasSubmitted: Bool) async throws {
+    enum Refusal { case submitted, changedByUser, rejectedByField }
+
+    @Test(arguments: [Refusal.submitted, .changedByUser, .rejectedByField])
+    func aRefusedCorrectionKeepsItsWordsForCopyOnly(_ refusal: Refusal) async throws {
         let receiver = DictationFixtureReceiver()
         let first = DictationControllerHarness(text: "ship it on friday")
         defer { first.controller.cancel() }
+        var attemptedEdits = 0
         var earlier = dependencies(first, receiver: receiver)
         earlier.captureDestination = {
             var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
-            // Return leaves nothing recorded; otherwise the user changed the insertion.
+            // Return leaves nothing recorded.
             destination.lastInsertion = {
-                wasSubmitted ? nil : DictationInsertion(
-                    text: "ship it on friday", insertedAt: Date(), isIntact: { false }, edit: { _, _ in nil })
+                refusal == .submitted ? nil : DictationInsertion(
+                    text: "ship it on friday", insertedAt: first.now, isIntact: { refusal == .rejectedByField },
+                    edit: { _, _ in
+                        attemptedEdits += 1
+                        return nil
+                    })
             }
             return destination
         }
@@ -286,6 +293,7 @@ struct DictationCorrectionDeliveryTests {
             Issue.record("Expected a refusal, got \(command.controller.phase)")
             return
         }
+        #expect(attemptedEdits == (refusal == .rejectedByField ? 1 : 0))
         #expect(receiver.text == "ship it on friday", "The phrase is never delivered as text")
         #expect(command.controller.recoveryText == "change friday to monday")
         #expect(!command.controller.canRetryDelivery)
