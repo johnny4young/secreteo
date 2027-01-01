@@ -568,6 +568,19 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("node-version-file: .nvmrc", text)
         self.assertIn("check-latest: true", text)
 
+    def test_centinela_pins_stay_aligned(self):
+        uses = re.compile(r"\s*(?:-\s*)?uses:.*centinela-dev/centinela(?!-)", re.IGNORECASE)
+        pinned = re.compile(r".*centinela-dev/centinela(?:/\S+)?@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)")
+        pins = {}
+        for name in self.workflow_names():
+            for number, line in enumerate(self.workflow(name).splitlines(), start=1):
+                if uses.match(line):
+                    match = pinned.fullmatch(line)
+                    pins[f"{name}:{number}"] = match.groups() if match else line.strip()
+        self.assertGreaterEqual(len(pins), 3)
+        self.assertTrue(all(isinstance(pin, tuple) for pin in pins.values()), pins)
+        self.assertEqual(len(set(pins.values())), 1, pins)
+
 
 class AssessmentTests(unittest.TestCase):
     def test_a_real_acceptance_passes(self):
