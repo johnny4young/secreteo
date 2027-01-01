@@ -152,6 +152,7 @@ struct DictationTextTab: View {
     @State private var dictionaryStatus: String?
     @State private var dictionaryStatusContent: [String]?
     @State private var isTransferringDictionary = false
+    @State private var confirmingSharedReset = false
 
     var body: some View {
         let text = dictation.textSettings
@@ -230,6 +231,19 @@ struct DictationTextTab: View {
                     .foregroundStyle(SecreteoDesign.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings-dictation-dictionary-sync-status")
+            }
+            if dictation.canResetSharedDictionary {
+                Button("Reset Shared Dictionary…") { confirmingSharedReset = true }
+                    .accessibilityIdentifier("settings-dictation-dictionary-sync-reset")
+                    .confirmationDialog(
+                        Text("Reset the shared dictionary?"), isPresented: $confirmingSharedReset,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Reset", role: .destructive) { Task { await dictation.resetSharedDictionary() } }
+                            .accessibilityIdentifier("settings-dictation-dictionary-sync-reset-confirm")
+                    } message: {
+                        Text("Your dictionary in Secreteo stays and is shared again. The damaged file is set aside.")
+                    }
             }
         }
         // Tied to the dictionary itself: the revision also moves on every other defaults write.

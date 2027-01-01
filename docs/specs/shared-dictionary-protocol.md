@@ -18,6 +18,7 @@ Local, owner-only, consent-gated bidirectional sync for Personal Vocabulary and 
 - State file: `dictionary.json`, maximum size 5 MiB (`5 * 1_024 * 1_024` bytes).
   - Read: `O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK`, `fstat` must report `S_ISREG`, repair `0600` if group/other bits are set, bounded read up to `maximumBytes + 1`. Missing (`ENOENT`) reads as an empty v1 document. Empty zero-byte files, symlinks, FIFOs, oversized files, and invalid JSON fail closed as `corruptFile` without overwriting.
   - Write: remove stale `dictionary.json.*.tmp` files while holding the lock, create a unique temp file with `O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW` and mode `0600`, write all bytes, flush with `F_FULLFSYNC` (falling back to `fsync`), close, and atomically `rename` over `dictionary.json`.
+  - Reset: only on an explicit user action, and only while the locked read still returns `corruptFile`, rename `dictionary.json` to `dictionary.damaged.json` (replacing an earlier one) and sync as if the file were missing. The rename never follows a link, and a valid or newer-version file stays. Every participant publishes its own list again on its next sync; deletions another participant had not applied yet are lost. The damaged file can hold private names, so the first write more than 90 days later removes it.
 - Privacy: never log terms, triggers, replacements, or metadata.
 
 ## Schema (v1)

@@ -180,7 +180,7 @@ extension DictationFeature {
     }
 
     /// Bounded: later edits and activations also sync, so a lock nobody releases must not poll forever.
-    private func retrySharedDictionarySync() {
+    func retrySharedDictionarySync() {
         guard sharedDictionary.retries < 5 else { return }
         sharedDictionary.retries += 1
         sharedDictionary.retryTask?.cancel()

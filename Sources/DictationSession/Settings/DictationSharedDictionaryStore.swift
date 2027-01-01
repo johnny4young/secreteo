@@ -19,6 +19,7 @@ struct DictationSharedDictionaryStore: Sendable {
     static let folderName = "com.johnny4young.shared-dictionary"
     static let fileName = "dictionary.json"
     static let lockFileName = "dictionary.lock"
+    static let damagedFileName = "dictionary.damaged.json"
     static let defaultLockTimeoutSeconds: TimeInterval = 1.0
     private static let readChunkBytes = 64 * 1_024
 
@@ -26,11 +27,13 @@ struct DictationSharedDictionaryStore: Sendable {
     let isSandboxed: Bool
     let maximumBytes: Int
     let lockTimeoutSeconds: TimeInterval
+    let damagedFileRetention: TimeInterval
     let flush: @Sendable (Int32) -> Bool
     let beforeUnlock: (@Sendable () -> Void)?
 
     var stateFile: URL { root.appendingPathComponent(Self.fileName) }
     var lockFile: URL { root.appendingPathComponent(Self.lockFileName) }
+    var damagedFile: URL { root.appendingPathComponent(Self.damagedFileName) }
 
     /// The default folder, resolved from the account entry so `CFFIXED_USER_HOME` cannot redirect it.
     static var defaultRoot: URL {
@@ -44,6 +47,7 @@ struct DictationSharedDictionaryStore: Sendable {
         isSandboxed: Bool = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil,
         maximumBytes: Int = DictationSharedDictionary.maximumBytes,
         lockTimeoutSeconds: TimeInterval = Self.defaultLockTimeoutSeconds,
+        damagedFileRetention: TimeInterval = DictationSharedDictionary.tombstoneRetentionInterval,
         flush: @escaping @Sendable (Int32) -> Bool = { Self.defaultFlush($0) },
         beforeUnlock: (@Sendable () -> Void)? = nil
     ) {
@@ -51,6 +55,7 @@ struct DictationSharedDictionaryStore: Sendable {
         self.isSandboxed = isSandboxed
         self.maximumBytes = maximumBytes
         self.lockTimeoutSeconds = lockTimeoutSeconds
+        self.damagedFileRetention = damagedFileRetention
         self.flush = flush
         self.beforeUnlock = beforeUnlock
     }
@@ -63,6 +68,42 @@ struct DictationSharedDictionaryStore: Sendable {
         prune: (DictationSharedDictionary) -> DictationSharedDictionary = { $0 },
         isActive: () -> Bool = { true }
     ) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
+        withLock(isActive: isActive) { dirfd in
+            let current: DictationSharedDictionary
+            switch readUnlocked(dirfd: dirfd) {
+            case .success(let document): current = document
+            case .failure(let reason): return .failure(reason)
+            }
+            let next = transform(current)
+            let stored = prune(next)
+            if stored != current, let failure = writeUnlocked(stored, dirfd: dirfd, isActive: isActive) {
+                return .failure(failure)
+            }
+            return .success(next)
+        }
+    }
+
+    /// Renames a damaged state file, so the next update starts from an empty document. Any other file stays.
+    /// The rename acts on the name itself: a link is moved, never followed.
+    func setDamagedFileAside(isActive: () -> Bool = { true }) -> SharedDictionaryUnavailableReason? {
+        let result: Result<Void, SharedDictionaryUnavailableReason> = withLock(isActive: isActive) { dirfd in
+            switch readUnlocked(dirfd: dirfd) {
+            case .success: return .success(())
+            case .failure(.corruptFile): break
+            case .failure(let reason): return .failure(reason)
+            }
+            guard isActive() else { return .failure(.cancelled) }
+            guard renameat(dirfd, Self.fileName, dirfd, Self.damagedFileName) == 0 else { return .failure(.ioError) }
+            _ = flush(dirfd)
+            return .success(())
+        }
+        guard case .failure(let reason) = result else { return nil }
+        return reason
+    }
+
+    private func withLock<Value>(
+        isActive: () -> Bool, _ body: (Int32) -> Result<Value, SharedDictionaryUnavailableReason>
+    ) -> Result<Value, SharedDictionaryUnavailableReason> {
         guard !isSandboxed else { return .failure(.sandboxed) }
         guard isActive() else { return .failure(.cancelled) }
         let dirfd: Int32
@@ -81,17 +122,7 @@ struct DictationSharedDictionaryStore: Sendable {
             flock(lockDescriptor, LOCK_UN)
             close(lockDescriptor)
         }
-        let current: DictationSharedDictionary
-        switch readUnlocked(dirfd: dirfd) {
-        case .success(let document): current = document
-        case .failure(let reason): return .failure(reason)
-        }
-        let next = transform(current)
-        let stored = prune(next)
-        if stored != current, let failure = writeUnlocked(stored, dirfd: dirfd, isActive: isActive) {
-            return .failure(failure)
-        }
-        return .success(next)
+        return body(dirfd)
     }
 
     private enum DescriptorResult {
@@ -214,11 +245,10 @@ struct DictationSharedDictionaryStore: Sendable {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { return .failure(.ioError) }
         guard info.st_size <= Int64(maximumBytes) else { return .failure(.corruptFile) }
-        guard let data = readBoundedBytes(from: descriptor, expectedSize: Int(info.st_size)),
-              !data.isEmpty,
-              data.count <= maximumBytes else {
-            return .failure(.corruptFile)
+        guard let data = readBoundedBytes(from: descriptor, expectedSize: Int(info.st_size)) else {
+            return .failure(.ioError)
         }
+        guard !data.isEmpty, data.count <= maximumBytes else { return .failure(.corruptFile) }
         switch DictationSharedDictionary.decode(data) {
         case .document(let document): return .success(document)
         case .newerVersion(let version): return .failure(.newerVersion(version))
@@ -252,6 +282,7 @@ struct DictationSharedDictionaryStore: Sendable {
     ) -> SharedDictionaryUnavailableReason? {
         guard isActive() else { return .cancelled }
         removeStaleTemporaries(dirfd: dirfd)
+        removeExpiredDamagedFile(dirfd: dirfd)
         let data: Data
         do {
             data = try document.encode()
@@ -309,6 +340,16 @@ struct DictationSharedDictionaryStore: Sendable {
                 unlinkat(dirfd, name, 0)
             }
         }
+    }
+
+    /// It can hold private names, so it does not outlive a deletion. The rename set its status change time.
+    private func removeExpiredDamagedFile(dirfd: Int32) {
+        var info = stat()
+        guard fstatat(dirfd, Self.damagedFileName, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              Date().timeIntervalSince1970 - TimeInterval(info.st_ctimespec.tv_sec) > damagedFileRetention else {
+            return
+        }
+        unlinkat(dirfd, Self.damagedFileName, 0)
     }
 
     /// Not every volume supports `F_FULLFSYNC`.
