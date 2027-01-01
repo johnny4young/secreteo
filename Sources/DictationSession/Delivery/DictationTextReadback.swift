@@ -123,7 +123,7 @@ struct DictationTextReadback {
             // Keep polling unchanged editors (also covers replacing a selection longer than the output).
             // Once progress has advanced, regressing back to baseline fails immediately.
             if current != baseline || previousDelta > 0 {
-                // A paste lands whole; only typing passes through partial states.
+                // Only typing passes through partial states.
                 guard target.insertMethod == .type,
                       current.selection.length == 0,
                       current.selection.location >= baseline.selection.location

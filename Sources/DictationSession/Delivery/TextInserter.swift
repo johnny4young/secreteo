@@ -139,9 +139,8 @@ enum TextInserter {
         guard target.processID > 0, effects.isProcessLive(target.processID) else {
             return .refused(.eventUnavailable)
         }
-        // Fall back to paste for multiline terminal text so bracketed paste handles inner line breaks.
-        if target.insertMethod == .type,
-           !(target.isTerminal && sanitized.contains(where: \.isNewline)) {
+        // Typing a line break presses Return, which can send a message or run a command, so those texts are pasted.
+        if target.insertMethod == .type, !sanitized.contains(where: \.isNewline) {
             return await insertByTyping(sanitized, into: target, effects: effects, onVerified: onVerified)
         }
         // A posted event may not have read the clipboard yet. Do not replace it

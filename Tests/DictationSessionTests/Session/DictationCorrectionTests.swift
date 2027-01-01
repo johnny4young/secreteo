@@ -261,6 +261,39 @@ struct DictationCorrectionDeliveryTests {
         #expect(receiver.text == beforeCommand)
     }
 
+    @Test(arguments: [false, true])
+    func aRefusedCorrectionKeepsItsWordsForCopyOnly(wasSubmitted: Bool) async throws {
+        let receiver = DictationFixtureReceiver()
+        let first = DictationControllerHarness(text: "ship it on friday")
+        defer { first.controller.cancel() }
+        var earlier = dependencies(first, receiver: receiver)
+        earlier.captureDestination = {
+            var destination = CapturedDictationDestination(name: "Receiver", canRetry: true) { receiver.insert($0) }
+            // Return leaves nothing recorded; otherwise the user changed the insertion.
+            destination.lastInsertion = {
+                wasSubmitted ? nil : DictationInsertion(
+                    text: "ship it on friday", insertedAt: Date(), isIntact: { false }, edit: { _, _ in nil })
+            }
+            return destination
+        }
+        try await dictate(first, earlier)
+        let command = DictationControllerHarness(text: "change friday to monday", controller: first.controller)
+        var copied: [String] = []
+        var correcting = dependencies(command, receiver: receiver)
+        correcting.copyText = { copied.append($0); return true }
+        try await dictate(command, correcting)
+        guard case .failed = command.controller.phase else {
+            Issue.record("Expected a refusal, got \(command.controller.phase)")
+            return
+        }
+        #expect(receiver.text == "ship it on friday", "The phrase is never delivered as text")
+        #expect(command.controller.recoveryText == "change friday to monday")
+        #expect(!command.controller.canRetryDelivery)
+        #expect(command.controller.lastText.current == "ship it on friday")
+        command.controller.copyPendingText()
+        #expect(copied == ["change friday to monday"])
+    }
+
     @Test
     func postPasteEditLearningOffersAndSavesReplacementWhenEnabled() async throws {
         let receiver = DictationFixtureReceiver()

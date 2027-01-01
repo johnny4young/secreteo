@@ -9,34 +9,22 @@ import XCTest
 final class TextInserterTypingTests: XCTestCase {
     private typealias Position = DictationTextReadback.Position
 
-    // MARK: Segments
+    // MARK: Chunks
 
-    func testTypingSegmentsFillChunksWithoutSplittingCharacters() {
-        XCTAssertEqual(segmentLengths(of: String(repeating: "a", count: 45)), [20, 20, 5])
-        XCTAssertEqual(segmentLengths(of: String(repeating: "😀", count: 11)), [20, 2])
+    func testTypingChunksFillWithoutSplittingCharacters() {
+        XCTAssertEqual(chunkLengths(of: String(repeating: "a", count: 45)), [20, 20, 5])
+        XCTAssertEqual(chunkLengths(of: String(repeating: "😀", count: 11)), [20, 2])
         XCTAssertEqual(
-            TextInserter.typingSegments(for: String(repeating: "a", count: 19) + "e\u{0301}"),
-            [.text(String(repeating: "a", count: 19)), .text("e\u{0301}")])
+            TextInserter.typingChunks(for: String(repeating: "a", count: 19) + "e\u{0301}"),
+            [String(repeating: "a", count: 19), "e\u{0301}"])
         let family = "👨‍👩‍👧‍👦"
-        XCTAssertEqual(
-            TextInserter.typingSegments(for: family + family),
-            [.text(family), .text(family)])
+        XCTAssertEqual(TextInserter.typingChunks(for: family + family), [family, family])
     }
 
-    func testTypingSegmentsSplitAnOversizedCharacterOnScalars() {
+    func testTypingChunksSplitAnOversizedCharacterOnScalars() {
         let stacked = "e" + String(repeating: "\u{0301}", count: 30)
-        let segments = TextInserter.typingSegments(for: stacked)
-        XCTAssertEqual(segmentLengths(of: stacked), [20, 11])
-        let joined = segments.map { if case .text(let chunk) = $0 { chunk } else { "" } }.joined()
-        XCTAssertTrue(joined.utf16.elementsEqual(stacked.utf16))
-    }
-
-    func testTypingSegmentsNormalizeAndSplitLineBreaks() {
-        let normalized = TextInserter.normalizingLineBreaks("\r\nuno\r\ndos\rtres\n\n")
-        XCTAssertEqual(normalized, "\nuno\ndos\ntres\n\n")
-        XCTAssertEqual(
-            TextInserter.typingSegments(for: normalized),
-            [.lineBreak, .text("uno"), .lineBreak, .text("dos"), .lineBreak, .text("tres"), .lineBreak, .lineBreak])
+        XCTAssertEqual(chunkLengths(of: stacked), [20, 11])
+        XCTAssertTrue(TextInserter.typingChunks(for: stacked).joined().utf16.elementsEqual(stacked.utf16))
     }
 
     // MARK: Delivery
@@ -55,25 +43,65 @@ final class TextInserterTypingTests: XCTestCase {
         let probe = TypingProbe()
         let started = ContinuousClock.now
         let outcome = await TextInserter.insert(
-            String(repeating: "x", count: 25) + "\r\n" + "y", into: target(), pasteboard: board,
+            String(repeating: "x", count: 25), into: target(), pasteboard: board,
             effects: probe.effects, clipboard: clipboard)
         XCTAssertEqual(outcome, .dispatched)
         XCTAssertLessThan(started.duration(to: .now), .seconds(1), "Must not wait for clipboard restoration")
         XCTAssertEqual(board.changeCount, occupiedCount)
-        XCTAssertEqual(probe.events, ["text:20", "text:5", "return", "text:1"])
+        XCTAssertEqual(probe.events, ["text:20", "text:5"])
     }
 
     func testTypedDeliveryVerifiesThroughPartialProgressThenPressesReturn() async {
-        let output = String(repeating: "a", count: 22) + "\nok"
+        let output = String(repeating: "a", count: 25)
         let probe = TypingProbe()
         let outcome = await TextInserter.insert(
-            String(repeating: "a", count: 22) + "\r\nok",
+            output,
             into: target(
-                readback: field([caret(0), caret(0), caret(20), caret(23), caret(25)], text: output),
+                readback: field([caret(0), caret(0), caret(20), caret(25)], text: output),
                 pressReturn: true),
             effects: probe.effects)
         XCTAssertEqual(outcome, .verified)
-        XCTAssertEqual(probe.events, ["text:20", "text:2", "return", "text:2", "return"])
+        XCTAssertEqual(probe.events, ["text:20", "text:5", "return"])
+    }
+
+    func testMultilineTextIsPastedSoItsLineBreaksNeverPressReturn() async {
+        for text in ["uno\ndos", "uno\r\ndos", "uno\rdos", "uno\u{2028}dos"] {
+            for isTerminal in [false, true] {
+                let board = makeBoard()
+                defer { board.releaseGlobally() }
+                let probe = TypingProbe()
+                var pasted: String?
+                probe.onPaste = { pasted = board.string(forType: .string) }
+                let outcome = await TextInserter.insert(
+                    text, into: target(isTerminal: isTerminal), pasteboard: board,
+                    effects: probe.effects, clipboard: DictationClipboard())
+                XCTAssertEqual(outcome, .dispatched)
+                XCTAssertEqual(probe.events, ["paste"])
+                XCTAssertEqual(pasted, text)
+            }
+        }
+    }
+
+    func testPastedMultilineTextStillPressesReturnOnceVerified() async {
+        let board = makeBoard()
+        defer { board.releaseGlobally() }
+        let probe = TypingProbe()
+        let outcome = await TextInserter.insert(
+            "uno\ndos", into: target(readback: landed("uno\ndos"), pressReturn: true), pasteboard: board,
+            effects: probe.effects, clipboard: DictationClipboard())
+        XCTAssertEqual(outcome, .verified)
+        XCTAssertEqual(probe.events, ["paste", "return"])
+    }
+
+    func testTextPastTheReadbackLimitIsTypedWholeAndNeverPressesReturn() async {
+        let text = String(repeating: "x", count: DictationTextReadback.maximumUTF16Length + 5)
+        let probe = TypingProbe()
+        let outcome = await TextInserter.insert(
+            text, into: target(readback: landed(text), pressReturn: true), effects: probe.effects)
+        XCTAssertEqual(outcome, .dispatched)
+        XCTAssertEqual(probe.events.count, 820)
+        XCTAssertEqual(probe.events.last, "text:9")
+        XCTAssertFalse(probe.events.contains("return"))
     }
 
     func testTypedDeliveryVerifiesShorterReplacementOverLongSelection() async {
@@ -104,7 +132,7 @@ final class TextInserterTypingTests: XCTestCase {
             ("held modifier", { $0.modifiersHeld = true }),
             ("app quit", { $0.isLive = false }),
             ("failed event", { $0.postsChunks = false }),
-            ("time budget", { $0.now = $0.now.advanced(by: TextInserter.typingBudget(forSegments: 3)) })
+            ("time budget", { $0.now = $0.now.advanced(by: TextInserter.typingBudget(forChunks: 3)) })
         ]
         for (name, interrupt) in interruptions {
             let probe = TypingProbe()
@@ -154,13 +182,7 @@ final class TextInserterTypingTests: XCTestCase {
         held.modifiersHeld = true
         let heldOutcome = await TextInserter.insert("hello", into: target(), effects: held.effects)
         XCTAssertEqual(heldOutcome, .refused(.modifiersStillPressed))
-
-        let long = TypingProbe()
-        let longOutcome = await TextInserter.insert(
-            String(repeating: "x", count: TextInserter.maxTypedCharactersUTF16 + 1),
-            into: target(), effects: long.effects)
-        XCTAssertEqual(longOutcome, .refused(.eventUnavailable))
-        XCTAssertEqual(secure.events + held.events + long.events, [])
+        XCTAssertEqual(secure.events + held.events, [])
     }
 
     func testTypingInterruptedOffersNoReinsert() async {
@@ -255,24 +277,6 @@ final class TextInserterTypingTests: XCTestCase {
         let outcome = await TextInserter.insert("ls -la\n", into: terminal, effects: probe.effects)
         XCTAssertEqual(outcome, .dispatched)
         XCTAssertEqual(probe.events, ["text:6"])
-
-        let direct = await TextInserter.insertByTyping("ls\nrm", into: terminal, effects: probe.effects)
-        XCTAssertEqual(direct, .refused(.eventUnavailable))
-        XCTAssertEqual(probe.events, ["text:6"])
-    }
-
-    func testMultilineTerminalTextFallsBackToPaste() async {
-        let board = makeBoard()
-        defer { board.releaseGlobally() }
-        let probe = TypingProbe()
-        var pasted: String?
-        probe.onPaste = { pasted = board.string(forType: .string) }
-        let outcome = await TextInserter.insert(
-            "line 1\nline 2\n", into: target(isTerminal: true), pasteboard: board,
-            effects: probe.effects, clipboard: DictationClipboard())
-        XCTAssertEqual(outcome, .dispatched)
-        XCTAssertEqual(probe.events, ["paste"])
-        XCTAssertEqual(pasted, "line 1\nline 2")
     }
 
     // MARK: Helpers
@@ -313,8 +317,8 @@ final class TextInserterTypingTests: XCTestCase {
         field([caret(0), caret(0), caret(text.utf16.count)], text: text, onRead: onRead)
     }
 
-    private func segmentLengths(of text: String) -> [Int] {
-        TextInserter.typingSegments(for: text).map { if case .text(let chunk) = $0 { chunk.utf16.count } else { -1 } }
+    private func chunkLengths(of text: String) -> [Int] {
+        TextInserter.typingChunks(for: text).map(\.utf16.count)
     }
 
     private func makeBoard() -> NSPasteboard {
