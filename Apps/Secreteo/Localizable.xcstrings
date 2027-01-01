@@ -1829,6 +1829,22 @@
         }
       }
     },
+    "Could not access the shared dictionary file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not access the shared dictionary file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo acceder al archivo del diccionario compartido."
+          }
+        }
+      }
+    },
     "Could not change this setting." : {
       "localizations" : {
         "en" : {
@@ -2165,6 +2181,22 @@
         }
       }
     },
+    "Deleted terms and replacement triggers stay in that file for at least 90 days." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted terms and replacement triggers stay in that file for at least 90 days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos y los activadores de reemplazos eliminados quedan en ese archivo al menos 90 días."
+          }
+        }
+      }
+    },
     "Deleted the last dictation." : {
       "localizations" : {
         "en" : {
@@ -2353,6 +2385,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historial de dictado"
+          }
+        }
+      }
+    },
+    "Dictation history, audio, shortcuts, and credentials stay inside Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation history, audio, shortcuts, and credentials stay inside Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El historial de dictado, el audio, los atajos y las credenciales se quedan en Secreteo."
           }
         }
       }
@@ -4472,6 +4520,22 @@
         }
       }
     },
+    "Not shared" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not shared"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se comparte"
+          }
+        }
+      }
+    },
     "Nothing was heard. Say how again, or choose a recipe." : {
       "localizations" : {
         "en" : {
@@ -5460,6 +5524,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Periodo"
+          }
+        }
+      }
+    },
+    "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos de Vocabulario personal, los Reemplazos de texto y las eliminaciones en un archivo local exclusivo de tu usuario."
           }
         }
       }
@@ -6952,6 +7032,118 @@
         }
       }
     },
+    "Share Dictionary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Dictionary"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir diccionario"
+          }
+        }
+      }
+    },
+    "Share Dictionary With Portavoz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Dictionary With Portavoz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir diccionario con Portavoz"
+          }
+        }
+      }
+    },
+    "Shared dictionary is busy. Secreteo will try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary is busy. Secreteo will try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido está ocupado. Secreteo lo intentará de nuevo."
+          }
+        }
+      }
+    },
+    "Shared dictionary is unavailable in this sandboxed build." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary is unavailable in this sandboxed build."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido no está disponible en esta versión con sandbox."
+          }
+        }
+      }
+    },
+    "Shared dictionary locking is not supported on this volume." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary locking is not supported on this volume."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El bloqueo del diccionario compartido no es compatible con este volumen."
+          }
+        }
+      }
+    },
+    "Shared dictionary requires a newer version of Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary requires a newer version of Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido requiere una versión más nueva de Secreteo."
+          }
+        }
+      }
+    },
+    "Shared on this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared on this Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se comparte en esta Mac"
+          }
+        }
+      }
+    },
     "Show Elapsed Time" : {
       "localizations" : {
         "en" : {
@@ -8011,6 +8203,22 @@
         }
       }
     },
+    "The shared dictionary file could not be read and was left unchanged." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The shared dictionary file could not be read and was left unchanged."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el archivo del diccionario compartido y no se modificó."
+          }
+        }
+      }
+    },
     "The server you choose decides where the model runs, so your text may leave this Mac." : {
       "localizations" : {
         "en" : {
@@ -8540,6 +8748,22 @@
         }
       }
     },
+    "Turning this off stops all reading and writing immediately." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning this off stops all reading and writing immediately."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al desactivar esto, Secreteo deja de leer y escribir el archivo de inmediato."
+          }
+        }
+      }
+    },
     "Type Instead" : {
       "localizations" : {
         "en" : {
@@ -8859,6 +9083,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vocabulario lleno: %d sin agregar."
+          }
+        }
+      }
+    },
+    "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El vocabulario se está sincronizando, pero los Reemplazos de texto quedaron en pausa hasta que restablezcas la lista que no se puede leer."
           }
         }
       }

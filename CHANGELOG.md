@@ -4,6 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
+- 📖 **Opt-in shared dictionary with Portavoz**: Settings › Text now includes **Share Dictionary With Portavoz** (off by default, with a consent sheet explaining what is shared on this Mac) backed by an owner-only, locked local sync file, and **Import Dictionary…** now accepts `portavoz-settings` v1 exports.
 - ⌨️ **Typed delivery and optional Return per app profile**: choose **Type** in Settings › Text › Application Profiles to type text instead of pasting it, and optionally **Press Return** after verified insertion in non-terminal apps. Text with line breaks or tabs is still pasted.
 - 📋 **Refused voice corrections keep your words**: when the last insertion was already sent, has changed or cannot be read, the phrase you dictated stays on screen with **Copy**.
 - ⚡ **Polish for long dictations**: without a recipe, Polish no longer gives up past 2,000 characters. From there it works on finished sentences while you are still talking, with Apple's model or Ollama on Macs with at least 32 GB of memory, and it says so when only part of the text was polished.

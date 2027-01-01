@@ -58,6 +58,7 @@ final class DictationController {
     /// What a spoken correction changed, shown instead of the inserted-words line.
     var correctionSummary: String?
     var learnableCorrection: DictationLearnableCorrection?
+    @ObservationIgnored var onDictionaryLearned: (@MainActor () -> Void)?
     @ObservationIgnored var lastInsertion: DictationInsertion?
     /// Observed: the strip shows "Polishing…" while a rewrite is pending.
     var polishRun = DictationPolishRun()
