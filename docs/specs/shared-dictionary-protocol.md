@@ -68,7 +68,7 @@ For each canonical `key`:
    - If one entry is a tombstone and the other is live, the tombstone wins (prevents resurrection).
    - If both are live, break ties lexicographically ascending on `term` (vocabulary) or `(trigger, replacement)` (replacements) so both peers converge identically regardless of merge order.
 4. A live entry with `updatedAt > deletedAt` revives the key and clears `deletedAt`.
-5. Pruning: when writing, drop tombstones whose `deletedAt` is strictly older than 90 days (`90 * 86_400` seconds) relative to `now`. Pruning affects only what is written: a participant applies an expired tombstone it reads to its own entries first.
+5. Pruning: when writing, drop tombstones whose `deletedAt` is strictly older than 90 days (`90 * 86_400` seconds) relative to `now`. A participant keeps an expired tombstone in the file while its own list still holds that entry or cannot be read, and prunes it on a later write. A key missing from the file is never read as a deletion, because the file may have been removed or replaced, so an entry whose tombstone another participant pruned first is published again.
 6. Deleted text: a replacement tombstone is written with an empty `replacement`, and a writer clears the text of any other it finds. The `term` or `trigger` stays because `key` derives from it. Readers accept an empty `replacement` only on a tombstone.
 
 ## Cap and Failure Safety

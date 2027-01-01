@@ -394,10 +394,15 @@ extension DictationSharedDictionary {
     }
 
     /// What a written file keeps: no tombstone strictly older than the 90-day window, and no deleted replacement text.
-    public func pruned(now: Date) -> Self {
+    /// The keys passed name deletions the local lists have not applied yet, whose tombstones must outlive the window.
+    public func pruned(
+        now: Date, unappliedVocabulary: Set<String> = [], unappliedReplacements: Set<String> = []
+    ) -> Self {
         var copy = self
-        copy.vocabulary = Self.withoutExpiredTombstones(vocabulary, now: now)
-        copy.replacements = Self.withoutExpiredTombstones(replacements, now: now).map { entry in
+        copy.vocabulary = Self.withoutExpiredTombstones(vocabulary, now: now, keeping: unappliedVocabulary)
+        copy.replacements = Self.withoutExpiredTombstones(
+            replacements, now: now, keeping: unappliedReplacements
+        ).map { entry in
             var entry = entry
             if entry.isTombstone { entry.replacement = "" }
             return entry
@@ -428,12 +433,12 @@ extension DictationSharedDictionary {
     }
 
     private static func withoutExpiredTombstones<Entry: DictationSharedEntry>(
-        _ entries: [Entry], now: Date
+        _ entries: [Entry], now: Date, keeping unapplied: Set<String>
     ) -> [Entry] {
         let oldestMs = milliseconds(of: now) - Int64(tombstoneRetentionInterval * 1_000)
         return entries.filter { entry in
             guard entry.isTombstone, let deletedAt = entry.deletedAt else { return true }
-            return milliseconds(of: deletedAt) >= oldestMs
+            return milliseconds(of: deletedAt) >= oldestMs || unapplied.contains(entry.key)
         }
     }
 

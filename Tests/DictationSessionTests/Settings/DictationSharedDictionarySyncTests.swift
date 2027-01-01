@@ -839,6 +839,55 @@ struct DictationSharedDictionarySyncTests {
         #expect(final.replacements.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func expiredTombstoneStaysUntilItIsAppliedLocally(rulesAreUnreadable: Bool) async throws {
+        let suite = ScratchDefaults("SharedDictUnappliedTombstone")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        let rules = DictationTextRules.encode([DictationReplacement(trigger: "gone", replacement: "Gone")])
+        feature.store([
+            DictationController.vocabularyKey: "Alpha, Gone",
+            DictationController.replacementsKey: rules
+        ])
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        let deletedAt = base.addingTimeInterval(10)
+        let deletion = DictationSharedDictionary(
+            vocabulary: [.init(term: "Gone", updatedAt: base, deletedAt: deletedAt)],
+            replacements: [.init(trigger: "gone", replacement: "", updatedAt: base, deletedAt: deletedAt)])
+        _ = try peerStore.update { $0.merging(with: deletion) }.get()
+        clock.withLock { $0 = deletedAt.addingTimeInterval(91 * 86_400) }
+
+        if rulesAreUnreadable {
+            feature.store([DictationController.replacementsKey: #"[{"trigger":"broken""#])
+            await feature.scheduleSharedDictionarySync()?.value
+            feature.store([DictationController.replacementsKey: rules])
+        } else {
+            try await sync(feature, root: root) {
+                feature.store([DictationController.vocabularyKey: "Alpha, Gone, New"])
+            }
+        }
+        await feature.scheduleSharedDictionarySync()?.value
+        await feature.scheduleSharedDictionarySync()?.value
+
+        let expected = rulesAreUnreadable ? ["Alpha"] : ["Alpha", "New"]
+        #expect(feature.customVocabularyTerms == expected)
+        #expect(feature.storedReplacements == [])
+        let final = try peerStore.read().get()
+        #expect(final.vocabulary.map(\.term) == expected)
+        #expect(final.replacements.isEmpty)
+    }
+
     @Test
     func editPublishedAfterAFailedSyncKeepsItsOwnTime() async throws {
         let suite = ScratchDefaults("SharedDictLateEdit")

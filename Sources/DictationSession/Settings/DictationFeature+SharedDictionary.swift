@@ -213,7 +213,7 @@ extension DictationFeature {
         let result = await Task.detached(priority: .utility) {
             store.update(
                 { Self.mergeDelta(localDelta, baseline: baseline, into: $0) },
-                now: now,
+                prune: { Self.prune($0, now: now, local: localDelta, rulesAreUnreadable: freezeReplacements) },
                 isActive: { generation.current == capturedGeneration })
         }.value
 
@@ -432,6 +432,21 @@ extension DictationFeature {
         if baseline.vocabulary == nil { publishable.yieldVocabulary(to: current) }
         if baseline.replacements == nil { publishable.yieldReplacements(to: current) }
         return current.merging(with: publishable)
+    }
+
+    /// A tombstone leaves the file only once the local list has applied it. Otherwise an edit during the write,
+    /// or a list that cannot be read, would leave a copy that the next sync publishes as live.
+    nonisolated private static func prune(
+        _ document: DictationSharedDictionary,
+        now: Date,
+        local: DictationSharedDictionary,
+        rulesAreUnreadable: Bool
+    ) -> DictationSharedDictionary {
+        let heldRules = rulesAreUnreadable ? document.replacements : local.replacements.filter { !$0.isTombstone }
+        return document.pruned(
+            now: now,
+            unappliedVocabulary: Set(local.vocabulary.filter { !$0.isTombstone }.map(\.key)),
+            unappliedReplacements: Set(heldRules.map(\.key)))
     }
 
     nonisolated private static func usableRule(

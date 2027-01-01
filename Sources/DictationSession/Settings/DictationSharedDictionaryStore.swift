@@ -56,11 +56,11 @@ struct DictationSharedDictionaryStore: Sendable {
     }
 
     /// Acquires the exclusive lock, reads the current document, applies `transform`, and writes back if changed.
-    /// Only the file drops the tombstones that expired by `now`; the result keeps them so the caller can apply them.
+    /// `prune` shapes only what is written; the result keeps everything so the caller can apply it.
     /// Once `isActive` is false, no further step touches the folder.
     func update(
         _ transform: (DictationSharedDictionary) -> DictationSharedDictionary,
-        now: Date? = nil,
+        prune: (DictationSharedDictionary) -> DictationSharedDictionary = { $0 },
         isActive: () -> Bool = { true }
     ) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
         guard !isSandboxed else { return .failure(.sandboxed) }
@@ -87,7 +87,7 @@ struct DictationSharedDictionaryStore: Sendable {
         case .failure(let reason): return .failure(reason)
         }
         let next = transform(current)
-        let stored = now.map { next.pruned(now: $0) } ?? next
+        let stored = prune(next)
         if stored != current, let failure = writeUnlocked(stored, dirfd: dirfd, isActive: isActive) {
             return .failure(failure)
         }
