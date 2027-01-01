@@ -593,6 +593,60 @@ struct DictationSharedDictionarySyncTests {
     }
 
     @Test
+    func futureDatedPeerEntryAffectsOnlyItsOwnKey() async throws {
+        let suite = ScratchDefaults("SharedDictFutureStamp")
+        defer { suite.remove() }
+        let root = try makeScratchDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = Date(timeIntervalSince1970: 1_777_000_000)
+        let clock = Mutex(base)
+        let peerStore = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let feature = try DictationFeature(
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
+            defaults: suite.defaults,
+            environment: makeEnvironment(root: root, now: { clock.withLock { $0 } }))
+        func setVocabulary(_ terms: String, at seconds: TimeInterval) async {
+            clock.withLock { $0 = base.addingTimeInterval(seconds) }
+            feature.store([DictationController.vocabularyKey: terms])
+            await feature.scheduleSharedDictionarySync()?.value
+        }
+        let future = base.addingTimeInterval(10 * 365 * 86_400)
+        _ = try peerStore.update { _ in
+            DictationSharedDictionary(
+                vocabulary: [.init(term: "skewed", updatedAt: future)],
+                replacements: [.init(trigger: "skewed rule", replacement: "Old", updatedAt: future)])
+        }.get()
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        // A later peer edit to another key still wins over a local one.
+        await setVocabulary("skewed, other", at: 10)
+        let peerEdit = DictationSharedDictionary(
+            vocabulary: [.init(term: "OTHER", updatedAt: base.addingTimeInterval(20))])
+        _ = try peerStore.update { $0.merging(with: peerEdit) }.get()
+        await feature.scheduleSharedDictionarySync()?.value
+        #expect(feature.customVocabularyTerms == ["skewed", "OTHER"])
+
+        // The skewed keys themselves can still be edited, deleted and added back.
+        feature.store([DictationController.replacementsKey: DictationTextRules.encode([
+            DictationReplacement(trigger: "skewed rule", replacement: "New")
+        ])])
+        await setVocabulary("SKEWED, OTHER", at: 30)
+        #expect(feature.customVocabularyTerms == ["SKEWED", "OTHER"])
+        #expect(try peerStore.read().get().replacements.map(\.replacement) == ["New"])
+        feature.store([DictationController.replacementsKey: "[]"])
+        await setVocabulary("OTHER", at: 40)
+        #expect(feature.customVocabularyTerms == ["OTHER"])
+        #expect(feature.storedReplacements == [])
+        #expect(try peerStore.read().get().vocabulary.map(\.isTombstone) == [false, true])
+        #expect(try peerStore.read().get().replacements.map(\.isTombstone) == [true])
+        await setVocabulary("OTHER, skewed", at: 50)
+        #expect(feature.customVocabularyTerms == ["OTHER", "skewed"])
+        #expect(try peerStore.read().get().vocabulary.map(\.isTombstone) == [false, false])
+    }
+
+    @Test
     func liveEnvironmentDefersSharedRootToUsesRealOwnerGuard() throws {
         let env = DictationFeatureEnvironment.live(
             microphone: MicrophonePermissionClient(),
@@ -601,11 +655,14 @@ struct DictationSharedDictionarySyncTests {
 
         let suite = ScratchDefaults("SharedDictUnbundledLive")
         defer { suite.remove() }
+        // Only the shared folder is resolved as for a live launch; the feature itself stays on scratch stores.
         let feature = try DictationFeature(
-            usesTemporaryStore: false,
-            arguments: [],
+            usesTemporaryStore: true,
+            arguments: ["-use-temp-store"],
             defaults: suite.defaults,
-            environment: env)
+            environment: .disposable(permissionsAreMissing: false))
+        feature.configureSharedDictionary(
+            identifier: "com.johnny4young.secreteo.unbundled", usesTemporaryStore: false, arguments: [])
         #expect(feature.sharedDictionary.store.root != DictationSharedDictionaryStore.defaultRoot)
     }
 

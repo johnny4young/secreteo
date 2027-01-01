@@ -339,17 +339,6 @@ extension DictationSharedDictionary {
         ]
     }
 
-    public var highestTimestamp: Date? {
-        let vocabMax = vocabulary.map(\.effectiveDate).max()
-        let ruleMax = replacements.map(\.effectiveDate).max()
-        switch (vocabMax, ruleMax) {
-        case (let lhs?, let rhs?): return max(lhs, rhs)
-        case (let lhs?, nil): return lhs
-        case (nil, let rhs?): return rhs
-        case (nil, nil): return nil
-        }
-    }
-
     public func encode() throws -> Data {
         let payload = EncodedPayload(
             version: version,
@@ -432,6 +421,31 @@ extension DictationSharedDictionary {
         }
     }
 
+    /// An entry dated after `now` has a wrong clock behind it, so it must not beat a local edit made now.
+    /// Only the edited key moves past that date; every other key keeps its own time.
+    public mutating func advance(
+        vocabulary editedTerms: Set<String>, replacements editedRules: Set<String>,
+        pastFutureEntriesOf shared: Self, now: Date
+    ) {
+        vocabulary = Self.advancing(vocabulary, edited: editedTerms, past: shared.vocabulary, now: now)
+        replacements = Self.advancing(replacements, edited: editedRules, past: shared.replacements, now: now)
+    }
+
+    private static func advancing<Entry: DictationSharedEntry>(
+        _ entries: [Entry], edited: Set<String>, past shared: [Entry], now: Date
+    ) -> [Entry] {
+        let nowMs = milliseconds(of: now)
+        let future = Dictionary(uniqueKeysWithValues: shared
+            .filter { $0.effectiveMilliseconds > nowMs && edited.contains($0.key) }.map { ($0.key, $0.effectiveDate) })
+        return entries.map { entry in
+            guard let date = future[entry.key] else { return entry }
+            var advanced = entry
+            let stamp = monotonicTimestamp(now: entry.effectiveDate, after: date)
+            if entry.isTombstone { advanced.deletedAt = stamp } else { advanced.updatedAt = stamp }
+            return advanced
+        }
+    }
+
     private static func withoutExpiredTombstones<Entry: DictationSharedEntry>(
         _ entries: [Entry], now: Date, keeping unapplied: Set<String>
     ) -> [Entry] {
@@ -465,15 +479,11 @@ extension DictationSharedDictionary {
             parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0, ms)
     }
 
+    /// Runs for every entry while the file lock is held, and creating an `ISO8601DateFormatter` each time is slow.
     public static func parseTimestamp(_ string: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let parsed = fractional.date(from: string) {
-            return truncateToMilliseconds(parsed)
-        }
-        let whole = ISO8601DateFormatter()
-        whole.formatOptions = [.withInternetDateTime]
-        return whole.date(from: string).map(truncateToMilliseconds)
+        let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let parsed = (try? fractional.parse(string)) ?? (try? Date.ISO8601FormatStyle().parse(string))
+        return parsed.map(truncateToMilliseconds)
     }
 
     static func truncateToMilliseconds(_ date: Date) -> Date {

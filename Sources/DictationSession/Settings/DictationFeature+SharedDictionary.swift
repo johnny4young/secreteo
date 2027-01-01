@@ -35,7 +35,6 @@ final class SharedDictionarySyncState {
     @ObservationIgnored var isApplyingRemote = false
     @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored var needsResync = false
-    @ObservationIgnored var lastTimestamp: Date?
     @ObservationIgnored var retryTask: Task<Void, Never>?
     @ObservationIgnored var retryDelay = Duration.seconds(5)
     @ObservationIgnored var retries = 0
@@ -201,8 +200,8 @@ extension DictationFeature {
             defaults.string(forKey: DictationController.vocabularyKey) ?? "")
         let storedReplacements = DictationTextPreferences.storedReplacements(in: defaults)
         let freezeReplacements = storedReplacements == nil
-        let now = environment.now()
-        let stamp = nextSharedTimestamp(now: baseline.editedAt ?? now, baseline: baseline)
+        let clock = environment.now
+        let stamp = baseline.editedAt ?? clock()
         let localDelta = Self.buildLocalDelta(
             vocabulary: localVocabulary,
             replacements: storedReplacements,
@@ -212,8 +211,8 @@ extension DictationFeature {
         let store = sharedDictionary.store
         let result = await Task.detached(priority: .utility) {
             store.update(
-                { Self.mergeDelta(localDelta, baseline: baseline, into: $0) },
-                prune: { Self.prune($0, now: now, local: localDelta, rulesAreUnreadable: freezeReplacements) },
+                { Self.mergeDelta(localDelta, baseline: baseline, into: $0, now: clock()) },
+                prune: { Self.prune($0, now: clock(), local: localDelta, rulesAreUnreadable: freezeReplacements) },
                 isActive: { generation.current == capturedGeneration })
         }.value
 
@@ -233,7 +232,6 @@ extension DictationFeature {
             published.editedAtMs = latest?.editedAtMs
             if freezeReplacements { published.replacements = latest?.replacements }
             saveSharedDictionaryBaseline(published)
-            recordHighestTimestamp(from: merged, fallback: stamp)
             sharedDictionary.cancelRetry()
         case .success(let merged):
             applyMergedSharedDictionary(
@@ -284,33 +282,6 @@ extension DictationFeature {
             store(updates)
         }
         saveSharedDictionaryBaseline(nextBaseline)
-        recordHighestTimestamp(from: merged, fallback: fallbackTimestamp)
-    }
-
-    private func nextSharedTimestamp(now: Date, baseline: SharedDictionaryBaseline) -> Date {
-        let baselineMax = [
-            baseline.vocabulary?.values.map(\.updatedAtMs).max(),
-            baseline.replacements?.values.map(\.updatedAtMs).max()
-        ].compactMap { $0 }.max().map { Date(timeIntervalSince1970: Double($0) / 1_000.0) }
-        let prior: Date?
-        switch (sharedDictionary.lastTimestamp, baselineMax) {
-        case (let lhs?, let rhs?): prior = max(lhs, rhs)
-        case (let lhs?, nil): prior = lhs
-        case (nil, let rhs?): prior = rhs
-        case (nil, nil): prior = nil
-        }
-        let next = DictationSharedDictionary.monotonicTimestamp(now: now, after: prior)
-        sharedDictionary.lastTimestamp = next
-        return next
-    }
-
-    private func recordHighestTimestamp(from document: DictationSharedDictionary, fallback: Date) {
-        let candidate = document.highestTimestamp ?? fallback
-        if let existing = sharedDictionary.lastTimestamp {
-            sharedDictionary.lastTimestamp = max(existing, candidate)
-        } else {
-            sharedDictionary.lastTimestamp = candidate
-        }
     }
 
     private var storedSharedDictionaryBaseline: SharedDictionaryBaseline? {
@@ -373,22 +344,22 @@ extension DictationFeature {
         baseline: SharedDictionaryBaseline,
         timestamp: Date
     ) -> DictationSharedDictionary {
+        func later(than previous: Date) -> Date {
+            DictationSharedDictionary.monotonicTimestamp(now: timestamp, after: previous)
+        }
         var vocabEntries: [DictationSharedDictionary.VocabularyEntry] = []
         var seenVocab = Set<String>()
         for term in vocabulary {
             let key = DictationDictionaryMerge.vocabularyKey(term)
             guard seenVocab.insert(key).inserted else { continue }
-            let entryTimestamp: Date
-            if let base = baseline.vocabulary?[key],
-               base.term == term {
-                entryTimestamp = base.updatedAt
-            } else {
-                entryTimestamp = timestamp
-            }
-            vocabEntries.append(.init(key: key, term: term, updatedAt: entryTimestamp))
+            let base = baseline.vocabulary?[key]
+            vocabEntries.append(.init(
+                key: key, term: term,
+                updatedAt: base.map { $0.term == term ? $0.updatedAt : later(than: $0.updatedAt) } ?? timestamp))
         }
         for (key, base) in baseline.vocabulary ?? [:] where !seenVocab.contains(key) {
-            vocabEntries.append(.init(key: key, term: base.term, updatedAt: base.updatedAt, deletedAt: timestamp))
+            vocabEntries.append(.init(
+                key: key, term: base.term, updatedAt: base.updatedAt, deletedAt: later(than: base.updatedAt)))
         }
 
         var ruleEntries: [DictationSharedDictionary.ReplacementEntry] = []
@@ -397,21 +368,15 @@ extension DictationFeature {
             for rule in DictationTextRules.canonical(replacements) {
                 let key = DictationDictionaryMerge.triggerKey(rule.trigger)
                 guard seenTriggers.insert(key).inserted else { continue }
-                let entryTimestamp: Date
-                if let base = baseline.replacements?[key],
-                   base.trigger == rule.trigger,
-                   base.replacement == rule.replacement {
-                    entryTimestamp = base.updatedAt
-                } else {
-                    entryTimestamp = timestamp
-                }
+                let base = baseline.replacements?[key]
                 ruleEntries.append(.init(
-                    key: key, trigger: rule.trigger, replacement: rule.replacement, updatedAt: entryTimestamp))
+                    key: key, trigger: rule.trigger, replacement: rule.replacement,
+                    updatedAt: base.map { $0.holds(rule) ? $0.updatedAt : later(than: $0.updatedAt) } ?? timestamp))
             }
             for (key, base) in baseline.replacements ?? [:] where !seenTriggers.contains(key) {
                 ruleEntries.append(.init(
                     key: key, trigger: base.trigger, replacement: "",
-                    updatedAt: base.updatedAt, deletedAt: timestamp))
+                    updatedAt: base.updatedAt, deletedAt: later(than: base.updatedAt)))
             }
         }
         return DictationSharedDictionary(vocabulary: vocabEntries, replacements: ruleEntries)
@@ -422,7 +387,8 @@ extension DictationFeature {
     nonisolated private static func mergeDelta(
         _ delta: DictationSharedDictionary,
         baseline: SharedDictionaryBaseline,
-        into current: DictationSharedDictionary
+        into current: DictationSharedDictionary,
+        now: Date
     ) -> DictationSharedDictionary {
         let unusableKeys = Set(current.replacements.filter {
             !$0.isTombstone && usableRule($0) == nil && baseline.replacements?[$0.key]?.replacement != $0.replacement
@@ -431,6 +397,16 @@ extension DictationFeature {
         publishable.replacements.removeAll { unusableKeys.contains($0.key) }
         if baseline.vocabulary == nil { publishable.yieldVocabulary(to: current) }
         if baseline.replacements == nil { publishable.yieldReplacements(to: current) }
+        let editedTerms = delta.vocabulary.filter {
+            $0.isTombstone || baseline.vocabulary?[$0.key]?.term != $0.term
+        }
+        let editedRules = delta.replacements.filter {
+            $0.isTombstone || baseline.replacements?[$0.key]?.holds(
+                DictationReplacement(trigger: $0.trigger, replacement: $0.replacement)) != true
+        }
+        publishable.advance(
+            vocabulary: Set(editedTerms.map(\.key)), replacements: Set(editedRules.map(\.key)),
+            pastFutureEntriesOf: current, now: now)
         return current.merging(with: publishable)
     }
 
@@ -604,6 +580,10 @@ extension SharedDictionaryBaseline {
 }
 
 extension SharedDictionaryBaseline.ReplacementItem {
+    fileprivate func holds(_ rule: DictationReplacement) -> Bool {
+        trigger == rule.trigger && replacement == rule.replacement
+    }
+
     fileprivate init(_ rule: DictationReplacement, olderThan shared: DictationSharedDictionary.ReplacementEntry) {
         self.init(
             trigger: rule.trigger, replacement: rule.replacement,
