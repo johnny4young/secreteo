@@ -20,6 +20,7 @@ struct DictationTextPreferenceSnapshot: Sendable {
     var recipes: [DictationRecipe] = []
     /// Translation after the text mode; a session choice may change it until Stop.
     var translationTarget: DictationTranslationTarget = .off
+    var lexicon = DictationLexicon.system
 
     /// No session: nothing optional applies.
     static let inert = Self(mode: .literal, removeFillers: false, replacements: [])
@@ -42,13 +43,13 @@ struct DictationTextPreferenceSnapshot: Sendable {
             removeFillers: mode.appliesCleanRules && removeFillers, spokenCommands: mode.appliesCleanRules,
             vocabulary: mode.appliesCleanRules ? effectiveVocabulary : [],
             preservesCodeTokens: mode.appliesCleanRules && preservesCodeTokens, writesAmounts: writesAmounts,
-            formatsLists: formatsLists)
+            formatsLists: formatsLists, lexicon: lexicon)
     }
 
     func literalPhrases(in text: String) -> [String] {
         guard mode.appliesCleanRules else { return [] }
         return DictationTextRules.literalPhrases(
-            in: text, replacements: replacements, preservesCodeTokens: preservesCodeTokens)
+            in: text, replacements: replacements, preservesCodeTokens: preservesCodeTokens, lexicon: lexicon)
     }
 }
 
