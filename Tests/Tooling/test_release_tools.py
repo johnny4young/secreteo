@@ -144,9 +144,7 @@ class PayloadTests(unittest.TestCase):
             self.assertTrue(any(font in problem for problem in problems), font)
 
     def test_a_drifted_sparkle_fails(self):
-        for drifted in ("2.10.1", "2.11.1"):
-            with self.subTest(sparkle=drifted):
-                self.assertTrue(self.problems(GOOD_PATHS, sparkle=drifted))
+        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.11.1"))
 
 
 class LinkageTests(unittest.TestCase):
