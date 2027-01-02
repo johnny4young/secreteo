@@ -103,7 +103,7 @@ struct DictationTextReadback {
         for _ in 0..<30 {
             guard !Task.isCancelled, now() < deadline, target.validate() == nil,
                   !Task.isCancelled, now() < deadline else { return false }
-            guard let current = await currentPosition(), current.isValid,
+            guard let current = await currentPosition(), current.isValid || target.insertMethod == .type,
                   !Task.isCancelled, now() < deadline else { return false }
             if current == expected {
                 // Metadata IPC may have serviced a secure-field/focus change.
@@ -118,9 +118,9 @@ struct DictationTextReadback {
                 // are not confirmation of the literal output we sent.
                 return observed.map { $0.utf16.elementsEqual(text.utf16) } ?? false
             }
-            // A still-unchanged editor may simply not have serviced Paste yet.
-            // Any other shape is ambiguous; never read a different span.
-            guard current == baseline else { return false }
+            // Typing passes through partial states, and its position can come from two different ones because
+            // it takes two requests. Only the final state counts. A paste lands whole, so any other state fails it.
+            guard current == baseline || target.insertMethod == .type else { return false }
             do { try await pause() } catch { return false }
         }
         return false

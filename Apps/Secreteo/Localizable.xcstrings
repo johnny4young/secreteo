@@ -1829,6 +1829,22 @@
         }
       }
     },
+    "Could not access the shared dictionary file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not access the shared dictionary file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo acceder al archivo del diccionario compartido."
+          }
+        }
+      }
+    },
     "Could not change this setting." : {
       "localizations" : {
         "en" : {
@@ -2165,6 +2181,22 @@
         }
       }
     },
+    "Deleted terms and replacement triggers stay in that file for at least 90 days." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted terms and replacement triggers stay in that file for at least 90 days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos y los activadores de reemplazos eliminados quedan en ese archivo al menos 90 días."
+          }
+        }
+      }
+    },
     "Deleted the last dictation." : {
       "localizations" : {
         "en" : {
@@ -2353,6 +2385,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historial de dictado"
+          }
+        }
+      }
+    },
+    "Dictation history, audio, shortcuts, and credentials stay inside Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation history, audio, shortcuts, and credentials stay inside Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El historial de dictado, el audio, los atajos y las credenciales se quedan en Secreteo."
           }
         }
       }
@@ -4472,6 +4520,22 @@
         }
       }
     },
+    "Not shared" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not shared"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se comparte"
+          }
+        }
+      }
+    },
     "Nothing was heard. Say how again, or choose a recipe." : {
       "localizations" : {
         "en" : {
@@ -5464,6 +5528,22 @@
         }
       }
     },
+    "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos de Vocabulario personal, los Reemplazos de texto y las eliminaciones en un archivo local exclusivo de tu usuario."
+          }
+        }
+      }
+    },
     "Play Start and Stop Sounds" : {
       "localizations" : {
         "en" : {
@@ -6248,6 +6328,22 @@
         }
       }
     },
+    "Reset" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer"
+          }
+        }
+      }
+    },
     "Reset Application Profiles" : {
       "localizations" : {
         "en" : {
@@ -6296,6 +6392,22 @@
         }
       }
     },
+    "Reset Shared Dictionary…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Shared Dictionary…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer diccionario compartido…"
+          }
+        }
+      }
+    },
     "Reset Text Replacements" : {
       "localizations" : {
         "en" : {
@@ -6308,6 +6420,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restablecer reemplazos de texto"
+          }
+        }
+      }
+    },
+    "Reset the shared dictionary?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the shared dictionary?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer el diccionario compartido?"
           }
         }
       }
@@ -6948,6 +7076,150 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajustes…"
+          }
+        }
+      }
+    },
+    "Share Dictionary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Dictionary"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir diccionario"
+          }
+        }
+      }
+    },
+    "Share Dictionary With Portavoz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Dictionary With Portavoz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir diccionario con Portavoz"
+          }
+        }
+      }
+    },
+    "Shared dictionary is busy. Secreteo will try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary is busy. Secreteo will try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido está ocupado. Secreteo lo intentará de nuevo."
+          }
+        }
+      }
+    },
+    "Shared dictionary is unavailable in this sandboxed build." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary is unavailable in this sandboxed build."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido no está disponible en esta versión con sandbox."
+          }
+        }
+      }
+    },
+    "Shared dictionary locking is not supported on this volume." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary locking is not supported on this volume."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El bloqueo del diccionario compartido no es compatible con este volumen."
+          }
+        }
+      }
+    },
+    "Shared dictionary requires a newer version of Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary requires a newer version of Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido requiere una versión más nueva de Secreteo."
+          }
+        }
+      }
+    },
+    "Shared replacements not in use: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared replacements not in use: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazos compartidos sin usar: %d."
+          }
+        }
+      }
+    },
+    "Shared terms not in use: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared terms not in use: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Términos compartidos sin usar: %d."
+          }
+        }
+      }
+    },
+    "Shared on this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared on this Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se comparte en esta Mac"
           }
         }
       }
@@ -8011,6 +8283,22 @@
         }
       }
     },
+    "The shared dictionary file could not be read and was left unchanged." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The shared dictionary file could not be read and was left unchanged."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el archivo del diccionario compartido y no se modificó."
+          }
+        }
+      }
+    },
     "The server you choose decides where the model runs, so your text may leave this Mac." : {
       "localizations" : {
         "en" : {
@@ -8540,6 +8828,22 @@
         }
       }
     },
+    "Turning this off stops all reading and writing immediately." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning this off stops all reading and writing immediately."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al desactivar esto, Secreteo deja de leer y escribir el archivo de inmediato."
+          }
+        }
+      }
+    },
     "Type Instead" : {
       "localizations" : {
         "en" : {
@@ -8863,6 +9167,22 @@
         }
       }
     },
+    "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El vocabulario se está sincronizando, pero los Reemplazos de texto quedaron en pausa hasta que restablezcas la lista que no se puede leer."
+          }
+        }
+      }
+    },
     "Voice Detection" : {
       "localizations" : {
         "en" : {
@@ -9099,6 +9419,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu diccionario ya tiene todas estas entradas."
+          }
+        }
+      }
+    },
+    "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu diccionario de Secreteo se conserva y se comparte de nuevo. El archivo dañado se aparta."
           }
         }
       }
@@ -9451,6 +9787,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "o sea,"
+          }
+        }
+      }
+    },
+    "Insert by" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert by"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insertar por"
+          }
+        }
+      }
+    },
+    "Press Return" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Return"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presionar Intro"
+          }
+        }
+      }
+    },
+    "Type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribir"
+          }
+        }
+      }
+    },
+    "Typing stopped partway through. Check your text before copying or discarding it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typing stopped partway through. Check your text before copying or discarding it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La escritura se detuvo a la mitad. Revisa tu texto antes de copiarlo o descartarlo."
+          }
+        }
+      }
+    },
+    "Unavailable in terminals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable in terminals"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible en terminales"
           }
         }
       }

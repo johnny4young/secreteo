@@ -115,8 +115,8 @@ class InfoTests(unittest.TestCase):
 
 
 class PayloadTests(unittest.TestCase):
-    def problems(self, paths, sparkle="2.11.1"):
-        return verify_release.payload_problems(paths, sparkle, "2.11.1")
+    def problems(self, paths, sparkle="2.11.2"):
+        return verify_release.payload_problems(paths, sparkle, "2.11.2")
 
     def test_a_clean_payload_passes(self):
         self.assertEqual(self.problems(GOOD_PATHS), [])
@@ -144,7 +144,7 @@ class PayloadTests(unittest.TestCase):
             self.assertTrue(any(font in problem for problem in problems), font)
 
     def test_a_drifted_sparkle_fails(self):
-        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.10.1"))
+        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.11.1"))
 
 
 class LinkageTests(unittest.TestCase):
@@ -627,6 +627,19 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("node-version-file: .nvmrc", text)
         self.assertIn("check-latest: true", text)
 
+    def test_centinela_pins_stay_aligned(self):
+        uses = re.compile(r"\s*(?:-\s*)?uses:.*centinela-dev/centinela(?!-)", re.IGNORECASE)
+        pinned = re.compile(r".*centinela-dev/centinela(?:/\S+)?@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)")
+        pins = {}
+        for name in self.workflow_names():
+            for number, line in enumerate(self.workflow(name).splitlines(), start=1):
+                if uses.match(line):
+                    match = pinned.fullmatch(line)
+                    pins[f"{name}:{number}"] = match.groups() if match else line.strip()
+        self.assertGreaterEqual(len(pins), 3)
+        self.assertTrue(all(isinstance(pin, tuple) for pin in pins.values()), pins)
+        self.assertEqual(len(set(pins.values())), 1, pins)
+
 
 class AssessmentTests(unittest.TestCase):
     def test_a_real_acceptance_passes(self):
@@ -771,7 +784,7 @@ class ContractTests(unittest.TestCase):
         pin = re.search(r'(?m)^SPARKLE_VERSION="\$\{SPARKLE_VERSION:-(\d+)\.(\d+)\.(\d+)\}"$',
                         (ROOT / "scripts/fetch-sparkle.sh").read_text())
         self.assertIsNotNone(pin, "the pin must be a stable x.y.z version")
-        self.assertGreaterEqual(tuple(map(int, pin.groups())), (2, 11, 1))
+        self.assertGreaterEqual(tuple(map(int, pin.groups())), (2, 11, 2))
 
     def test_every_sparkle_helper_is_signed_before_the_app(self):
         text = (ROOT / "scripts/sign-app.sh").read_text()

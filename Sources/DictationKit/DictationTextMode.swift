@@ -16,6 +16,12 @@ public enum DictationLanguageChoice: String, Codable, CaseIterable, Sendable {
     case spanish = "es"
 }
 
+/// How dictated text is delivered into a captured target. Nil on a profile uses `.paste`.
+public enum DictationInsertMethod: String, Codable, CaseIterable, Sendable {
+    case paste
+    case type
+}
+
 /// Application identity and an optional browser domain; window titles, full URLs and editor contents are not stored.
 public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable, Sendable {
     public let bundleIdentifier: String
@@ -31,14 +37,24 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
     public var preservesCodeTokens: Bool?
     /// Nil follows the global dictation language.
     public var language: DictationLanguageChoice?
+    /// Nil uses paste-and-restore; `.type` posts Unicode key events, except for text with line breaks or tabs, which is pasted.
+    public var insertMethod: DictationInsertMethod?
+    /// Sends Return after a verified insertion; terminals never verify, so it has no effect there.
+    public var pressReturnAfterInsert: Bool?
     public var id: String { domain.map { "\(bundleIdentifier)#\($0)" } ?? bundleIdentifier }
     public var keepsCodeTokens: Bool { preservesCodeTokens == true }
+    public var effectiveInsertMethod: DictationInsertMethod { insertMethod ?? .paste }
+    public var pressesReturnAfterInsert: Bool {
+        pressReturnAfterInsert == true && !DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
+    }
 
     public init(
         bundleIdentifier: String, domain: String? = nil, mode: DictationTextMode, polishRecipeID: String? = nil,
         translationTarget: DictationTranslationTarget? = nil,
         preservesCodeTokens: Bool? = nil,
-        language: DictationLanguageChoice? = nil
+        language: DictationLanguageChoice? = nil,
+        insertMethod: DictationInsertMethod? = nil,
+        pressReturnAfterInsert: Bool? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
         if var cleaned = domain?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -52,6 +68,8 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
         self.translationTarget = translationTarget
         self.preservesCodeTokens = preservesCodeTokens == true ? true : nil
         self.language = language
+        self.insertMethod = insertMethod == .paste ? nil : insertMethod
+        self.pressReturnAfterInsert = pressReturnAfterInsert == true ? true : nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -63,8 +81,10 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
         let translationTarget = try container.decodeIfPresent(
             DictationTranslationTarget.self, forKey: .translationTarget)
         let preservesCodeTokens = try container.decodeIfPresent(Bool.self, forKey: .preservesCodeTokens)
-        // An unknown value from a newer build falls back to the global language instead of dropping every profile.
+        // Unknown values from a newer build fall back to defaults instead of dropping every profile.
         let language = try? container.decodeIfPresent(DictationLanguageChoice.self, forKey: .language)
+        let insertMethod = try? container.decodeIfPresent(DictationInsertMethod.self, forKey: .insertMethod)
+        let pressReturnAfterInsert = try? container.decodeIfPresent(Bool.self, forKey: .pressReturnAfterInsert)
         self.init(
             bundleIdentifier: bundleIdentifier,
             domain: domain,
@@ -72,7 +92,9 @@ public struct DictationApplicationTextProfile: Codable, Equatable, Identifiable,
             polishRecipeID: polishRecipeID,
             translationTarget: translationTarget,
             preservesCodeTokens: preservesCodeTokens,
-            language: language)
+            language: language,
+            insertMethod: insertMethod,
+            pressReturnAfterInsert: pressReturnAfterInsert)
     }
 
     public var choice: DictationTextChoice { DictationTextChoice(mode: mode, recipeID: polishRecipeID) }

@@ -9,6 +9,7 @@ const workflows = Object.fromEntries(readdirSync(directory)
 const gate = readFileSync(new URL('../../scripts/check-repository-hygiene.sh', import.meta.url), 'utf8');
 const command = 'scripts/check-repository-hygiene.sh';
 const legacy = "python3 -I -m unittest discover -s Tests/Tooling -p 'test_*.py'";
+const PINNED_CHECKOUT = /^[ \t]*(?:-[ \t]+)?uses:[ \t]+actions\/checkout@[0-9a-f]{40}(?=[ \t\r]|#|$)/m;
 const nodeSuites = ['test_log_privacy', 'test_stop_tail_in_tests', 'test_scratch_defaults', 'test_loopback_session', 'test_swift_sources', 'test_ci_reuse', 'test_ci_swift_cache_key', 'test_run_xctest_pool', 'test_run_swift_tests', 'test_ui_inventory', 'test_release_timings'];
 const pair = `      - run: ${command}\n      - name: Legacy tooling coverage\n        run: ${legacy}\n`;
 
@@ -40,7 +41,7 @@ function validate(sources, script) {
     } else {
       assert.doesNotMatch(block, /^    needs:/m, 'CI legacy coverage must run independently');
       assert.match(block, /^    runs-on: ubuntu-latest$/m);
-      assert.match(block, /uses: actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
+      assert.match(block, PINNED_CHECKOUT);
     }
     const tail = block.slice(block.indexOf('      - name: Legacy tooling coverage'));
     const step = tail.split(/\n      - /)[0].trimEnd();
@@ -68,7 +69,18 @@ test('both verification paths retain all legacy tooling while local hygiene uses
   validate(workflows, gate);
 });
 
+test('no tooling file hardcodes a workflow action SHA', () => {
+  const shas = Object.values(workflows).join('\n').match(/(?<=@)[0-9a-f]{40}\b/g) ?? [];
+  assert.ok(shas.length > 0);
+  const tooling = new URL('.', import.meta.url);
+  for (const entry of readdirSync(tooling, { withFileTypes: true }).filter(entry => entry.isFile())) {
+    const source = readFileSync(new URL(entry.name, tooling), 'utf8');
+    for (const sha of new Set(shas)) assert.ok(!source.includes(sha), `${entry.name} hardcodes ${sha}`);
+  }
+});
+
 for (const [name, file, mutate] of [
+  ['unpinned checkout', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, 'actions/checkout@v7')],
   ['missing CI legacy tests', 'ci.yml', source => source.replace(`        run: ${legacy}`, '        run: true')],
   ['missing release legacy tests', 'release.yml', source => source.replace(`        run: ${legacy}`, '        run: true')],
   ['narrower discovery', 'ci.yml', source => source.replace("-p 'test_*.py'", "-p 'test_ci_scripts.py'")],

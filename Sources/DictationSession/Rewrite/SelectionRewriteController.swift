@@ -166,7 +166,10 @@ final class SelectionRewriteController {
         var result = base.deliveringInternally(named: L10n.text("Rewrite instruction")) { [weak self] text in
             self?.receiveInstruction(text)
         }
-        result.sessionAdmitted = { [weak self] in self?.beginListening() }
+        result.sessionAdmitted = { [weak self] in
+            base.sessionAdmitted()
+            self?.beginListening()
+        }
         return result
     }
 
