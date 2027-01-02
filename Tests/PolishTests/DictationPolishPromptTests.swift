@@ -73,7 +73,11 @@ final class DictationPolishPromptTests: XCTestCase {
             "<dictation>\nMañana enviamos el informe.\n</dictation>": "Mañana enviamos el informe.",
             "<think>\nfillers only\n</think>\nMañana enviamos el informe.": "Mañana enviamos el informe.",
             "<thinking>fillers</thinking>\nMañana enviamos el informe.": "Mañana enviamos el informe.",
+            "<thought>fillers</thought>\nMañana enviamos el informe.": "Mañana enviamos el informe.",
             "fillers only\n</think>\nMañana enviamos el informe.": "Mañana enviamos el informe.",
+            "<|channel>thought\nfillers only\n<channel|>\nMañana enviamos el informe.": "Mañana enviamos el informe.",
+            "<|channel>thought\n<channel|> Mañana enviamos el informe.": "Mañana enviamos el informe.",
+            "```text\n<|channel>thought\n<channel|>\nMañana enviamos el informe.\n```": "Mañana enviamos el informe.",
         ]
         for (output, expected) in cases {
             XCTAssertEqual(DictationPolishPrompt.normalize(output, source: source), expected, output)
@@ -82,8 +86,13 @@ final class DictationPolishPromptTests: XCTestCase {
 
     func testUnfinishedReasoningKeepsTheDictation() {
         let source = "eh mañana enviamos el informe"
-        XCTAssertEqual(
-            DictationPolishPrompt.normalize("<think>Okay, the user wants a clean", source: source), source)
+        for output in [
+            "<think>Okay, the user wants a clean",
+            "<thought>Okay, the user wants a clean",
+            "<|channel>thought\nOkay, the user wants a clean",
+        ] {
+            XCTAssertEqual(DictationPolishPrompt.normalize(output, source: source), source, output)
+        }
     }
 
     func testNormalizerKeepsQuotesTheUserDictatedAndUndoesEscaping() {
@@ -99,6 +108,29 @@ final class DictationPolishPromptTests: XCTestCase {
         XCTAssertEqual(
             DictationPolishPrompt.normalize("Write &amp;lt; literally.", source: "write &lt; literally"),
             "Write &lt; literally.")
+        for own in [
+            "Use </thought> to close the block in the prompt",
+            "<thought>Call mom</thought> at five",
+            "Type <channel|> to end",
+        ] {
+            XCTAssertEqual(DictationPolishPrompt.normalize(own, source: own), own)
+        }
+    }
+
+    func testReasoningThatRepeatsTheUserTagsKeepsTheDictation() {
+        let cases = [
+            ("Use </think> here", "plan </think> more</think>Use </think> here"),
+            ("<thought>Call mom</thought> at five", "<thought>plan</thought><thought>Call mom</thought> at five"),
+            ("Explain <think> tags", "<think>Okay, the user wants"),
+            ("Explain <think> tags", "<think>plan</think>Explain <think> tags"),
+            ("<think> tags explained", "<think>plan</think><think> tags explained"),
+            ("<think> tags explained", "<think>Okay, the user wants"),
+            ("Use </think> here", "plan</think>Use &lt;/think&gt; here"),
+            ("Explain <think> tags", "The user wrote <think> there</think>Explain <think> tags"),
+        ]
+        for (source, output) in cases {
+            XCTAssertEqual(DictationPolishPrompt.normalize(output, source: source), source, output)
+        }
     }
 
     func testVocabularyBlockIsFencedEscapedDeduplicatedAndBounded() throws {
