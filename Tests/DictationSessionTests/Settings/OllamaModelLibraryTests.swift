@@ -126,6 +126,7 @@ struct OllamaModelLibraryTests {
         func title(_ saved: String) -> String { DictationPolishSettings.title(ofSaved: saved, in: models) }
         #expect(title("embeddinggemma") == L10n.format("%@ (Embeddings Only)", "embeddinggemma"))
         #expect(title("alias:latest") == L10n.format("%@ (Cloud)", "alias:latest"))
+        #expect(title("alias:local") == L10n.format("%@ (Cloud)", "alias:local"))
         #expect(title("gone:4b") == L10n.format("%@ (Not Installed)", "gone:4b"))
         #expect(title("llama3.2") == "llama3.2")
     }
