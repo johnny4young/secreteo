@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🛡️ **Ollama cloud models are recognized behind a local proxy**: Polish and Rewrite now refuse a cloud model that a proxy serves under a path such as `/ollama/v1`, or that is named another way, such as `model:local`. A server under a path is also refused when the proxy's own `/api/tags` cannot be read.
+- 🛡️ **Ollama cloud models are recognized behind a local proxy**: Polish and Rewrite now refuse a cloud model that a proxy serves under a path such as `/ollama/v1`, or that is named another way, such as `model:local`. A server under a path is also refused when `/api/tags` at a parent path of the proxy gives an unreadable answer.
 - 🛡️ **No silent switch from your chosen microphone at start**: if it disappears or cannot be selected just as you start dictating, dictation now fails instead of recording from the system default input.
 - 🔒 **Safer update installs**: Secreteo now uses Sparkle 2.11.2, which fixes a high-severity flaw in how updates are installed by copies built without a Developer ID signature.
 - 📖 **Opt-in shared dictionary with Portavoz**: Settings › Text now includes **Share Dictionary With Portavoz** (off by default, with a consent sheet explaining what is shared on this Mac) backed by an owner-only, locked local sync file that you can reset there if it gets damaged. When the shared dictionary has more entries than Secreteo can hold, Settings shows how many are not in use and a slot you free stays free for what you add. Also, **Import Dictionary…** now accepts `portavoz-settings` v1 exports.

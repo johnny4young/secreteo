@@ -18,9 +18,16 @@ public enum OllamaService {
         public let name: String
         public let parameterSize: String
         public let bytes: Int64
-        public let isRemote: Bool
-        public let isEmbeddingOnly: Bool
+        public internal(set) var isRemote: Bool
+        public internal(set) var isEmbeddingOnly: Bool
+        /// The rest of the names its server gives it. Settings shows only `name`.
+        var otherNames: [String] = []
+        /// Only Ollama is known to read `Foo`, `library/foo` and `foo:local` as `foo`.
+        var needsExactName = false
         public var id: String { name }
+
+        var canonicalNames: Set<String> { Set(([name] + otherNames).map(OllamaService.canonicalName)) }
+        var matchingNames: Set<String> { Set(([name] + otherNames).flatMap(OllamaService.matchingNames)) }
 
         public init(
             name: String,
@@ -130,20 +137,34 @@ public enum OllamaService {
             || base.hasPrefix("all-minilm-")
     }
 
-    /// Finds a model under any name Ollama accepts for it, a remote entry first.
+    /// Finds a model by its exact name or without `:latest`, and an Ollama one under any name Ollama accepts.
+    /// A remote model comes first, and any of its names finds it on every server.
     public static func model(named name: String, in models: [Model]) -> Model? {
         let names = matchingNames(for: name)
-        let matches = models.filter { names.contains(canonicalName($0.name)) }
-        return matches.first(where: \.isRemote) ?? matches.first { $0.name == name } ?? matches.first
+        let matches = models.filter { !names.isDisjoint(with: $0.canonicalNames) }
+        return matches.first(where: \.isRemote)
+            ?? matches.first { $0.name == name }
+            ?? matches.first { $0.name == "\(name):latest" }
+            ?? matches.first { !$0.needsExactName }
     }
 
-    /// `models`, with the ones that `source` lists as remote marked as such.
-    static func markingRemote(_ models: [Model], from source: [Model]) -> [Model] {
-        let remote = Set(source.filter(\.isRemote).map { canonicalName($0.name) })
-        return models.map { model in
-            guard !model.isRemote, !remote.isDisjoint(with: matchingNames(for: model.name)) else { return model }
-            return Model(name: model.name, parameterSize: model.parameterSize, bytes: model.bytes, isRemote: true)
+    /// `models`, marking as remote each one that shares a name with a remote entry of either list.
+    /// An entry with two names passes the mark from one to the other, so it repeats until nothing changes.
+    static func markingRemote(_ models: [Model], from source: [Model] = []) -> [Model] {
+        var all = models + source
+        var remote = Set(all.filter(\.isRemote).flatMap(\.canonicalNames))
+        let names = all.map(\.matchingNames)
+        var changed = true
+        while changed {
+            changed = false
+            for index in all.indices where !all[index].isRemote && !remote.isDisjoint(with: names[index]) {
+                all[index].isRemote = true
+                all[index].isEmbeddingOnly = false
+                remote.formUnion(all[index].canonicalNames)
+                changed = true
+            }
         }
+        return Array(all.prefix(models.count))
     }
 
     /// Ollama reads `:local` as "only on this Mac", so the model without it has to be local too.
@@ -362,23 +383,21 @@ public enum OllamaService {
     static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let models = try decoder.decode(Tags.self, from: data).models.flatMap { entry in
-            var names = [entry.name, entry.model].compactMap { $0 }.filter { !normalizedName($0).isEmpty }
-            guard !names.isEmpty else { throw unreadableList }
-            // Ollama sends the same text in both fields. Another server can send two names for one model.
-            if names.count == 2, canonicalName(names[0]) == canonicalName(names[1]) { names.removeLast() }
+        let models = try decoder.decode(Tags.self, from: data).models.map { entry in
+            let names = [entry.name, entry.model].compactMap { $0 }.filter { !normalizedName($0).isEmpty }
+            guard let name = names.first else { throw unreadableList }
             let isRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
                 || names.contains(where: isRemoteModelName)
-            return names.map { name in
-                Model(
-                    name: name,
-                    parameterSize: entry.details?.parameterSize ?? "",
-                    bytes: entry.size?.bytes ?? 0,
-                    isRemote: isRemote,
-                    isEmbeddingOnly: !isRemote && isEmbeddingOnly(name, capabilities: entry.capabilities))
-            }
+            var model = Model(
+                name: name,
+                parameterSize: entry.details?.parameterSize ?? "",
+                bytes: entry.size?.bytes ?? 0,
+                isRemote: isRemote,
+                isEmbeddingOnly: !isRemote && isEmbeddingOnly(name, capabilities: entry.capabilities))
+            model.otherNames = names.filter { $0 != name }
+            return model
         }
-        return markingRemote(models, from: models)
+        return markingRemote(models)
     }
 
     /// Pinned to the fixed loopback service.

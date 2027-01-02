@@ -225,7 +225,10 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         let (request, metadata) = try polishRequest(endpoint: endpoint)
 
         await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
-        assertRequested(listsInAnyOrder: ["/ollama/api/tags", "/ollama/v1/models"])
+        // The prefixed list settles it, so the probe of the root can be cancelled before it starts.
+        XCTAssertEqual(
+            EgressStubProtocol.requestedURLs.withLock { Set($0.map(\.path)).union(["/api/tags"]) },
+            ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
     }
 
     func testAPrefixedProxyIsRefusedWhenTheRootTagsAreRemoteOrUnreadable() async throws {
@@ -247,8 +250,15 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
     }
 
     func testARemoteModelIsRefusedUnderEveryNameOllamaAccepts() async throws {
-        let tags = Data(#"{"models":[{"model":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#.utf8)
-        for model in ["QWEN-LOCAL", "registry.ollama.ai/library/qwen-local", "qwen-local:local"] {
+        let tags = Data("""
+            {"models":[
+              {"name":"Last","model":"Friendly"},
+              {"name":"Friendly","model":"qwen-local"},
+              {"model":"qwen-local:latest","remote_host":"https://ollama.com"}
+            ]}
+            """.utf8)
+        let names = ["QWEN-LOCAL", "registry.ollama.ai/library/qwen-local", "qwen-local:local", "Friendly", "Last"]
+        for model in names {
             EgressStubProtocol.reset(tagsReply: .http(status: 200, headers: [:], body: tags))
             let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: model)
 
@@ -263,7 +273,10 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             (#"{"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#, .remoteModelRefused("qwen-local")),
             (#"{"data":[{"id":"qwen-local"}],"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#,
              .remoteModelRefused("qwen-local")),
-            (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local"))
+            (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local")),
+            // Only Ollama is known to read these names as `qwen-local`.
+            (#"{"data":[{"id":"QWEN-LOCAL"},{"id":"library/qwen-local"}]}"#, .modelNotInstalled("qwen-local")),
+            (#"{"models":[{"name":"Friendly","model":"qwen-local"}]}"#, .modelNotInstalled("qwen-local"))
         ]
         for (models, expected) in cases {
             EgressStubProtocol.reset(

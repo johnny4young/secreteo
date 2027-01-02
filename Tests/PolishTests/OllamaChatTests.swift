@@ -170,9 +170,10 @@ final class OllamaServiceTests: XCTestCase {
             """
         let models = try OllamaService.parseModels(Data(json.utf8))
         XCTAssertEqual(models.map(\.name), [
-            "same:latest", "model-only:latest", "Friendly", "gemma4:cloud", "dup:latest", "registry.ollama.ai/library/DUP"
+            "same:latest", "model-only:latest", "Friendly", "dup:latest", "registry.ollama.ai/library/DUP"
         ])
-        XCTAssertEqual(models.map(\.isRemote), [false, false, true, true, true, true])
+        XCTAssertEqual(models.map(\.isRemote), [false, false, true, true, true])
+        XCTAssertEqual(OllamaService.model(named: "gemma4:cloud", in: models)?.name, "Friendly")
 
         for nameless in [#"{"models":[{}]}"#, #"{"models":[{"name":" ","remote_host":"https://ollama.com"}]}"#] {
             XCTAssertThrowsError(try OllamaService.parseModels(Data(nameless.utf8)), nameless)
@@ -204,6 +205,18 @@ final class OllamaServiceTests: XCTestCase {
         for other in ["qwen3", "ollama.com/llama3.2", "qwen3:8b:local:local", "org/llama3.2"] {
             XCTAssertNil(OllamaService.model(named: other, in: models), other)
         }
+
+        // Another server can give these names to other models, so only a refusal matches them.
+        var exact = model("llama3.2:latest")
+        exact.needsExactName = true
+        for name in ["llama3.2", "llama3.2:latest"] {
+            XCTAssertEqual(OllamaService.model(named: name, in: [exact])?.name, "llama3.2:latest", name)
+        }
+        for name in ["LLAMA3.2", "library/llama3.2", "llama3.2:local"] {
+            XCTAssertNil(OllamaService.model(named: name, in: [exact]), name)
+        }
+        exact.isRemote = true
+        XCTAssertEqual(OllamaService.model(named: "llama3.2:local", in: [exact])?.isRemote, true)
     }
 
     func testTheServiceIsOnLoopback() {

@@ -102,45 +102,49 @@ public enum LocalOpenAIServerCatalog {
 
     /// What the server lists. Settings and the gateway share it, so both judge a model the same way.
     static func listedModels(at endpoint: URL, session: URLSession) async throws -> [OllamaService.Model] {
+        guard let service = ollamaServiceBaseURL(for: endpoint) else {
+            throw DataEgressGatewayError.unreadableModelList
+        }
         if endpoint.port == OllamaService.baseURL.port {
             // Ollama's own port must prove the model is local.
-            guard case .ollamaModels(let tagged) = try await probeOllamaTags(for: endpoint, session: session) else {
+            guard case .ollamaModels(let tagged) = try await probeOllamaTags(at: service, session: session) else {
                 throw DataEgressGatewayError.unreadableModelList
             }
             return tagged
         }
         // Together, so a slow server spends one time limit, not two. Both must answer: Polish sends chat below the first.
         async let openAIModels = fetchOpenAIModels(endpoint: endpoint, session: session)
-        async let ollamaTags = probePrefixedThenRootTags(for: endpoint, session: session)
+        async let ollamaTags = probeOllamaTags(at: service, session: session)
+        async let parentModels = probeParentTags(of: service, session: session)
         let listed = try await openAIModels
         switch try await ollamaTags {
-        case (.ollamaModels(let tagged), _): return OllamaService.markingRemote(tagged, from: listed)
-        // The root can be another server than the prefix, so it only says which of the listed models are remote.
-        case (.notOllama, .ollamaModels(let tagged)): return OllamaService.markingRemote(listed, from: tagged)
-        case (.notOllama, .notOllama): return listed
+        case .ollamaModels(let tagged): return OllamaService.markingRemote(tagged, from: listed)
+        case .notOllama: return OllamaService.markingRemote(listed, from: try await parentModels)
         }
     }
 
-    /// A proxy can mount only `/v1` under its prefix and leave Ollama's list at the root. Both probes spend one time limit.
-    private static func probePrefixedThenRootTags(
-        for endpoint: URL,
-        session: URLSession
-    ) async throws -> (prefixed: OllamaTagsProbeResult, root: OllamaTagsProbeResult) {
-        let start = ContinuousClock.now
-        let prefixed = try await probeOllamaTags(for: endpoint, session: session)
-        guard prefixed == .notOllama, let root = rootURL(ofPrefixed: endpoint) else { return (prefixed, .notOllama) }
-        let timeout = listTimeout - (ContinuousClock.now - start) / .seconds(1)
-        return (prefixed, try await probeOllamaTags(for: root, timeout: timeout, session: session))
+    /// A proxy can mount only `/v1` under its prefix and leave Ollama's list at a parent path. A parent can also
+    /// belong to another server, so its list only says which models are remote.
+    private static func probeParentTags(of service: URL, session: URLSession) async throws -> [OllamaService.Model] {
+        try await withThrowingTaskGroup(of: OllamaTagsProbeResult.self) { group in
+            for parent in parentURLs(of: service) {
+                group.addTask { try await probeOllamaTags(at: parent, session: session) }
+            }
+            var models: [OllamaService.Model] = []
+            for try await case .ollamaModels(let tagged) in group { models += tagged }
+            return models
+        }
     }
 
-    /// `nil` when the endpoint has no path prefix, so its own probe already read the root.
-    private static func rootURL(ofPrefixed endpoint: URL) -> URL? {
-        guard let base = ollamaServiceBaseURL(for: endpoint),
-              var components = URLComponents(url: base, resolvingAgainstBaseURL: false),
-              !components.path.isEmpty
-        else { return nil }
-        components.path = ""
-        return components.url
+    /// `/ai` and the root for `/ai/ollama`, and nothing for the root.
+    private static func parentURLs(of service: URL) -> [URL] {
+        guard var components = URLComponents(url: service, resolvingAgainstBaseURL: false) else { return [] }
+        var parents: [URL] = []
+        while let slash = components.path.lastIndex(of: "/") {
+            components.path = trimTrailingSlashes(String(components.path[..<slash]))
+            if let url = components.url { parents.append(url) }
+        }
+        return parents
     }
 
     static func openAIBaseURL(forChat url: URL) -> URL? {
@@ -158,16 +162,9 @@ public enum LocalOpenAIServerCatalog {
         return components.url
     }
 
-    static func probeOllamaTags(
-        for endpoint: URL,
-        timeout: TimeInterval = listTimeout,
-        session: URLSession
-    ) async throws -> OllamaTagsProbeResult {
-        guard let baseURL = ollamaServiceBaseURL(for: endpoint) else {
-            throw DataEgressGatewayError.unreadableModelList
-        }
+    private static func probeOllamaTags(at baseURL: URL, session: URLSession) async throws -> OllamaTagsProbeResult {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
-        request.timeoutInterval = timeout
+        request.timeoutInterval = listTimeout
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let data: Data
@@ -205,18 +202,21 @@ public enum LocalOpenAIServerCatalog {
         }
         let entries = (payload.data ?? []).map(\.listed) + (payload.models ?? []).map(\.listed)
         // A server can list one model twice and mark only one of the entries.
-        let named = entries.map { entry in
-            let kind = entry.type?.lowercased()
-            return entry.names.map { name in
-                OllamaService.Model(
-                    name: name, parameterSize: "", bytes: 0, isRemote: entry.isRemote,
-                    isEmbeddingOnly: !entry.isRemote && (
-                        kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(name)))
-            }
-        }
+        let sameName = Dictionary(grouping: entries.filter { !$0.names.isEmpty }, by: { $0.names[0] })
         var seen = Set<String>()
-        let listed = named.compactMap(\.first).filter { seen.insert($0.name).inserted }
-        return OllamaService.markingRemote(listed, from: named.flatMap { $0 })
+        let models = entries.compactMap { entry -> OllamaService.Model? in
+            guard let id = entry.names.first, seen.insert(id).inserted, let same = sameName[id] else { return nil }
+            let isRemote = same.contains(where: \.isRemote)
+            let kind = entry.type?.lowercased()
+            let isEmbeddingOnly = !isRemote && (
+                kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id))
+            var model = OllamaService.Model(
+                name: id, parameterSize: "", bytes: 0, isRemote: isRemote, isEmbeddingOnly: isEmbeddingOnly)
+            model.otherNames = same.flatMap { $0.names.dropFirst() }
+            model.needsExactName = true
+            return model
+        }
+        return OllamaService.markingRemote(models)
     }
 
     private static func fetchOpenAIModels(
