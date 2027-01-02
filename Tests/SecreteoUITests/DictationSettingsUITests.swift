@@ -244,6 +244,32 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         XCTAssertFalse(app.control(withIdentifier: "settings-dictation-paste-last-taken").exists)
     }
 
+    func testSecondaryShortcutStartsOffFlipsDefaultModeClearsAndFlagsConflict() throws {
+        let off = try launchEnabled(defaults: #""dictationTextMode":"clean""#)
+        defer { finishUITestApplication(off) }
+        let recorder = off.control(withIdentifier: "settings-dictation-secondary-hotkey-recorder")
+        XCTAssertTrue(off.revealInSettings(recorder, tab: .dictation))
+        XCTAssertTrue(recorder.value as? String == (UITestLocale.environmentLocale == "es" ? "Apagado" : "Off"))
+        XCTAssertFalse(off.control(withIdentifier: "settings-dictation-secondary-hotkey-clear").exists)
+        XCTAssertFalse(off.control(withIdentifier: "settings-dictation-secondary-shortcut-unavailable").exists)
+        let mode = off.control(withIdentifier: "settings-dictation-secondary-mode")
+        XCTAssertTrue(mode.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(renderedText(of: mode).contains(UITestLocale.environmentLocale == "es" ? "Pulir" : "Polish"))
+
+        // Conflicting with default primary shortcut (⌃⌥⌘D: keyCode 2, modifiers 6400) shows warning and clear action.
+        let conflict = try launchEnabled(
+            defaults: #""dictationTextMode":"polish","secondaryDictationHotkeyKeyCode":2,"secondaryDictationHotkeyModifiers":6400,"secondaryDictationHotkeyLabel":"⌃⌥⌘D""#)
+        defer { finishUITestApplication(conflict) }
+        let warning = conflict.control(withIdentifier: "settings-dictation-secondary-shortcut-unavailable")
+        XCTAssertTrue(conflict.revealInSettings(warning, tab: .dictation))
+        XCTAssertTrue(renderedText(of: conflict.control(withIdentifier: "settings-dictation-secondary-mode"))
+            .contains("Literal"))
+        let clear = conflict.control(withIdentifier: "settings-dictation-secondary-hotkey-clear")
+        XCTAssertTrue(clear.waitForHittable(timeout: 5))
+        clear.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !clear.exists && !warning.exists })
+    }
+
     func testPortavozSettingsArePreviewedAndImportedOnce() throws {
         let app = try launchEnabled(arguments: ["-seed-portavoz-preferences"])
         defer { finishUITestApplication(app) }

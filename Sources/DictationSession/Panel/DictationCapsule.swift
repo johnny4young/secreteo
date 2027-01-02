@@ -271,6 +271,16 @@ struct DictationCapsuleView: View {
                     .accessibilityValue(badge.accessibilityValue)
                     .accessibilityIdentifier("dictation-panel-language")
             }
+            if controller.isActive, controller.phase != .delivering,
+               density != .minimal, let overrideMode = controller.oneShot.mode {
+                Text(verbatim: "1×")
+                    .lineLimit(1)
+                    .fixedSize()
+                    .modifier(DictationCapsuleChip(ink: SecreteoPalette.capsuleAccent.color))
+                    .accessibilityLabel(L10n.text("Mode override"))
+                    .accessibilityValue(DictationTextModePicker.title(for: overrideMode))
+                    .accessibilityIdentifier("dictation-panel-mode-override")
+            }
             if controller.isActive, controller.phase != .delivering {
                 pickers(modeLimit: density == .tight || density == .minimal ? 44 : 116)
             } else if controller.isPolishing {

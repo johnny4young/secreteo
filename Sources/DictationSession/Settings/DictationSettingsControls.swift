@@ -21,6 +21,7 @@ struct DictationSettingsControls: View {
                 recordingChanged: { dictation.shortcutRecording($0) },
                 retry: { dictation.triggersChanged() })
             if dictation.isEnabled {
+                secondaryShortcutControls
                 SettingsSwitch(
                     Text("Paste the Last Dictation"), identifier: "settings-dictation-paste-last-hotkey",
                     shortcut: PasteLastShortcut.setting.label, isOn: dictation.pasteLastShortcutBinding)
@@ -211,6 +212,33 @@ struct DictationSettingsControls: View {
         language == "es"
             ? L10n.text("Could not prepare Spanish for Apple Speech.")
             : L10n.text("Could not prepare English for Apple Speech.")
+    }
+
+    @ViewBuilder private var secondaryShortcutControls: some View {
+        let secondary = dictation.secondaryShortcut
+        HotkeyRecorder(
+            setting: secondary,
+            onRecord: { dictation.recordSecondaryShortcut($0) },
+            onRecordingChange: { dictation.shortcutRecording($0) },
+            labels: .init(
+                title: Text("One-Shot Mode Shortcut"),
+                identifier: "settings-dictation-secondary-hotkey-recorder",
+                clearIdentifier: "settings-dictation-secondary-hotkey-clear",
+                clearLabel: L10n.text("Remove the One-Shot Mode Shortcut")),
+            onClear: { dictation.clearSecondaryShortcut() })
+        if let secondary, dictation.secondaryShortcutIsUnavailable {
+            Text(L10n.format("Another shortcut already uses %@.", secondary.label))
+                .foregroundStyle(SecreteoDesign.notSent)
+                .accessibilityIdentifier("settings-dictation-secondary-shortcut-unavailable")
+        }
+        SettingsRow(Text("One-Shot Mode"), hidesTitleFromAccessibility: true) {
+            SettingsMenu(
+                identifier: "settings-dictation-secondary-mode", label: Text("One-Shot Mode"),
+                selection: dictation.secondaryShortcutModeBinding,
+                options: SecondaryDictationShortcut.allowedModes.map {
+                    .init(value: $0, title: $0 == .polish ? L10n.text("Polish") : L10n.text("Literal"))
+                })
+        }
     }
 
     @ViewBuilder private var modifierKeyControls: some View {

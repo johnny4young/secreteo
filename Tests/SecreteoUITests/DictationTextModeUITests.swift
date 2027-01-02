@@ -144,6 +144,7 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         let mode = app.control(withIdentifier: "dictation-panel-text-mode")
         XCTAssertTrue(mode.waitForExistenceFast(timeout: 5))
         XCTAssertFalse(app.staticTexts["dictation-panel-language"].exists)
+        XCTAssertFalse(app.staticTexts["dictation-panel-mode-override"].exists)
         XCTAssertTrue(renderedText(of: mode).contains("Literal"))
         try select(.clean, prefix: "dictation-panel-text-mode", in: app)
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: mode).contains(cleanTitle) })
@@ -351,5 +352,24 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         XCTAssertTrue(returnToggle.waitForExistenceFast(timeout: 5))
         XCTAssertFalse(returnToggle.isEnabled)
         XCTAssertEqual(returnToggle.value as? String, UITestLocale.environmentLocale == "es" ? "Apagado" : "Off")
+    }
+
+    @MainActor
+    func testSeededModeOverrideShowsBadgeInCapsule() throws {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments += ["-seed-dictation", "-seed-dictation-mode-override-polish"]
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] =
+            #"{"globalDictationEnabled":true,"dictationTextMode":"clean"}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+        let dictate = app.buttons["menu-bar-dictate"]
+        XCTAssertTrue(dictate.waitForHittable(timeout: 5))
+        dictate.click()
+        let badge = app.staticTexts["dictation-panel-mode-override"]
+        XCTAssertTrue(badge.waitForExistenceFast(timeout: 5))
+        XCTAssertTrue(app.dialogs["dictation-panel"].frame.contains(badge.frame))
+        attachScreenshot(named: "pr-capsule-mode-override")
+        app.buttons["dictation-panel-cancel"].click()
+        XCTAssertTrue(badge.waitForDisappearance(timeout: 5))
     }
 }
