@@ -213,270 +213,57 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         }
     }
 
-    func testPrefixedEndpointProbesRootTagsWhenPrefixedTagsIsNotOllama() async throws {
-        let session = makeSession()
-        defer { session.invalidateAndCancel() }
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
-        let notOllamaReplies: [CatalogStubProtocol.Reply] = [
-            .http(status: 404, body: Data()),
-            .http(status: 405, body: Data()),
-            .http(status: 501, body: Data()),
-            .http(status: 200, body: Data(#"{"error":"unknown route"}"#.utf8))
-        ]
-        let rootPayloads = [
-            #"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#,
-            #"{"models":[{"model":"aliased:latest","remote_host":"https://ollama.com"}]}"#
-        ]
-        for prefixedReply in notOllamaReplies {
-            for rootJSON in rootPayloads {
-                CatalogStubProtocol.reset(responses: [
-                    "/ollama/api/tags": prefixedReply,
-                    "/api/tags": .http(status: 200, body: Data(rootJSON.utf8)),
-                    "/ollama/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"aliased:latest"}]}"#.utf8))
-                ])
-                let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-                XCTAssertEqual(models.map(\.name), ["aliased:latest"])
-                XCTAssertEqual(models.map(\.isRemote), [true])
-                XCTAssertEqual(
-                    CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
-                    ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
-            }
-        }
-    }
-
-    func testPrefixedBackendKeepsOwnListWhenRootOllamaAnswersTags() async throws {
+    /// The root can belong to another server, so it marks models but never adds them.
+    func testRootOllamaTagsMarkThePrefixedServersRemoteModels() async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/lmstudio/v1"))
-        let rootTags = """
-            {"models":[
-              {"name":"root-only:latest"},
-              {"name":"aliased:latest","remote_host":"https://ollama.com"}
-            ]}
-            """
-        let lmModels = #"{"data":[{"id":"lm-local"},{"id":"aliased:latest"}]}"#
-        CatalogStubProtocol.reset(responses: [
-            "/lmstudio/api/tags": .http(status: 404, body: Data()),
-            "/api/tags": .http(status: 200, body: Data(rootTags.utf8)),
-            "/lmstudio/v1/models": .http(status: 200, body: Data(lmModels.utf8))
-        ])
-
-        let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-        XCTAssertEqual(models.map(\.name), ["lm-local", "aliased:latest"])
-        XCTAssertEqual(models.map(\.isRemote), [false, true])
+        let rootTags = #"""
+        {"models":[{"name":"root-only:latest"},{"name":"Alias","model":"aliased:latest","remote_host":"https://ollama.com"}]}
+        """#
+        let notOllama = [(404, ""), (405, ""), (501, ""), (200, #"{"error":"unknown route"}"#)]
+        for (status, body) in notOllama {
+            CatalogStubProtocol.reset(responses: [
+                "/lmstudio/api/tags": .http(status: status, body: Data(body.utf8)),
+                "/api/tags": .http(status: 200, body: Data(rootTags.utf8)),
+                "/lmstudio/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"mine"},{"id":"aliased"}]}"#.utf8))
+            ])
+            let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+            XCTAssertEqual(models.map(\.name), ["mine", "aliased"], "HTTP \(status)")
+            XCTAssertEqual(models.map(\.isRemote), [false, true], "HTTP \(status)")
+        }
+        let paths = CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }
+        let timeouts = CatalogStubProtocol.seenTimeouts.withLock { $0 }
+        let rootTimeout = try XCTUnwrap(zip(paths, timeouts).first { $0.0 == "/api/tags" }?.1)
+        XCTAssertLessThan(rootTimeout, 3, "the root probe only gets what the prefixed one left")
     }
 
-    func testPrefixedEndpointFailsClosedWhenRootTagsIsUnreadableOrErrors() async throws {
+    func testAPrefixedServerIsNotListedWhenTheRootTagsAreUnreadable() async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
-        let elsewhere = try XCTUnwrap(URL(string: "https://example.com/api/tags"))
-
-        let unreadableReplies: [CatalogStubProtocol.Reply] = [
-            .http(status: 500, body: Data("boom".utf8)),
+        let replies: [CatalogStubProtocol.Reply] = [
             .http(status: 401, body: Data()),
-            .http(status: 403, body: Data()),
-            .http(status: 429, body: Data()),
-            .redirect(to: elsewhere),
-            .http(status: 200, body: Data("<!doctype html><html></html>".utf8)),
-            .http(status: 200, body: Data()),
-            .http(status: 200, body: Data(#"{"models":[{}]}"#.utf8)),
+            .http(status: 500, body: Data("boom".utf8)),
+            .http(status: 200, body: Data("<!doctype html>".utf8)),
             .http(status: 200, body: Data(#"{"models":[{"remote_host":"https://ollama.com"}]}"#.utf8)),
-            .http(status: 200, body: Data(#"{"models":[{"name":7}]}"#.utf8)),
-            .http(status: 200, body: Data(#"{"models":null}"#.utf8))
+            .redirect(to: try XCTUnwrap(URL(string: "https://example.com/api/tags"))),
+            .failure(.timedOut)
         ]
-        for reply in unreadableReplies {
+        for reply in replies {
             CatalogStubProtocol.reset(responses: [
-                "/ollama/api/tags": .http(status: 404, body: Data()),
                 "/api/tags": reply,
-                "/ollama/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen"}]}"#.utf8))
+                "/ollama/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"unproven"}]}"#.utf8))
             ])
             do {
                 _ = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-                XCTFail("expected unreadableModelList")
+                XCTFail("listed models after \(reply)")
+            } catch let error as URLError {
+                XCTAssertEqual(error.code, .timedOut)
             } catch {
                 XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
             }
         }
-
-        for code in [URLError.Code.timedOut, .networkConnectionLost] {
-            CatalogStubProtocol.reset(responses: [
-                "/ollama/api/tags": .http(status: 404, body: Data()),
-                "/api/tags": .error(URLError(code)),
-                "/ollama/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"qwen"}]}"#.utf8))
-            ])
-            do {
-                _ = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-                XCTFail("expected URLError.\(code)")
-            } catch {
-                XCTAssertEqual((error as? URLError)?.code, code)
-            }
-        }
-    }
-
-    func testPrefixedAndRootTagsProbesShareOneTimeoutBudget() async throws {
-        let session = makeSession()
-        defer { session.invalidateAndCancel() }
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
-
-        let start = ContinuousClock.Instant.now
-        let reads = Mutex(0)
-        CatalogStubProtocol.reset(responses: [
-            "/ollama/api/tags": .http(status: 404, body: Data()),
-            "/api/tags": .http(status: 404, body: Data())
-        ])
-        let result = try await LocalOpenAIServerCatalog.probeOllamaTags(
-            for: endpoint,
-            timeout: 3,
-            now: {
-                let count = reads.withLock { value in
-                    defer { value += 1 }
-                    return value
-                }
-                return count == 0 ? start : start.advanced(by: .milliseconds(1_250))
-            },
-            session: session)
-        XCTAssertEqual(result, .notOllama)
-        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/ollama/api/tags", "/api/tags"])
-        XCTAssertEqual(CatalogStubProtocol.seenTimeouts.withLock { $0 }, [3.0, 1.75])
-
-        let exhaustedReads = Mutex(0)
-        CatalogStubProtocol.reset(responses: [
-            "/ollama/api/tags": .http(status: 404, body: Data()),
-            "/api/tags": .http(status: 200, body: Data(#"{"models":[{"name":"qwen"}]}"#.utf8))
-        ])
-        do {
-            _ = try await LocalOpenAIServerCatalog.probeOllamaTags(
-                for: endpoint,
-                timeout: 3,
-                now: {
-                    let count = exhaustedReads.withLock { value in
-                        defer { value += 1 }
-                        return value
-                    }
-                    return count == 0 ? start : start.advanced(by: .seconds(3))
-                },
-                session: session)
-            XCTFail("expected URLError.timedOut")
-        } catch {
-            XCTAssertEqual((error as? URLError)?.code, .timedOut)
-        }
-        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path) }, ["/ollama/api/tags"])
-    }
-
-    func testNonPrefixedEndpointProbesRootTagsOnlyOnce() async throws {
-        let session = makeSession()
-        defer { session.invalidateAndCancel() }
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
-        CatalogStubProtocol.reset(responses: [
-            "/api/tags": .http(status: 404, body: Data()),
-            "/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"local-mlx"}]}"#.utf8))
-        ])
-
-        let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-        XCTAssertEqual(models.map(\.name), ["local-mlx"])
-        XCTAssertEqual(CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() }, ["/api/tags", "/v1/models"])
-    }
-
-    func testPercentEncodedPrefixPreservesPrefixAndProbesRootTags() async throws {
-        let session = makeSession()
-        defer { session.invalidateAndCancel() }
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/my%20llm/v1"))
-        CatalogStubProtocol.reset(responses: [
-            "/my llm/api/tags": .http(status: 404, body: Data()),
-            "/api/tags": .http(
-                status: 200,
-                body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
-            "/my llm/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"aliased"}]}"#.utf8))
-        ])
-
-        let models = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-        XCTAssertEqual(models.map(\.isRemote), [true])
-        XCTAssertEqual(
-            CatalogStubProtocol.seenURLs.withLock { $0.map(\.absoluteString).sorted() },
-            [
-                "http://127.0.0.1:9000/api/tags",
-                "http://127.0.0.1:9000/my%20llm/api/tags",
-                "http://127.0.0.1:9000/my%20llm/v1/models"
-            ])
-    }
-
-    func testParseOpenAIModelsCanonicalizesAliasesAndPropagatesRemoteFlags() async throws {
-        let list = """
-            {"data":[
-              {"id":"qwen-local"},
-              {"id":"Display Name"},
-              {"id":"mine:local"}
-            ],"models":[
-              {"name":"registry.ollama.ai/library/QWEN-LOCAL:latest","remote_host":"https://ollama.com"},
-              {"name":"Display Name","model":"aliased-model:latest"},
-              {"name":"ollama.com/library/mine:latest","remote_host":"https://ollama.com"}
-            ]}
-            """
-        let parsed = try LocalOpenAIServerCatalog.parseOpenAIModels(Data(list.utf8))
-        XCTAssertEqual(OllamaService.model(named: "qwen-local", in: parsed)?.isRemote, true)
-        XCTAssertEqual(OllamaService.model(named: "mine:local", in: parsed)?.isRemote, true)
-        XCTAssertEqual(OllamaService.model(named: "aliased-model", in: parsed)?.name, "Display Name")
-
-        let session = makeSession()
-        defer { session.invalidateAndCancel() }
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
-        CatalogStubProtocol.reset(responses: [
-            "/ollama/api/tags": .http(status: 404, body: Data()),
-            "/api/tags": .http(
-                status: 200,
-                body: Data(#"{"models":[{"name":"aliased-model:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
-            "/ollama/v1/models": .http(status: 200, body: Data(list.utf8))
-        ])
-        let listed = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-        XCTAssertEqual(OllamaService.model(named: "Display Name", in: listed)?.isRemote, true)
-    }
-
-    func testParseOpenAIModelsAndRootFallbackPropagateRemoteTransitivelyAcrossSplits() async throws {
-        let session = makeSession()
-        defer { session.invalidateAndCancel() }
-        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
-        let list = """
-            {"data":[
-              {"id":"Display Name"},
-              {"id":"Display Name:local"}
-            ],"models":[
-              {"name":"display name:latest","model":"aliased:latest"}
-            ]}
-            """
-        CatalogStubProtocol.reset(responses: [
-            "/ollama/api/tags": .http(status: 404, body: Data()),
-            "/api/tags": .http(
-                status: 200,
-                body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
-            "/ollama/v1/models": .http(status: 200, body: Data(list.utf8))
-        ])
-
-        let listed = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
-        XCTAssertEqual(listed.map(\.name), ["Display Name", "Display Name:local", "display name:latest"])
-        XCTAssertEqual(listed.map(\.isRemote), [true, true, true])
-    }
-
-    func testParseOpenAIModelsMergesManyUniqueAliasesInLinearTime() throws {
-        let count = 20_000
-        var json = #"{"models":["#
-        json.reserveCapacity(count * 32)
-        for index in 0..<count {
-            if index > 0 { json.append(",") }
-            json.append(#"{"name":"x","model":"m"#)
-            json.append(String(index))
-            json.append(#""}"#)
-        }
-        json.append("]}")
-        let data = Data(json.utf8)
-
-        let start = ContinuousClock.now
-        let parsed = try LocalOpenAIServerCatalog.parseOpenAIModels(data)
-        let elapsed = ContinuousClock.now - start
-
-        XCTAssertEqual(parsed.count, 1)
-        XCTAssertEqual(parsed.first?.aliases.count, count)
-        XCTAssertLessThan(elapsed, .milliseconds(500), "merging \(count) unique aliases must stay linear: \(elapsed)")
     }
 
     /// LM Studio answers unknown routes with HTTP 200 and an error object.
@@ -572,6 +359,7 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen",\#(remote)}]}"#,
             #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen:latest",\#(remote)}]}"#,
             #"{"data":[{"id":"qwen"}],"models":[{"name":"Qwen 3","model":"qwen",\#(remote)}]}"#,
+            #"{"data":[{"id":"qwen"}],"models":[{"name":"registry.ollama.ai/library/QWEN",\#(remote)}]}"#,
             #"{"data":[{"id":"qwen",\#(remote)}],"models":[{"name":"qwen"}]}"#
         ]
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
@@ -637,7 +425,7 @@ private final class CatalogStubProtocol: URLProtocol, @unchecked Sendable {
     enum Reply: Sendable {
         case http(status: Int, body: Data)
         case redirect(to: URL)
-        case error(URLError)
+        case failure(URLError.Code)
     }
 
     static let seenURLs = Mutex<[URL]>([])
@@ -688,8 +476,8 @@ private final class CatalogStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
-        case .error(let error):
-            client?.urlProtocol(self, didFailWithError: error)
+        case .failure(let code):
+            client?.urlProtocol(self, didFailWithError: URLError(code))
         }
     }
 

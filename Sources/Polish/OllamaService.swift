@@ -16,26 +16,20 @@ public enum OllamaService {
 
     public struct Model: Sendable, Identifiable, Equatable {
         public let name: String
-        public let aliases: [String]
         public let parameterSize: String
         public let bytes: Int64
         public let isRemote: Bool
         public let isEmbeddingOnly: Bool
         public var id: String { name }
 
-        var allNames: [String] { [name] + aliases }
-        var canonicalNames: [String] { allNames.map(OllamaService.canonicalModelName).filter { !$0.isEmpty } }
-
         public init(
             name: String,
-            aliases: [String] = [],
             parameterSize: String,
             bytes: Int64,
             isRemote: Bool = false,
             isEmbeddingOnly: Bool = false
         ) {
             self.name = name
-            self.aliases = aliases
             self.parameterSize = parameterSize
             self.bytes = bytes
             self.isRemote = isRemote
@@ -115,13 +109,14 @@ public enum OllamaService {
         return tools.contains(where: exists) ? .installedNotRunning(app: nil) : .notInstalled
     }
 
-    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`), including a trailing `:local` override.
+    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`), even with a `:local` suffix.
     /// A colon before a slash is a registry port.
     public static func isRemoteModelName(_ name: String) -> Bool {
-        let trimmed = name
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "/")))
-            .lowercased()
-        return hasCloudTag(trimmed) || withoutLocalSuffix(trimmed).map(hasCloudTag) == true
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "/")))
+        let base = withoutLocalSuffix(trimmed) ?? trimmed.lowercased()
+        guard let colon = base.lastIndex(of: ":") else { return false }
+        let tag = base[base.index(after: colon)...]
+        return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
     }
 
     /// Fallback check when an older Ollama lists models without capabilities.
@@ -135,21 +130,47 @@ public enum OllamaService {
             || base.hasPrefix("all-minilm-")
     }
 
-    /// Matches a model name after Ollama canonicalization, preferring any remote entry over a local one.
+    /// Finds a model under any name Ollama accepts for it, a remote entry first.
     public static func model(named name: String, in models: [Model]) -> Model? {
-        let candidates = matchKeys(for: name)
-        guard !candidates.isEmpty else { return nil }
-        if let remote = models.first(where: { model in
-            model.isRemote && candidates.contains(where: model.canonicalNames.contains)
-        }) {
-            return remote
+        let names = matchingNames(for: name)
+        let matches = models.filter { names.contains(canonicalName($0.name)) }
+        return matches.first(where: \.isRemote) ?? matches.first { $0.name == name } ?? matches.first
+    }
+
+    /// `models`, with the ones that `source` lists as remote marked as such.
+    static func markingRemote(_ models: [Model], from source: [Model]) -> [Model] {
+        let remote = Set(source.filter(\.isRemote).map { canonicalName($0.name) })
+        return models.map { model in
+            guard !model.isRemote, !remote.isDisjoint(with: matchingNames(for: model.name)) else { return model }
+            return Model(name: model.name, parameterSize: model.parameterSize, bytes: model.bytes, isRemote: true)
         }
-        for candidate in candidates {
-            if let match = models.first(where: { $0.canonicalNames.contains(candidate) }) {
-                return match
-            }
+    }
+
+    /// Ollama reads `:local` as "only on this Mac", so the model without it has to be local too.
+    private static func matchingNames(for name: String) -> Set<String> {
+        Set([name, withoutLocalSuffix(name)].compactMap { $0 }.map(canonicalName))
+    }
+
+    /// `llama3.2`, `library/llama3.2` and `registry.ollama.ai/library/llama3.2:latest` are one model.
+    private static func canonicalName(_ name: String) -> String {
+        var name = normalizedName(name)
+        // Without a namespace after it, Ollama reads the host as the namespace.
+        for host in ["registry.ollama.ai/", "ollama.com/"]
+        where name.hasPrefix(host) && name.dropFirst(host.count).contains("/") {
+            name.removeFirst(host.count)
+            break
         }
-        return nil
+        if name.hasPrefix("library/") { name.removeFirst("library/".count) }
+        return name.split(separator: "/").last?.contains(":") == true ? name : "\(name):latest"
+    }
+
+    private static func withoutLocalSuffix(_ name: String) -> String? {
+        let name = normalizedName(name)
+        return name.hasSuffix(":local") ? String(name.dropLast(":local".count)) : nil
+    }
+
+    private static func normalizedName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
@@ -341,25 +362,23 @@ public enum OllamaService {
     static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let parsed = try decoder.decode(Tags.self, from: data).models.map { entry -> Model in
-            let rawNames = [entry.name, entry.model]
-                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-            let names = rawNames.filter { !canonicalModelName($0).isEmpty }
-            guard let primaryName = names.first else { throw unreadableList }
-            let primaryCanonical = canonicalModelName(primaryName)
-            let aliases = names.dropFirst().filter { canonicalModelName($0) != primaryCanonical }
+        let models = try decoder.decode(Tags.self, from: data).models.flatMap { entry in
+            var names = [entry.name, entry.model].compactMap { $0 }.filter { !normalizedName($0).isEmpty }
+            guard !names.isEmpty else { throw unreadableList }
+            // Ollama sends the same text in both fields. Another server can send two names for one model.
+            if names.count == 2, canonicalName(names[0]) == canonicalName(names[1]) { names.removeLast() }
             let isRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
-                || rawNames.contains(where: isRemoteModelName)
-            return Model(
-                name: primaryName,
-                aliases: aliases,
-                parameterSize: entry.details?.parameterSize ?? "",
-                bytes: entry.size?.bytes ?? 0,
-                isRemote: isRemote,
-                isEmbeddingOnly: !isRemote && isEmbeddingOnly(primaryName, capabilities: entry.capabilities))
+                || names.contains(where: isRemoteModelName)
+            return names.map { name in
+                Model(
+                    name: name,
+                    parameterSize: entry.details?.parameterSize ?? "",
+                    bytes: entry.size?.bytes ?? 0,
+                    isRemote: isRemote,
+                    isEmbeddingOnly: !isRemote && isEmbeddingOnly(name, capabilities: entry.capabilities))
+            }
         }
-        return propagateRemoteFlags(into: parsed, from: parsed)
+        return markingRemote(models, from: models)
     }
 
     /// Pinned to the fixed loopback service.
@@ -392,104 +411,5 @@ private actor ThinkingCache {
 
     func set(_ value: Bool?, for model: String) {
         supports[model] = value
-    }
-}
-
-extension OllamaService {
-    static func normalizedModelName(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    private static func lastModelPathComponent(_ name: String) -> Substring {
-        guard let slash = name.lastIndex(of: "/") else { return name[...] }
-        return name[name.index(after: slash)...]
-    }
-
-    private static func hasCloudTag(_ normalized: String) -> Bool {
-        let last = lastModelPathComponent(normalized)
-        guard let colon = last.lastIndex(of: ":") else { return false }
-        let tag = last[last.index(after: colon)...]
-        return tag == "cloud" || tag.hasSuffix("-cloud")
-    }
-
-    static func canonicalModelName(_ name: String) -> String {
-        var value = normalizedModelName(name)
-        for host in ["registry.ollama.ai/", "ollama.com/"] where value.hasPrefix(host) {
-            let remainder = value.dropFirst(host.count)
-            // Only strip the registry host when a namespace follows (e.g. ollama.com/library/model).
-            if remainder.contains("/") {
-                value = String(remainder)
-            }
-            break
-        }
-        if value.hasPrefix("library/") {
-            value.removeFirst("library/".count)
-        }
-        let last = lastModelPathComponent(value)
-        guard !last.isEmpty else { return "" }
-        return last.contains(":") ? value : "\(value):latest"
-    }
-
-    static func withoutLocalSuffix(_ name: String) -> String? {
-        let normalized = normalizedModelName(name)
-        let last = lastModelPathComponent(normalized)
-        let suffix = ":local"
-        guard last.hasSuffix(suffix), last.count > suffix.count else { return nil }
-        return String(normalized.dropLast(suffix.count))
-    }
-
-    static func matchKeys(for name: String) -> [String] {
-        let primary = canonicalModelName(name)
-        guard !primary.isEmpty else { return [] }
-        if let stripped = withoutLocalSuffix(name) {
-            let base = canonicalModelName(stripped)
-            if !base.isEmpty, base != primary {
-                return [primary, base]
-            }
-        }
-        return [primary]
-    }
-
-    static func propagateRemoteFlags(into models: [Model], from source: [Model]) -> [Model] {
-        var tainted = Set<String>()
-        var queue: [String] = []
-        for model in source where model.isRemote {
-            for key in model.canonicalNames where tainted.insert(key).inserted { queue.append(key) }
-        }
-        for model in models where model.isRemote {
-            for key in model.canonicalNames where tainted.insert(key).inserted { queue.append(key) }
-        }
-        guard !queue.isEmpty else { return models }
-
-        var indicesByKey: [String: [Int]] = [:]
-        for (index, model) in models.enumerated() where !model.isRemote {
-            for key in model.allNames.flatMap(matchKeys(for:)) {
-                indicesByKey[key, default: []].append(index)
-            }
-        }
-
-        var marked = models.map(\.isRemote)
-        var head = 0
-        while head < queue.count {
-            let key = queue[head]
-            head += 1
-            for index in indicesByKey[key] ?? [] where !marked[index] {
-                marked[index] = true
-                for canonical in models[index].canonicalNames where tainted.insert(canonical).inserted {
-                    queue.append(canonical)
-                }
-            }
-        }
-
-        return zip(models, marked).map { model, isRemote in
-            guard isRemote, !model.isRemote else { return model }
-            return Model(
-                name: model.name,
-                aliases: model.aliases,
-                parameterSize: model.parameterSize,
-                bytes: model.bytes,
-                isRemote: true,
-                isEmbeddingOnly: false)
-        }
     }
 }

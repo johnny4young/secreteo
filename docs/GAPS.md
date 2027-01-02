@@ -142,7 +142,7 @@ Before ⌘C, Rewrite Selection checks that the same app and field still have foc
 
 ## G28. Another local server may not be local
 
-Secreteo can prove where a Polish request goes, not where the model runs. LM Studio with LM Link, or a proxy such as LiteLLM, answers at a loopback address and can run the model on another machine or in a cloud. Neither `/v1/models` nor LM Studio's documented `/api/v1/models` says so. A model whose own list marks it remote is refused; for the rest, the only guard is the one-time acceptance ([D24](DECISIONS.md#d24-polish-sends-text-only-to-a-loopback-address-and-keeps-no-journal)). Ollama is checked model by model. A path-prefixed non-Ollama server behind a reverse proxy whose root `/api/tags` returns HTML, a redirect, or an auth error fails closed as unreadable.
+Secreteo can prove where a Polish request goes, not where the model runs. LM Studio with LM Link, or a proxy such as LiteLLM, answers at a loopback address and can run the model on another machine or in a cloud. Neither `/v1/models` nor LM Studio's documented `/api/v1/models` says so. A model whose own list marks it remote is refused; for the rest, the only guard is the one-time acceptance ([D24](DECISIONS.md#d24-polish-sends-text-only-to-a-loopback-address-and-keeps-no-journal)). Ollama is checked model by model. A server under a path prefix is refused when `/api/tags` at the proxy's root answers with a web page, a redirect or an authentication error, because that hides whether Ollama is behind it.
 
 ## G29. Spoken lists outside a plain multi-line field
 

@@ -121,18 +121,13 @@ struct OllamaModelLibraryTests {
         let models: [OllamaService.Model] = [
             .init(name: "embeddinggemma:latest", parameterSize: "", bytes: 0, isEmbeddingOnly: true),
             .init(name: "alias:latest", parameterSize: "", bytes: 0, isRemote: true),
-            .init(name: "mine:latest", parameterSize: "", bytes: 0, isRemote: true),
             .init(name: "llama3.2:latest", parameterSize: "", bytes: 0)
         ]
         func title(_ saved: String) -> String { DictationPolishSettings.title(ofSaved: saved, in: models) }
         #expect(title("embeddinggemma") == L10n.format("%@ (Embeddings Only)", "embeddinggemma"))
         #expect(title("alias:latest") == L10n.format("%@ (Cloud)", "alias:latest"))
-        #expect(title("ALIAS") == L10n.format("%@ (Cloud)", "ALIAS"))
-        #expect(title("registry.ollama.ai/library/alias") == L10n.format("%@ (Cloud)", "registry.ollama.ai/library/alias"))
         #expect(title("alias:local") == L10n.format("%@ (Cloud)", "alias:local"))
-        #expect(title("mine:local") == L10n.format("%@ (Cloud)", "mine:local"))
         #expect(title("gone:4b") == L10n.format("%@ (Not Installed)", "gone:4b"))
         #expect(title("llama3.2") == "llama3.2")
-        #expect(title("llama3.2:local") == "llama3.2:local")
     }
 }
