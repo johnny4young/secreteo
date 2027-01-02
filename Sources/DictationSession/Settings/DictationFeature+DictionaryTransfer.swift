@@ -112,7 +112,7 @@ extension DictationFeature {
         }
     }
 
-    private var transferSheetWindow: NSWindow? {
+    var transferSheetWindow: NSWindow? {
         NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: \.isVisible)
     }
 
@@ -131,10 +131,11 @@ extension DictationFeature {
     }
 
     /// Resolves symlinks, then opens non-blocking and checks `S_ISREG` on the descriptor so pipes and devices are rejected.
-    nonisolated private static func readBoundedRegularFile(at url: URL, maximumBytes: Int) throws -> Data {
+    nonisolated static func readBoundedRegularFile(at url: URL, maximumBytes: Int) throws -> Data {
         let resolvedPath = url.resolvingSymlinksInPath().path
-        let descriptor = Darwin.open(resolvedPath, O_RDONLY | O_NONBLOCK)
+        let descriptor = Darwin.open(resolvedPath, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else {
+            if errno == ELOOP { throw DictationDictionaryBackup.Failure.invalidFormat }
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

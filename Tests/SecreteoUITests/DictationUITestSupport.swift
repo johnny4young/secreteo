@@ -60,8 +60,10 @@ extension XCUIApplication {
 
     /// Settings with dictation on and these extra saved values, as JSON members.
     @MainActor
-    static func launchSettings(_ defaults: String, arguments: [String] = []) throws -> XCUIApplication {
-        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+    static func launchSettings(
+        _ defaults: String, arguments: [String] = [], language: String = "en"
+    ) throws -> XCUIApplication {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true, language: language)
         app.launchArguments += arguments
         app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = "{\"globalDictationEnabled\":true,\(defaults)}"
         app.launchSecreteo()

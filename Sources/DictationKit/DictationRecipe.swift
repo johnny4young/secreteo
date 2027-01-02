@@ -6,6 +6,7 @@ public struct DictationRecipe: Codable, Equatable, Identifiable, Sendable {
     public static let maximumNameLength = 60
     public static let maximumInstructionLength = 500
     public static let maximumCustomRecipes = 20
+    public static let maximumEncodedBytes = 32_768
 
     public let id: String
     public var name: String
