@@ -283,13 +283,14 @@ struct DictationPolishTab: View {
         let keepsTextOnThisMac = DictationPolishEngine.keepsTextOnThisMac(
             dictation.polishEngine(capability: dictation.foundationModelsCapability),
             preset: dictation.polishLocalServerPreset)
+        let usesCursorContext = dictation.preference(DictationCursorContextReader.defaultsKey, default: false)
         SettingsCard {
             DictationPolishSettings(dictation: dictation)
             SettingsSwitch(
                 Text("Use Text Near Cursor for Spelling"),
                 identifier: "settings-dictation-polish-cursor-context",
-                isOn: dictation.preference(DictationCursorContextReader.defaultsKey, default: false))
-                .disabled(!text.polishModeInUse || !keepsTextOnThisMac)
+                isOn: usesCursorContext)
+                .disabled(!usesCursorContext.wrappedValue && (!text.polishModeInUse || !keepsTextOnThisMac))
         }
         SettingsCard { DictationPolishPreview() }
         SettingsEyebrow(Text("Polish Recipes"))

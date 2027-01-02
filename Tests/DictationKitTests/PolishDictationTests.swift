@@ -140,6 +140,8 @@ struct PolishDictationTests {
     @Test(arguments: [
         ("open dictation capsule view", "Open DictationCapsuleView", "DictationCapsuleView"),
         ("open user profile view", "Open user_profile_view", "user_profile_view"),
+        ("deploy the no js service to production", "Deploy the Node.js service to production.", "Node.js"),
+        ("open the not found page", "Open the NotFoundPage", "NotFoundPage"),
         // A hint is never protected: the rewrite may recase it.
         ("open DictationCapsuleView now", "Open dictationcapsuleview now", "DictationCapsuleView")
     ])
@@ -154,6 +156,10 @@ struct PolishDictationTests {
         ("please send the full quarterly report tomorrow morning", "Send it.", ["DictationCapsuleView"]),
         ("open dictation capsule view please check everything carefully", "Open DictationCapsuleView",
          ["DictationCapsuleView", "dictationcapsuleview"]),
+        ("send the quarterly report to the whole team today please", "Send DictationCapsuleView report today.",
+         ["DictationCapsuleView"]),
+        ("dictation capsule view needs a lot of work",
+         "DictationCapsuleView, DictationCapsuleView.", ["DictationCapsuleView"]),
         ("ask o brien about everything tomorrow morning", "Ask O\u{2019}Brien", ["O\u{2019}Brien"])
     ])
     func contextTermsDoNotExcuseAShorterRewrite(_ clean: String, _ rewrite: String, _ terms: [String]) {

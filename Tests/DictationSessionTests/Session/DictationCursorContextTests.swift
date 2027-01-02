@@ -59,40 +59,22 @@ struct DictationCursorContextTests {
                 == NSRange(location: 60, length: 240))
     }
 
+    /// The label may have been cut off with the text before the window, so its value is near the left edge.
     @Test
-    func leftEdgeTrimDropsPartialTokenFirstFullTokenAndBearerOrBasicArgument() {
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "Replying to Ospino about DictationCapsuleView: ", startsMidField: false)
-                == "Replying to Ospino about DictationCapsuleView: ")
-        #expect(DictationCursorContextReader.trimEdgeFragment("noWhitespaceAtAll", startsMidField: true) == nil)
-        #expect(DictationCursorContextReader.trimEdgeFragment("sk-1234567890abcdef Ospino", startsMidField: true) == nil)
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "tion: Bearer eyJhbGciOiJIUzI1NiJ9 Ospino", startsMidField: true) == "Ospino")
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "tion: Basic dXNlcjpwYXNz DictationCapsuleView", startsMidField: true) == "DictationCapsuleView")
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "rer eyJhbGciOiJIUzI1NiJ9 Ospino", startsMidField: true) == "Ospino")
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "https://example.com/secret Ospino DictationCapsuleView", startsMidField: true)
-                == "DictationCapsuleView")
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                " Bearer secret123456 Ospino", startsMidField: true) == "Ospino")
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "tion:  \"Bearer MySecretToken Ospino", startsMidField: true) == "Ospino")
-        #expect(
-            DictationCursorContextReader.trimEdgeFragment(
-                "x Authorization:bearer MySecretToken Ospino", startsMidField: true) == "Ospino")
+    func aWindowCutMidFieldGivesNoHintNearItsLeftEdge() {
+        func terms(_ raw: String, midField: Bool) -> [String] {
+            DictationCursorContextReader.extractTerms(from: raw, startsMidField: midField)
+        }
+        let cut = "word: abc HorseBattery " + String(repeating: "we met again today ", count: 4) + "with Ospino"
+        #expect(terms(cut, midField: true) == ["Ospino"])
+        #expect(terms(cut, midField: false).contains("HorseBattery"))
+        #expect(terms(String(repeating: "x", count: 90) + "HorseBattery Ospino", midField: true) == ["Ospino"])
+        #expect(terms("rect \"abc HorseBattery\" Ospino", midField: true).isEmpty)
+        #expect(terms(String(repeating: "x", count: 240), midField: true).isEmpty)
     }
 
     @Test
-    func secretLabelsAuthHeadersAndQueryParamsNeverEnterCursorContextHints() {
+    func aWindowThatMentionsASecretGivesNoHints() {
         func synthetic(_ parts: String...) -> String { parts.joined() }
         let hint = " DictationCapsuleView"
         let cases: [(raw: String, midField: Bool)] = [
@@ -128,18 +110,39 @@ struct DictationCursorContextTests {
             (synthetic("db_", "password=MyDbPassword", hint), false),
             (synthetic("MY_API_", "KEY=MyEnvSecret", hint), false),
             (synthetic("pass", "word: \"My SecretPass\"", hint), false),
-            (synthetic("tok", "en: \"Secret WithSpaces\"", hint), false)
+            (synthetic("tok", "en: \"Secret WithSpaces\"", hint), false),
+            (synthetic("tion: Tok", "en myApiToken Ospino"), true),
+            (synthetic("x pass", "word: CorrectHorse done "), true),
+            (synthetic("pass", "word: Abc;HunterPass Ospino"), false),
+            (synthetic("pass", "word=Abc,HunterPass Ospino"), false),
+            (synthetic("pass", "word is HunterPass"), false),
+            (synthetic("My pass", "word is HunterDragon"), false),
+            (synthetic("PASS", "WORD_PROD=CorrectHorse"), false),
+            (synthetic("pass", "phrase: HunterPass"), false),
+            (synthetic("contra", "seña: MiClaveSecreta"), false),
+            (synthetic("CONTRA", "SEN\u{0303}A: MiValorPropio"), false),
+            (synthetic("cla", "ve: MiValorPropio"), false),
+            (synthetic("PRIVATE_", "KEY=MySecretValue"), false),
+            (synthetic("SECRET_ACCESS_", "KEY=MyOwnValue"), false),
+            (synthetic("AWS_SECRET_ACCESS_", "KEY=MyOwnValue"), false),
+            (synthetic("API ", "key: MasterVaultKey"), false),
+            (synthetic("Encryption ", "key is MyOwnValue"), false),
+            (synthetic("auth: \"Ba", "sic MyOwnValue\""), false)
         ]
         for item in cases {
             let terms = DictationCursorContextReader.extractTerms(from: item.raw, startsMidField: item.midField)
-            #expect(terms == ["DictationCapsuleView"], "Leaked from: \(item.raw) -> \(terms)")
+            #expect(terms.isEmpty, "Leaked from: \(item.raw) -> \(terms)")
         }
+    }
 
-        // Prefix-safe trailing word boundary keeps ordinary camelCase identifiers intact.
-        let benign = DictationCursorContextReader.extractTerms(
-            from: "tokenCount: 5 passwordPolicy: StrictMode DictationCapsuleView",
-            startsMidField: false)
-        #expect(benign == ["tokenCount", "passwordPolicy", "StrictMode", "DictationCapsuleView"])
+    @Test(arguments: [
+        ("a basic PostgreSQL setup for Ospino", ["PostgreSQL", "Ospino"]),
+        ("Secreteo and the secretary met Xochitl in the passage", ["Secreteo", "Xochitl"]),
+        // The number check would refuse the whole rewrite over a term with a digit.
+        ("OAuth2Client and EC2 in DictationCapsuleView", ["DictationCapsuleView"])
+    ])
+    func ordinaryTextStillGivesHints(_ raw: String, _ expected: [String]) {
+        #expect(DictationCursorContextReader.extractTerms(from: raw, startsMidField: false) == expected)
     }
 
     @Test
@@ -236,8 +239,10 @@ struct DictationCursorContextTests {
         #expect(harness.defaults.bool(forKey: DictationCursorContextReader.defaultsKey) == true)
     }
 
-    @Test(arguments: [DictationTextMode.literal, DictationTextMode.clean])
-    func nonPolishModesNeverStartCursorContextRead(mode: DictationTextMode) async throws {
+    @Test(arguments: [
+        (DictationTextMode.literal, "ollama"), (.clean, "ollama"), (.polish, "lmStudio"), (.polish, "custom")
+    ])
+    func otherModesAndServersNeverStartCursorContextRead(_ mode: DictationTextMode, _ server: String) async throws {
         actor Counter {
             var count = 0
             func bump() { count += 1 }
@@ -246,6 +251,8 @@ struct DictationCursorContextTests {
         let harness = DictationControllerHarness(text: "check the build")
         defer { harness.controller.cancel() }
         harness.set(mode.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(DictationPolishEngine.ollama.rawValue, forKey: DictationPolishEngine.defaultsKey)
+        harness.set(server, forKey: DictationPolishEngine.localServerPresetKey)
         harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
 
         var deps = harness.dependencies

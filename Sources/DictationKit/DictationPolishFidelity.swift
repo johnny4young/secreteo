@@ -56,7 +56,7 @@ public enum DictationPolishFidelity {
     /// `literalPhrases` are words the user kept with "literal"; they may only gain the capital of a sentence.
     /// A recipe may restructure: its length is free and list markers are not numbers.
     /// Otherwise bullets stay as they are, unless `mayStartList` and the original speaks a list.
-    /// `contextTerms` are spelling hints, not protected: joining the spoken words of one is not a shortening.
+    /// `contextTerms` are spelling hints, not protected: writing one for the words that were spoken changes nothing.
     public static func violation(
         original: String, candidate: String, protectedTerms: [String] = [], literalPhrases: [String] = [],
         contextTerms: [String] = [], allowsRestructuring: Bool = false, mayStartList: Bool = true
@@ -85,13 +85,13 @@ public enum DictationPolishFidelity {
         }) {
             return .protectedTerm
         }
+        let spoken = splittingContextTerms(contextTerms, in: candidate, original: original)
         if !negationsMatch(
             proseOriginal: strippingIdentifiers(from: written),
-            proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
+            proseCandidate: strippingIdentifiers(from: spoken), protectedTerms: protectedTerms + contextTerms) {
             return .negation
         }
-        if !allowsRestructuring, let violation = formViolation(
-            original: written, candidate: candidate, contextTerms: contextTerms) {
+        if !allowsRestructuring, let violation = formViolation(original: written, candidate: spoken) {
             return violation
         }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
@@ -221,14 +221,8 @@ public enum DictationPolishFidelity {
         return collapsed
     }
 
-    private static func lengthMatches(original: String, candidate: String, contextTerms: [String]) -> Bool {
-        let count = words(in: candidate).count
-        if lengthMatches(original: original, candidateCount: Double(count)) { return true }
-        let joined = joinedContextWords(original: original, candidate: candidate, contextTerms: contextTerms)
-        return joined > 0 && lengthMatches(original: original, candidateCount: Double(count + joined))
-    }
-
-    private static func lengthMatches(original: String, candidateCount: Double) -> Bool {
+    private static func lengthMatches(original: String, candidate: String) -> Bool {
+        let candidateCount = Double(words(in: candidate).count)
         let originalCount = Double(max(words(in: original).count, 1))
         let baseRatio = candidateCount / originalCount
         if baseRatio >= minimumLengthRatio && baseRatio <= maximumLengthRatio { return true }
@@ -370,10 +364,8 @@ public enum DictationPolishFidelity {
             of: #"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*\x{2022}])[ \t]+"#, with: "", options: .regularExpression)
     }
 
-    private static func formViolation(original: String, candidate: String, contextTerms: [String]) -> Violation? {
-        guard lengthMatches(original: original, candidate: candidate, contextTerms: contextTerms) else {
-            return .length
-        }
+    private static func formViolation(original: String, candidate: String) -> Violation? {
+        guard lengthMatches(original: original, candidate: candidate) else { return .length }
         return bulletCount(in: original) == bulletCount(in: candidate) ? nil : .list
     }
 
@@ -448,29 +440,26 @@ public enum DictationPolishFidelity {
 }
 
 extension DictationPolishFidelity {
-    /// Words the rewrite joined by spelling a context term the dictation did not contain:
-    /// "dictation capsule view" as `DictationCapsuleView` counts two.
-    private static func joinedContextWords(original: String, candidate: String, contextTerms: [String]) -> Int {
+    private static let camelBoundaryPattern = #"(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})"#
+
+    /// The rewrite with each context term written back as the words that were spoken: "dictation capsule view"
+    /// for `DictationCapsuleView`, at most as many times as the original says those words in a row.
+    private static func splittingContextTerms(_ terms: [String], in candidate: String, original: String) -> String {
+        guard !terms.isEmpty else { return candidate }
+        let said = " " + words(in: original).joined(separator: " ") + " "
         var seen = Set<String>()
-        return contextTerms.reduce(0) { total, rawTerm in
-            let term = rawTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !term.isEmpty, seen.insert(term.lowercased()).inserted,
-                  !containsWord(term, in: original, caseSensitive: false) else { return total }
-            let joined = segmentCount(of: term) - words(in: term).count
-            return total + joined * wordMatchCount(term, in: candidate, caseSensitive: false)
-        }
-    }
-
-    private static let camelBoundaryRegex = try? NSRegularExpression(
-        pattern: #"(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})"#)
-
-    private static func segmentCount(of term: String) -> Int {
-        let chunks = term.replacingOccurrences(of: "\u{2019}", with: "'")
-            .split { !($0.isLetter || $0.isNumber || $0 == "'") }
-        guard let regex = camelBoundaryRegex else { return chunks.count }
-        return chunks.reduce(0) { total, chunk in
-            let text = String(chunk)
-            return total + 1 + regex.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+        return terms.reduce(candidate) { text, term in
+            let segments = words(in: term.replacingOccurrences(
+                of: camelBoundaryPattern, with: " ", options: .regularExpression))
+            guard segments.count > 1, seen.insert(term.lowercased()).inserted else { return text }
+            let phrase = segments.joined(separator: " ")
+            let times = said.components(separatedBy: " \(phrase) ").count - 1
+            let pattern = #"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: term) + #"(?![\p{L}\p{N}])"#
+            return (0..<times).reduce(text) { text, _ in
+                guard let range = text.range(of: pattern, options: [.regularExpression, .caseInsensitive])
+                else { return text }
+                return text.replacingCharacters(in: range, with: phrase)
+            }
         }
     }
 }

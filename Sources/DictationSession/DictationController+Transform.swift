@@ -527,6 +527,7 @@ extension DictationController {
     ) {
         cancelCursorContextRead()
         guard DictationCursorContextReader.shouldRead(in: dependencies.defaults, mode: textPolicy.mode),
+              DictationPolishEngine.keepsTextOnThisMac(in: dependencies.defaults, capability: .current()),
               !dependencies.deliversInternally,
               !dependencies.isSecureEventInputEnabled(),
               let processID = destination.processID,
@@ -547,6 +548,7 @@ extension DictationController {
             return (!Task.isCancelled && activeSessionID == sessionID) ? [] : nil
         }
         defer {
+            readerTask.cancel()
             if cursorContextTask == readerTask { cursorContextTask = nil }
         }
         let terms = await DictationBoundedRace.awaitValue(

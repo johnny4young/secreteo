@@ -11,20 +11,15 @@ enum DictationCursorContextReader {
     static let timeBudget: Duration = .milliseconds(75)
     static let deliveryAwaitBudget: Duration = .milliseconds(50)
 
-    private static let authSchemes: Set<String> = ["bearer", "basic"]
-    private static let schemePunctuation = CharacterSet.punctuationCharacters.union(.symbols)
-    private static let authHeaderRegex = try? NSRegularExpression(
-        pattern: #"(?i)(?:^|[\s"'(\[:=])(?:bearer|basic)\s+[^\s]+"#)
-    private static let secretLabelRegex = try? NSRegularExpression(
-        pattern: #"(?i)(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|pwd|secret(?:[-_]?key)?|token|"#
-            + #"api[-_]?key|x-api-key|authorization)\b["']?\s*[:=]\s*"#
-            + #"(?:"[^"]*"|'[^']*'|["']?(?:(?:bearer|basic|token)\s+)?[^\s"',;)]+)"#)
-    private static let bareSecretLabelRegex = try? NSRegularExpression(
-        pattern: #"(?i)(?<![A-Za-z0-9_-])[A-Za-z0-9_-]*(?:password|passwd|pwd|api[-_]?key|x-api-key)\b\s+"#
-            + #"(?:"[^"]*"|'[^']*'|[^\s"',;)]+)"#)
-    private static let querySecretRegex = try? NSRegularExpression(
-        pattern: #"(?i)[?&](?:token|access_token|id_token|refresh_token|api[-_]?key|apikey|key|secret|"#
-            + #"secret_key|client_secret|password|passwd|pwd|auth|signature|sig|code)=[^&\s#"')]+"#)
+    /// A window cut mid-field starts here, so a secret whose label was cut off is not read as a hint.
+    static let leftMarginUTF16Length = 80
+
+    /// Any of these anywhere in the window drops every hint: where a secret's value ends cannot be told.
+    /// Matched against folded text. "Secreteo" and "secretary" are not labels.
+    private static let secretPattern = #"passw|pwd|passphrase|passcode|passkey|secret(?!eo|ar)|token|bearer|"#
+        + #"credential|authoriz|autoriza|contrasen|clave|credencial|(?:api|private|access)[\s_-]*key|"#
+        + #"[:=]["'\s]*basic\b|"#
+        + #"(?:pass|pw|pin|key|auth|sig|signature|code|cookie|llave|firma|codigo)["']?\s*(?:[:=]|(?:is|es)\b)"#
 
     static func isEnabled(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: defaultsKey)
@@ -57,35 +52,16 @@ enum DictationCursorContextReader {
         return NSRange(location: location - length, length: length)
     }
 
-    /// Drops truncated left-edge fragments when reading mid-field so partial secrets,
-    /// URLs, or `Bearer`/`Basic` auth arguments never enter extracted hints.
-    static func trimEdgeFragment(_ raw: String, startsMidField: Bool) -> String? {
-        guard startsMidField else { return raw.isEmpty ? nil : raw }
-        guard let firstSpace = raw.firstIndex(where: isBoundaryWhitespace) else { return nil }
-        var cursor = skipWhitespace(from: firstSpace, in: raw)
-        guard cursor < raw.endIndex else { return nil }
-
-        let firstTokenEnd = raw[cursor...].firstIndex(where: isBoundaryWhitespace) ?? raw.endIndex
-        let firstToken = String(raw[cursor..<firstTokenEnd])
-        cursor = skipWhitespace(from: firstTokenEnd, in: raw)
-
-        if isAuthSchemeToken(firstToken), cursor < raw.endIndex {
-            let argEnd = raw[cursor...].firstIndex(where: isBoundaryWhitespace) ?? raw.endIndex
-            cursor = skipWhitespace(from: argEnd, in: raw)
-        }
-        guard cursor < raw.endIndex else { return nil }
-        return String(raw[cursor...])
+    static func mentionsSecret(_ text: String) -> Bool {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .range(of: secretPattern, options: .regularExpression) != nil
     }
 
-    static func scrubSecrets(from text: String) -> String {
-        var cleaned = text
-        // Match labeled headers first so removing `bearer <tok>` never leaves `Authorization:` to swallow the next word.
-        let ordered = [secretLabelRegex, authHeaderRegex, bareSecretLabelRegex, querySecretRegex]
-        for regex in ordered.compactMap({ $0 }) {
-            let range = NSRange(cleaned.startIndex..., in: cleaned)
-            cleaned = regex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: " ")
-        }
-        return cleaned
+    /// The text after the left margin, from the next whole word on.
+    static func droppingLeftMargin(_ raw: String) -> Substring {
+        guard let margin = raw.utf16.index(raw.startIndex, offsetBy: leftMarginUTF16Length, limitedBy: raw.endIndex),
+              let space = raw[margin...].firstIndex(where: \.isWhitespace) else { return "" }
+        return raw[space...]
     }
 
     static func boundedString(
@@ -113,9 +89,12 @@ enum DictationCursorContextReader {
         maximumTerms limit: Int = maximumTerms,
         lexicon: DictationLexicon = .system
     ) -> [String] {
-        guard let trimmed = trimEdgeFragment(raw, startsMidField: startsMidField) else { return [] }
-        let snippet = scrubSecrets(from: trimmed)
-        return DictationScreenVocabulary.extractTerms(from: [snippet], maximumTerms: limit, lexicon: lexicon)
+        guard !mentionsSecret(raw) else { return [] }
+        let snippet = startsMidField ? String(droppingLeftMargin(raw)) : raw
+        // A term with a digit never helps: the number check refuses "auth two" becoming `Auth2`.
+        return Array(DictationScreenVocabulary.extractTerms(from: [snippet], maximumTerms: .max, lexicon: lexicon)
+            .filter { !$0.contains(where: \.isNumber) }
+            .prefix(limit))
     }
 
     static func readTerms(
@@ -183,25 +162,5 @@ enum DictationCursorContextReader {
               let value, CFGetTypeID(value) == CFStringGetTypeID(),
               let text = value as? String else { return nil }
         return boundedString(text, requestedLength: span.length)
-    }
-
-    private static func isAuthSchemeToken(_ token: String) -> Bool {
-        let trimmed = token.trimmingCharacters(in: schemePunctuation).lowercased()
-        if authSchemes.contains(trimmed) { return true }
-        let parts = trimmed.split(whereSeparator: { $0 == ":" || $0 == "=" })
-        guard let last = parts.last else { return false }
-        return authSchemes.contains(String(last).trimmingCharacters(in: schemePunctuation))
-    }
-
-    private static func isBoundaryWhitespace(_ character: Character) -> Bool {
-        character.isWhitespace || character.isNewline
-    }
-
-    private static func skipWhitespace(from index: String.Index, in text: String) -> String.Index {
-        var cursor = index
-        while cursor < text.endIndex, isBoundaryWhitespace(text[cursor]) {
-            cursor = text.index(after: cursor)
-        }
-        return cursor
     }
 }

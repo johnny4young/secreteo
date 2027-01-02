@@ -274,7 +274,7 @@ struct DictationPolishDeliveryTests {
         harness.set(preset, forKey: DictationPolishEngine.localServerPresetKey)
         let defaults = harness.dependencies.defaults
         try await expectPolish(live: polishesLive, in: harness) {
-            DictationPolishEngine.mayPolishLive(in: defaults, capability: .available)
+            DictationPolishEngine.keepsTextOnThisMac(in: defaults, capability: .available)
         }
     }
 

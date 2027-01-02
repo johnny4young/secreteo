@@ -27,7 +27,7 @@ public enum DictationScreenVocabulary {
     private static let urlOrSecretExpression = try? NSRegularExpression(
         pattern: #"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s]+"#
             + #"|[\w.+-]+@[\w-]+(?:\.[\w-]+)*"#
-            + #"|\b(?i:Bearer|Basic)\s+[^\s]+"#
+            + #"|\b(?:Bearer|Basic)\s+[^\s]+"#
             + #"|\b(?:sk|pk|rk|ghp|gho|ghs|ghu|github_pat|glpat|xox[baprs]|AIza)[-_A-Za-z0-9]{10,}\b"#
             + #"|\b[A-Za-z0-9+/]{12,}={1,2}(?![\p{L}\p{N}])"#)
 

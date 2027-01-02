@@ -664,7 +664,7 @@ extension DictationFeature {
     var mayPolishLive: Bool {
         DictationPrewarmPolicy.mayPolishLive(
             prewarmConditions, physicalMemory: ProcessInfo.processInfo.physicalMemory)
-            && DictationPolishEngine.mayPolishLive(in: defaults, capability: .current())
+            && DictationPolishEngine.keepsTextOnThisMac(in: defaults, capability: .current())
     }
 
     func modelMemoryChanged() {

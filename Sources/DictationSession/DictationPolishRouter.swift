@@ -28,8 +28,8 @@ enum DictationPolishEngine: String, CaseIterable, Sendable {
         preset == .ollama || defaults.bool(forKey: otherServersAcceptedKey)
     }
 
-    /// Text spoken so far may still be cancelled, so before capture ends it goes only where it stays on this Mac.
-    static func mayPolishLive(in defaults: UserDefaults, capability: FoundationModelsCapability) -> Bool {
+    /// Only these engines get text spoken before capture ends, which may still be cancelled, and cursor hints.
+    static func keepsTextOnThisMac(in defaults: UserDefaults, capability: FoundationModelsCapability) -> Bool {
         keepsTextOnThisMac(current(in: defaults, capability: capability), preset: localServerPreset(in: defaults))
     }
 
