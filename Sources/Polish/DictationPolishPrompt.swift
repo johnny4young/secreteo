@@ -219,8 +219,8 @@ public enum DictationPolishPrompt {
     /// Removes wrappers a model adds around the answer and undoes the prompt's
     /// escaping. Quotes stay when the dictation itself was quoted.
     public static func normalize(_ output: String, source: String) -> String {
-        // Unfinished reasoning is never pasted; the dictation stays as spoken.
-        guard var text = ReasoningEnvelope.visibleText(output) else { return source }
+        // Unfinished or ambiguous reasoning is never pasted; the dictation stays as spoken.
+        guard var text = ReasoningEnvelope.visibleText(output, source: source) else { return source }
         text = strippingCodeFence(text)
         text = strippingTag(text)
         text = strippingQuotes(text, source: source.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -264,7 +264,7 @@ public enum DictationPolishPrompt {
             .replacingOccurrences(of: ">", with: "&gt;")
     }
 
-    private static func unescape(_ value: String) -> String {
+    static func unescape(_ value: String) -> String {
         value
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
