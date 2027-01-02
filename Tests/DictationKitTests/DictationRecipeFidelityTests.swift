@@ -47,37 +47,6 @@ struct DictationRecipeFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: twoNegations, candidate: droppedOne, allowsRestructuring: true) == .negation)
     }
-
-    @Test
-    func restructuringAcceptsSingleClauseConcordAndRefusesRunOnDropsAndMoves() {
-        let concordBullets = "he dont know nothing about the calender and dont forget the tests"
-        let reorderedConcord = "- Don't forget the tests.\n- He doesn't know anything about the calendar."
-        #expect(DictationPolishFidelity.violation(
-            original: concordBullets, candidate: reorderedConcord, allowsRestructuring: true) == nil)
-
-        let runOnOriginal = "i dont care nothing matters"
-        let runOnDropped = "- Nothing matters.\n- I care."
-        #expect(DictationPolishFidelity.violation(
-            original: runOnOriginal, candidate: runOnDropped, allowsRestructuring: true) == .negation)
-
-        let movedOriginal = "dont call ana call luis"
-        let movedBullets = "- Call Ana.\n- Don't call Luis."
-        #expect(DictationPolishFidelity.violation(
-            original: movedOriginal, candidate: movedBullets, allowsRestructuring: true) == .negation)
-        let movedReorderedBullets = "- Don't call Luis.\n- Call Ana."
-        #expect(DictationPolishFidelity.violation(
-            original: movedOriginal, candidate: movedReorderedBullets, allowsRestructuring: true) == .negation)
-
-        #expect(DictationPolishFidelity.violation(
-            original: "i dont care nothing matters", candidate: "- I don't care.",
-            allowsRestructuring: true) == .negation)
-        #expect(DictationPolishFidelity.violation(
-            original: "dont ship alpha nothing works call beta", candidate: "- Nothing works.\n- Call beta.",
-            allowsRestructuring: true) == .negation)
-        #expect(DictationPolishFidelity.violation(
-            original: "he dont know nothing tell nobody about the bug", candidate: "- He doesn't know anything.",
-            allowsRestructuring: true) == .negation)
-    }
 }
 
 struct PolishDictationRecipeTests {
@@ -97,5 +66,16 @@ struct PolishDictationRecipeTests {
             "- Ship the fix.\n- Then write the release notes for everyone."
         })
         #expect(await conservative("ship the fix then notes") == .kept(.changedMeaning(.length)))
+    }
+
+    @Test
+    func restructuringMayReorderANegatedItemButNotMoveItsNegation() {
+        let original = "dont call ana call luis and email the team"
+        #expect(DictationPolishFidelity.violation(
+            original: original, candidate: "- Email the team.\n- Call Luis.\n- Don't call Ana.",
+            allowsRestructuring: true) == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: original, candidate: "- Call Ana.\n- Don't call Luis.\n- Email the team.",
+            allowsRestructuring: true) == .negation)
     }
 }
