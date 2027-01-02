@@ -285,6 +285,53 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         assertRequested(listsInAnyOrder: ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
     }
 
+    func testGatewayRefusesTwoSegmentHostPrefixAndTransitiveRemoteAliasChain() async throws {
+        for model in ["ollama.com/qwen-local", "registry.ollama.ai/qwen-local"] {
+            EgressStubProtocol.reset(tagsReply: .http(
+                status: 200,
+                headers: [:],
+                body: Data(#"{"models":[{"name":"qwen-local:latest"}]}"#.utf8)))
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: model)
+            await assertRejected(request, metadata, with: .modelNotInstalled(model))
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"], model)
+        }
+
+        let chainTags = """
+            {"models":[
+              {"name":"alias-c","model":"alias-b"},
+              {"name":"alias-b","model":"alias-a"},
+              {"name":"alias-a","remote_host":"https://ollama.com"}
+            ]}
+            """
+        EgressStubProtocol.reset(tagsReply: .http(status: 200, headers: [:], body: Data(chainTags.utf8)))
+        let (chainRequest, chainMetadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: "alias-c")
+        await assertRejected(chainRequest, chainMetadata, with: .remoteModelRefused("alias-c"))
+        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+
+        let prefixedEndpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/ollama/v1"))
+        let splitModels = """
+            {"data":[
+              {"id":"Display Name"},
+              {"id":"Display Name:local"}
+            ],"models":[
+              {"name":"display name:latest","model":"aliased:latest"}
+            ]}
+            """
+        for model in ["Display Name", "Display Name:local"] {
+            EgressStubProtocol.reset(pathReplies: [
+                "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+                "/api/tags": .http(
+                    status: 200,
+                    headers: [:],
+                    body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
+                "/ollama/v1/models": .http(status: 200, headers: [:], body: Data(splitModels.utf8))
+            ])
+            let (request, metadata) = try polishRequest(endpoint: prefixedEndpoint, model: model)
+            await assertRejected(request, metadata, with: .remoteModelRefused(model))
+            assertRequested(listsInAnyOrder: ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
+        }
+    }
+
     func testPrefixedBackendAllowsOwnModelRefusesRootOnlyAndBlocksOverlappingRemote() async throws {
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/lmstudio/v1"))
         let rootTags = """

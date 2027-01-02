@@ -432,6 +432,53 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         XCTAssertEqual(OllamaService.model(named: "Display Name", in: listed)?.isRemote, true)
     }
 
+    func testParseOpenAIModelsAndRootFallbackPropagateRemoteTransitivelyAcrossSplits() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
+        let list = """
+            {"data":[
+              {"id":"Display Name"},
+              {"id":"Display Name:local"}
+            ],"models":[
+              {"name":"display name:latest","model":"aliased:latest"}
+            ]}
+            """
+        CatalogStubProtocol.reset(responses: [
+            "/ollama/api/tags": .http(status: 404, body: Data()),
+            "/api/tags": .http(
+                status: 200,
+                body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
+            "/ollama/v1/models": .http(status: 200, body: Data(list.utf8))
+        ])
+
+        let listed = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+        XCTAssertEqual(listed.map(\.name), ["Display Name", "Display Name:local", "display name:latest"])
+        XCTAssertEqual(listed.map(\.isRemote), [true, true, true])
+    }
+
+    func testParseOpenAIModelsMergesManyUniqueAliasesInLinearTime() throws {
+        let count = 20_000
+        var json = #"{"models":["#
+        json.reserveCapacity(count * 32)
+        for index in 0..<count {
+            if index > 0 { json.append(",") }
+            json.append(#"{"name":"x","model":"m"#)
+            json.append(String(index))
+            json.append(#""}"#)
+        }
+        json.append("]}")
+        let data = Data(json.utf8)
+
+        let start = ContinuousClock.now
+        let parsed = try LocalOpenAIServerCatalog.parseOpenAIModels(data)
+        let elapsed = ContinuousClock.now - start
+
+        XCTAssertEqual(parsed.count, 1)
+        XCTAssertEqual(parsed.first?.aliases.count, count)
+        XCTAssertLessThan(elapsed, .milliseconds(500), "merging \(count) unique aliases must stay linear: \(elapsed)")
+    }
+
     /// LM Studio answers unknown routes with HTTP 200 and an error object.
     func testLMStudioErrorReplyToTagsFallsBackToOpenAIModels() async throws {
         let session = makeSession()

@@ -342,14 +342,15 @@ public enum OllamaService {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let parsed = try decoder.decode(Tags.self, from: data).models.map { entry -> Model in
-            let names = [entry.name, entry.model]
+            let rawNames = [entry.name, entry.model]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
+            let names = rawNames.filter { !canonicalModelName($0).isEmpty }
             guard let primaryName = names.first else { throw unreadableList }
             let primaryCanonical = canonicalModelName(primaryName)
             let aliases = names.dropFirst().filter { canonicalModelName($0) != primaryCanonical }
             let isRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
-                || names.contains(where: isRemoteModelName)
+                || rawNames.contains(where: isRemoteModelName)
             return Model(
                 name: primaryName,
                 aliases: aliases,
@@ -414,14 +415,19 @@ extension OllamaService {
     static func canonicalModelName(_ name: String) -> String {
         var value = normalizedModelName(name)
         for host in ["registry.ollama.ai/", "ollama.com/"] where value.hasPrefix(host) {
-            value.removeFirst(host.count)
+            let remainder = value.dropFirst(host.count)
+            // Only strip the registry host when a namespace follows (e.g. ollama.com/library/model).
+            if remainder.contains("/") {
+                value = String(remainder)
+            }
             break
         }
         if value.hasPrefix("library/") {
             value.removeFirst("library/".count)
         }
-        guard !value.isEmpty else { return "" }
-        return lastModelPathComponent(value).contains(":") ? value : "\(value):latest"
+        let last = lastModelPathComponent(value)
+        guard !last.isEmpty else { return "" }
+        return last.contains(":") ? value : "\(value):latest"
     }
 
     static func withoutLocalSuffix(_ name: String) -> String? {
@@ -445,12 +451,38 @@ extension OllamaService {
     }
 
     static func propagateRemoteFlags(into models: [Model], from source: [Model]) -> [Model] {
-        let remoteNames = Set(source.filter(\.isRemote).flatMap(\.canonicalNames))
-        guard !remoteNames.isEmpty else { return models }
-        return models.map { model in
-            guard !model.isRemote,
-                  model.allNames.flatMap(matchKeys(for:)).contains(where: remoteNames.contains)
-            else { return model }
+        var tainted = Set<String>()
+        var queue: [String] = []
+        for model in source where model.isRemote {
+            for key in model.canonicalNames where tainted.insert(key).inserted { queue.append(key) }
+        }
+        for model in models where model.isRemote {
+            for key in model.canonicalNames where tainted.insert(key).inserted { queue.append(key) }
+        }
+        guard !queue.isEmpty else { return models }
+
+        var indicesByKey: [String: [Int]] = [:]
+        for (index, model) in models.enumerated() where !model.isRemote {
+            for key in model.allNames.flatMap(matchKeys(for:)) {
+                indicesByKey[key, default: []].append(index)
+            }
+        }
+
+        var marked = models.map(\.isRemote)
+        var head = 0
+        while head < queue.count {
+            let key = queue[head]
+            head += 1
+            for index in indicesByKey[key] ?? [] where !marked[index] {
+                marked[index] = true
+                for canonical in models[index].canonicalNames where tainted.insert(canonical).inserted {
+                    queue.append(canonical)
+                }
+            }
+        }
+
+        return zip(models, marked).map { model, isRemote in
+            guard isRemote, !model.isRemote else { return model }
             return Model(
                 name: model.name,
                 aliases: model.aliases,

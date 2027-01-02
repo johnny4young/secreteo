@@ -195,10 +195,29 @@ final class OllamaServiceTests: XCTestCase {
             #"{"models":[{}]}"#,
             #"{"models":[{"name":"   "}]}"#,
             #"{"models":[{"id":"qwen"}]}"#,
-            #"{"models":[{"remote_host":"https://ollama.com"}]}"#
+            #"{"models":[{"remote_host":"https://ollama.com"}]}"#,
+            #"{"models":[{"name":"library/"}]}"#,
+            #"{"models":[{"name":"library/","remote_host":"https://ollama.com"}]}"#,
+            #"{"models":[{"name":"registry.ollama.ai/library/"}]}"#,
+            #"{"models":[{"name":"ollama.com/"}]}"#
         ] {
             XCTAssertThrowsError(try OllamaService.parseModels(Data(invalid.utf8)), invalid)
         }
+
+        let prefixWithModel = try OllamaService.parseModels(
+            Data(#"{"models":[{"name":"library/","model":"qwen:latest"}]}"#.utf8))
+        XCTAssertEqual(prefixWithModel.map(\.name), ["qwen:latest"])
+        XCTAssertEqual(prefixWithModel.first?.aliases, [])
+
+        let transitive = try OllamaService.parseModels(Data("""
+            {"models":[
+              {"name":"alias-c","model":"alias-b"},
+              {"name":"alias-b","model":"alias-a"},
+              {"name":"alias-a","remote_host":"https://ollama.com"}
+            ]}
+            """.utf8))
+        XCTAssertEqual(transitive.map(\.isRemote), [true, true, true])
+        XCTAssertEqual(OllamaService.model(named: "alias-c", in: transitive)?.isRemote, true)
     }
 
     func testModelLookupNormalizesAliasesLocalSuffixAndPrefersRemote() {
@@ -235,6 +254,8 @@ final class OllamaServiceTests: XCTestCase {
         XCTAssertEqual(OllamaService.model(named: "dual", in: models)?.isRemote, true)
 
         for unmatched in [
+            "ollama.com/qwen-local",
+            "registry.ollama.ai/qwen-local",
             "registry.ollama.ai/ollama.com/qwen-local",
             "https://registry.ollama.ai/library/notes",
             "qwen3:8b:local:local"

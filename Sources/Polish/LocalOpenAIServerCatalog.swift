@@ -118,7 +118,8 @@ public enum LocalOpenAIServerCatalog {
         let listed = try await openAIModels
         switch try await ollamaTags {
         case .ollamaModels(let tagged):
-            return OllamaService.propagateRemoteFlags(into: tagged, from: listed)
+            let taintedListed = OllamaService.propagateRemoteFlags(into: listed, from: tagged)
+            return OllamaService.propagateRemoteFlags(into: tagged, from: taintedListed)
         case .rootFallbackOllamaModels(let rootTagged):
             return OllamaService.propagateRemoteFlags(into: listed, from: rootTagged)
         case .notOllama:
@@ -224,64 +225,58 @@ public enum LocalOpenAIServerCatalog {
         let entries = (payload.data ?? []).map(\.listed) + (payload.models ?? []).map(\.listed)
         // A server can list one model twice and mark only one of the entries.
         var seenIndex: [String: Int] = [:]
-        var knownCanonicalByIndex: [Set<String>] = []
-        var result: [OllamaService.Model] = []
+        var builders: [ModelBuilder] = []
         for entry in entries {
-            guard let id = entry.names.first else { continue }
+            guard let primary = entry.names.first else { continue }
             let kind = entry.type?.lowercased()
             let entryIsEmbeddingOnly =
-                kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id)
-            if let index = seenIndex[id] {
-                result[index] = merge(
-                    entry, into: result[index],
-                    knownCanonical: &knownCanonicalByIndex[index],
-                    isEmbeddingOnly: entryIsEmbeddingOnly)
+                kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(primary.raw)
+            if let index = seenIndex[primary.raw] {
+                builders[index].merge(entry, isEmbeddingOnly: entryIsEmbeddingOnly)
             } else {
-                let canonicalID = OllamaService.canonicalModelName(id)
-                var knownCanonical: Set<String> = canonicalID.isEmpty ? [] : [canonicalID]
-                var aliases: [String] = []
-                for alias in entry.names.dropFirst() {
-                    let canonical = OllamaService.canonicalModelName(alias)
-                    if !canonical.isEmpty, knownCanonical.insert(canonical).inserted {
-                        aliases.append(alias)
-                    }
-                }
-                let isRemote = entry.isRemote
-                result.append(OllamaService.Model(
-                    name: id,
-                    aliases: aliases,
-                    parameterSize: "",
-                    bytes: 0,
-                    isRemote: isRemote,
-                    isEmbeddingOnly: !isRemote && entryIsEmbeddingOnly))
-                seenIndex[id] = result.count - 1
-                knownCanonicalByIndex.append(knownCanonical)
+                builders.append(ModelBuilder(primary: primary, entry: entry, isEmbeddingOnly: entryIsEmbeddingOnly))
+                seenIndex[primary.raw] = builders.count - 1
             }
         }
+        let result = builders.map(\.model)
         return OllamaService.propagateRemoteFlags(into: result, from: result)
     }
 
-    private static func merge(
-        _ entry: ListedEntry,
-        into existing: OllamaService.Model,
-        knownCanonical: inout Set<String>,
-        isEmbeddingOnly entryIsEmbeddingOnly: Bool
-    ) -> OllamaService.Model {
-        var aliases = existing.aliases
-        for alias in entry.names {
-            let canonical = OllamaService.canonicalModelName(alias)
-            if !canonical.isEmpty, knownCanonical.insert(canonical).inserted {
-                aliases.append(alias)
+    /// Accumulates duplicate entries in place so appending many aliases avoids copy-on-write copies.
+    private struct ModelBuilder {
+        let name: String
+        var aliases: [String] = []
+        var knownCanonical: Set<String> = []
+        var isRemote: Bool
+        var isEmbeddingOnly: Bool
+
+        init(primary: (raw: String, canonical: String), entry: ListedEntry, isEmbeddingOnly: Bool) {
+            self.name = primary.raw
+            self.isRemote = entry.isRemote
+            self.isEmbeddingOnly = !entry.isRemote && isEmbeddingOnly
+            knownCanonical.insert(primary.canonical)
+            for (raw, canonical) in entry.names.dropFirst() where knownCanonical.insert(canonical).inserted {
+                aliases.append(raw)
             }
         }
-        let isRemote = existing.isRemote || entry.isRemote
-        return OllamaService.Model(
-            name: existing.name,
-            aliases: aliases,
-            parameterSize: existing.parameterSize,
-            bytes: existing.bytes,
-            isRemote: isRemote,
-            isEmbeddingOnly: !isRemote && (existing.isEmbeddingOnly || entryIsEmbeddingOnly))
+
+        mutating func merge(_ entry: ListedEntry, isEmbeddingOnly entryIsEmbeddingOnly: Bool) {
+            for (raw, canonical) in entry.names where knownCanonical.insert(canonical).inserted {
+                aliases.append(raw)
+            }
+            isRemote = isRemote || entry.isRemote
+            isEmbeddingOnly = !isRemote && (isEmbeddingOnly || entryIsEmbeddingOnly)
+        }
+
+        var model: OllamaService.Model {
+            OllamaService.Model(
+                name: name,
+                aliases: aliases,
+                parameterSize: "",
+                bytes: 0,
+                isRemote: isRemote,
+                isEmbeddingOnly: isEmbeddingOnly)
+        }
     }
 
     private static func fetchOpenAIModels(
@@ -340,16 +335,20 @@ public enum LocalOpenAIServerCatalog {
     }
 
     private struct ListedEntry {
-        let names: [String]
+        let names: [(raw: String, canonical: String)]
         let type: String?
         let isRemote: Bool
 
         init(names: [String?], type: String? = nil, remoteHost: String?, remoteModel: String?) {
-            self.names = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let rawNames = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
+            self.names = rawNames.compactMap { raw in
+                let canonical = OllamaService.canonicalModelName(raw)
+                return canonical.isEmpty ? nil : (raw, canonical)
+            }
             self.type = type
             isRemote = remoteHost?.isEmpty == false || remoteModel?.isEmpty == false
-                || self.names.contains(where: OllamaService.isRemoteModelName)
+                || rawNames.contains(where: OllamaService.isRemoteModelName)
         }
     }
 
