@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import GRDB
 import OSLog
@@ -52,7 +53,7 @@ public final class DictationStore: Sendable {
         busyTimeout: TimeInterval = 2,
         checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays
     ) throws {
-        try Self.createPrivateFile(at: databaseURL)
+        try Self.preparePrivateStore(at: databaseURL)
         // Read-only first: opening a writer would already change a newer database.
         if try Self.hasBeenSuperseded(at: databaseURL, migrator: migrator) {
             throw DictationStoreError.newerSchema
@@ -202,17 +203,91 @@ public final class DictationStore: Sendable {
         return configuration
     }
 
-    /// Owner-only before SQLite opens it, so the log and shared-memory files inherit the mode.
-    private static func createPrivateFile(at url: URL) throws {
-        let manager = FileManager.default
-        try manager.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700])
-        if manager.fileExists(atPath: url.path) {
-            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        } else if !manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) {
-            throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path])
+    /// Owner-only directory, database and SQLite sidecars, refusing symlinks without opening existing files.
+    private static func preparePrivateStore(at url: URL) throws {
+        try ensurePrivateDirectory(at: url.deletingLastPathComponent())
+        let path = normalizedPath(url.path)
+        for suffix in ["-wal", "-shm", "-journal"] {
+            try tightenPrivateFile(atPath: path + suffix, missingAllowed: true)
         }
+        let descriptor = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        if descriptor >= 0 {
+            guard fchmod(descriptor, 0o600) == 0 else {
+                let failure = errno
+                _ = close(descriptor)
+                _ = unlink(path)
+                throw posixError(failure)
+            }
+            guard close(descriptor) == 0 else {
+                throw posixError(errno)
+            }
+            return
+        }
+        let failure = errno
+        guard failure == EEXIST || failure == ELOOP else {
+            throw posixError(failure)
+        }
+        try tightenPrivateFile(atPath: path, missingAllowed: false)
+    }
+
+    private static func ensurePrivateDirectory(at directory: URL) throws {
+        let path = normalizedPath(directory.path)
+        var info = stat()
+        if lstat(path, &info) != 0 {
+            let failure = errno
+            guard failure == ENOENT else { throw posixError(failure) }
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard lstat(path, &info) == 0 else { throw posixError(errno) }
+        }
+        switch info.st_mode & S_IFMT {
+        case S_IFDIR:
+            break
+        case S_IFLNK:
+            throw POSIXError(.ELOOP)
+        default:
+            throw POSIXError(.ENOTDIR)
+        }
+        if (info.st_mode & 0o7777) != 0o700, fchmodat(AT_FDCWD, path, 0o700, AT_SYMLINK_NOFOLLOW) != 0 {
+            throw posixError(errno)
+        }
+    }
+
+    private static func tightenPrivateFile(atPath rawPath: String, missingAllowed: Bool) throws {
+        let path = normalizedPath(rawPath)
+        var info = stat()
+        if lstat(path, &info) != 0 {
+            let failure = errno
+            if missingAllowed, failure == ENOENT { return }
+            throw posixError(failure)
+        }
+        switch info.st_mode & S_IFMT {
+        case S_IFREG:
+            break
+        case S_IFLNK:
+            throw POSIXError(.ELOOP)
+        case S_IFDIR:
+            throw POSIXError(.EISDIR)
+        default:
+            throw POSIXError(.EINVAL)
+        }
+        if (info.st_mode & 0o7777) != 0o600, fchmodat(AT_FDCWD, path, 0o600, AT_SYMLINK_NOFOLLOW) != 0 {
+            let failure = errno
+            if missingAllowed, failure == ENOENT { return }
+            throw posixError(failure)
+        }
+    }
+
+    private static func normalizedPath(_ rawPath: String) -> String {
+        var path = rawPath
+        while path.count > 1, path.hasSuffix("/") {
+            path.removeLast()
+        }
+        return path
+    }
+
+    private static func posixError(_ code: Int32) -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
     }
 
     private static func hasWALSidecars(at url: URL) -> Bool {

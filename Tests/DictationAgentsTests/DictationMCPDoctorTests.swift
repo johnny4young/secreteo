@@ -263,6 +263,24 @@ final class DictationMCPDoctorTests: XCTestCase {
         XCTAssertTrue(report.rendered().contains("chmod 600 '\(url.path)-wal')"), report.rendered())
     }
 
+    func testReopeningStoreTightensPermissiveFilesAndRestoresDoctorHealth() async throws {
+        let url = try scratch().appendingPathComponent(DictationStore.fileName)
+        try await makeDatabase(at: url)
+        for suffix in ["", "-wal", "-shm"] {
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path + suffix)
+        }
+
+        let exposed = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
+        XCTAssertFalse(exposed.isHealthy)
+        XCTAssertEqual(exposed.files.exposedPaths.count, 3)
+
+        _ = try DictationStore(databaseURL: url)
+
+        let recovered = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
+        XCTAssertTrue(recovered.isHealthy, recovered.rendered())
+        XCTAssertEqual(recovered.files.exposedPaths, [])
+    }
+
     func testAFolderTheHelperCannotEnterIsNotAMissingDatabase() async throws {
         let folder = try scratch().appendingPathComponent("closed", isDirectory: true)
         let url = folder.appendingPathComponent("Secreteo/\(DictationStore.fileName)")
