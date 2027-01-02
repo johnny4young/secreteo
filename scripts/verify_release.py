@@ -100,6 +100,8 @@ def load_commands(output: str) -> Iterator[tuple[str, str]]:
 
 
 def version_exceeds(version: str, limit: str) -> bool:
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", version):
+        return True
     left = [int(part) for part in version.split(".")]
     right = [int(part) for part in limit.split(".")]
     width = max(len(left), len(right))

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CDPATH
 
 if [[ $# -ne 2 ]]; then
   echo "Usage: $0 <macOS-major> <Xcode-version>" >&2
@@ -25,7 +26,11 @@ if [[ -z "${DEVELOPER_DIR:-}" || ! -d "$DEVELOPER_DIR" ]]; then
   exit 2
 fi
 developer_dir="$(cd "$DEVELOPER_DIR" && pwd -P)"
-swift_path="$(xcrun --find swift)"
+raw_swift_path="$(xcrun --find swift)"
+if ! swift_path="$(realpath "$raw_swift_path")" || [[ ! -x "$swift_path" ]]; then
+  echo "xcrun did not resolve an executable Swift binary: ${raw_swift_path:-empty}" >&2
+  exit 2
+fi
 
 if [[ "$actual_os" != "$expected_os_major".* ]]; then
   echo "Expected macOS $expected_os_major.x, found $actual_os." >&2
@@ -43,5 +48,6 @@ if [[ "$swift_path" != "$developer_dir"/* ]]; then
 fi
 
 echo "Toolchain contract: macOS $actual_os, Xcode $actual_xcode, $developer_dir"
-swift --version
+# The unresolved path keeps the name the multi-call Swift binary dispatches on.
+"$raw_swift_path" --version
 xcrun --show-sdk-version
