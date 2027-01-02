@@ -353,10 +353,12 @@ function job(source, name) {
   return lines.slice(start, end < 0 ? undefined : end).join('\n');
 }
 
+const PINNED_SETUP_NODE = /^[ \t]*(?:-[ \t]+)?uses:[ \t]+actions\/setup-node@[0-9a-f]{40}(?=[ \t\r]|#|$)/m;
+
 function validateWiring(source, repositoryGate) {
   for (const [name, script] of [['changes', 'ci_changes'], ['gate', 'ci_gate']]) {
     const block = job(source, name);
-    const setup = block.indexOf('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+    const setup = block.search(PINNED_SETUP_NODE);
     const command = block.indexOf(`node scripts/${script}.mjs`);
     assert.ok(setup >= 0 && command > setup, `${name}: runtime before command`);
     assert.match(block, /node-version-file: \.nvmrc/);
@@ -378,8 +380,23 @@ test('workflow provisions the pinned Node runtime and keeps scoped gate wiring e
   validateWiring(workflow, hygiene);
 });
 
+test('workflow accepts bumped 40-hex SHAs for actions/setup-node', () => {
+  const bumped = workflow.replaceAll(
+    /actions\/setup-node@[0-9a-f]{40}/g,
+    `actions/setup-node@${'0'.repeat(40)}`,
+  );
+  assert.doesNotThrow(() => validateWiring(bumped, hygiene));
+});
+
 for (const [name, mutate] of [
   ['missing runtime setup', value => value.replaceAll('actions/setup-node@', 'actions/unavailable@')],
+  ['unpinned runtime tag', value => value.replaceAll(/actions\/setup-node@[0-9a-f]{40}/g, 'actions/setup-node@v7')],
+  ['short runtime SHA', value => value.replaceAll(/actions\/setup-node@[0-9a-f]{40}/g, `actions/setup-node@${'a'.repeat(39)}`)],
+  ['41-hex runtime SHA', value => value.replaceAll(/actions\/setup-node@[0-9a-f]{40}/g, `actions/setup-node@${'a'.repeat(41)}`)],
+  ['uppercase runtime SHA', value => value.replaceAll(/actions\/setup-node@[0-9a-f]{40}/g, `actions/setup-node@${'A'.repeat(40)}`)],
+  ['suffixed runtime SHA', value => value.replaceAll(/actions\/setup-node@[0-9a-f]{40}/g, `actions/setup-node@${'a'.repeat(40)}-extra`)],
+  ['hyphen-suffix runtime action name', value => value.replaceAll(/actions\/setup-node@[0-9a-f]{40}/g, `actions/setup-node-extra@${'a'.repeat(40)}`)],
+  ['commented-out runtime setup', value => value.replaceAll(/^([ \t]*)((?:-[ \t]+)?uses:[ \t]+actions\/setup-node@)/gm, '$1# $2')],
   ['different Node version source', value => value.replaceAll('node-version-file: .nvmrc', 'node-version: 1')],
   ['changed scope entry point', value => value.replace('node scripts/ci_changes.mjs', 'node scripts/other.mjs')],
   ['changed gate entry point', value => value.replace('node scripts/ci_gate.mjs', 'node scripts/other.mjs')],

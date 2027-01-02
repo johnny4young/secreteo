@@ -9,8 +9,30 @@ const workflows = Object.fromEntries(readdirSync(directory)
 const gate = readFileSync(new URL('../../scripts/check-repository-hygiene.sh', import.meta.url), 'utf8');
 const command = 'scripts/check-repository-hygiene.sh';
 const legacy = "python3 -I -m unittest discover -s Tests/Tooling -p 'test_*.py'";
+const PINNED_CHECKOUT = /^[ \t]*(?:-[ \t]+)?uses:[ \t]+actions\/checkout@[0-9a-f]{40}(?=[ \t\r]|#|$)/m;
+const WORKFLOW_ACTION_SHA = /^[ \t]*(?:-[ \t]+)?uses:[ \t]+[^ \t\r\n@]+@([0-9a-f]{40})(?=[ \t\r]|#|$)/gm;
 const nodeSuites = ['test_log_privacy', 'test_stop_tail_in_tests', 'test_scratch_defaults', 'test_loopback_session', 'test_swift_sources', 'test_ci_reuse', 'test_ci_swift_cache_key', 'test_run_xctest_pool', 'test_run_swift_tests', 'test_ui_inventory', 'test_release_timings'];
 const pair = `      - run: ${command}\n      - name: Legacy tooling coverage\n        run: ${legacy}\n`;
+
+function workflowActionShas(sources) {
+  const shas = new Set();
+  for (const source of Object.values(sources)) {
+    for (const match of source.matchAll(WORKFLOW_ACTION_SHA)) {
+      shas.add(match[1]);
+    }
+  }
+  return shas;
+}
+
+function assertNoHardcodedWorkflowShas(sources, toolingFiles) {
+  const shas = workflowActionShas(sources);
+  assert.ok(shas.size > 0, 'Expected at least one pinned GitHub Action SHA in workflows');
+  for (const [name, content] of Object.entries(toolingFiles)) {
+    for (const sha of shas) {
+      assert.ok(!content.includes(sha), `${name} must not hardcode workflow action SHA ${sha}`);
+    }
+  }
+}
 
 function job(source, name) {
   const lines = source.split('\n');
@@ -40,7 +62,7 @@ function validate(sources, script) {
     } else {
       assert.doesNotMatch(block, /^    needs:/m, 'CI legacy coverage must run independently');
       assert.match(block, /^    runs-on: ubuntu-latest$/m);
-      assert.match(block, /uses: actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
+      assert.match(block, PINNED_CHECKOUT);
     }
     const tail = block.slice(block.indexOf('      - name: Legacy tooling coverage'));
     const step = tail.split(/\n      - /)[0].trimEnd();
@@ -68,7 +90,61 @@ test('both verification paths retain all legacy tooling while local hygiene uses
   validate(workflows, gate);
 });
 
+test('accepts a bumped 40-hex SHA for actions/checkout in legacy-tooling', () => {
+  const bumped = workflows['ci.yml'].replaceAll(
+    /actions\/checkout@[0-9a-f]{40}/g,
+    `actions/checkout@${'0'.repeat(40)}`,
+  );
+  assert.doesNotThrow(() => validate({ ...workflows, 'ci.yml': bumped }, gate));
+  const indented = workflows['ci.yml'].replaceAll(
+    /^([ \t]*)-[ \t]+uses:[ \t]+actions\/checkout@[0-9a-f]{40}/gm,
+    `$1- name: Checkout\n$1  uses: actions/checkout@${'0'.repeat(40)}`,
+  );
+  assert.doesNotThrow(() => validate({ ...workflows, 'ci.yml': indented }, gate));
+});
+
+test('tooling tests do not hardcode live GitHub Action SHAs from workflows', () => {
+  const toolingDirectory = new URL('.', import.meta.url);
+  const toolingFiles = Object.fromEntries(readdirSync(toolingDirectory, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.(?:mjs|py|sh)$/.test(entry.name))
+    .map(entry => [entry.name, readFileSync(new URL(entry.name, toolingDirectory), 'utf8')]));
+  assertNoHardcodedWorkflowShas(workflows, toolingFiles);
+});
+
+test('rejects a tooling test that embeds a live workflow action SHA', () => {
+  const [sha] = workflowActionShas(workflows);
+  assert.ok(sha);
+  assert.throws(() => assertNoHardcodedWorkflowShas(workflows, {
+    'test_example.mjs': `uses: actions/setup-node@${sha}`,
+  }), assert.AssertionError);
+});
+
+test('workflowActionShas ignores comments and non-40-hex refs while collecting pinned SHAs', () => {
+  const shaA = '1'.repeat(40);
+  const shaB = '2'.repeat(40);
+  const shas = workflowActionShas({
+    'fixture.yml': [
+      `      - uses: actions/checkout@${shaA} # v7`,
+      `        uses: actions/setup-node@${shaB}`,
+      `      # - uses: actions/checkout@${'3'.repeat(40)}`,
+      '      - uses: actions/checkout@v7',
+      `      - uses: actions/checkout@${'4'.repeat(39)}`,
+      `      - uses: actions/checkout@${'5'.repeat(40)}-extra`,
+      `      - uses: actions/checkout@${'A'.repeat(40)}`,
+    ].join('\n'),
+  });
+  assert.deepEqual([...shas].sort(), [shaA, shaB]);
+});
+
 for (const [name, file, mutate] of [
+  ['missing checkout in legacy-tooling', 'ci.yml', source => source.replaceAll(/^[ \t]*-[ \t]+uses:[ \t]+actions\/checkout@[^\n]+$/gm, '')],
+  ['unpinned checkout tag in legacy-tooling', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, 'actions/checkout@v7')],
+  ['short checkout SHA in legacy-tooling', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, `actions/checkout@${'0'.repeat(39)}`)],
+  ['41-hex checkout SHA in legacy-tooling', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, `actions/checkout@${'0'.repeat(41)}`)],
+  ['uppercase checkout SHA in legacy-tooling', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, `actions/checkout@${'A'.repeat(40)}`)],
+  ['suffixed checkout SHA in legacy-tooling', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, `actions/checkout@${'0'.repeat(40)}-extra`)],
+  ['hyphen-suffix checkout action name in legacy-tooling', 'ci.yml', source => source.replaceAll(/actions\/checkout@[0-9a-f]{40}/g, `actions/checkout-extra@${'0'.repeat(40)}`)],
+  ['commented-out checkout in legacy-tooling', 'ci.yml', source => source.replaceAll(/^([ \t]*)(-[ \t]+uses:[ \t]+actions\/checkout@)/gm, '$1# $2')],
   ['missing CI legacy tests', 'ci.yml', source => source.replace(`        run: ${legacy}`, '        run: true')],
   ['missing release legacy tests', 'release.yml', source => source.replace(`        run: ${legacy}`, '        run: true')],
   ['narrower discovery', 'ci.yml', source => source.replace("-p 'test_*.py'", "-p 'test_ci_scripts.py'")],

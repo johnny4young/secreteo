@@ -15,6 +15,7 @@ const job = (source, name) => {
 const unit = job(workflow('ci.yml'), 'unit');
 const cache = job(workflow('build-cache.yml'), 'swift-build');
 const contractFlags = BUILD_CONTRACT.flags.join(' ');
+const PINNED_SETUP_NODE = /^[ \t]*(?:-[ \t]+)?uses:[ \t]+actions\/setup-node@[0-9a-f]{40}(?=[ \t\r]|#|$)/m;
 
 function runnerImage(source) {
   const line = /^\s*runs-on:\s*(.+)$/m.exec(source)?.[1]?.trim();
@@ -37,7 +38,7 @@ function validate(unitJob, cacheJob) {
   const freshnessCheck = 'if ! python3 scripts/ci_swift_source_stamps.py restore || ! swift package --only-use-versions-from-resolved-file resolve; then';
 
   for (const [name, source] of [['unit', unitJob], ['swift-build', cacheJob]]) {
-    const nodeSetup = source.indexOf('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+    const nodeSetup = source.search(PINNED_SETUP_NODE);
     const keyPos = source.indexOf(keyStep);
     assert.ok(nodeSetup >= 0 && keyPos > nodeSetup, `${name}: setup-node must precede cache key`);
     assert.ok(source.includes('key: ${{ steps.swift_cache_key.outputs.key }}-\n'), `${name}: exact commit key`);
@@ -72,9 +73,35 @@ test('cache keys, source stamps, toolchains and compiler flags agree between uni
   validate(unit, cache);
 });
 
+test('accepts bumped 40-hex SHAs for actions/setup-node in unit and build-cache', () => {
+  const bump = value => value.replaceAll(
+    /actions\/setup-node@[0-9a-f]{40}/g,
+    `actions/setup-node@${'0'.repeat(40)}`,
+  );
+  assert.doesNotThrow(() => validate(bump(unit), bump(cache)));
+  const indented = value => value.replace(
+    /^([ \t]*)-[ \t]+uses:[ \t]+actions\/setup-node@[0-9a-f]{40}/m,
+    `$1- name: Set up Node\n$1  uses: actions/setup-node@${'0'.repeat(40)}`,
+  );
+  assert.doesNotThrow(() => validate(indented(unit), indented(cache)));
+});
+
 for (const [name, changeUnit, changeCache] of [
   ['different runner', value => value, value => value.replace(/runs-on: [^\n]+/, 'runs-on: incompatible-runner')],
   ['different Xcode', value => value, value => value.replace(/Xcode_[\d.]+\.app/, 'Xcode_0.0.app')],
+  ['unpinned setup-node tag in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, 'actions/setup-node@v7'), value => value],
+  ['unpinned setup-node tag in build-cache', value => value, value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, 'actions/setup-node@v7')],
+  ['short setup-node SHA in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'a'.repeat(39)}`), value => value],
+  ['41-hex setup-node SHA in build-cache', value => value, value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'a'.repeat(41)}`)],
+  ['uppercase setup-node SHA in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'A'.repeat(40)}`), value => value],
+  ['suffixed setup-node SHA in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'a'.repeat(40)}-extra`), value => value],
+  ['hyphen-suffix setup-node action name in build-cache', value => value, value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node-extra@${'a'.repeat(40)}`)],
+  ['commented-out setup-node in unit', value => value.replace(/^([ \t]*)(-[ \t]+uses:[ \t]+actions\/setup-node@)/m, '$1# $2'), value => value],
+  ['missing setup-node in unit', value => value.replace(/^[ \t]*-[ \t]+uses:[ \t]+actions\/setup-node@[^\n]+$/m, ''), value => value],
+  ['setup-node after cache key in build-cache', value => value, value => {
+    const line = value.match(/^[ \t]*-[ \t]+uses:[ \t]+actions\/setup-node@[^\n]+$/m)[0];
+    return value.replace(`${line}\n`, '') + `\n${line}\n`;
+  }],
   ['missing test products', value => value, value => value.replace(' --build-tests', '')],
   ['weakened compiler diagnostics', value => value, value => value.replace(' -warnings-as-errors', '')],
   ['a cache saved by a PR', value => value + '\n      - uses: actions/cache/save@abc', value => value],
