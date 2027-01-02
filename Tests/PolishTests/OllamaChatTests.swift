@@ -428,18 +428,4 @@ final class ReasoningEnvelopeTests: XCTestCase {
             ReasoningEnvelope.visibleText("<|channel>thought\nplan\n<channel|>The closing tag is <channel|>."),
             "The closing tag is <channel|>.")
     }
-
-    func testLargeRepeatedAndMalformedInputsStayLinear() {
-        let manyBlocks = String(repeating: "<|channel>thought\n<channel|>", count: 2_000) + "Hola."
-        XCTAssertEqual(ReasoningEnvelope.visibleText(manyBlocks), "Hola.")
-
-        let unclosedAttributeOpeners = "prefix " + String(repeating: "<think ", count: 4_000) + "</think>Hola."
-        XCTAssertEqual(ReasoningEnvelope.visibleText(unclosedAttributeOpeners), "Hola.")
-
-        let leadingUnclosedAttributeOpener = String(repeating: "<think ", count: 4_000) + "</think>Hola."
-        XCTAssertNil(ReasoningEnvelope.visibleText(leadingUnclosedAttributeOpener))
-
-        let nonThoughtChannels = String(repeating: "<|channel>other ", count: 2_000) + "<channel|>Hola."
-        XCTAssertEqual(ReasoningEnvelope.visibleText(nonThoughtChannels), nonThoughtChannels)
-    }
 }

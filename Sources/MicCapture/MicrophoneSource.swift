@@ -149,7 +149,8 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     public func warmUp() async {
         restartQueue.sync {
             guard delivery.isAccepting, continuation == nil, !engine.isRunning else { return }
-            try? applyPinnedDeviceIfNeeded(required: false)
+            // `start()` trusts a running engine, so never warm one on another device.
+            guard (try? applyPinnedDeviceIfNeeded(required: true)) != nil else { return }
             // AVAudioEngine.prepare() can raise an Objective-C exception
             // instead of a Swift error when the current input route has no
             // hardware format. Fail closed and let start() surface the typed
