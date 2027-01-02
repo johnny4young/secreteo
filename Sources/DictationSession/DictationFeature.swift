@@ -56,6 +56,8 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored private var pasteLastRegistration: (any GlobalHotkeyRegistration)?
     @ObservationIgnored private(set) var isRecordingShortcut = false
     @ObservationIgnored var rewriteSelectionRegistration: (any GlobalHotkeyRegistration)?
+    @ObservationIgnored var secondaryShortcutRegistration:
+        (setting: HotkeySetting, hotkey: any GlobalHotkeyRegistration)?
     @ObservationIgnored let selectionRewrite = SelectionRewriteController()
     /// Bumped on every write, because `UserDefaults` is not observable.
     var preferenceRevision = 0
@@ -100,6 +102,7 @@ public final class DictationFeature: AppServices {
     public private(set) var lastResetFailed = false
     private(set) var pasteLastShortcutIsUnavailable = false
     var rewriteSelectionShortcutIsUnavailable = false
+    var secondaryShortcutIsUnavailable = false
 
     public convenience init(usesTemporaryStore: Bool, arguments: [String] = ProcessInfo.processInfo.arguments) throws {
         try self.init(usesTemporaryStore: usesTemporaryStore, arguments: arguments, defaults: .standard)
@@ -374,6 +377,9 @@ public final class DictationFeature: AppServices {
         if let fixture, fixture.correctsByVoice {
             dependencies.captureDestination = { DictationUITestFixture.correctionDestination(fixture) }
         }
+        if launchArguments.contains("-seed-dictation-mode-override-polish") {
+            dependencies.textModeOverride = .polish
+        }
         return dependencies
     }
 
@@ -413,9 +419,12 @@ public final class DictationFeature: AppServices {
     }
 
     private func syncDictationTriggers(promptIfNeeded: Bool = false) {
+        // First, or Carbon refuses these keys to the shortcut that takes precedence over it.
+        releaseStaleSecondaryShortcut()
         if !isRecordingShortcut { controller.syncHotkey(services: self) }
         syncPasteLastShortcut()
         syncRewriteSelectionShortcut()
+        syncSecondaryShortcut()
         syncEventTaps(promptIfNeeded: promptIfNeeded)
     }
 
