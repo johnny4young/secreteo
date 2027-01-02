@@ -102,32 +102,49 @@ public enum LocalOpenAIServerCatalog {
 
     /// What the server lists. Settings and the gateway share it, so both judge a model the same way.
     static func listedModels(at endpoint: URL, session: URLSession) async throws -> [OllamaService.Model] {
+        guard let service = ollamaServiceBaseURL(for: endpoint) else {
+            throw DataEgressGatewayError.unreadableModelList
+        }
         if endpoint.port == OllamaService.baseURL.port {
             // Ollama's own port must prove the model is local.
-            guard case .ollamaModels(let tagged) = try await probeOllamaTags(for: endpoint, session: session) else {
+            guard case .ollamaModels(let tagged) = try await probeOllamaTags(at: service, session: session) else {
                 throw DataEgressGatewayError.unreadableModelList
             }
             return tagged
         }
         // Together, so a slow server spends one time limit, not two. Both must answer: Polish sends chat below the first.
         async let openAIModels = fetchOpenAIModels(endpoint: endpoint, session: session)
-        async let ollamaTags = probeOllamaTags(for: endpoint, session: session)
+        async let ollamaTags = probeOllamaTags(at: service, session: session)
+        async let parentModels = probeParentTags(of: service, session: session)
         let listed = try await openAIModels
         switch try await ollamaTags {
-        case .ollamaModels(let tagged):
-            let remoteNames = Set(listed.filter(\.isRemote).map { untagged($0.name) })
-            return tagged.map { model in
-                guard !model.isRemote, remoteNames.contains(untagged(model.name)) else { return model }
-                return OllamaService.Model(
-                    name: model.name, parameterSize: model.parameterSize, bytes: model.bytes, isRemote: true)
-            }
-        case .notOllama: return listed
+        case .ollamaModels(let tagged): return OllamaService.markingRemote(tagged, from: listed)
+        case .notOllama: return OllamaService.markingRemote(listed, from: try await parentModels)
         }
     }
 
-    /// Ollama reads a name without a tag as `:latest`, so both spellings are one model.
-    private static func untagged(_ name: String) -> String {
-        name.hasSuffix(":latest") ? String(name.dropLast(":latest".count)) : name
+    /// A proxy can mount only `/v1` under its prefix and leave Ollama's list at a parent path. A parent can also
+    /// belong to another server, so its list only says which models are remote.
+    private static func probeParentTags(of service: URL, session: URLSession) async throws -> [OllamaService.Model] {
+        try await withThrowingTaskGroup(of: OllamaTagsProbeResult.self) { group in
+            for parent in parentURLs(of: service) {
+                group.addTask { try await probeOllamaTags(at: parent, session: session) }
+            }
+            var models: [OllamaService.Model] = []
+            for try await case .ollamaModels(let tagged) in group { models += tagged }
+            return models
+        }
+    }
+
+    /// `/ai` and the root for `/ai/ollama`, and nothing for the root.
+    private static func parentURLs(of service: URL) -> [URL] {
+        guard var components = URLComponents(url: service, resolvingAgainstBaseURL: false) else { return [] }
+        var parents: [URL] = []
+        while let slash = components.path.lastIndex(of: "/") {
+            components.path = trimTrailingSlashes(String(components.path[..<slash]))
+            if let url = components.url { parents.append(url) }
+        }
+        return parents
     }
 
     static func openAIBaseURL(forChat url: URL) -> URL? {
@@ -145,13 +162,7 @@ public enum LocalOpenAIServerCatalog {
         return components.url
     }
 
-    static func probeOllamaTags(
-        for endpoint: URL,
-        session: URLSession
-    ) async throws -> OllamaTagsProbeResult {
-        guard let baseURL = ollamaServiceBaseURL(for: endpoint) else {
-            throw DataEgressGatewayError.unreadableModelList
-        }
+    private static func probeOllamaTags(at baseURL: URL, session: URLSession) async throws -> OllamaTagsProbeResult {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
         request.timeoutInterval = listTimeout
         request.httpShouldHandleCookies = false
@@ -191,19 +202,21 @@ public enum LocalOpenAIServerCatalog {
         }
         let entries = (payload.data ?? []).map(\.listed) + (payload.models ?? []).map(\.listed)
         // A server can list one model twice and mark only one of the entries.
-        let remoteNames = Set(entries.filter(\.isRemote).flatMap(\.names).map(untagged))
+        let sameName = Dictionary(grouping: entries.filter { !$0.names.isEmpty }, by: { $0.names[0] })
         var seen = Set<String>()
-        var result: [OllamaService.Model] = []
-        for entry in entries {
-            guard let id = entry.names.first, seen.insert(id).inserted else { continue }
-            let isRemote = remoteNames.contains(untagged(id))
+        let models = entries.compactMap { entry -> OllamaService.Model? in
+            guard let id = entry.names.first, seen.insert(id).inserted, let same = sameName[id] else { return nil }
+            let isRemote = same.contains(where: \.isRemote)
             let kind = entry.type?.lowercased()
             let isEmbeddingOnly = !isRemote && (
                 kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id))
-            result.append(OllamaService.Model(
-                name: id, parameterSize: "", bytes: 0, isRemote: isRemote, isEmbeddingOnly: isEmbeddingOnly))
+            var model = OllamaService.Model(
+                name: id, parameterSize: "", bytes: 0, isRemote: isRemote, isEmbeddingOnly: isEmbeddingOnly)
+            model.otherNames = same.flatMap { $0.names.dropFirst() }
+            model.needsExactName = true
+            return model
         }
-        return result
+        return OllamaService.markingRemote(models)
     }
 
     private static func fetchOpenAIModels(
