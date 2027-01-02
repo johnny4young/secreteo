@@ -45,10 +45,14 @@ final class DictationMicrophoneReadiness {
 
     static func preparationMessage(for error: Error) -> String? {
         if let failure = error as? Failure { return failure.message }
-        if case AudioCaptureError.noInputDevice = error {
+        switch error as? AudioCaptureError {
+        case .noInputDevice:
             return L10n.text("No microphone is available. Choose an input in Dictation settings and try again.")
+        case .coreAudioError:
+            return Failure.noAudio.message
+        case .unsupportedFormat, nil:
+            return nil
         }
-        return nil
     }
 
     init(
