@@ -14,6 +14,18 @@ enum SharedDictionaryUnavailableReason: Error, Equatable, Sendable {
     case cancelled
 }
 
+/// Which version of the shared file a sync saw. Every write replaces the file, so a new one has a new identity.
+enum SharedDictionaryFileVersion: Equatable, Sendable {
+    case missing
+    case present(device: dev_t, inode: ino_t, size: off_t, seconds: Int, nanoseconds: Int)
+
+    fileprivate init(_ info: stat) {
+        self = .present(
+            device: info.st_dev, inode: info.st_ino, size: info.st_size,
+            seconds: info.st_mtimespec.tv_sec, nanoseconds: info.st_mtimespec.tv_nsec)
+    }
+}
+
 /// Owner-only, locked, atomic file store for the dictionary shared with Portavoz.
 struct DictationSharedDictionaryStore: Sendable {
     static let folderName = "com.johnny4young.shared-dictionary"
@@ -63,24 +75,44 @@ struct DictationSharedDictionaryStore: Sendable {
     /// Acquires the exclusive lock, reads the current document, applies `transform`, and writes back if changed.
     /// `prune` shapes only what is written; the result keeps everything so the caller can apply it.
     /// Once `isActive` is false, no further step touches the folder.
+    /// `settled` gets the version this call read or wrote, while the lock still keeps other writers out.
     func update(
         _ transform: (DictationSharedDictionary) -> DictationSharedDictionary,
         prune: (DictationSharedDictionary) -> DictationSharedDictionary = { $0 },
-        isActive: () -> Bool = { true }
+        isActive: () -> Bool = { true },
+        settled: (SharedDictionaryFileVersion) -> Void = { _ in }
     ) -> Result<DictationSharedDictionary, SharedDictionaryUnavailableReason> {
         withLock(isActive: isActive) { dirfd in
             let current: DictationSharedDictionary
             switch readUnlocked(dirfd: dirfd) {
             case .success(let document): current = document
-            case .failure(let reason): return .failure(reason)
+            case .failure(let reason):
+                // The same unusable file gives the same answer; an access error may not.
+                if reason != .ioError { settled(version(dirfd: dirfd)) }
+                return .failure(reason)
             }
             let next = transform(current)
             let stored = prune(next)
             if stored != current, let failure = writeUnlocked(stored, dirfd: dirfd, isActive: isActive) {
                 return .failure(failure)
             }
+            settled(version(dirfd: dirfd))
             return .success(next)
         }
+    }
+
+    /// Reads only the file's attributes, without the lock. `nil` when they cannot be read.
+    func currentVersion() -> SharedDictionaryFileVersion? {
+        guard !isSandboxed else { return nil }
+        var info = stat()
+        guard lstat(stateFile.path, &info) == 0 else { return errno == ENOENT ? .missing : nil }
+        return SharedDictionaryFileVersion(info)
+    }
+
+    private func version(dirfd: Int32) -> SharedDictionaryFileVersion {
+        var info = stat()
+        guard fstatat(dirfd, Self.fileName, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return .missing }
+        return SharedDictionaryFileVersion(info)
     }
 
     /// Renames a damaged state file, so the next update starts from an empty document. Any other file stays.
