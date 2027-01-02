@@ -4,7 +4,7 @@ import SwiftUI
 /// Selective preview sheet shown before any pack entry is merged into local settings.
 struct DictationPackImportSheet: View {
     let preview: PackImportPreview
-    let onConfirm: (PackImportSelection) -> Void
+    let onConfirm: (PackSelection) -> Void
     @State private var pickedVocabulary: Set<String>?
     @State private var pickedReplacements: Set<String>?
     @State private var pickedRecipeIDs: Set<String>?
@@ -25,62 +25,35 @@ struct DictationPackImportSheet: View {
             if !vocabulary.entries.isEmpty {
                 PackEntrySection(
                     title: Text("Vocabulary"),
-                    countText: L10n.format("%d of %d", vocabulary.chosen.count, vocabulary.slots),
-                    entries: vocabulary.entries,
-                    chosen: vocabulary.chosen,
-                    categorySelected: vocabulary.allSelectableChosen,
-                    categoryDisabled: vocabulary.selectableLimit == 0,
+                    list: vocabulary,
+                    limit: preview.merge.vocabularySlots,
                     maxHeight: 132,
                     toggleIdentifier: "settings-pack-import-vocabulary-toggle",
                     countIdentifier: "settings-pack-import-vocabulary-count",
                     entryIdentifier: "settings-pack-import-vocabulary-entry",
-                    canToggle: vocabulary.canToggle,
-                    onToggleCategory: { pickedVocabulary = vocabulary.toggledCategorySelection() },
-                    onToggleEntry: { entry, isOn in
-                        pickedVocabulary = isOn
-                            ? vocabulary.chosen.union([entry.id])
-                            : vocabulary.chosen.subtracting([entry.id])
-                    })
+                    picked: $pickedVocabulary)
             }
             if !replacements.entries.isEmpty {
                 PackEntrySection(
                     title: Text("Text Replacements"),
-                    countText: L10n.format("%d of %d", replacements.chosen.count, replacements.slots),
-                    entries: replacements.entries,
-                    chosen: replacements.chosen,
-                    categorySelected: replacements.allSelectableChosen,
-                    categoryDisabled: replacements.selectableLimit == 0,
+                    list: replacements,
+                    limit: preview.merge.replacementSlots,
                     maxHeight: 150,
                     toggleIdentifier: "settings-pack-import-replacements-toggle",
                     countIdentifier: "settings-pack-import-replacements-count",
                     entryIdentifier: "settings-pack-import-replacements-entry",
-                    canToggle: replacements.canToggle,
-                    onToggleCategory: { pickedReplacements = replacements.toggledCategorySelection() },
-                    onToggleEntry: { entry, isOn in
-                        pickedReplacements = isOn
-                            ? replacements.chosen.union([entry.id])
-                            : replacements.chosen.subtracting([entry.id])
-                    })
+                    picked: $pickedReplacements)
             }
             if !recipes.entries.isEmpty {
                 PackEntrySection(
                     title: Text("Polish Recipes"),
-                    countText: L10n.format("%d of %d", recipes.chosen.count, recipes.slots),
-                    entries: recipes.entries,
-                    chosen: recipes.chosen,
-                    categorySelected: recipes.allSelectableChosen,
-                    categoryDisabled: recipes.maxSelectableIDs.isEmpty,
+                    list: recipes,
+                    limit: preview.merge.recipeSlots,
                     maxHeight: 160,
                     toggleIdentifier: "settings-pack-import-recipes-toggle",
                     countIdentifier: "settings-pack-import-recipes-count",
                     entryIdentifier: "settings-pack-import-recipes-entry",
-                    canToggle: recipes.canToggle,
-                    onToggleCategory: { pickedRecipeIDs = recipes.toggledCategorySelection() },
-                    onToggleEntry: { entry, isOn in
-                        pickedRecipeIDs = isOn
-                            ? recipes.chosen.union([entry.id])
-                            : recipes.chosen.subtracting([entry.id])
-                    })
+                    picked: $pickedRecipeIDs)
             }
             ForEach(notices, id: \.self) { notice in
                 Text(verbatim: notice)
@@ -97,7 +70,7 @@ struct DictationPackImportSheet: View {
                 Button("Import") {
                     guard !hasConfirmed else { return }
                     hasConfirmed = true
-                    onConfirm(PackImportSelection(
+                    onConfirm(PackSelection(
                         vocabulary: vocabulary.chosen,
                         replacements: replacements.chosen,
                         recipeIDs: recipes.chosen))
@@ -143,28 +116,26 @@ struct DictationPackImportSheet: View {
         .accessibilityIdentifier("settings-pack-import-metadata")
     }
 
-    private var vocabularyList: DictationPackSlotList {
-        DictationPackSlotList(
+    private var vocabularyList: PackEntryList {
+        PackEntryList(
             entries: preview.merge.newVocabulary.map { PackEntryItem(id: $0, title: $0) },
-            slots: preview.merge.vocabularySlots,
             picked: pickedVocabulary,
-            defaultSelectAllIfFits: true)
+            slots: preview.merge.vocabularySlots)
     }
 
-    private var replacementList: DictationPackSlotList {
-        DictationPackSlotList(
+    private var replacementList: PackEntryList {
+        PackEntryList(
             entries: preview.merge.newReplacements.map {
                 PackEntryItem(id: $0.trigger, title: $0.trigger, detail: $0.replacement)
             },
-            slots: preview.merge.replacementSlots,
             picked: pickedReplacements,
-            defaultSelectAllIfFits: true)
+            slots: preview.merge.replacementSlots)
     }
 
-    private var recipeList: DictationPackRecipeList {
-        DictationPackRecipeList(
-            storedRecipes: preview.storedRecipes,
-            incoming: preview.merge.newRecipes,
+    private var recipeList: PackEntryList {
+        PackEntryList(
+            recipes: preview.merge.newRecipes,
+            beside: preview.storedRecipes,
             picked: pickedRecipeIDs)
     }
 

@@ -2133,22 +2133,6 @@
         }
       }
     },
-    "Could not save the selected Text Replacements." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could not save the selected Text Replacements."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudieron guardar los reemplazos de texto seleccionados."
-          }
-        }
-      }
-    },
     "Could not take over dictation. Try again." : {
       "localizations" : {
         "en" : {

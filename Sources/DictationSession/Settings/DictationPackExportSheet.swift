@@ -5,15 +5,15 @@ import SwiftUI
 /// Selective export sheet; starts empty with a blank author field so every shared item is chosen explicitly.
 struct DictationPackExportSheet: View {
     let snapshot: PackExportSnapshot
-    let onSave: (DictationPack.Metadata?, PackExportSelection, NSWindow?) async -> PackSaveOutcome
+    let onSave: (DictationPack.Metadata?, PackSelection, NSWindow?) async -> PackSaveOutcome
     let onExported: (String) -> Void
     @State private var name = ""
     @State private var packDescription = ""
     @State private var languages = ""
     @State private var author = ""
-    @State private var pickedVocabulary: Set<String> = []
-    @State private var pickedReplacements: Set<String> = []
-    @State private var pickedRecipeIDs: Set<String> = []
+    @State private var pickedVocabulary: Set<String>? = []
+    @State private var pickedReplacements: Set<String>? = []
+    @State private var pickedRecipeIDs: Set<String>? = []
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var sheetWindow: NSWindow?
@@ -35,22 +35,13 @@ struct DictationPackExportSheet: View {
             if !vocabulary.entries.isEmpty {
                 PackEntrySection(
                     title: Text("Vocabulary"),
-                    countText: L10n.format("%d of %d", vocabulary.chosen.count, vocabulary.selectableLimit),
-                    entries: vocabulary.entries,
-                    chosen: vocabulary.chosen,
-                    categorySelected: vocabulary.allSelectableChosen,
-                    categoryDisabled: vocabulary.selectableLimit == 0,
+                    list: vocabulary,
+                    limit: vocabulary.selectable.count,
                     maxHeight: 112,
                     toggleIdentifier: "settings-pack-export-vocabulary-toggle",
                     countIdentifier: "settings-pack-export-vocabulary-count",
                     entryIdentifier: "settings-pack-export-vocabulary-entry",
-                    canToggle: vocabulary.canToggle,
-                    onToggleCategory: { pickedVocabulary = vocabulary.toggledCategorySelection() },
-                    onToggleEntry: { entry, isOn in
-                        pickedVocabulary = isOn
-                            ? vocabulary.chosen.union([entry.id])
-                            : vocabulary.chosen.subtracting([entry.id])
-                    })
+                    picked: $pickedVocabulary)
             }
             if snapshot.replacementsUnreadable {
                 Text("Your saved Text Replacements could not be read.")
@@ -60,22 +51,13 @@ struct DictationPackExportSheet: View {
             } else if !replacements.entries.isEmpty {
                 PackEntrySection(
                     title: Text("Text Replacements"),
-                    countText: L10n.format("%d of %d", replacements.chosen.count, replacements.selectableLimit),
-                    entries: replacements.entries,
-                    chosen: replacements.chosen,
-                    categorySelected: replacements.allSelectableChosen,
-                    categoryDisabled: replacements.selectableLimit == 0,
+                    list: replacements,
+                    limit: replacements.selectable.count,
                     maxHeight: 112,
                     toggleIdentifier: "settings-pack-export-replacements-toggle",
                     countIdentifier: "settings-pack-export-replacements-count",
                     entryIdentifier: "settings-pack-export-replacements-entry",
-                    canToggle: replacements.canToggle,
-                    onToggleCategory: { pickedReplacements = replacements.toggledCategorySelection() },
-                    onToggleEntry: { entry, isOn in
-                        pickedReplacements = isOn
-                            ? replacements.chosen.union([entry.id])
-                            : replacements.chosen.subtracting([entry.id])
-                    })
+                    picked: $pickedReplacements)
             }
             if snapshot.recipesUnreadable {
                 Text("Your saved Polish Recipes could not be read.")
@@ -85,22 +67,13 @@ struct DictationPackExportSheet: View {
             } else if !recipes.entries.isEmpty {
                 PackEntrySection(
                     title: Text("Polish Recipes"),
-                    countText: L10n.format("%d of %d", recipes.chosen.count, recipes.selectableLimit),
-                    entries: recipes.entries,
-                    chosen: recipes.chosen,
-                    categorySelected: recipes.allSelectableChosen,
-                    categoryDisabled: recipes.selectableLimit == 0,
+                    list: recipes,
+                    limit: recipes.selectable.count,
                     maxHeight: 120,
                     toggleIdentifier: "settings-pack-export-recipes-toggle",
                     countIdentifier: "settings-pack-export-recipes-count",
                     entryIdentifier: "settings-pack-export-recipes-entry",
-                    canToggle: recipes.canToggle,
-                    onToggleCategory: { pickedRecipeIDs = recipes.toggledCategorySelection() },
-                    onToggleEntry: { entry, isOn in
-                        pickedRecipeIDs = isOn
-                            ? recipes.chosen.union([entry.id])
-                            : recipes.chosen.subtracting([entry.id])
-                    })
+                    picked: $pickedRecipeIDs)
             }
             if tooLongCount > 0 {
                 Text(L10n.format("Exceeds pack limits: %d.", tooLongCount))
@@ -159,8 +132,8 @@ struct DictationPackExportSheet: View {
         }
     }
 
-    private var vocabularyList: DictationPackSlotList {
-        DictationPackSlotList(
+    private var vocabularyList: PackEntryList {
+        PackEntryList(
             entries: snapshot.vocabulary.map { term in
                 PackEntryItem(
                     id: term,
@@ -168,13 +141,12 @@ struct DictationPackExportSheet: View {
                     disabledReason: snapshot.overlongVocabularyTerms.contains(term)
                         ? L10n.text("Too long for a pack") : nil)
             },
-            slots: DictationDictionaryBackup.maximumVocabularyTerms,
             picked: pickedVocabulary,
-            defaultSelectAllIfFits: false)
+            slots: DictationDictionaryBackup.maximumVocabularyTerms)
     }
 
-    private var replacementList: DictationPackSlotList {
-        DictationPackSlotList(
+    private var replacementList: PackEntryList {
+        PackEntryList(
             entries: snapshot.replacements.map { rule in
                 PackEntryItem(
                     id: rule.trigger,
@@ -183,13 +155,12 @@ struct DictationPackExportSheet: View {
                     disabledReason: snapshot.overlongReplacementTriggers.contains(rule.trigger)
                         ? L10n.text("Too long for a pack") : nil)
             },
-            slots: DictationDictionaryBackup.maximumReplacements,
             picked: pickedReplacements,
-            defaultSelectAllIfFits: false)
+            slots: DictationDictionaryBackup.maximumReplacements)
     }
 
-    private var recipeList: DictationPackSlotList {
-        DictationPackSlotList(
+    private var recipeList: PackEntryList {
+        PackEntryList(
             entries: snapshot.recipes.map { recipe in
                 PackEntryItem(
                     id: recipe.id,
@@ -198,9 +169,8 @@ struct DictationPackExportSheet: View {
                     disabledReason: snapshot.overlongRecipeIDs.contains(recipe.id)
                         ? L10n.text("Too long for a pack") : nil)
             },
-            slots: DictationRecipe.maximumCustomRecipes,
             picked: pickedRecipeIDs,
-            defaultSelectAllIfFits: false)
+            slots: DictationRecipe.maximumCustomRecipes)
     }
 
     private func savePack(vocabulary: Set<String>, replacements: Set<String>, recipes: Set<String>) {
@@ -218,7 +188,7 @@ struct DictationPackExportSheet: View {
             errorMessage = L10n.text("Check the pack details and try again.")
             return
         }
-        let selection = PackExportSelection(
+        let selection = PackSelection(
             vocabulary: vocabulary, replacements: replacements, recipeIDs: recipes)
         isSaving = true
         Task {

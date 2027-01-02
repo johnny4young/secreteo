@@ -30,13 +30,14 @@ An offline, portable JSON file for sharing Personal Vocabulary, Text Replacement
 
 ## Bounds and Validation
 
-- Maximum file size: 5 MiB (`DictationDictionaryBackup.maximumBytes`). Files are opened non-blocking after symlink resolution and rejected unless `S_ISREG`.
+- Maximum file size: 5 MiB (`DictationDictionaryBackup.maximumBytes`). Files are opened non-blocking after symlink resolution and rejected unless `S_ISREG`. Exported files are written atomically and end up owner-only (`0600`).
+- Raw arrays beyond 10,000 terms, 10,000 rules or 500 recipes are rejected with `invalidFormat`.
 - Metadata (control characters stripped, trimmed; all-blank normalized to `nil`):
   - `name`: ≤ 80 characters
   - `description`: ≤ 280 characters
   - `author`: ≤ 80 characters
   - `languages`: ≤ 12 entries, each ≤ 32 characters
-- Vocabulary and Text Replacements share `DictationDictionaryBackup` limits (100 terms × 64 chars, 500 rules × 80-char trigger / 2,000-char body).
+- Vocabulary and Text Replacements share `DictationDictionaryBackup` limits (100 terms × 64 chars, 500 rules × 80-char trigger / 2,000-char body). Rules with control, zero-width or bidirectional characters are skipped (a zero-width joiner is kept for emoji).
 - Recipes share `DictationRecipe` limits (20 custom recipes, 60-char name, 500-char instruction, 32,768 encoded UTF-8 bytes):
   - `builtin.` IDs are counted in `builtInRecipes` and skipped.
   - Blank, control-character, or > 128-character IDs, or blank name/instruction entries, are counted in `invalidRecipes` and skipped per entry.
@@ -51,3 +52,4 @@ An offline, portable JSON file for sharing Personal Vocabulary, Text Replacement
   2. Same trimmed `id` as a stored recipe with different content → kept yours (`existingRecipeIDConflicts`).
   3. Intra-pack duplicate `id` or `(name, instruction)` → first valid occurrence wins.
 - Import confirm re-evaluates live preferences, pre-encodes all changed categories (aborting with zero writes on encoding failure), commits changed keys in a single `store(_:)` call, and reloads `DictationTextSettingsModel`.
+- Imported vocabulary and replacements follow the same path as a dictionary import, so they also reach the [shared dictionary](shared-dictionary-protocol.md) when sharing is on. Recipes never do.

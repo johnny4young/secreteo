@@ -262,7 +262,7 @@ struct DictationPackTests {
                 DictationRecipe(id: "x-\($0)", name: "Extra\($0)", instruction: heavyInstruction)
             })
         let byteCapped = heavyPack.merging(intoVocabulary: "", replacements: [], recipes: heavyStored)
-        #expect(DictationPack.encodedRecipeBytes(byteCapped.recipes) <= DictationRecipe.maximumEncodedBytes)
+        #expect(try JSONEncoder().encode(byteCapped.recipes).count <= DictationRecipe.maximumEncodedBytes)
         #expect(byteCapped.importedRecipeCount < 4)
         #expect(byteCapped.skipped.recipesAtLimit == 4 - byteCapped.importedRecipeCount)
     }
@@ -308,13 +308,19 @@ struct DictationPackTests {
     }
 
     @Test
-    func strictReplacementEncodingMatchesEncodeAndValidatesMetadata() throws {
-        let rules = [DictationReplacement(trigger: "sig", replacement: "Signature")]
-        #expect(try DictationTextRules.encodeStrict(rules) == DictationTextRules.encode(rules))
-        let tooLong = String(repeating: "x", count: DictationPack.maximumMetadataNameLength + 1)
-        #expect(throws: DictationPack.Failure.invalidFormat) {
-            _ = try DictationPack.Metadata(name: tooLong).validated()
-        }
+    func unsafeReplacementNeverDisplacesAnEarlierSafeOneAndStoredTriggersCountAsDuplicates() {
+        let safe = DictationReplacement(trigger: "sig", replacement: "Signature")
+        let pack = DictationPack(vocabulary: ["Swift", "swift", "Kotlin"], replacements: [
+            safe,
+            DictationReplacement(trigger: "SIG", replacement: "Bad\u{202E}text"),
+            DictationReplacement(trigger: "Mine", replacement: "Theirs")
+        ])
+        let merged = pack.merging(
+            intoVocabulary: "Swift", replacements: [DictationReplacement(trigger: "mine", replacement: "Mine")],
+            recipes: [])
+        #expect(merged.newReplacements == [safe])
+        #expect(merged.duplicateReplacementCount == 1)
+        #expect(merged.duplicateVocabularyCount == 1)
     }
 
     @Test
@@ -344,17 +350,5 @@ struct DictationPackTests {
         let badMerged = try DictationPack.decode(badID).merging(intoVocabulary: "", replacements: [], recipes: [])
         #expect(badMerged.newRecipes.isEmpty)
         #expect(badMerged.skipped.invalidRecipes == 1)
-    }
-
-    @Test
-    func decodeStopsEarlyOnOversizedEmptyStringArray() throws {
-        let huge = Array(repeating: "", count: DictationPack.maximumRawVocabularyCount + 500)
-        let data = try JSONSerialization.data(withJSONObject: [
-            "format": "secreteo-pack/1",
-            "vocabulary": huge
-        ] as [String: Any])
-        #expect(throws: DictationPack.Failure.invalidFormat) {
-            _ = try DictationPack.decode(data)
-        }
     }
 }

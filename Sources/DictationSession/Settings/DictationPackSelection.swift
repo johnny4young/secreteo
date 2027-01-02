@@ -18,144 +18,87 @@ struct PackEntryItem: Identifiable, Equatable {
     }
 }
 
-/// Slot-capped selection model for vocabulary, replacements, and export categories.
-struct DictationPackSlotList {
+/// A category's entries and which of them are chosen, never more than can be added.
+struct PackEntryList {
     let entries: [PackEntryItem]
-    let slots: Int
+    /// Everything that fits when the whole category is ticked.
+    let selectable: Set<String>
     let chosen: Set<String>
+    private let fitting: ([String]) -> Set<String>
 
-    init(entries: [PackEntryItem], slots: Int, picked: Set<String>?, defaultSelectAllIfFits: Bool) {
+    /// `picked` is nil until the user touches the category: everything starts chosen when it all fits.
+    init(entries: [PackEntryItem], picked: Set<String>?, fitting: @escaping ([String]) -> Set<String>) {
         self.entries = entries
-        self.slots = max(0, slots)
+        self.fitting = fitting
         let eligible = entries.filter { !$0.isDisabledByRule }.map(\.id)
+        selectable = fitting(eligible)
         if let picked {
-            chosen = Set(eligible.filter(picked.contains).prefix(self.slots))
-        } else if defaultSelectAllIfFits, eligible.count <= self.slots {
-            chosen = Set(eligible)
+            chosen = fitting(eligible.filter(picked.contains))
         } else {
-            chosen = []
+            chosen = selectable.count == eligible.count ? selectable : []
         }
     }
 
-    var eligibleIDs: [String] { entries.filter { !$0.isDisabledByRule }.map(\.id) }
-    var selectableLimit: Int { min(eligibleIDs.count, slots) }
-    var allSelectableChosen: Bool { selectableLimit > 0 && chosen.count == selectableLimit }
+    init(entries: [PackEntryItem], picked: Set<String>?, slots: Int) {
+        self.init(entries: entries, picked: picked) { Set($0.prefix(max(0, slots))) }
+    }
+
+    init(recipes: [DictationRecipe], beside stored: [DictationRecipe], picked: Set<String>?) {
+        self.init(
+            entries: recipes.map { PackEntryItem(id: $0.id, title: $0.name, detail: $0.instruction) },
+            picked: picked
+        ) { ids in
+            let wanted = Set(ids)
+            return Set(DictationPack.fittingRecipes(
+                recipes.filter { wanted.contains($0.id) }, beside: stored).map(\.id))
+        }
+    }
+
+    var allSelectableChosen: Bool { !selectable.isEmpty && chosen.count >= selectable.count }
 
     func canToggle(_ entry: PackEntryItem) -> Bool {
-        guard !entry.isDisabledByRule, slots > 0 else { return false }
-        return chosen.contains(entry.id) || chosen.count < slots
+        chosen.contains(entry.id)
+            || (!entry.isDisabledByRule && fitting(Array(chosen) + [entry.id]).count > chosen.count)
     }
 
     func toggledCategorySelection() -> Set<String> {
-        allSelectableChosen ? [] : Set(eligibleIDs.prefix(slots))
-    }
-}
-
-/// Recipe selection model that enforces both recipe count and encoded UTF-8 byte caps.
-struct DictationPackRecipeList {
-    let storedRecipes: [DictationRecipe]
-    let recipes: [DictationRecipe]
-    let entries: [PackEntryItem]
-    let slots: Int
-    let chosen: Set<String>
-    let maxSelectableIDs: Set<String>
-    private let recipesByID: [String: DictationRecipe]
-
-    init(storedRecipes: [DictationRecipe], incoming: [DictationRecipe], picked: Set<String>?) {
-        self.storedRecipes = storedRecipes
-        recipes = incoming
-        recipesByID = Dictionary(incoming.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        entries = incoming.map { PackEntryItem(id: $0.id, title: $0.name, detail: $0.instruction) }
-        slots = max(0, DictationRecipe.maximumCustomRecipes - storedRecipes.count)
-        maxSelectableIDs = Self.computeSelectableIDs(stored: storedRecipes, incoming: incoming)
-        if let picked {
-            chosen = Self.computeSelectableIDs(
-                stored: storedRecipes, incoming: incoming.filter { picked.contains($0.id) })
-        } else if Self.fits(storedRecipes, adding: incoming) {
-            chosen = Set(incoming.map(\.id))
-        } else {
-            chosen = []
-        }
-    }
-
-    var chosenRecipes: [DictationRecipe] { recipes.filter { chosen.contains($0.id) } }
-
-    var allSelectableChosen: Bool {
-        !maxSelectableIDs.isEmpty && chosen == maxSelectableIDs
-    }
-
-    func canToggle(_ entry: PackEntryItem) -> Bool {
-        if chosen.contains(entry.id) { return true }
-        guard slots > 0, let recipe = recipesByID[entry.id] else { return false }
-        let candidate = storedRecipes + chosenRecipes + [recipe]
-        return candidate.count <= DictationRecipe.maximumCustomRecipes
-            && DictationPack.encodedRecipeBytes(candidate) <= DictationRecipe.maximumEncodedBytes
-    }
-
-    func toggledCategorySelection() -> Set<String> {
-        allSelectableChosen ? [] : maxSelectableIDs
-    }
-
-    private static func computeSelectableIDs(
-        stored: [DictationRecipe], incoming: [DictationRecipe]
-    ) -> Set<String> {
-        var accepted = Set<String>()
-        var combined = stored
-        for recipe in incoming {
-            let candidate = combined + [recipe]
-            if candidate.count <= DictationRecipe.maximumCustomRecipes
-                && DictationPack.encodedRecipeBytes(candidate) <= DictationRecipe.maximumEncodedBytes {
-                combined = candidate
-                accepted.insert(recipe.id)
-            }
-        }
-        return accepted
-    }
-
-    private static func fits(_ stored: [DictationRecipe], adding incoming: [DictationRecipe]) -> Bool {
-        let combined = stored + incoming
-        return combined.count <= DictationRecipe.maximumCustomRecipes
-            && DictationPack.encodedRecipeBytes(combined) <= DictationRecipe.maximumEncodedBytes
+        allSelectableChosen ? [] : selectable
     }
 }
 
 struct PackEntrySection: View {
     let title: Text
-    let countText: String?
-    let entries: [PackEntryItem]
-    let chosen: Set<String>
-    let categorySelected: Bool
-    let categoryDisabled: Bool
+    let list: PackEntryList
+    let limit: Int
     let maxHeight: CGFloat
     let toggleIdentifier: String
     let countIdentifier: String
     let entryIdentifier: String
-    let canToggle: (PackEntryItem) -> Bool
-    let onToggleCategory: () -> Void
-    let onToggleEntry: (PackEntryItem, Bool) -> Void
+    @Binding var picked: Set<String>?
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Toggle(isOn: Binding(get: { categorySelected }, set: { _ in onToggleCategory() })) {
+                Toggle(isOn: Binding(
+                    get: { list.allSelectableChosen },
+                    set: { _ in picked = list.toggledCategorySelection() }
+                )) {
                     title.font(.secreteo(.footnote, .semibold))
                 }
                 .toggleStyle(.checkbox)
-                .disabled(categoryDisabled)
+                .disabled(list.selectable.isEmpty)
                 .accessibilityIdentifier(toggleIdentifier)
                 Spacer()
-                if let countText {
-                    Text(verbatim: countText)
-                        .font(.secreteo(.micro))
-                        .monospacedDigit()
-                        .foregroundStyle(SecreteoDesign.secondaryText)
-                        .accessibilityIdentifier(countIdentifier)
-                }
+                Text(verbatim: L10n.format("%d of %d", list.chosen.count, limit))
+                    .font(.secreteo(.micro))
+                    .monospacedDigit()
+                    .foregroundStyle(SecreteoDesign.secondaryText)
+                    .accessibilityIdentifier(countIdentifier)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(entries) { entry in
+                    ForEach(list.entries) { entry in
                         row(entry)
                     }
                 }
@@ -174,8 +117,8 @@ struct PackEntrySection: View {
 
     private func row(_ entry: PackEntryItem) -> some View {
         Toggle(isOn: Binding(
-            get: { chosen.contains(entry.id) },
-            set: { onToggleEntry(entry, $0) }
+            get: { list.chosen.contains(entry.id) },
+            set: { picked = $0 ? list.chosen.union([entry.id]) : list.chosen.subtracting([entry.id]) }
         )) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: entry.title)
@@ -194,7 +137,7 @@ struct PackEntrySection: View {
             }
         }
         .toggleStyle(.checkbox)
-        .disabled(!canToggle(entry))
+        .disabled(!list.canToggle(entry))
         .accessibilityLabel(Text(verbatim: entry.accessibilityText))
         .accessibilityIdentifier(entryIdentifier)
     }

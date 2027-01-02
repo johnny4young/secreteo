@@ -1,5 +1,4 @@
 import AppKit
-import Darwin
 import DictationKit
 import Foundation
 import UniformTypeIdentifiers
@@ -13,29 +12,12 @@ struct PackExportSnapshot: Equatable, Sendable {
     let overlongVocabularyTerms: Set<String>
     let overlongReplacementTriggers: Set<String>
     let overlongRecipeIDs: Set<String>
-
-    var hasReadableItems: Bool {
-        !vocabulary.isEmpty || !replacements.isEmpty || !recipes.isEmpty
-    }
 }
 
-struct PackExportSelection: Equatable, Sendable {
-    var vocabulary: Set<String>
-    var replacements: Set<String>
-    var recipeIDs: Set<String>
-    var includeUnreadable: Bool
-
-    init(
-        vocabulary: Set<String> = [],
-        replacements: Set<String> = [],
-        recipeIDs: Set<String> = [],
-        includeUnreadable: Bool = false
-    ) {
-        self.vocabulary = vocabulary
-        self.replacements = replacements
-        self.recipeIDs = recipeIDs
-        self.includeUnreadable = includeUnreadable
-    }
+struct PackSelection: Equatable, Sendable {
+    var vocabulary: Set<String> = []
+    var replacements: Set<String> = []
+    var recipeIDs: Set<String> = []
 }
 
 struct PackImportPreview: Identifiable, Equatable, Sendable {
@@ -43,12 +25,6 @@ struct PackImportPreview: Identifiable, Equatable, Sendable {
     let pack: DictationPack
     let storedRecipes: [DictationRecipe]
     let merge: DictationPack.MergeResult
-}
-
-struct PackImportSelection: Equatable, Sendable {
-    var vocabulary: Set<String>
-    var replacements: Set<String>
-    var recipeIDs: Set<String>
 }
 
 struct PackLoadOutcome: Sendable {
@@ -63,10 +39,7 @@ struct PackSaveOutcome: Sendable {
 
 extension DictationFeature {
     var hasExportablePack: Bool {
-        _ = preferenceRevision
-        _ = textSettingsIfCreated?.customRecipes
-        _ = textSettingsIfCreated?.hasInvalidRecipes
-        return currentPackExportSnapshot().hasReadableItems
+        hasExportableDictionary || !textSettings.customRecipes.isEmpty
     }
 
     func currentPackExportSnapshot() -> PackExportSnapshot {
@@ -124,35 +97,24 @@ extension DictationFeature {
     }
 
     func loadPackPreview(from url: URL) async -> PackLoadOutcome {
-        let storedVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
-        let storedReplacements = DictationTextPreferences.storedReplacements(in: defaults)
-        let storedRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
         do {
-            let preview = try await Task.detached(priority: .userInitiated) { () throws -> PackImportPreview? in
+            let pack = try await Task.detached(priority: .userInitiated) { () throws -> DictationPack? in
                 let data = try Self.readBoundedRegularFile(at: url, maximumBytes: DictationPack.maximumBytes)
-                guard !data.isEmpty else { return nil }
-                let pack = try DictationPack.decode(data)
-                let merge = pack.merging(
-                    intoVocabulary: storedVocabulary,
-                    replacements: storedReplacements,
-                    recipes: storedRecipes)
-                return PackImportPreview(pack: pack, storedRecipes: storedRecipes ?? [], merge: merge)
+                return data.isEmpty ? nil : try DictationPack.decode(data)
             }.value
             guard !Task.isCancelled else { return PackLoadOutcome(preview: nil, errorMessage: nil) }
-            guard let preview else {
+            guard let pack else {
                 return PackLoadOutcome(preview: nil, errorMessage: L10n.text("That pack file is empty."))
             }
-            return PackLoadOutcome(preview: preview, errorMessage: nil)
+            return PackLoadOutcome(preview: makePackImportPreview(for: pack), errorMessage: nil)
         } catch let failure as DictationPack.Failure {
-            return PackLoadOutcome(preview: nil, errorMessage: Self.packErrorMessage(failure))
-        } catch let failure as DictationDictionaryBackup.Failure {
             return PackLoadOutcome(preview: nil, errorMessage: Self.packErrorMessage(failure))
         } catch {
             return PackLoadOutcome(preview: nil, errorMessage: L10n.text("Could not read that pack file."))
         }
     }
 
-    func applyPackImport(preview: PackImportPreview, selection: PackImportSelection) -> String {
+    func applyPackImport(preview: PackImportPreview, selection: PackSelection) -> String {
         let liveVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
         let liveReplacements = DictationTextPreferences.storedReplacements(in: defaults)
         let liveRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
@@ -169,10 +131,7 @@ extension DictationFeature {
             updates[DictationController.vocabularyKey] = merged.vocabulary
         }
         if merged.importedReplacementCount > 0 {
-            guard let encodedRules = try? DictationTextRules.encodeStrict(merged.replacements) else {
-                return L10n.text("Could not save the selected Text Replacements.")
-            }
-            updates[DictationController.replacementsKey] = encodedRules
+            updates[DictationController.replacementsKey] = DictationTextRules.encode(merged.replacements)
         }
         if merged.importedRecipeCount > 0 {
             guard let encodedRecipes = try? DictationTextPreferences.encodeRecipes(merged.recipes) else {
@@ -188,7 +147,7 @@ extension DictationFeature {
     }
 
     func presentPackSavePanel(
-        metadata: DictationPack.Metadata?, selection: PackExportSelection, for window: NSWindow?
+        metadata: DictationPack.Metadata?, selection: PackSelection, for window: NSWindow?
     ) async -> PackSaveOutcome {
         do {
             _ = try metadata?.validated()
@@ -206,22 +165,14 @@ extension DictationFeature {
         guard await panel.beginSheetModal(for: targetWindow) == .OK, !Task.isCancelled, let url = panel.url else {
             return PackSaveOutcome(saved: false, message: nil)
         }
-        return await writePack(metadata: metadata, selection: selection, to: url)
+        return await exportPack(metadata: metadata, selection: selection, to: url)
     }
 
     func exportPack(
-        metadata: DictationPack.Metadata?, selection: PackExportSelection, to url: URL
-    ) async -> String {
-        await writePack(metadata: metadata, selection: selection, to: url).message
-            ?? L10n.text("Could not export the pack.")
-    }
-
-    private func writePack(
-        metadata: DictationPack.Metadata?, selection: PackExportSelection, to url: URL
+        metadata: DictationPack.Metadata?, selection: PackSelection, to url: URL
     ) async -> PackSaveOutcome {
         let snapshot = currentPackExportSnapshot()
-        if selection.includeUnreadable
-            || (snapshot.replacementsUnreadable && !selection.replacements.isEmpty)
+        if (snapshot.replacementsUnreadable && !selection.replacements.isEmpty)
             || (snapshot.recipesUnreadable && !selection.recipeIDs.isEmpty) {
             return PackSaveOutcome(
                 saved: false,
@@ -247,8 +198,8 @@ extension DictationFeature {
         }
         do {
             try await Task.detached(priority: .userInitiated) {
-                let data = try pack.encode()
-                try Self.writePrivateAtomicFile(data, to: url)
+                try pack.encode().write(to: url, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             }.value
             guard !Task.isCancelled else { return PackSaveOutcome(saved: false, message: nil) }
             return PackSaveOutcome(saved: true, message: L10n.text("Pack exported."))
@@ -259,55 +210,6 @@ extension DictationFeature {
         } catch {
             return PackSaveOutcome(saved: false, message: L10n.text("Could not export the pack."))
         }
-    }
-
-    /// Writes owner-only (`0o600`) bytes via a short sibling temp file, `fsync`, and atomic `rename`.
-    nonisolated private static func writePrivateAtomicFile(_ data: Data, to url: URL) throws {
-        let directory = url.deletingLastPathComponent()
-        let template = directory.appendingPathComponent(".secreteo-pack-XXXXXX").path
-        var buffer = Array(template.utf8CString)
-        let descriptor = buffer.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress) }
-        guard descriptor >= 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        guard let tempPath = String(bytes: buffer.dropLast().map { UInt8(bitPattern: $0) }, encoding: .utf8) else {
-            Darwin.close(descriptor)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EINVAL))
-        }
-        var closed = false
-        var renamed = false
-        defer {
-            if !closed { Darwin.close(descriptor) }
-            if !renamed { Darwin.unlink(tempPath) }
-        }
-        guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0,
-              fchmod(descriptor, S_IRUSR | S_IWUSR) == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        try data.withUnsafeBytes { rawBuffer in
-            guard let base = rawBuffer.baseAddress else { return }
-            var written = 0
-            while written < rawBuffer.count {
-                let count = Darwin.write(descriptor, base.advanced(by: written), rawBuffer.count - written)
-                if count < 0 {
-                    if errno == EINTR { continue }
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-                }
-                written += count
-            }
-        }
-        guard fsync(descriptor) == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        guard Darwin.close(descriptor) == 0 else {
-            closed = true
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        closed = true
-        guard Darwin.rename(tempPath, url.path) == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        renamed = true
     }
 
     private var packPickerDirectory: URL? {
@@ -325,15 +227,6 @@ extension DictationFeature {
     }
 
     private static func packErrorMessage(_ failure: DictationPack.Failure) -> String {
-        switch failure {
-        case .tooLarge: L10n.text("That pack file is too large.")
-        case .unsupportedVersion: L10n.text("That pack file was created by a newer version of Secreteo.")
-        case .empty: L10n.text("That pack file has no usable entries.")
-        case .invalidFormat: L10n.text("Choose a valid pack JSON file.")
-        }
-    }
-
-    private static func packErrorMessage(_ failure: DictationDictionaryBackup.Failure) -> String {
         switch failure {
         case .tooLarge: L10n.text("That pack file is too large.")
         case .unsupportedVersion: L10n.text("That pack file was created by a newer version of Secreteo.")

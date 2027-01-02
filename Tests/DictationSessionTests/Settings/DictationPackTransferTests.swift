@@ -62,23 +62,23 @@ struct DictationPackTransferTests {
 
         let refusedUnreadable = await feature.exportPack(
             metadata: nil,
-            selection: .init(vocabulary: [], replacements: [], recipeIDs: [], includeUnreadable: true),
+            selection: .init(vocabulary: ["Term1"], recipeIDs: ["unreadable"]),
             to: url)
-        #expect(refusedUnreadable == "One of the selected sections could not be read, so the pack was not exported.")
+        #expect(refusedUnreadable.message == "One of the selected sections could not be read, so the pack was not exported.")
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
         let refusedEmpty = await feature.exportPack(
             metadata: nil,
             selection: .init(vocabulary: [], replacements: ["big"], recipeIDs: []),
             to: url)
-        #expect(refusedEmpty == "Select at least one item to export.")
+        #expect(refusedEmpty.message == "Select at least one item to export.")
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
         let exported = await feature.exportPack(
             metadata: .init(name: "Team", description: nil, languages: ["en"], author: nil),
             selection: .init(vocabulary: ["Term1"], replacements: ["ok"], recipeIDs: []),
             to: url)
-        #expect(exported == "Pack exported.")
+        #expect(exported.message == "Pack exported.")
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
         #expect(perms == 0o600)
@@ -124,7 +124,7 @@ struct DictationPackTransferTests {
             metadata: .init(name: "Long"),
             selection: .init(vocabulary: ["SwiftUI"]),
             to: url)
-        #expect(message == "Pack exported.")
+        #expect(message.message == "Pack exported.")
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
         #expect(perms == 0o600)
@@ -170,6 +170,57 @@ struct DictationPackTransferTests {
         #expect(status == "Imported 2 pack entries. Vocabulary full: 2 not added.")
         #expect(feature.textSettings.customRecipes.map(\.id) == ["r1"])
         #expect(DictationTextPreferences.storedReplacements(in: defaults)?.map(\.trigger) == ["sig"])
+    }
+
+    @Test
+    func importedDictionaryEntriesReachTheSharedDictionaryAndRecipesDoNot() async throws {
+        let suite = ScratchDefaults("DictationPackSharedDictionaryTests")
+        defer { suite.remove() }
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var environment = DictationFeatureEnvironment.disposable(permissionsAreMissing: false)
+        environment.sharedDictionaryRoot = root
+        environment.sharedDictionaryIsSandboxed = false
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults,
+            environment: environment)
+        feature.confirmEnableSharedDictionary()
+        await feature.scheduleSharedDictionarySync()?.value
+
+        let pack = DictationPack(
+            vocabulary: ["Alpha", "Beta"],
+            replacements: [DictationReplacement(trigger: "sig", replacement: "Signature")],
+            recipes: [DictationRecipe(id: "r1", name: "Crisp", instruction: "Make it crisp.")])
+        _ = feature.applyPackImport(
+            preview: feature.makePackImportPreview(for: pack),
+            selection: .init(vocabulary: ["Alpha"], replacements: ["sig"], recipeIDs: ["r1"]))
+        await feature.sharedDictionary.syncTask?.value
+
+        let file = DictationSharedDictionaryStore(root: root, isSandboxed: false)
+        let document = try #require(try? file.update { $0 }.get())
+        #expect(document.vocabulary.filter { !$0.isTombstone }.map(\.term) == ["Alpha"])
+        #expect(document.replacements.filter { !$0.isTombstone }.map(\.trigger) == ["sig"])
+        #expect(!String(decoding: try document.encode(), as: UTF8.self).contains("Crisp"))
+    }
+
+    @Test
+    func entryListStartsEmptyWhenNotEverythingFitsAndStopsAtTheByteCap() {
+        let entries = ["a", "b", "c"].map { PackEntryItem(id: $0, title: $0) }
+        #expect(PackEntryList(entries: entries, picked: nil, slots: 3).chosen == ["a", "b", "c"])
+        #expect(PackEntryList(entries: entries, picked: nil, slots: 2).chosen.isEmpty)
+        let full = PackEntryList(entries: entries, picked: ["b", "c"], slots: 2)
+        #expect(!full.canToggle(entries[0]) && full.canToggle(entries[1]))
+        #expect(full.allSelectableChosen && full.toggledCategorySelection().isEmpty)
+
+        let heavy = (1...17).map {
+            DictationRecipe(id: "r\($0)", name: "R\($0)", instruction: String(repeating: "😀", count: 480))
+        }
+        let recipes = PackEntryList(recipes: Array(heavy.suffix(2)), beside: Array(heavy.prefix(15)), picked: nil)
+        #expect(recipes.selectable == ["r16"])
+        #expect(recipes.chosen.isEmpty)
+        let picked = PackEntryList(
+            recipes: Array(heavy.suffix(2)), beside: Array(heavy.prefix(15)), picked: ["r17"])
+        #expect(picked.chosen == ["r17"] && !picked.canToggle(picked.entries[0]))
     }
 
     private func makeTempDir() throws -> URL {
