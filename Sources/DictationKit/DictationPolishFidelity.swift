@@ -157,12 +157,10 @@ public enum DictationPolishFidelity {
     ) -> Bool {
         let proseOriginal = spellingOutNegations(in: proseOriginal, rewrite: proseCandidate)
         let proseCandidate = spellingOutNegations(in: proseCandidate)
-        guard !movesNegation(from: proseOriginal, to: proseCandidate) else { return false }
         let before = negationMarkers(in: proseOriginal)
         let after = negationMarkers(in: proseCandidate)
         // Candidate must never invent a negation, and must keep every one the speaker still means.
         guard multisetContains(before, sub: after) else { return false }
-        if before.count == after.count { return true }
         var kept = proseOriginal.precomposedStringWithCanonicalMapping
         // In order, so each clause is compared with what replaced it. The cues after it never move from the end.
         for later in selfCorrectionCueRanges(in: kept).indices.reversed() {
@@ -172,6 +170,8 @@ public enum DictationPolishFidelity {
             }
         }
         kept = strippingSafeNegationArtifacts(from: kept, candidate: proseCandidate, protectedTerms: protectedTerms)
+        guard !movesNegation(from: kept, to: proseCandidate) else { return false }
+        if before.count == after.count { return true }
         kept = collapsingNegatedFalseStarts(in: kept, candidate: proseCandidate)
         kept = collapsingDoubledNegations(in: kept, candidate: proseCandidate)
         return multisetContains(after, sub: negationMarkers(in: kept))
