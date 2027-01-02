@@ -18,10 +18,14 @@ final class DictationTextSettingsModel {
     private(set) var selectionError: SelectionError?
     private(set) var isSelectingApplication = false
     /// Whether any session can use Clean or Polish, the modes that apply the
-    /// filler filter and replacement rules. Unreadable profiles fall back to
-    /// the default mode at runtime, so they do not count.
+    /// filler filter and replacement rules, the one-shot shortcut's included. Unreadable
+    /// profiles fall back to the default mode at runtime, so they do not count.
     var cleanModeInUse: Bool {
-        globalMode.appliesCleanRules || (!hasInvalidProfiles && profiles.contains { $0.mode.appliesCleanRules })
+        _ = DictationPreferenceSignal.shared.revision
+        return globalMode.appliesCleanRules
+            || (!hasInvalidProfiles && profiles.contains { $0.mode.appliesCleanRules })
+            || (SecondaryDictationShortcut.restore(from: defaults) != nil
+                && SecondaryDictationShortcut.mode(in: defaults).appliesCleanRules)
     }
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let temporary: Bool
