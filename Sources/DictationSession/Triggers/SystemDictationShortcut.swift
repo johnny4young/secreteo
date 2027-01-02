@@ -15,6 +15,7 @@ enum SystemDictationShortcut: Equatable, Sendable {
     private static let dictationDomain = "com.apple.assistant.support"
     private static let dictationEnabledKey = "Dictation Enabled"
     private static let dictationHotKeyID = "164"
+    private static let dictationFnUsage = 3
     private static let noKeyEquivalent: UInt64 = 65_535
     private static let rightCommandDeviceBit: UInt64 = 0x10
     private static let commandSideBits: UInt64 = 0x18
@@ -28,14 +29,19 @@ enum SystemDictationShortcut: Equatable, Sendable {
         let hotKeysDomain = symbolicHotKeysDomain as CFString
         CFPreferencesAppSynchronize(hotKeysDomain)
         let hotKeys = CFPreferencesCopyAppValue(symbolicHotKeysKey as CFString, hotKeysDomain) as? [String: Any]
-        return parse(symbolicHotKeys: hotKeys, dictationEnabled: true)
+        return parse(
+            symbolicHotKeys: hotKeys,
+            dictationEnabled: true,
+            fnUsage: ModifierKeySetting.systemFnUsage())
     }
 
-    static func parse(symbolicHotKeys: [String: Any]?, dictationEnabled: Bool) -> Self {
-        guard dictationEnabled,
-              let entry = symbolicHotKeys?[dictationHotKeyID] as? [String: Any],
-              boolValue(of: entry["enabled"]) == true,
-              let value = entry["value"] as? [String: Any],
+    static func parse(symbolicHotKeys: [String: Any]?, dictationEnabled: Bool, fnUsage: Int? = nil) -> Self {
+        guard dictationEnabled else { return .off }
+        // macOS can leave hotkey 164 absent or disabled when 🌐 starts Dictation via AppleFnUsageType.
+        guard let entry = symbolicHotKeys?[dictationHotKeyID] as? [String: Any],
+              boolValue(of: entry["enabled"]) == true
+        else { return fnUsage == dictationFnUsage ? .globeTwice : .off }
+        guard let value = entry["value"] as? [String: Any],
               // Second parameter in modifier entries is a UInt64 mask above Int.max, so keep `[Any]`.
               let parameters = value["parameters"] as? [Any]
         else { return .off }

@@ -443,6 +443,233 @@ class DictationBenchmarkTests(unittest.TestCase):
         with self.assertRaises(corpus.CorpusError):
             benchmark.summarize_vocabulary_comparison(without_records[:1], with_records)
 
+    def test_final_text_exact_match_one_char_empty_and_multiple_references(self):
+        # Exact match under both normalizations, including NFC canonical equivalence.
+        for variant in ('strict', 'normalized'):
+            exact = benchmark.score_final_text_case(['Café listo.'], 'Cafe\u0301 listo.', normalization=variant)
+            self.assertTrue(exact['zeroEdit'])
+            self.assertFalse(exact['failed'])
+            self.assertEqual(exact['characterEdits'], 0)
+            self.assertEqual(exact['editShare'], 0.0)
+
+        # Single-character substitution.
+        one_char = benchmark.score_final_text_case(['hola'], 'hila', normalization='strict')
+        self.assertFalse(one_char['zeroEdit'])
+        self.assertEqual(one_char['characterEdits'], 1)
+        self.assertAlmostEqual(one_char['editShare'], 0.25)
+
+        # Case and punctuation differences fail strict but pass normalized.
+        strict_diff = benchmark.score_final_text_case(['Hello, world!'], 'hello world', normalization='strict')
+        self.assertFalse(strict_diff['zeroEdit'])
+        self.assertGreater(strict_diff['editShare'], 0.0)
+        norm_match = benchmark.score_final_text_case(['Hello, world!'], 'hello world', normalization='normalized')
+        self.assertTrue(norm_match['zeroEdit'])
+        self.assertEqual(norm_match['characterEdits'], 0)
+        self.assertEqual(norm_match['editShare'], 0.0)
+
+        # Phonemic accents must survive both strict and normalized comparisons.
+        for variant in ('strict', 'normalized'):
+            accent_diff = benchmark.score_final_text_case(['papá'], 'papa', normalization=variant)
+            self.assertFalse(accent_diff['zeroEdit'])
+            self.assertEqual(accent_diff['characterEdits'], 1)
+            self.assertAlmostEqual(accent_diff['editShare'], 0.25)
+
+        # Combining marks without a precomposed form are letters to the Swift scorer, not separators.
+        self.assertEqual(benchmark.normalize_final_text('हिन्दी', 'normalized'), 'हिन्दी')
+
+        # Empty hypothesis on a speech reference is a full deletion.
+        empty_hyp = benchmark.score_final_text_case(['hello'], '', normalization='strict')
+        self.assertFalse(empty_hyp['zeroEdit'])
+        self.assertEqual(empty_hyp['characterEdits'], 5)
+        self.assertEqual(empty_hyp['editShare'], 1.0)
+
+        # Multiple accepted texts: exact match wins; near-match picks closest reference; ties favor shorter.
+        refs = ['Go to github dot com.', 'Go to github.com.']
+        multi_exact = benchmark.score_final_text_case(refs, 'Go to github.com.', normalization='strict')
+        self.assertTrue(multi_exact['zeroEdit'])
+        self.assertEqual(multi_exact['characterEdits'], 0)
+        self.assertEqual(multi_exact['editShare'], 0.0)
+        self.assertEqual(multi_exact['matchedReference'], 'Go to github.com.')
+
+        multi_near = benchmark.score_final_text_case(refs, 'Go to github.co.', normalization='strict')
+        self.assertFalse(multi_near['zeroEdit'])
+        self.assertEqual(multi_near['characterEdits'], 1)
+        self.assertAlmostEqual(multi_near['editShare'], 1 / len('Go to github.com.'))
+        self.assertEqual(multi_near['matchedReference'], 'Go to github.com.')
+
+        tie_shorter = benchmark.score_final_text_case(['abcd', 'ab'], 'abc', normalization='strict')
+        self.assertEqual(tie_shorter['characterEdits'], 1)
+        self.assertEqual(tie_shorter['matchedReference'], 'ab')
+        self.assertAlmostEqual(tie_shorter['editShare'], 0.5)
+
+        # Failed attempts and missing hypotheses never drop out or report zero edit.
+        for kwargs in ({'status': 'failed', 'hypothesis': 'Go to github.com.'},
+                       {'status': 'completed', 'hypothesis': None},
+                       {'status': 'timed-out', 'hypothesis': ''}):
+            failed = benchmark.score_final_text_case(
+                refs, kwargs['hypothesis'], status=kwargs['status'], normalization='strict')
+            self.assertTrue(failed['failed'])
+            self.assertFalse(failed['zeroEdit'])
+            self.assertEqual(failed['characterEdits'], len('Go to github.com.'))
+            self.assertEqual(failed['editShare'], 1.0)
+
+        # Empty reference (no-speech) never divides by zero.
+        silence_ok = benchmark.score_final_text_case([''], '', normalization='strict')
+        self.assertTrue(silence_ok['zeroEdit'])
+        self.assertIsNone(silence_ok['editShare'])
+        silence_fail = benchmark.score_final_text_case([''], None, status='failed', normalization='strict')
+        self.assertFalse(silence_fail['zeroEdit'])
+        self.assertTrue(silence_fail['failed'])
+        self.assertIsNone(silence_fail['editShare'])
+
+    def test_summarize_final_text_groups_by_language_and_mode_with_stages_and_intervals(self):
+        records = [
+            {
+                'caseID': 'en-clean-1',
+                'language': 'en',
+                'mode': 'clean',
+                'status': 'completed',
+                'acceptedTexts': ['Send the report.'],
+                'hypotheses': {'postRule': 'send the report', 'postPolish': 'Send the report.'},
+            },
+            {
+                'caseID': 'en-clean-2',
+                'language': 'en',
+                'mode': 'clean',
+                'status': 'failed',
+                'acceptedTexts': ['Done.'],
+                'hypotheses': {'postRule': None, 'postPolish': None},
+            },
+            {
+                'caseID': 'en-verbatim-1',
+                'language': 'en',
+                'mode': 'verbatim',
+                'status': 'completed',
+                'acceptedTexts': [''],
+                'hypotheses': {'postRule': '', 'postPolish': ''},
+            },
+            {
+                'caseID': 'es-clean-1',
+                'language': 'es',
+                'mode': 'clean',
+                'status': 'completed',
+                'acceptedTexts': ['Envía el reporte.'],
+                'hypotheses': {'postRule': 'Envía el reporte.', 'postPolish': 'Envía el reporte.'},
+            },
+        ]
+        first = benchmark.summarize_final_text(records, seed=11, iterations=500)
+        second = benchmark.summarize_final_text(records, seed=11, iterations=500)
+        self.assertEqual(first, second)
+        self.assertEqual(first['kind'], 'dictation-final-text-report')
+        self.assertEqual(list(first['overall']['stages']), ['postRule', 'postPolish'])
+        self.assertEqual(first['normalizations'], ['strict', 'normalized'])
+        self.assertEqual(list(first['byLanguageAndMode'].keys()), ['en:clean', 'en:verbatim', 'es:clean'])
+
+        overall = first['overall']
+        self.assertEqual(overall['cases'], 4)
+        self.assertEqual(overall['stages']['postRule']['strict']['failedAttempts'], 1)
+
+        # postPolish improves strict zeroEdit without changing postRule.
+        pr_strict = overall['stages']['postRule']['strict']
+        pp_strict = overall['stages']['postPolish']['strict']
+        self.assertEqual(pr_strict['zeroEdit']['exactMatches'], 2)
+        self.assertEqual(pr_strict['zeroEdit']['cases'], 4)
+        self.assertAlmostEqual(pr_strict['zeroEdit']['rate'], 0.5)
+        self.assertEqual(pp_strict['zeroEdit']['exactMatches'], 3)
+        self.assertAlmostEqual(pp_strict['zeroEdit']['rate'], 0.75)
+        for metric in ('zeroEdit', 'editShare'):
+            self.assertLessEqual(pr_strict[metric]['ci95Lower'], pr_strict[metric]['rate'])
+            self.assertLessEqual(pr_strict[metric]['rate'], pr_strict[metric]['ci95Upper'])
+
+        # No-speech case is excluded from editShare denominator (3 speech cases scored).
+        self.assertEqual(pr_strict['editShare']['scoredCases'], 3)
+        self.assertEqual(pr_strict['editShare']['edits'], 2 + 5)  # 'send the report' vs 'Send the report.' + 'Done.'
+        self.assertEqual(pp_strict['editShare']['edits'], 5)  # only the failed 'Done.' remains
+        self.assertEqual(pp_strict['editShare']['referenceCharacters'],
+                         len('Send the report.') + len('Done.') + len('Envía el reporte.'))
+
+        # Normalized postRule already matches 'en-clean-1'.
+        pr_norm = overall['stages']['postRule']['normalized']
+        self.assertEqual(pr_norm['zeroEdit']['exactMatches'], 3)
+
+        # No-speech bucket has null editShare and 0 scoredCases.
+        verbatim = first['byLanguageAndMode']['en:verbatim']['stages']['postRule']['strict']
+        self.assertIsNone(verbatim['editShare']['rate'])
+        self.assertIsNone(verbatim['editShare']['caseMacroMean'])
+        self.assertIsNone(verbatim['editShare']['ci95Lower'])
+        self.assertEqual(verbatim['editShare']['intervalUnavailable'], 'no-speech-cases')
+        self.assertIsNone(pr_strict['editShare']['intervalUnavailable'])
+        self.assertEqual(verbatim['editShare']['scoredCases'], 0)
+
+        # A mode that never runs Polish must not hide the Polish result of the others.
+        without_polish = dict(records[2], hypotheses={'postRule': ''})
+        mixed = benchmark.summarize_final_text(records[:2] + [without_polish], iterations=100)
+        self.assertEqual(list(mixed['overall']['stages']), ['postRule'])
+        self.assertEqual(list(mixed['byLanguageAndMode']['en:clean']['stages']), ['postRule', 'postPolish'])
+        self.assertEqual(list(mixed['byLanguageAndMode']['en:verbatim']['stages']), ['postRule'])
+
+    def test_zero_edit_interval_stays_open_when_every_case_agrees(self):
+        def zero_edit(hypothesis):
+            records = [{'caseID': str(index), 'language': 'en', 'mode': 'clean', 'status': 'completed',
+                        'acceptedTexts': ['Hi.'], 'hypotheses': {'postRule': hypothesis}} for index in range(10)]
+            return benchmark.summarize_final_text(records, iterations=10)['overall']['stages']['postRule'][
+                'strict']['zeroEdit']
+
+        # Published Wilson 95% bounds for 10/10 and 0/10.
+        perfect, none = zero_edit('Hi.'), zero_edit('No.')
+        self.assertAlmostEqual(perfect['ci95Lower'], 0.7225, places=4)
+        self.assertEqual(perfect['ci95Upper'], 1.0)
+        self.assertEqual(none['ci95Lower'], 0.0)
+        self.assertAlmostEqual(none['ci95Upper'], 0.2775, places=4)
+
+    def test_edit_share_withholds_a_zero_width_interval(self):
+        # Five perfect cases, and a single case with one edit: neither sample has any spread.
+        for hypothesis, size, rate in (('Hi.', 5, 0.0), ('Ho.', 1, 1 / 3)):
+            records = [{'caseID': str(index), 'language': 'en', 'mode': 'clean', 'status': 'completed',
+                        'acceptedTexts': ['Hi.'], 'hypotheses': {'postRule': hypothesis}} for index in range(size)]
+            share = benchmark.summarize_final_text(records, iterations=50)['overall']['stages']['postRule'][
+                'strict']['editShare']
+            self.assertAlmostEqual(share['rate'], rate)
+            self.assertIsNone(share['ci95Lower'])
+            self.assertIsNone(share['ci95Upper'])
+            self.assertEqual(share['intervalUnavailable'], 'bootstrap-has-no-width')
+
+    def test_summarize_final_text_rejects_empty_and_malformed_inputs(self):
+        base = {
+            'caseID': 'case-1',
+            'language': 'en',
+            'mode': 'clean',
+            'status': 'completed',
+            'acceptedTexts': ['Hello.'],
+            'hypotheses': {'postRule': 'Hello.'},
+        }
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text([])
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text([base, copy.deepcopy(base)])
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text([dict(base, acceptedTexts=[])])
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text(
+                [base, dict(base, caseID='case-2', hypotheses={'postRule': 'Hello.', 'postPolish': 'Hello.'})])
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text([dict(base, hypotheses={})])
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text([dict(base, status='unknown')])
+        # A misspelled key must fail instead of hiding Polish or turning a failure into a match.
+        benchmark.summarize_final_text([base], iterations=10)
+        without_status = {key: value for key, value in base.items() if key != 'status'}
+        for record in (dict(base, hypotheses={'postRule': 'Hello.', 'postpolish': 'Hello.'}),
+                       dict(base, Status='failed'), dict(without_status, Status='failed'), without_status):
+            with self.subTest(record=record), self.assertRaises(corpus.CorpusError):
+                benchmark.summarize_final_text([record], iterations=10)
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.summarize_final_text([base], iterations=0)
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.score_final_text_case([], 'Hello.')
+        with self.assertRaises(corpus.CorpusError):
+            benchmark.score_final_text_case(['Hello.'], 'Hello.', normalization='loose')
+
 
 if __name__ == '__main__':
     unittest.main()

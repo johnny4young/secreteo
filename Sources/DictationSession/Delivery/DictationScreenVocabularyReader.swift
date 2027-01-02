@@ -208,7 +208,7 @@ enum DictationScreenVocabularyReader {
         return nil
     }
 
-    static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
+    private static func stringAttribute(_ attribute: String, of element: AXUIElement) -> String? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
         guard status == .success, let value,

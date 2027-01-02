@@ -33,17 +33,17 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 - **Live bilingual streaming under your caret:** streams words in real time on your Mac — via Parakeet, Parakeet Ultra, or Apple Speech — in Spanish, English, and code-switched Spanglish (`Automatic` filters to Latin-script English and Spanish so short replies do not drift into Cyrillic), anchored under your cursor across Spaces and full-screen apps, and releases idle weights automatically when memory is tight.
 - **Per-app language & instant translation:** Application Profiles set language (`English`, `Spanish`, or `Automatic`), on-paste translation (`ES → EN` or `EN → ES` without an external LLM step), and Chat, Email, or Code / Terminal presets that keep `camelCase`, `snake_case`, and CLI flags intact; Code / Terminal also writes spoken file mentions (`@Sources/ParakeetEngine.swift`).
 - **Learns from your fixes in 1 click:** with opt-in post-paste learning, fix a misheard word after pasting and an **Always write** pill offers to remember it (or use **Teach Replacement** from History), enriching Personal Vocabulary alongside bilingual phonetic matching (`cubernetis` → `Kubernetes`) and JSON dictionary backup.
-- **Clean mode without an LLM:** removes filler words, formats spoken punctuation, self-corrections (`scratch that`, `borra eso`), bilingual spoken URLs/paths (`https://github.com/secreteo`), and amounts (`$20.50`, `35%`; left in words while **Correct the Last Dictation by Voice** is on), keeps a command as words after `literal`, and expands multiline voice snippets.
+- **Clean mode without an LLM:** removes filler words, formats spoken punctuation, self-corrections (`scratch that`, `borra eso`), bilingual spoken URLs/paths (`https://github.com/secreteo`), and amounts (`$20.50`, `35%`; left in words while **Correct the Last Dictation by Voice** is on), turns spoken lists (`first, … second, …`) into bullets, keeps a command as words after `literal`, and expands multiline voice snippets.
 - **Verified delivery & recovery:** verifies via Accessibility readback that text entered readable fields (and blocks stray pastes when focus shifts or a field is secure, restoring your clipboard ~50 ms after paste), opening a keyboard-driven recovery card with **Reinsert** and **Paste Without Restoring** whenever delivery is refused.
-- **Local Polish & Selection Rewrite:** optional refinement (opt-in `⌃⌥⌘R` on any selection) via Apple Intelligence or a local Ollama server (`http://localhost:11434`), guided by your Personal Vocabulary and learned accent patterns.
+- **Local Polish & Selection Rewrite:** optional refinement (opt-in `⌃⌥⌘R` on any selection) via Apple Intelligence or a local server on this Mac (Ollama, LM Studio, `llama-server`, `mlx_lm.server`), guided by your Personal Vocabulary and learned accent patterns.
 - **Private History & integrations:** optional local database with lexical + on-device semantic search, Apple Shortcuts, and a read-only MCP helper (`secreteo-mcp`).
 
 ## Why Secreteo
 
 Compared with cloud dictation suites and newer local-first utilities, Secreteo combines:
 
-- **Zero-cloud local speech & Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device with no accounts, no cloud fallback, and optional refinement only through Apple Intelligence or a loopback Ollama model on this Mac.
-- **Native bilingual ES ↔ EN code-switching:** Automatic mode filters to Latin-script English and Spanish so short replies never drift into Cyrillic, with per-app and per-website rules read via Accessibility (no Automation permission).
+- **Zero-cloud speech, opt-in local Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device with no accounts, no telemetry, no cloud fallback or cloud text retention, and optional refinement only through Apple Intelligence or a server on this Mac. Ollama models are checked to be local; any other server decides where its model runs, so Secreteo asks before the first use.
+- **Native bilingual ES ↔ EN code-switching:** Automatic mode filters to Latin-script English and Spanish so short replies never drift into Cyrillic, with per-app rules (a Code / Terminal preset covers terminal apps) and per-website rules read via Accessibility (no Automation permission).
 - **Verified delivery:** Accessibility readback checks that text landed in readable fields, restores your clipboard ~50 ms after verified paste, and opens a recovery card whenever focus shifts or a field is secure.
 - **Read-only agent access (`secreteo-mcp`):** local stdio MCP server with lexical + on-device semantic search gated by an explicit opt-in toggle.
 - **Measured key-release-to-paste latency:** 498.6 ms median / 551.9 ms p95 (`stopRequested → deliveryReturned`, including a ~284 ms trailing-speech tail) across 15 warm real-voice bilingual utterances on an Apple M4 Max (36 GB, macOS 27.2.1, Clean mode without Polish; see [docs/DICTATION-QUALITY.md](docs/DICTATION-QUALITY.md#13-key-release-to-cursor-latency-baseline-2026-12-26)). Smaller Macs are unmeasured.
@@ -77,7 +77,7 @@ Nothing by default. Audio and text stay on the device.
 | Speech model download from Hugging Face | Once per model, after you agree |
 | Apple Speech or Translation language pack from Apple | Once per language, when you prepare it in Settings and macOS lacks it |
 | Update check through Sparkle | On schedule or when you ask |
-| Polish through Ollama | When you use it or open its settings, to local models on the Ollama server on this Mac (`http://localhost:11434`) |
+| Polish through a local server | When you use it or open its settings, to the loopback address of the server you choose (Ollama by default, at `http://localhost:11434`). A server other than Ollama may send the text on, so Secreteo asks before the first use |
 | Ollama model download, by Ollama itself | When you press **Install** next to a model in Settings › Polish |
 
 ## Permissions
@@ -97,11 +97,19 @@ Secreteo ships a read-only stdio MCP helper (`secreteo-mcp`) inside the app bund
 claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
 ```
 
+To verify your database path, permissions, schema, sharing policy, and embedding readiness — or to print client config without editing files — run:
+
+```sh
+/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp --doctor [--db <path>]
+/Applications/Secreteo.app/Contents/Helpers/secreteo-mcp --print-config <claude-code|cursor|json> [--db <path>]
+```
+
 It exposes three read-only tools — `list_dictations`, `search_dictations` (lexical + on-device semantic search), and `get_dictation` — and works with any MCP client that supports stdio servers.
 
 ## Troubleshooting
 
 - **Pressing `Fn` opens the Emoji Picker or macOS Dictation:** set *System Settings → Keyboard → Press 🌐 key to* to **Do Nothing**.
+- **`Right Command` or `Right Option` also starts Claude Desktop Quick Write:** both are among its default keys on macOS. Keep Secreteo on `Fn` in **Settings → Dictation → Triggers**, or change Quick Write's keys in Claude Desktop under **Settings → Desktop app → Quick write**.
 - **Menu bar icon hidden by notch or menu bar overflow:** launch Secreteo again from Applications or Spotlight to open Settings directly.
 - **Text was not inserted:** Secreteo does not paste into password fields or after focus moves. Its recovery card always offers **Copy**, and adds **Reinsert** or **Paste Without Restoring** only when they can work.
 

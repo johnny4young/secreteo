@@ -8,6 +8,18 @@ public enum DictationPolishSkip: Equatable, Sendable {
     case timedOut
     case failed
     case changedMeaning(DictationPolishFidelity.Violation)
+
+    /// A fixed tag for the timing log: never dictated text or an engine's message.
+    public var diagnosticTag: String {
+        switch self {
+        case .tooShort: "tooShort"
+        case .tooLong: "tooLong"
+        case .unavailable: "unavailable"
+        case .timedOut: "timedOut"
+        case .failed: "failed"
+        case .changedMeaning(let violation): "changedMeaning.\(violation)"
+        }
+    }
 }
 
 public enum DictationPolishOutcome: Equatable, Sendable {
@@ -24,7 +36,9 @@ public struct PolishDictation: Sendable {
 
     /// False while amounts stay in words, so none is written to save a rewrite.
     @TaskLocal public static var writesAmounts = true
-    /// Ephemeral cursor-adjacent spelling hints for Polish only; never protected terms.
+    /// False after Clean, which already wrote every list the destination may take.
+    @TaskLocal public static var mayStartList = true
+    /// Spelling hints read near the cursor for this session, sent to the model but never protected.
     @TaskLocal public static var contextTerms: [String] = []
 
     private let polisher: any DictationTextPolishing
@@ -46,13 +60,12 @@ public struct PolishDictation: Sendable {
     ) async -> DictationPolishOutcome {
         guard DictationPolishFidelity.words(in: clean).count >= Self.minimumWords else { return .kept(.tooShort) }
         guard clean.count <= Self.maximumCharacters else { return .kept(.tooLong) }
-        let contextTerms = Self.contextTerms
         let candidate: String
         do {
             guard let result = try await withDeadline(timeout, {
                 try await polisher.polish(
                     clean, recipe: recipe, vocabulary: literalPhrases + vocabulary,
-                    accentCorrections: accentCorrections, contextTerms: contextTerms)
+                    accentCorrections: accentCorrections)
             })
             else {
                 return .kept(.timedOut)
@@ -66,13 +79,10 @@ public struct PolishDictation: Sendable {
         var seen = Set<String>()
         let allProtected = (protectedTerms + vocabulary + accentCorrections.map(\.replacement))
             .filter { seen.insert($0).inserted }
-        let rules = DictationPolishFidelity.Rules(
-            protectedTerms: allProtected,
-            literalPhrases: literalPhrases,
-            contextTerms: contextTerms,
-            allowsRestructuring: recipe != nil)
         func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
-            DictationPolishFidelity.violation(original: clean, candidate: candidate, rules: rules)
+            DictationPolishFidelity.violation(
+                original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
+                contextTerms: Self.contextTerms, allowsRestructuring: recipe != nil, mayStartList: Self.mayStartList)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }
         guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }

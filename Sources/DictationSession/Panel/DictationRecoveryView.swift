@@ -84,6 +84,8 @@ struct DictationRecoveryView: View {
             return L10n.text("The original field can't be verified. Your text is still available to copy.")
         case .ownershipChanged:
             return L10n.text("Another app took over dictation, so nothing was inserted. Copy your text to keep it.")
+        case .typingInterrupted:
+            return Self.typingInterruptedMessage
         case .clipboardUnavailable:
             if offersDirectPaste {
                 return L10n.text(
@@ -109,9 +111,15 @@ struct DictationRecoveryView: View {
             L10n.text("Your clipboard couldn't be backed up, so nothing was inserted. Copy your text to keep it.")
         case .modifiersStillPressed, .eventUnavailable, .cancelled, .emptyText:
             L10n.text("Delivery didn't complete. Copy your text to keep it.")
+        case .typingInterrupted:
+            Self.typingInterruptedMessage
         case .secureField, .focusUnavailable, .ownershipChanged:
             nil
         }
+    }
+
+    private static var typingInterruptedMessage: String {
+        L10n.text("Typing stopped partway through. Check your text before copying or discarding it.")
     }
 }
 

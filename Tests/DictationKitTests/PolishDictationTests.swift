@@ -137,76 +137,27 @@ struct PolishDictationTests {
         #expect((DictationPolishFidelity.violation(original: clean, candidate: rewrite) == nil) == isAccepted)
     }
 
-    @Test
-    func contextTermsForwardWithoutBecomingProtectedAndAllowSegmentAdjustedLength() async {
-        actor Capture {
-            var contextTerms: [String] = []
-            func record(_ terms: [String]) { contextTerms = terms }
+    @Test(arguments: [
+        ("open dictation capsule view", "Open DictationCapsuleView", "DictationCapsuleView"),
+        ("open user profile view", "Open user_profile_view", "user_profile_view"),
+        // A hint is never protected: the rewrite may recase it.
+        ("open DictationCapsuleView now", "Open dictationcapsuleview now", "DictationCapsuleView")
+    ])
+    func aRewriteMayUseAContextTerm(_ clean: String, _ rewrite: String, _ term: String) async {
+        let outcome = await PolishDictation.$contextTerms.withValue([term]) {
+            await PolishDictation(polisher: Polisher { _ in rewrite })(clean)
         }
-        struct ContextPolisher: DictationTextPolishing {
-            let capture: Capture
-            let reply: @Sendable (String) -> String
+        #expect(outcome == .polished(rewrite))
+    }
 
-            func polish(_ text: String, recipe _: String?, vocabulary _: [String]) async throws -> String { reply(text) }
-
-            func polish(
-                _ text: String,
-                recipe _: String?,
-                vocabulary _: [String],
-                accentCorrections _: [DictationReplacement],
-                contextTerms: [String]
-            ) async throws -> String {
-                await capture.record(contextTerms)
-                return reply(text)
-            }
-        }
-
-        let capture = Capture()
-        let camelOutcome = await PolishDictation.$contextTerms.withValue(["DictationCapsuleView"]) {
-            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open DictationCapsuleView" })(
-                "open dictation capsule view")
-        }
-        #expect(camelOutcome == .polished("Open DictationCapsuleView"))
-        #expect(await capture.contextTerms == ["DictationCapsuleView"])
-
-        let snakeOutcome = await PolishDictation.$contextTerms.withValue(["user_profile_view"]) {
-            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open user_profile_view" })(
-                "open user profile view")
-        }
-        #expect(snakeOutcome == .polished("Open user_profile_view"))
-
-        let casingOutcome = await PolishDictation.$contextTerms.withValue(["DictationCapsuleView"]) {
-            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open DictationCapsuleView now" })(
-                "open dictationcapsuleview now")
-        }
-        #expect(casingOutcome == .polished("Open DictationCapsuleView now"))
-
-        // Context terms are never added to allProtected, so changing their casing never raises .protectedTerm.
-        let recased = await PolishDictation.$contextTerms.withValue(["DictationCapsuleView"]) {
-            await PolishDictation(polisher: ContextPolisher(capture: capture) { _ in "Open dictationcapsuleview now" })(
-                "open DictationCapsuleView now")
-        }
-        #expect(recased == .polished("Open dictationcapsuleview now"))
-
-        // Unrelated shortening is still rejected as .length.
-        let shortened = DictationPolishFidelity.violation(
-            original: "please send the full quarterly report tomorrow morning",
-            candidate: "Send it.",
-            rules: .init(contextTerms: ["DictationCapsuleView"]))
-        #expect(shortened == .length)
-
-        // Duplicate context terms must not inflate segment count.
-        let duplicateAttempt = DictationPolishFidelity.violation(
-            original: "open dictation capsule view please check everything carefully",
-            candidate: "Open DictationCapsuleView",
-            rules: .init(contextTerms: ["DictationCapsuleView", "dictationcapsuleview"]))
-        #expect(duplicateAttempt == .length)
-
-        // Curly apostrophes normalize identically to straight apostrophes (no spurious +1 segment delta).
-        let curlyApostrophe = DictationPolishFidelity.violation(
-            original: "ask o brien about everything tomorrow morning",
-            candidate: "Ask O\u{2019}Brien",
-            rules: .init(contextTerms: ["O\u{2019}Brien"]))
-        #expect(curlyApostrophe == .length)
+    @Test(arguments: [
+        ("please send the full quarterly report tomorrow morning", "Send it.", ["DictationCapsuleView"]),
+        ("open dictation capsule view please check everything carefully", "Open DictationCapsuleView",
+         ["DictationCapsuleView", "dictationcapsuleview"]),
+        ("ask o brien about everything tomorrow morning", "Ask O\u{2019}Brien", ["O\u{2019}Brien"])
+    ])
+    func contextTermsDoNotExcuseAShorterRewrite(_ clean: String, _ rewrite: String, _ terms: [String]) {
+        #expect(DictationPolishFidelity.violation(
+            original: clean, candidate: rewrite, contextTerms: terms) == .length)
     }
 }

@@ -42,33 +42,18 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         return (url, modelID)
     }
 
-    /// Refuses Ollama cloud/remote or missing models right before the POST body leaves the process.
+    /// Refuses models the server declares remote or does not list, right before the POST body leaves the process.
     private func enforceModelLocality(for url: URL, modelID: String) async throws {
-        guard url.port == OllamaService.baseURL.port,
-              let serviceBase = Self.serviceBaseURL(for: url)
-        else { return }
-        let listed: [OllamaService.Model]
-        do {
-            listed = try await OllamaService.models(baseURL: serviceBase, session: session)
-        } catch where error is URLError || error is CancellationError {
-            throw error
-        } catch {
+        guard let base = LocalOpenAIServerCatalog.openAIBaseURL(forChat: url) else {
             throw DataEgressGatewayError.unreadableModelList
         }
+        let listed = try await LocalOpenAIServerCatalog.listedModels(at: base, session: session)
         guard let model = OllamaService.model(named: modelID, in: listed) else {
             throw DataEgressGatewayError.modelNotInstalled(modelID)
         }
         guard !model.isRemote else {
             throw DataEgressGatewayError.remoteModelRefused(modelID)
         }
-    }
-
-    private static func serviceBaseURL(for url: URL) -> URL? {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        components.path = ""
-        components.query = nil
-        components.fragment = nil
-        return components.url
     }
 
     private struct PostedModel: Decodable {
@@ -86,6 +71,17 @@ public struct URLSessionDataEgressGateway: DataEgressGateway {
         else {
             throw DataEgressGatewayError.invalidMetadata(
                 "destination is not an HTTP endpoint")
+        }
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw DataEgressGatewayError.invalidMetadata("destination could not be parsed")
+        }
+        guard components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil
+        else {
+            throw DataEgressGatewayError.invalidMetadata(
+                "destination must not contain credentials, query, or fragment")
         }
         guard metadata.destination == DataEgressDestination(url: url)
         else {

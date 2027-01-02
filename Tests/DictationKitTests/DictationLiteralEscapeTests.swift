@@ -60,6 +60,31 @@ struct DictationLiteralEscapeTests {
         #expect(clean(item.spoken) == item.written)
     }
 
+    @Test(arguments: [
+        Case("Write literal first, check logs, second, run tests", "Write first, check logs, second, run tests"),
+        Case("Literal primero, revisar logs, segundo, probar", "primero, revisar logs, segundo, probar"),
+        Case("first, check logs, literal second, run tests", "first, check logs, second, run tests"),
+        Case("Ana llegó literal primero, Pedro, segundo", "Ana llegó literal primero, Pedro, segundo"),
+        Case("Literal primero, luego hablamos", "Literal primero, luego hablamos"),
+        Case("first, literal question mark, second, run tests", "- question mark\n- Run tests")
+    ])
+    func keepsAListCueAsWords(_ item: Case) {
+        #expect(DictationTextRules.apply(
+            item.spoken, replacements: [], removeFillers: true, spokenCommands: true, lexicon: Self.lexicon)
+            == item.written)
+    }
+
+    @Test
+    func keepsAListCueAsWordsWhereListsAreOff() {
+        let spoken = "Write literal first, check logs, second, run tests"
+        for preservesCodeTokens in [false, true] {
+            #expect(DictationTextRules.apply(
+                spoken, replacements: [], removeFillers: true, spokenCommands: true,
+                preservesCodeTokens: preservesCodeTokens, formatsLists: false, lexicon: Self.lexicon)
+                == "Write first, check logs, second, run tests")
+        }
+    }
+
     @Test
     func iconsInReplacementsAreNotMarks() {
         for icon in ["\u{F0000}", "\u{F02A2}", "\u{F14DE}"] {
@@ -87,7 +112,7 @@ struct DictationLiteralEscapeTests {
 
     @Test(arguments: [2_000, 20_000])
     func hostileTextStaysLinear(_ length: Int) {
-        for unit in ["literal ", "literal a ", "literal x dot ", "literal one ", "a", "9", "-"] {
+        for unit in ["literal ", "literal first, a, second, b. ", "literal a ", "literal x dot ", "literal one ", "a", "9", "-"] {
             let text = String(repeating: unit, count: length / unit.count)
             let elapsed = ContinuousClock().measure {
                 _ = DictationLiteralEscape(text, triggers: { _ in [] }, preservesCodeTokens: true,

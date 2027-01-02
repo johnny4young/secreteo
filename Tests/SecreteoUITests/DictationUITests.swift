@@ -553,6 +553,31 @@ final class DictationUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testInterruptedTypingOffersCopyButNoReinsert() throws {
+        let app = try XCUIApplication.secreteo(showMenuBarContent: true)
+        app.launchArguments += ["-seed-dictation", "-seed-dictation-typing-interrupted"]
+        if UITestLocale.environmentLocale == "en" { app.launchArguments.append("-seed-dictation-english") }
+        app.launchEnvironment["SECRETEO_UI_TEST_DEFAULTS"] = #"{"globalDictationEnabled":true}"#
+        app.launchSecreteo()
+        defer { finishUITestApplication(app) }
+        enterDestinationRecovery(app)
+        XCTAssertEqual(
+            renderedText(of: app.staticTexts["dictation-recovery-reason"]),
+            UITestLocale.environmentLocale == "es"
+                ? "La escritura se detuvo a la mitad. Revisa tu texto antes de copiarlo o descartarlo."
+                : "Typing stopped partway through. Check your text before copying or discarding it.")
+        let text = app.descendants(matching: .any)["dictation-recovery-text"]
+        XCTAssertTrue(renderedText(of: text).contains(recoveryFixtureText))
+        XCTAssertTrue(app.buttons["dictation-recovery-copy"].waitForStableFrame(timeout: 5))
+        XCTAssertFalse(app.buttons["dictation-recovery-reinsert"].exists)
+        attachScreenshot(named: "pr-recovery-typing-interrupted")
+        let discard = app.buttons["dictation-recovery-discard"]
+        XCTAssertTrue(discard.waitForStableFrame(timeout: 5))
+        discard.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { !discard.exists })
+    }
+
+    @MainActor
     func testSpaceMutedDictationShowsMutedStateBeforeAndAfterWordsArrive() throws {
         let title = UITestLocale.environmentLocale == "es" ? "Silenciado" : "Muted"
 

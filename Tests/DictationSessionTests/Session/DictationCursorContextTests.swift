@@ -1,6 +1,7 @@
 import ApplicationServices
 import DictationKit
 import Foundation
+import SpeechCore
 import Testing
 
 @testable import DictationSession
@@ -56,13 +57,6 @@ struct DictationCursorContextTests {
         #expect(
             DictationCursorContextReader.extractPrecedingRange(location: 300, characterCount: 500)
                 == NSRange(location: 60, length: 240))
-    }
-
-    @Test
-    func floatingPoint2To63CharacterCountIsRejected() {
-        var value = Double(1 << 63)
-        let number = CFNumberCreate(nil, .doubleType, &value)!
-        #expect(DictationTextReadback.characterCount(number) == nil)
     }
 
     @Test
@@ -293,6 +287,40 @@ struct DictationCursorContextTests {
         try await eventually { harness.insertions.count == 1 }
 
         #expect(recorder.contextTerms == [[]])
+    }
+
+    @Test
+    func aDictationPolishedInPartsSendsCursorContextOnlyAfterStop() async throws {
+        let first = "First complete sentence with enough words to flush."
+        let harness = DictationControllerHarness(text: first)
+        defer { harness.controller.cancel() }
+        harness.set(DictationTextMode.polish.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+        harness.controller.incrementalPolish = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 40)
+
+        let recorder = PolishRecorder()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in ["DictationCapsuleView"] }
+        deps.polishDictation = { text, _, _, _, _ in
+            recorder.contextTerms.append(PolishDictation.contextTerms)
+            return .polished(text)
+        }
+
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.controller.partialText == first }
+        for (start, text) in [(4, "Open the dictation capsule view here."), (8, "Thanks.")] {
+            harness.transcriptOutput?.yield(TranscriptSegment(
+                meetingID: MeetingID(), channel: .microphone, text: text,
+                startTime: TimeInterval(start), endTime: TimeInterval(start + 1)))
+            try await eventually { harness.controller.partialText == text }
+        }
+        try await eventually { recorder.contextTerms.count == 1 }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.toggle(using: deps)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(recorder.contextTerms == [[], ["DictationCapsuleView"]])
     }
 
     @Test

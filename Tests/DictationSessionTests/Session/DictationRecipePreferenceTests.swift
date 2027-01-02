@@ -45,6 +45,17 @@ final class DictationRecipePreferenceTests {
     }
 
     @Test
+    func aTerminalWithoutAProfileGetsNoListLineBreaks() {
+        let store = defaults([DictationTextPreferences.modeKey: "clean"])
+        let spoken = "first, git pull, second, make test"
+        let terminal = DictationTextPreferences.snapshot(in: store, bundleIdentifier: "com.apple.Terminal")
+        #expect(!terminal.preservesCodeTokens)
+        #expect(terminal.applying(to: spoken) == spoken)
+        let notes = DictationTextPreferences.snapshot(in: store, bundleIdentifier: "com.apple.Notes")
+        #expect(notes.applying(to: spoken) == "- Git pull\n- Make test")
+    }
+
+    @Test
     func aDeletedRecipeFallsBackToTheConservativeEdit() {
         let store = defaults([
             DictationTextPreferences.modeKey: "polish", DictationTextPreferences.polishRecipeKey: "custom-gone"

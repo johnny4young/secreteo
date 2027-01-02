@@ -50,7 +50,33 @@ extension DictationController {
             return outcome
         case .pasteLast:
             if pasteLastDictation(using: dependencies) { return outcome }
+            if holdsOnlyCopy { return .wordsWaiting }
             return dependencies.canInsert() ? .busy : .needsAccessibility
+        }
+    }
+
+    func preflightTextDictationIntent(
+        using dependencies: DictationSessionDependencies
+    ) -> SecreteoAppIntentBridge.DictationRequestOutcome {
+        if let refusal = dependencies.admission.refusalNow(for: .global) {
+            return Self.dictationIntentOutcome(for: refusal)
+        }
+        if isActive || isRetryingDelivery { return .busy }
+        if holdsProtectedRecovery {
+            showPanel()
+            return .wordsWaiting
+        }
+        return .accepted
+    }
+
+    static func dictationIntentOutcome(
+        for refusal: DictationAdmissionRefusal
+    ) -> SecreteoAppIntentBridge.DictationRequestOutcome {
+        switch refusal {
+        case .dictationOff: .dictationOff
+        case .notOwner: .notOwner
+        case .unavailable: .unavailable
+        case .busy, .transferring: .busy
         }
     }
 
@@ -60,13 +86,7 @@ extension DictationController {
         phase: DictationController.Phase,
         hasPastableText: Bool
     ) -> SecreteoAppIntentBridge.DictationRequestOutcome {
-        switch refusal {
-        case .dictationOff: return .dictationOff
-        case .notOwner: return .notOwner
-        case .unavailable: return .unavailable
-        case .busy, .transferring: return .busy
-        case nil: break
-        }
+        if let refusal { return dictationIntentOutcome(for: refusal) }
         switch (request, phase) {
         case (_, .delivering), (.toggle, .recovery):
             return .busy
@@ -84,6 +104,10 @@ extension DictationFeature {
     func installDictationIntents() {
         SecreteoAppIntentBridge.dictationHandler = { [weak self] request in
             self?.performDictationIntent(request) ?? .unavailable
+        }
+        SecreteoAppIntentBridge.textDictationHandler = { [weak self] in
+            guard let self else { throw SecreteoDictationIntentError.unavailable }
+            return try await self.performTextDictationIntent()
         }
         SecreteoAppIntentBridge.dictationReader = AppDictationIntentReader(
             store: history.store, embedding: history.semantic?.embedding)
@@ -106,9 +130,35 @@ extension DictationFeature {
         controller.performIntent(request, using: makeDictationSessionDependencies())
     }
 
+    func performTextDictationIntent() async throws -> String {
+        guard !selectionRewrite.capturesInstruction else {
+            throw SecreteoDictationIntentError.busy
+        }
+        let dependencies = textDictationDependencies()
+        try controller.preflightTextDictationIntent(using: dependencies).throwUnlessAccepted()
+        return try await DictateTextIntentSession().run(on: controller, using: dependencies)
+    }
+
+    /// The Shortcut is waiting for the text, so a pause ends it even with Auto-Stop off.
+    func textDictationDependencies() -> DictationSessionDependencies {
+        var dependencies = unroutedDependencies()
+        let pause = DictationAutoStop.pause(in: dependencies.defaults)
+        dependencies.makePauseDetector = { [weak self] onPause in
+            guard let self else { return nil }
+            return DictationAutoStop.silero(
+                acquire: { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    return try await self.acquireSpeechDetector(channel: .microphone)
+                },
+                pause: pause, onPause: onPause)
+        }
+        return dependencies
+    }
+
     /// A build or launch with no dictation still lists the actions, so they say why they do nothing.
     public static func answerIntentsWithoutDictation() {
         SecreteoAppIntentBridge.dictationHandler = { _ in .unavailable }
+        SecreteoAppIntentBridge.textDictationHandler = { throw SecreteoDictationIntentError.unavailable }
         SecreteoAppIntentBridge.dictationReader = UnavailableSecreteoDictationReader(error: .unavailable)
         SecreteoAppIntentBridge.historyIsUnavailable = true
     }

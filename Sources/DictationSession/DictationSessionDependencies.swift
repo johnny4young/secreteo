@@ -34,6 +34,8 @@ struct DictationSessionDependencies {
     var captureDestination: () -> CapturedDictationDestination
     var copyText: (String) -> Bool
     var defaults: UserDefaults
+    /// Some Macs lack a dictionary, and misspelled vocabulary then stays as heard, so a test brings its own.
+    var lexicon = DictationLexicon.system
     /// The disposable app writes learned preferences to its volatile domain only.
     var storesPreferencesTemporarily = false
     var now: () -> Date = Date.init
@@ -114,6 +116,16 @@ struct DictationSessionDependencies {
     /// with no Paste last, history, statistics or delivery notice.
     var textModeOverride: DictationTextMode?
     var deliversInternally = false
+    /// Called once the recognizer is bound and pause detection is armed.
+    var onListeningReady: @MainActor () -> Void = {}
+    /// Called when the session stops listening to finish, whoever asked for it.
+    var onStopRequested: @MainActor () -> Void = {}
+    /// Called after teardown on every way a session ends. A session with it answers its caller,
+    /// so a failure with no words to keep stays off the panel, and its mode is locked.
+    var onInternalSessionEnded: (@MainActor (DictationInternalSessionEnd) -> Void)?
+    /// Called last, when another session can start.
+    var onLeaseReleased: @MainActor () -> Void = {}
+    var answersCaller: Bool { deliversInternally && onInternalSessionEnded != nil }
     /// Delay before a one-shot readback checks whether the user manually fixed the last insertion.
     var waitForEditLearning: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// Translation only: the text, its language when known, and the target language.
@@ -124,6 +136,8 @@ struct DictationSessionDependencies {
     /// personal vocabulary, an optional recipe, and the phrases kept by "literal".
     var polishDictation: (String, [DictationReplacement], [String], String?, [String]) async -> DictationPolishOutcome =
         { _, _, _, _, _ in .kept(.failed) }
+    /// Whether confirmed sentences may go to Polish before capture ends.
+    var mayPolishLive: @MainActor () -> Bool = { false }
     /// Off-main-thread ephemeral vocabulary extraction for the captured target process.
     var readScreenVocabulary: @Sendable (pid_t) async -> [String] = { pid in
         await DictationScreenVocabularyReader.detached {
@@ -177,6 +191,11 @@ struct DictationSessionDependencies {
             startDomainResolution: { pid, bundleID, focused in
                 DictationBrowserURLReader.startResolution(
                     processID: pid, bundleIdentifier: bundleID, focusedElement: focused, defaults: defaults)
+            },
+            deliveryPolicy: { bundleID, host in
+                let policy = DictationTextPreferences.snapshot(
+                    in: defaults, bundleIdentifier: bundleID, activeDomain: host)
+                return (policy.insertMethod, policy.pressReturnAfterInsert)
             })
     }
 
@@ -241,6 +260,28 @@ struct DictationSessionDependencies {
                     vocabulary: vocabulary, literalPhrases: kept,
                     recipe: recipe,
                     accentCorrections: replacements)
-            })
+            },
+            mayPolishLive: { [weak services] in services?.mayPolishLive == true })
+    }
+}
+
+extension DictationSessionDependencies {
+    /// Redirects one session to the app itself: Clean mode, and the text goes only to `receive`.
+    func deliveringInternally(
+        named name: String, receive: @escaping @MainActor (String) -> Void
+    ) -> DictationSessionDependencies {
+        var result = self
+        result.captureDestination = {
+            CapturedDictationDestination(name: name, canRetry: false) { text in
+                receive(text)
+                return .verified
+            }
+        }
+        result.locatePanelAnchor = { nil }
+        result.beginHistory = { nil }
+        result.recordStats = { _ in }
+        result.textModeOverride = .clean
+        result.deliversInternally = true
+        return result
     }
 }

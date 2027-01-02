@@ -643,8 +643,13 @@ final class DictationSettingsUITests: SecreteoUITestCase {
     }
 
     func testCursorContextStartsOffAndTogglesInPolishMode() throws {
-        for mode in ["literal", "clean"] {
-            let app = try launchEnabled(defaults: #""dictationTextMode":"\#(mode)""#)
+        let otherServer = #""dictationPolishEngine":"ollama","dictationPolishLocalServerPreset":"lmStudio""#
+        let unavailable = [
+            #""dictationTextMode":"literal""#, #""dictationTextMode":"clean""#,
+            #""dictationTextMode":"polish",\#(otherServer)"#
+        ]
+        for defaults in unavailable {
+            let app = try launchEnabled(defaults: defaults)
             let disabledToggle = app.control(withIdentifier: "settings-dictation-polish-cursor-context")
             XCTAssertTrue(app.revealInSettings(disabledToggle, tab: .polish))
             XCTAssertFalse(disabledToggle.isEnabled)
