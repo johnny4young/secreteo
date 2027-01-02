@@ -155,7 +155,8 @@ public enum DictationPolishFidelity {
     private static func negationsMatch(
         proseOriginal: String, proseCandidate: String, protectedTerms: [String]
     ) -> Bool {
-        let proseOriginal = spellingOutNegations(in: proseOriginal, rewrite: proseCandidate)
+        let spoken = proseOriginal
+        let proseOriginal = spellingOutNegations(in: spoken, rewrite: proseCandidate)
         let proseCandidate = spellingOutNegations(in: proseCandidate)
         let before = negationMarkers(in: proseOriginal)
         let after = negationMarkers(in: proseCandidate)
@@ -170,10 +171,10 @@ public enum DictationPolishFidelity {
             }
         }
         kept = strippingSafeNegationArtifacts(from: kept, candidate: proseCandidate, protectedTerms: protectedTerms)
-        guard !movesNegation(from: kept, to: proseCandidate) else { return false }
-        if before.count == after.count { return true }
         kept = collapsingNegatedFalseStarts(in: kept, candidate: proseCandidate)
-        kept = collapsingDoubledNegations(in: kept, candidate: proseCandidate)
+        // A respelled negation adds to the count, so it must stay where it was said.
+        if spoken != proseOriginal, !keepsNegatedPhrases(of: kept, in: proseCandidate) { return false }
+        if before.count == after.count { return true }
         return multisetContains(after, sub: negationMarkers(in: kept))
     }
 

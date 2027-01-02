@@ -49,7 +49,7 @@ extension DictationPolishFidelity {
 
     /// Whether anything is negated, not how often: the two languages count negations differently.
     private static func isNegated(_ text: String) -> Bool {
-        let prose = spellingOutNegations(in: strippingIdentifiers(from: text)).replacingOccurrences(
+        let prose = strippingIdentifiers(from: text).replacingOccurrences(
             of: #"\b(?:sin embargo|no obstante|de nada)\b"#, with: " ", options: [.regularExpression, .caseInsensitive])
         return !negationMarkers(in: prose).isEmpty
     }

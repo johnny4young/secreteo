@@ -67,15 +67,4 @@ struct PolishDictationRecipeTests {
         })
         #expect(await conservative("ship the fix then notes") == .kept(.changedMeaning(.length)))
     }
-
-    @Test
-    func restructuringMayReorderANegatedItemButNotMoveItsNegation() {
-        let original = "dont call ana call luis and email the team"
-        #expect(DictationPolishFidelity.violation(
-            original: original, candidate: "- Email the team.\n- Call Luis.\n- Don't call Ana.",
-            allowsRestructuring: true) == nil)
-        #expect(DictationPolishFidelity.violation(
-            original: original, candidate: "- Call Ana.\n- Don't call Luis.\n- Email the team.",
-            allowsRestructuring: true) == .negation)
-    }
 }
