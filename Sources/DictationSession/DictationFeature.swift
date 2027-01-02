@@ -353,6 +353,7 @@ public final class DictationFeature: AppServices {
             ? fixtureDependencies() : .live(services: self, beginCapture: { {} })
         dependencies.beginHistory = { [weak self] in self?.history.admit() }
         dependencies.pendingWrites = pendingWrites
+        dependencies.sessionAdmitted = { [weak self] in self?.syncSharedDictionaryIfChanged() }
         dependencies.recordStats = { [weak self] sample in self?.stats.record(sample) }
         dependencies.timingLog = timingLog.map { log in { log.append($0) } }
         dependencies.onReadinessRefusal = { [weak self] _ in

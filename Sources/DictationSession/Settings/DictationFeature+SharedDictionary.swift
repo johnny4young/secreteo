@@ -38,6 +38,8 @@ final class SharedDictionarySyncState {
     @ObservationIgnored var isApplyingRemote = false
     @ObservationIgnored var syncTask: Task<Void, Never>?
     @ObservationIgnored var needsResync = false
+    /// The file the last sync read or wrote; `nil` until one gets that far.
+    @ObservationIgnored var syncedVersion: SharedDictionaryFileVersion?
     @ObservationIgnored var retryTask: Task<Void, Never>?
     @ObservationIgnored var retryDelay = Duration.seconds(5)
     @ObservationIgnored var retries = 0
@@ -162,6 +164,7 @@ extension DictationFeature {
         sharedDictionary.unusedTerms = 0
         sharedDictionary.unusedReplacements = 0
         sharedDictionary.needsResync = false
+        sharedDictionary.syncedVersion = nil
     }
 
     func localDictionaryDidChange() {
@@ -198,6 +201,23 @@ extension DictationFeature {
         }
         sharedDictionary.syncTask = task
         return task
+    }
+
+    /// Dictating never activates the app, so each session looks for peer changes without waiting for the file.
+    @discardableResult
+    func syncSharedDictionaryIfChanged() -> Task<Void, Never>? {
+        guard isSharedDictionaryEnabled else { return nil }
+        let store = sharedDictionary.store
+        let generation = sharedDictionary.generation
+        let capturedGeneration = generation.current
+        return Task { [weak self] in
+            let version = await Task.detached(priority: .utility) {
+                generation.current == capturedGeneration ? store.currentVersion() : nil
+            }.value
+            guard let self, let version, generation.current == capturedGeneration,
+                  version != self.sharedDictionary.syncedVersion else { return }
+            await self.scheduleSharedDictionarySync()?.value
+        }
     }
 
     private func drainSharedDictionarySync() async {
@@ -243,14 +263,18 @@ extension DictationFeature {
             timestamp: stamp)
 
         let store = sharedDictionary.store
-        let result = await Task.detached(priority: .utility) {
-            store.update(
+        let (result, version) = await Task.detached(priority: .utility) {
+            var version: SharedDictionaryFileVersion?
+            let result = store.update(
                 { Self.mergeDelta(localDelta, baseline: baseline, into: $0, now: clock()) },
                 prune: { Self.prune($0, now: clock(), local: localDelta, rulesAreUnreadable: freezeReplacements) },
-                isActive: { generation.current == capturedGeneration })
+                isActive: { generation.current == capturedGeneration },
+                settled: { version = $0 })
+            return (result, version)
         }.value
 
         guard isSharedDictionaryEnabled, generation.current == capturedGeneration else { return }
+        if let version { sharedDictionary.syncedVersion = version }
         switch result {
         case .failure(let reason):
             sharedDictionary.status = .unavailable(reason)
