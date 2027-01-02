@@ -103,7 +103,7 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
     }
 
     func testCloudModelNamesAreRefusedBeforeAnyNetworkCall() async throws {
-        for model in ["gemma4:cloud", "deepseek-v3.1:671B-Cloud"] {
+        for model in ["gemma4:cloud", "deepseek-v3.1:671B-Cloud", "gpt-oss:120b-cloud:local"] {
             EgressStubProtocol.reset()
             let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: model)
 
@@ -225,7 +225,46 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         let (request, metadata) = try polishRequest(endpoint: endpoint)
 
         await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
-        assertRequested(listsInAnyOrder: ["/ollama/api/tags", "/ollama/v1/models"])
+        // The prefixed list settles it, so the probe of the root can be cancelled before it starts.
+        XCTAssertEqual(
+            EgressStubProtocol.requestedURLs.withLock { Set($0.map(\.path)).union(["/api/tags"]) },
+            ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
+    }
+
+    func testAPrefixedProxyIsRefusedWhenTheRootTagsAreRemoteOrUnreadable() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/ollama/v1"))
+        let remote = #"{"models":[{"name":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#
+        let cases: [(Int, String, DataEgressGatewayError)] = [
+            (200, remote, .remoteModelRefused("qwen-local")),
+            (500, "boom", .unreadableModelList)
+        ]
+        for (status, body, expected) in cases {
+            EgressStubProtocol.reset(
+                tagsReply: .http(status: 404, headers: [:], body: Data()),
+                rootTagsReply: .http(status: status, headers: [:], body: Data(body.utf8)))
+            let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+            await assertRejected(request, metadata, with: expected)
+            assertRequested(listsInAnyOrder: ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
+        }
+    }
+
+    func testARemoteModelIsRefusedUnderEveryNameOllamaAccepts() async throws {
+        let tags = Data("""
+            {"models":[
+              {"name":"Last","model":"Friendly"},
+              {"name":"Friendly","model":"qwen-local"},
+              {"model":"qwen-local:latest","remote_host":"https://ollama.com"}
+            ]}
+            """.utf8)
+        let names = ["QWEN-LOCAL", "registry.ollama.ai/library/qwen-local", "qwen-local:local", "Friendly", "Last"]
+        for model in names {
+            EgressStubProtocol.reset(tagsReply: .http(status: 200, headers: [:], body: tags))
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: model)
+
+            await assertRejected(request, metadata, with: .remoteModelRefused(model))
+            assertRequested(listsInAnyOrder: ["/api/tags"])
+        }
     }
 
     func testNonDefaultPortRefusesModelsTheServerDeclaresRemoteOrDoesNotList() async throws {
@@ -234,7 +273,10 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             (#"{"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#, .remoteModelRefused("qwen-local")),
             (#"{"data":[{"id":"qwen-local"}],"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#,
              .remoteModelRefused("qwen-local")),
-            (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local"))
+            (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local")),
+            // Only Ollama is known to read these names as `qwen-local`.
+            (#"{"data":[{"id":"QWEN-LOCAL"},{"id":"library/qwen-local"}]}"#, .modelNotInstalled("qwen-local")),
+            (#"{"models":[{"name":"Friendly","model":"qwen-local"}]}"#, .modelNotInstalled("qwen-local"))
         ]
         for (models, expected) in cases {
             EgressStubProtocol.reset(
@@ -325,16 +367,19 @@ private final class EgressStubProtocol: URLProtocol {
     static let requestedURLs = Mutex<[URL]>([])
     private static let reply = Mutex<Reply>(.http(status: 200, headers: [:], body: Data()))
     private static let tagsReply = Mutex<Reply>(defaultTags)
+    private static let rootTagsReply = Mutex<Reply?>(nil)
     private static let modelsReply = Mutex<Reply>(defaultModels)
 
     static func reset(
         reply next: Reply = .http(status: 200, headers: [:], body: Data()),
         tagsReply nextTags: Reply = defaultTags,
+        rootTagsReply nextRootTags: Reply? = nil,
         modelsReply nextModels: Reply = defaultModels
     ) {
         requestedURLs.withLock { $0.removeAll() }
         reply.withLock { $0 = next }
         tagsReply.withLock { $0 = nextTags }
+        rootTagsReply.withLock { $0 = nextRootTags }
         modelsReply.withLock { $0 = nextModels }
     }
 
@@ -349,7 +394,8 @@ private final class EgressStubProtocol: URLProtocol {
             return seen
         }
         let chosen =
-            if url.path.hasSuffix("/api/tags") { Self.tagsReply.withLock { $0 } }
+            if url.path == "/api/tags", let root = Self.rootTagsReply.withLock({ $0 }) { root }
+            else if url.path.hasSuffix("/api/tags") { Self.tagsReply.withLock { $0 } }
             else if url.path.hasSuffix("/models") { Self.modelsReply.withLock { $0 } }
             else { Self.reply.withLock { $0 } }
         switch chosen {

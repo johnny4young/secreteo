@@ -188,17 +188,19 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
 
+        // Ollama below the prefix settles it, so a root that cannot be read does not matter.
         CatalogStubProtocol.reset(responses: [
             "/ollama/api/tags": .http(
                 status: 200,
                 body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
+            "/api/tags": .http(status: 500, body: Data()),
             "/ollama/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"aliased:latest"}]}"#.utf8))
-        ])
+        ], answersAfter: 3)
         let ollamaList = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
         XCTAssertEqual(ollamaList.map(\.isRemote), [true])
         XCTAssertEqual(
                 CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
-                ["/ollama/api/tags", "/ollama/v1/models"])
+                ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
 
         for status in [404, 405, 501] {
             CatalogStubProtocol.reset(responses: [
@@ -209,7 +211,62 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             XCTAssertEqual(fallback.map(\.name), ["local-mlx"], "HTTP \(status)")
             XCTAssertEqual(
                 CatalogStubProtocol.seenURLs.withLock { $0.map(\.path).sorted() },
-                ["/ollama/api/tags", "/ollama/v1/models"])
+                ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
+        }
+    }
+
+    /// A parent path can belong to another server, so it marks models but never adds them. No list answers
+    /// until all four were requested, so they share one time limit.
+    func testOllamaTagsAtAnyParentPathMarkThePrefixedServersRemoteModels() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ai/lmstudio/v1"))
+        let tags = #"{"models":[{"name":"other"},{"name":"Alias","model":"aliased:latest","remote_host":"https://ollama.com"}]}"#
+        let listed = #"{"data":[{"id":"mine"},{"id":"aliased"}],"models":[{"name":"Friendly","model":"aliased"}]}"#
+        let notOllama = [(404, ""), (405, ""), (501, ""), (200, #"{"error":"unknown route"}"#)]
+        for (status, body) in notOllama {
+            for parent in ["/api/tags", "/ai/api/tags"] {
+                CatalogStubProtocol.reset(responses: [
+                    "/ai/lmstudio/api/tags": .http(status: status, body: Data(body.utf8)),
+                    parent: .http(status: 200, body: Data(tags.utf8)),
+                    "/ai/lmstudio/v1/models": .http(status: 200, body: Data(listed.utf8))
+                ], answersAfter: 4)
+                let models = try await LocalOpenAIServerCatalog.models(
+                    for: .custom, endpoint: endpoint, session: session)
+                XCTAssertEqual(models.map(\.name), ["mine", "aliased", "Friendly"], "HTTP \(status), \(parent)")
+                XCTAssertEqual(models.map(\.isRemote), [false, true, true], "HTTP \(status), \(parent)")
+            }
+        }
+    }
+
+    func testAPrefixedServerIsNotListedWhenTheTagsOfAParentPathAreUnreadable() async throws {
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ai/ollama/v1"))
+        let replies: [CatalogStubProtocol.Reply] = [
+            .http(status: 401, body: Data()),
+            .http(status: 500, body: Data("boom".utf8)),
+            .http(status: 200, body: Data()),
+            .http(status: 200, body: Data("<!doctype html>".utf8)),
+            .http(status: 200, body: Data(#"{"models":[{"remote_host":"https://ollama.com"}]}"#.utf8)),
+            .redirect(to: try XCTUnwrap(URL(string: "https://example.com/api/tags"))),
+            .failure(.timedOut)
+        ]
+        for reply in replies {
+            for parent in ["/api/tags", "/ai/api/tags"] {
+                CatalogStubProtocol.reset(responses: [
+                    parent: reply,
+                    "/ai/ollama/v1/models": .http(status: 200, body: Data(#"{"data":[{"id":"unproven"}]}"#.utf8))
+                ])
+                do {
+                    _ = try await LocalOpenAIServerCatalog.models(for: .custom, endpoint: endpoint, session: session)
+                    XCTFail("listed models after \(reply) at \(parent)")
+                } catch let error as URLError {
+                    XCTAssertEqual(error.code, .timedOut)
+                } catch {
+                    XCTAssertEqual(error as? DataEgressGatewayError, .unreadableModelList)
+                }
+            }
         }
     }
 
@@ -306,6 +363,8 @@ final class LocalOpenAIServerCatalogTests: XCTestCase {
             #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen",\#(remote)}]}"#,
             #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen:latest",\#(remote)}]}"#,
             #"{"data":[{"id":"qwen"}],"models":[{"name":"Qwen 3","model":"qwen",\#(remote)}]}"#,
+            #"{"data":[{"id":"qwen"}],"models":[{"name":"registry.ollama.ai/library/QWEN",\#(remote)}]}"#,
+            #"{"data":[{"id":"qwen"}],"models":[{"name":"qwen","model":"a"},{"name":"b","model":"a"},{"name":"b",\#(remote)}]}"#,
             #"{"data":[{"id":"qwen",\#(remote)}],"models":[{"name":"qwen"}]}"#
         ]
         let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
@@ -371,6 +430,7 @@ private final class CatalogStubProtocol: URLProtocol, @unchecked Sendable {
     enum Reply: Sendable {
         case http(status: Int, body: Data)
         case redirect(to: URL)
+        case failure(URLError.Code)
     }
 
     static let seenURLs = Mutex<[URL]>([])
@@ -421,6 +481,8 @@ private final class CatalogStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocolDidFinishLoading(self)
+        case .failure(let code):
+            client?.urlProtocol(self, didFailWithError: URLError(code))
         }
     }
 
