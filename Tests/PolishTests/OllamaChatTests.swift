@@ -338,12 +338,26 @@ private final class OllamaRedirectStubProtocol: URLProtocol {
 final class ReasoningEnvelopeTests: XCTestCase {
     func testThinkerTagIsNotReasoning() {
         XCTAssertEqual(ReasoningEnvelope.visibleText("<thinker>Visible</thinker>"), "<thinker>Visible</thinker>")
+        XCTAssertEqual(
+            ReasoningEnvelope.visibleText("<thoughtful>Visible</thoughtful>"), "<thoughtful>Visible</thoughtful>")
+        for nonThoughtChannel in [
+            "<|channel>thoughtful\nVisible<channel|>",
+            "<|channel>thought_2\nVisible<channel|>",
+            "<|channel>thought\u{0301}\nVisible<channel|>",
+            "<|channel>call:weather\nVisible<channel|>",
+            "The model uses <|channel>other ... <channel|>.",
+        ] {
+            XCTAssertEqual(ReasoningEnvelope.visibleText(nonThoughtChannel), nonThoughtChannel)
+        }
     }
 
     func testTagsQuotedInsideTheAnswerAreKept() throws {
         for answer in [
             "Wrap the draft in <think> tags before answering.",
             "The model printed <think>a</think> and then </think> literally.",
+            "Wrap thoughts in <|channel>thought ... <channel|> tags.",
+            "The model printed <|channel>thought a<channel|> and then <channel|> literally.",
+            "The model printed <thought>a</thought> and then </thought> literally.",
         ] {
             XCTAssertEqual(ReasoningEnvelope.visibleText(answer), answer)
         }
@@ -353,5 +367,79 @@ final class ReasoningEnvelopeTests: XCTestCase {
         XCTAssertEqual(ReasoningEnvelope.visibleText("<think>plan</think>\nHola."), "Hola.")
         XCTAssertEqual(ReasoningEnvelope.visibleText("plan\n</think>\nHola."), "Hola.")
         XCTAssertNil(ReasoningEnvelope.visibleText("<think>plan"))
+    }
+
+    func testGemmaChannelBlocksAreRemoved() {
+        let cases: [(String, String)] = [
+            ("<|channel>thought\nplan\n<channel|>\nHola.", "Hola."),
+            ("<|channel>thought\n<channel|> Answer", "Answer"),
+            ("<|channel>thought<channel|>Answer", "Answer"),
+            ("<|channel>thought\r\nplan\r\n<channel|>\r\nHola.", "Hola."),
+            ("<|CHANNEL>THOUGHT\nplan<CHANNEL|>Answer", "Answer"),
+            ("<|channel>  thought\nplan<channel|>Answer", "Answer"),
+            ("<|channel>thought\n<channel|>\n<|channel>thought\nplan<channel|>Hola.", "Hola."),
+            ("```text\n<|channel>thought\nplan\n<channel|>\nHola.\n```", "```text\n\nHola.\n```"),
+            ("<|channel>thought\nCafé 🚀 pensando…\n<channel|>\n¡Hola, señor!", "¡Hola, señor!"),
+            ("plan\n<channel|>\nHola.", "Hola."),
+            ("<channel|>Hola.", "Hola."),
+            ("Keep <think> literal\n<channel|>Keep <think> literal.", "Keep <think> literal."),
+            ("plan\n<channel|>\n<|channel>thought\nmore<channel|>Hola.", "Hola."),
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(ReasoningEnvelope.visibleText(input), expected, input)
+        }
+    }
+
+    func testUnclosedGemmaChannelBlocksReturnNil() {
+        for input in [
+            "<|channel>thought\nOkay, the user wants a clean",
+            "<|channel>thought",
+            "plan\n<channel|>\n<|channel>thought\nmore",
+            "```text\n<|channel>thought\nOkay, the user wants a clean",
+            "<|channel>thought\nplan<channel|>\n<|channel>thought\nunclosed",
+        ] {
+            XCTAssertNil(ReasoningEnvelope.visibleText(input), input)
+        }
+    }
+
+    func testThoughtBlocksAreRemovedAndUnclosedThoughtReturnsNil() {
+        XCTAssertEqual(ReasoningEnvelope.visibleText("<thought>plan</thought>\nHola."), "Hola.")
+        XCTAssertEqual(ReasoningEnvelope.visibleText("<thought lang=\"en\">plan</thought>\nHola."), "Hola.")
+        XCTAssertEqual(ReasoningEnvelope.visibleText("plan\n</thought>\nHola."), "Hola.")
+        XCTAssertNil(ReasoningEnvelope.visibleText("<thought>plan"))
+    }
+
+    func testCrossFormatTagsDoNotCloseUnmatchedOpenersOrCorruptAnswers() {
+        for unclosed in [
+            "<|channel>thought\nUnclosed mentioning </think> here",
+            "<think>Unclosed mentioning <channel|> here",
+            "<thought>Unclosed mentioning </think> here",
+        ] {
+            XCTAssertNil(ReasoningEnvelope.visibleText(unclosed), unclosed)
+        }
+
+        XCTAssertEqual(
+            ReasoningEnvelope.visibleText("<|channel>thought\nExplain </think> tag\n<channel|>Explain </think> tag."),
+            "Explain </think> tag.")
+        XCTAssertEqual(
+            ReasoningEnvelope.visibleText("<think>plan</think>\nThe closing tag is </think>."),
+            "The closing tag is </think>.")
+        XCTAssertEqual(
+            ReasoningEnvelope.visibleText("<|channel>thought\nplan\n<channel|>The closing tag is <channel|>."),
+            "The closing tag is <channel|>.")
+    }
+
+    func testLargeRepeatedAndMalformedInputsStayLinear() {
+        let manyBlocks = String(repeating: "<|channel>thought\n<channel|>", count: 2_000) + "Hola."
+        XCTAssertEqual(ReasoningEnvelope.visibleText(manyBlocks), "Hola.")
+
+        let unclosedAttributeOpeners = "prefix " + String(repeating: "<think ", count: 4_000) + "</think>Hola."
+        XCTAssertEqual(ReasoningEnvelope.visibleText(unclosedAttributeOpeners), "Hola.")
+
+        let leadingUnclosedAttributeOpener = String(repeating: "<think ", count: 4_000) + "</think>Hola."
+        XCTAssertNil(ReasoningEnvelope.visibleText(leadingUnclosedAttributeOpener))
+
+        let nonThoughtChannels = String(repeating: "<|channel>other ", count: 2_000) + "<channel|>Hola."
+        XCTAssertEqual(ReasoningEnvelope.visibleText(nonThoughtChannels), nonThoughtChannels)
     }
 }
