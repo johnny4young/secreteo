@@ -47,6 +47,27 @@ struct DictationRecipeFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: twoNegations, candidate: droppedOne, allowsRestructuring: true) == .negation)
     }
+
+    @Test
+    func restructuringAcceptsSingleClauseConcordAndRefusesRunOnDropsAndMoves() {
+        let concordBullets = "he dont know nothing about the calender and dont forget the tests"
+        let reorderedConcord = "- Don't forget the tests.\n- He doesn't know anything about the calendar."
+        #expect(DictationPolishFidelity.violation(
+            original: concordBullets, candidate: reorderedConcord, allowsRestructuring: true) == nil)
+
+        let runOnOriginal = "i dont care nothing matters"
+        let runOnDropped = "- Nothing matters.\n- I care."
+        #expect(DictationPolishFidelity.violation(
+            original: runOnOriginal, candidate: runOnDropped, allowsRestructuring: true) == .negation)
+
+        let movedOriginal = "dont call ana call luis"
+        let movedBullets = "- Call Ana.\n- Don't call Luis."
+        #expect(DictationPolishFidelity.violation(
+            original: movedOriginal, candidate: movedBullets, allowsRestructuring: true) == .negation)
+        let movedReorderedBullets = "- Don't call Luis.\n- Call Ana."
+        #expect(DictationPolishFidelity.violation(
+            original: movedOriginal, candidate: movedReorderedBullets, allowsRestructuring: true) == .negation)
+    }
 }
 
 struct PolishDictationRecipeTests {
