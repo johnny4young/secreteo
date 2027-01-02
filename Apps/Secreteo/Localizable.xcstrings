@@ -706,6 +706,22 @@
         }
       }
     },
+    "Already in your library: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already in your library: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya en tu biblioteca: %d."
+          }
+        }
+      }
+    },
     "Also Keep the Words Before Clean Mode" : {
       "localizations" : {
         "en" : {
@@ -1123,6 +1139,22 @@
         }
       }
     },
+    "Author" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Author"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autor"
+          }
+        }
+      }
+    },
     "Automatic" : {
       "localizations" : {
         "en" : {
@@ -1205,6 +1237,22 @@
         }
       }
     },
+    "Built-in recipes skipped: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in recipes skipped: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recetas integradas omitidas: %d."
+          }
+        }
+      }
+    },
     "Bullet list" : {
       "localizations" : {
         "en" : {
@@ -1233,6 +1281,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Botón %d"
+          }
+        }
+      }
+    },
+    "Can't go in a pack" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't go in a pack"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede incluir en un paquete"
+          }
+        }
+      }
+    },
+    "Can't go in a pack: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't go in a pack: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pueden incluir en un paquete: %d."
           }
         }
       }
@@ -1377,6 +1457,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buscar actualizaciones…"
+          }
+        }
+      }
+    },
+    "Check the pack details and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the pack details and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa los detalles del paquete e intenta de nuevo."
+          }
+        }
+      }
+    },
+    "Choose a valid pack JSON file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a valid pack JSON file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un archivo JSON de paquete válido."
           }
         }
       }
@@ -1909,6 +2021,22 @@
         }
       }
     },
+    "Could not export the pack." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not export the pack."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo exportar el paquete."
+          }
+        }
+      }
+    },
     "Could not move Secreteo." : {
       "localizations" : {
         "en" : {
@@ -1989,6 +2117,22 @@
         }
       }
     },
+    "Could not read that pack file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read that pack file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer ese archivo de paquete."
+          }
+        }
+      }
+    },
     "Could not remove the model." : {
       "localizations" : {
         "en" : {
@@ -2017,6 +2161,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudo restablecer el dictado. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Could not save the selected Polish Recipes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the selected Polish Recipes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron guardar las recetas de Pulir seleccionadas."
           }
         }
       }
@@ -2273,6 +2433,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El envío no se completó. Reinserta en el campo original o copia el texto."
+          }
+        }
+      }
+    },
+    "Description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descripción"
           }
         }
       }
@@ -3238,6 +3414,38 @@
         }
       }
     },
+    "Export Pack" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Pack"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar paquete"
+          }
+        }
+      }
+    },
+    "Export Pack…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Pack…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar paquete…"
+          }
+        }
+      }
+    },
     "Export…" : {
       "localizations" : {
         "en" : {
@@ -3446,6 +3654,22 @@
         }
       }
     },
+    "Hidden or control characters: %d not added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden or control characters: %d not added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caracteres ocultos o de control: %d sin agregar."
+          }
+        }
+      }
+    },
     "History" : {
       "localizations" : {
         "en" : {
@@ -3606,6 +3830,38 @@
         }
       }
     },
+    "Import Pack" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Pack"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar paquete"
+          }
+        }
+      }
+    },
+    "Import Pack…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Pack…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar paquete…"
+          }
+        }
+      }
+    },
     "Import Settings from Portavoz…" : {
       "localizations" : {
         "en" : {
@@ -3654,6 +3910,22 @@
         }
       }
     },
+    "Imported %d pack entries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported %d pack entries."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importaron %d entradas del paquete."
+          }
+        }
+      }
+    },
     "Imported 1 dictionary entry." : {
       "localizations" : {
         "en" : {
@@ -3666,6 +3938,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se importó 1 entrada al diccionario."
+          }
+        }
+      }
+    },
+    "Imported 1 pack entry." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported 1 pack entry."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se importó 1 entrada del paquete."
           }
         }
       }
@@ -3762,6 +4050,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Instrucción"
+          }
+        }
+      }
+    },
+    "Invalid recipes skipped: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid recipes skipped: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recetas inválidas omitidas: %d."
           }
         }
       }
@@ -3895,6 +4199,22 @@
         }
       }
     },
+    "Kept yours (same ID): %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept yours (same ID): %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se conservaron las tuyas (mismo ID): %d."
+          }
+        }
+      }
+    },
     "Language" : {
       "localizations" : {
         "en" : {
@@ -3907,6 +4227,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Idioma"
+          }
+        }
+      }
+    },
+    "Languages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Languages"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idiomas"
           }
         }
       }
@@ -4984,6 +5320,22 @@
         }
       }
     },
+    "Open Settings to export a pack." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings to export a pack."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Ajustes para exportar un paquete."
+          }
+        }
+      }
+    },
     "Open Settings to export your dictionary." : {
       "localizations" : {
         "en" : {
@@ -5048,6 +5400,22 @@
         }
       }
     },
+    "Open Settings to import a pack." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings to import a pack."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Ajustes para importar un paquete."
+          }
+        }
+      }
+    },
     "Opens your saved dictations in Secreteo, optionally searching for words." : {
       "localizations" : {
         "en" : {
@@ -5108,6 +5476,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otras"
+          }
+        }
+      }
+    },
+    "Pack exported." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pack exported."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paquete exportado."
+          }
+        }
+      }
+    },
+    "Packs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Packs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paquetes"
           }
         }
       }
@@ -5684,6 +6084,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recetas de Pulir"
+          }
+        }
+      }
+    },
+    "Polish Recipes full: %d not added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polish Recipes full: %d not added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recetas de Pulir llenas: %d sin agregar."
           }
         }
       }
@@ -6920,6 +7336,22 @@
         }
       }
     },
+    "Select at least one item to export." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select at least one item to export."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selecciona al menos un elemento para exportar."
+          }
+        }
+      }
+    },
     "Select at least three words to rewrite." : {
       "localizations" : {
         "en" : {
@@ -7975,6 +8407,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ese archivo de diccionario se creó con una versión más reciente de Secreteo."
+          }
+        }
+      }
+    },
+    "That pack file has no usable entries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That pack file has no usable entries."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de paquete no tiene entradas utilizables."
+          }
+        }
+      }
+    },
+    "That pack file is empty." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That pack file is empty."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de paquete está vacío."
+          }
+        }
+      }
+    },
+    "That pack file is too large." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That pack file is too large."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de paquete es demasiado grande."
+          }
+        }
+      }
+    },
+    "That pack file was created by a newer version of Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That pack file was created by a newer version of Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese archivo de paquete fue creado con una versión más reciente de Secreteo."
           }
         }
       }
@@ -9503,6 +9999,22 @@
         }
       }
     },
+    "Your library already has all of these entries." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your library already has all of these entries."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu biblioteca ya tiene todas estas entradas."
+          }
+        }
+      }
+    },
     "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside." : {
       "localizations" : {
         "en" : {
@@ -9583,6 +10095,22 @@
         }
       }
     },
+    "Your saved Polish Recipes could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved Polish Recipes could not be read."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer tus recetas de Pulir guardadas."
+          }
+        }
+      }
+    },
     "Your saved Text Replacements could not be read, so none were added." : {
       "localizations" : {
         "en" : {
@@ -9611,6 +10139,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se pudieron leer tus reemplazos de texto guardados, así que no se exportó el diccionario."
+          }
+        }
+      }
+    },
+    "Your saved Text Replacements could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved Text Replacements could not be read."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron leer tus reemplazos de texto guardados."
           }
         }
       }
