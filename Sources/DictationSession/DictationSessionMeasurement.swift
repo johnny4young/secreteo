@@ -55,6 +55,14 @@ struct DictationSessionAudioCounts: Codable, Equatable, Sendable {
     }
 }
 
+/// Content-free Polish chunking and fallback diagnostics for timing logs.
+struct DictationSessionPolishDiagnostics: Codable, Equatable, Sendable {
+    var chunkCount: Int
+    var reusedChunkCount: Int
+    var fallbackReasons: [String]
+    var releaseToPasteSeconds: Double?
+}
+
 /// Why a dictation started or stopped when it did: the microphone and audio levels, never audio.
 struct DictationSessionDiagnostics: Codable, Equatable, Sendable {
     /// Below this peak a buffer is digital silence, not a microphone hearing a room.
@@ -64,11 +72,12 @@ struct DictationSessionDiagnostics: Codable, Equatable, Sendable {
     var replacedBluetooth = false
     var firstAudibleSeconds: Double?
     var tail: DictationTrailingSilence.Report?
+    var polish: DictationSessionPolishDiagnostics?
 }
 
 /// One line of the timing log: times, counts and an outcome, never audio or text.
 struct DictationSessionTimingRecord: Codable, Equatable, Sendable {
-    static let currentSchemaVersion = 3
+    static let currentSchemaVersion = 4
 
     let schemaVersion: Int
     /// Wall clock at the start, so an outside observer can line sessions up with its own events.
@@ -155,6 +164,11 @@ final class DictationSessionMeasurementRecorder {
         diagnostics.tail = report
     }
 
+    func notePolish(_ report: DictationSessionPolishDiagnostics) {
+        guard isOpen else { return }
+        diagnostics.polish = report
+    }
+
     func noteRelayDrop(frames: Int) {
         guard isOpen else { return }
         audio.relayDroppedChunks += 1
@@ -180,6 +194,15 @@ final class DictationSessionMeasurementRecorder {
             audio.rejectedFrames = report.rejectedFrames
             audio.captureFailure = report.failure
             audio.restartRetries = report.restartRetries
+        }
+        if var polish = diagnostics.polish {
+            if let stop = points[DictationSessionMeasurement.Point.stopRequested.rawValue],
+               let delivery = points[DictationSessionMeasurement.Point.deliveryStarted.rawValue] {
+                polish.releaseToPasteSeconds = max(0, delivery - stop)
+            } else {
+                polish.releaseToPasteSeconds = nil
+            }
+            diagnostics.polish = polish
         }
         recordSink(DictationSessionTimingRecord(
             schemaVersion: DictationSessionTimingRecord.currentSchemaVersion,

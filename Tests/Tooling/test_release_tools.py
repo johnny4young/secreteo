@@ -2,6 +2,7 @@ import importlib.util
 import os
 import plistlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -190,8 +191,12 @@ class LinkageTests(unittest.TestCase):
         self.assertTrue(self.problems(self.GOOD[:-1]), "no rpath into the app")
         self.assertTrue(self.problems((*self.GOOD, ("LC_RPATH", "path /Applications/Xcode.app/usr/lib"))))
 
+    def test_a_padded_or_older_deployment_target_passes(self):
+        for version in ("15.0", "15.0.0", "14.9", "14.9.0"):
+            self.assertEqual(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:])), [], version)
+
     def test_a_newer_or_missing_deployment_target_fails(self):
-        for version in ("15.1", "15.0.1", "26.0"):
+        for version in ("15.1", "15.0.1", "15.0.0.1", "26.0"):
             self.assertEqual(len(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:]))), 1, version)
         self.assertEqual(len(verify_release.linkage_problems(self.app, self.MAIN, "")), 1)
 
@@ -458,6 +463,61 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertEqual(result.returncode, code, arguments)
             self.assertEqual(result.stdout, "", arguments)
 
+    def test_nightly_validates_xcode_27_on_manual_dispatch(self):
+        text = self.workflow("nightly.yml")
+        match = re.search(r"^  unit-xcode-27:\n(.*?)(?=^  \S|\Z)", text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match, "nightly.yml must define unit-xcode-27")
+        job = match.group(1)
+        self.assertIn("    if: ${{ !inputs.ui_only }}\n", job)
+        self.assertIn("    runs-on: xcode-27\n", job)
+        self.assertRegex(job, r"(?m)^    timeout-minutes: \d+\n")
+        self.assertIn("      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer\n", job)
+        self.assertIn("      - run: scripts/verify-ci-toolchain.sh 27 27.1\n", job)
+        self.assertIn("          node-version-file: .nvmrc\n          check-latest: true\n", job)
+        self.assertLess(job.index("actions/setup-node@"), job.index("scripts/run-swift-tests.sh"))
+        self.assertIn(
+            "      - run: scripts/run-swift-tests.sh --only-use-versions-from-resolved-file -Xswiftc -warnings-as-errors\n",
+            job,
+        )
+        self.assertNotIn("continue-on-error:", job)
+
+    def test_verify_ci_toolchain_allows_macos_27_only_with_supported_majors(self):
+        script = ROOT / "scripts/verify-ci-toolchain.sh"
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            dev_dir = root / "Xcode_27.1.app/Contents/Developer"
+            swift = dev_dir / "usr/bin/swift"
+            swift.parent.mkdir(parents=True)
+            swift.write_text("#!/bin/sh\necho 'Apple Swift version 6.4'\n")
+            swift.chmod(0o755)
+            stubs = {
+                "sw_vers": "#!/bin/sh\necho 27.0.1\n",
+                "xcodebuild": "#!/bin/sh\necho 'Xcode 27.1'\n",
+                "xcrun": f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(str(swift.resolve()))} || echo 27.1\n",
+            }
+            for name, content in stubs.items():
+                stub = bin_dir / name
+                stub.write_text(content)
+                stub.chmod(0o755)
+            env = {
+                "PATH": f"{bin_dir}:{swift.parent}:/usr/bin:/bin",
+                "DEVELOPER_DIR": str(dev_dir),
+            }
+            ok = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True, env=env,
+                                check=False)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            for major, xcode in (("26", "26.6"), ("27", "26.6")):
+                mismatch = subprocess.run(["bash", str(script), major, xcode], capture_output=True, text=True,
+                                          env=env, check=False)
+                self.assertEqual(mismatch.returncode, 2, (major, xcode, mismatch.stderr))
+            for major in ("25", "28"):
+                bad = subprocess.run(["bash", str(script), major, f"{major}.0"], capture_output=True, text=True,
+                                     env=env, check=False)
+                self.assertEqual(bad.returncode, 64, (major, bad.stderr))
+                self.assertIn("Unsupported CI macOS major", bad.stderr)
+
     def test_macos_15_verification_needs_a_hosted_runner_and_a_dmg(self):
         script = ROOT / "scripts/verify-macos-15.sh"
         with tempfile.TemporaryDirectory() as scratch:
@@ -509,6 +569,19 @@ class WorkflowContractTests(unittest.TestCase):
         text = self.workflow("pages.yml")
         self.assertIn("node-version-file: .nvmrc", text)
         self.assertIn("check-latest: true", text)
+
+    def test_centinela_pins_stay_aligned(self):
+        uses = re.compile(r"\s*(?:-\s*)?uses:.*centinela-dev/centinela(?!-)", re.IGNORECASE)
+        pinned = re.compile(r".*centinela-dev/centinela(?:/\S+)?@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)")
+        pins = {}
+        for name in self.workflow_names():
+            for number, line in enumerate(self.workflow(name).splitlines(), start=1):
+                if uses.match(line):
+                    match = pinned.fullmatch(line)
+                    pins[f"{name}:{number}"] = match.groups() if match else line.strip()
+        self.assertGreaterEqual(len(pins), 3)
+        self.assertTrue(all(isinstance(pin, tuple) for pin in pins.values()), pins)
+        self.assertEqual(len(set(pins.values())), 1, pins)
 
 
 class AssessmentTests(unittest.TestCase):

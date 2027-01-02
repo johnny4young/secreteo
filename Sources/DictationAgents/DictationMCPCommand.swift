@@ -2,20 +2,42 @@ import DictationKit
 import DictationStore
 import Foundation
 
-/// `secreteo-mcp [--db <path>]`: a local MCP server over stdio. Register it with e.g.
+/// `secreteo-mcp [--db <path>] | --doctor [--db <path>] | --print-config <client> [--db <path>]`.
+/// Register it with e.g.
 ///
 ///     claude mcp add secreteo -- /Applications/Secreteo.app/Contents/Helpers/secreteo-mcp
 public enum DictationMCPCommand {
-    public static func run(arguments: [String], executable: URL) async {
-        let server = MCPServer(
-            serverName: "secreteo", serverVersion: version(executable: executable),
-            instructions: DictationToolbox.serverInstructions,
-            tools: DictationToolbox.tools(reader: .opening(
-                databaseURL(arguments: arguments, executable: executable), embedding: SystemSentenceEmbedding())))
-        var reader = MCPStdioLineReader(fileDescriptor: STDIN_FILENO)
-        await serve(server: server, reader: &reader) { response in
-            print(response)
-            fflush(stdout)
+    public static func run(arguments: [String], executable: URL) async -> Int32 {
+        switch DictationMCPCLI.parse(arguments: arguments, executable: executable) {
+        case .usage(let message):
+            print(message)
+            return DictationMCPCLI.exitUsage
+        case .doctor(let databaseURL):
+            let report = await DictationMCPDoctor.inspect(
+                databaseURL: databaseURL, executable: executable, embedding: SystemSentenceEmbedding())
+            print(report.rendered())
+            return report.isHealthy ? DictationMCPCLI.exitOK : DictationMCPCLI.exitUnhealthy
+        case .printConfig(let client, let explicitDatabaseURL):
+            guard let rendered = DictationMCPConfigRenderer.render(
+                client: client, executable: executable, databaseURL: explicitDatabaseURL)
+            else {
+                print("Failed to render MCP configuration.")
+                return DictationMCPCLI.exitUnhealthy
+            }
+            print(rendered)
+            return DictationMCPCLI.exitOK
+        case .serve(let databaseURL):
+            let server = MCPServer(
+                serverName: "secreteo", serverVersion: version(executable: executable),
+                instructions: DictationToolbox.serverInstructions,
+                tools: DictationToolbox.tools(reader: .opening(
+                    databaseURL, embedding: SystemSentenceEmbedding())))
+            var reader = MCPStdioLineReader(fileDescriptor: STDIN_FILENO)
+            await serve(server: server, reader: &reader) { response in
+                print(response)
+                fflush(stdout)
+            }
+            return DictationMCPCLI.exitOK
         }
     }
 
@@ -31,12 +53,12 @@ public enum DictationMCPCommand {
         }
     }
 
-    static func databaseURL(arguments: [String], executable: URL) -> URL {
-        if let flag = arguments.firstIndex(of: "--db"), arguments.indices.contains(flag + 1) {
-            return URL(fileURLWithPath: arguments[flag + 1])
-        }
-        let identifier = appBundle(containing: executable)?.bundleIdentifier ?? "com.johnny4young.secreteo"
-        return DictationStore.defaultURL(bundleIdentifier: identifier)
+    static func databaseURL(executable: URL) -> URL {
+        DictationStore.defaultURL(bundleIdentifier: bundleIdentifier(executable: executable))
+    }
+
+    static func bundleIdentifier(executable: URL) -> String {
+        appBundle(containing: executable)?.bundleIdentifier ?? "com.johnny4young.secreteo"
     }
 
     /// The helper lives inside the app, so the Dev identity reads its own database.

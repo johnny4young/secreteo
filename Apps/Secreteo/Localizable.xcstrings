@@ -65,6 +65,22 @@
         }
       }
     },
+    "%@ is not responding on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not responding on %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no responde en %@."
+          }
+        }
+      }
+    },
     "%@ · On this Mac" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1349,6 +1365,38 @@
         }
       }
     },
+    "Choose a local server in Settings to polish dictations." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a local server in Settings to polish dictations."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un servidor local en Configuración para pulir dictados."
+          }
+        }
+      }
+    },
+    "Choose a local server model in Settings to polish dictations." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a local server model in Settings to polish dictations."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un modelo del servidor local en Configuración para pulir dictados."
+          }
+        }
+      }
+    },
     "Choose English or Spanish for Apple Speech in Dictation settings." : {
       "localizations" : {
         "en" : {
@@ -1781,6 +1829,22 @@
         }
       }
     },
+    "Could not access the shared dictionary file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not access the shared dictionary file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo acceder al archivo del diccionario compartido."
+          }
+        }
+      }
+    },
     "Could not change this setting." : {
       "localizations" : {
         "en" : {
@@ -1973,6 +2037,22 @@
         }
       }
     },
+    "Custom" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizado"
+          }
+        }
+      }
+    },
     "Cut" : {
       "localizations" : {
         "en" : {
@@ -2097,6 +2177,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Borrar tus estadísticas de dictado?"
+          }
+        }
+      }
+    },
+    "Deleted terms and replacement triggers stay in that file for at least 90 days." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted terms and replacement triggers stay in that file for at least 90 days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos y los activadores de reemplazos eliminados quedan en ese archivo al menos 90 días."
           }
         }
       }
@@ -2289,6 +2385,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historial de dictado"
+          }
+        }
+      }
+    },
+    "Dictation history, audio, shortcuts, and credentials stay inside Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation history, audio, shortcuts, and credentials stay inside Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El historial de dictado, el audio, los atajos y las credenciales se quedan en Secreteo."
           }
         }
       }
@@ -3042,6 +3154,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Escribe un dominio válido como github.com. Hay un máximo de 64 perfiles."
+          }
+        }
+      }
+    },
+    "Enter a valid http:// or https:// URL." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a valid http:// or https:// URL."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingresa una URL http:// o https:// válida."
+          }
+        }
+      }
+    },
+    "Enter a valid local server URL in Settings to polish dictations." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a valid local server URL in Settings to polish dictations."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingresa una URL válida del servidor local en Configuración para pulir dictados."
           }
         }
       }
@@ -3928,6 +4072,22 @@
         }
       }
     },
+    "Local Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor local"
+          }
+        }
+      }
+    },
     "Match Capitalization to the Cursor" : {
       "localizations" : {
         "en" : {
@@ -3976,6 +4136,22 @@
         }
       }
     },
+    "Model" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo"
+          }
+        }
+      }
+    },
     "Model Memory" : {
       "localizations" : {
         "en" : {
@@ -4004,6 +4180,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La preparación de los modelos se interrumpió. Puedes intentarlo de nuevo."
+          }
+        }
+      }
+    },
+    "Model “%@” is not available on the local server." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model “%@” is not available on the local server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo “%@” no está disponible en el servidor local."
           }
         }
       }
@@ -4328,6 +4520,22 @@
         }
       }
     },
+    "Not shared" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not shared"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se comparte"
+          }
+        }
+      }
+    },
     "Nothing was heard. Say how again, or choose a recipe." : {
       "localizations" : {
         "en" : {
@@ -4628,6 +4836,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo un indicador pequeño"
+          }
+        }
+      }
+    },
+    "Only part of the text was polished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only part of the text was polished."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se pulió una parte del texto."
           }
         }
       }
@@ -5304,6 +5528,22 @@
         }
       }
     },
+    "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal Vocabulary terms, Text Replacements, and deletions in an owner-only local file."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los términos de Vocabulario personal, los Reemplazos de texto y las eliminaciones en un archivo local exclusivo de tu usuario."
+          }
+        }
+      }
+    },
     "Play Start and Stop Sounds" : {
       "localizations" : {
         "en" : {
@@ -5332,6 +5572,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pulir"
+          }
+        }
+      }
+    },
+    "Polish only uses local servers on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polish only uses local servers on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulir solo usa servidores locales en esta Mac."
           }
         }
       }
@@ -5928,6 +6184,22 @@
         }
       }
     },
+    "Remove credentials, query parameters, and fragments from the URL." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove credentials, query parameters, and fragments from the URL."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quita credenciales, parámetros de consulta y fragmentos de la URL."
+          }
+        }
+      }
+    },
     "Remove the Push-to-Talk Mouse Button" : {
       "localizations" : {
         "en" : {
@@ -6056,6 +6328,22 @@
         }
       }
     },
+    "Reset" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer"
+          }
+        }
+      }
+    },
     "Reset Application Profiles" : {
       "localizations" : {
         "en" : {
@@ -6104,6 +6392,22 @@
         }
       }
     },
+    "Reset Shared Dictionary…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Shared Dictionary…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer diccionario compartido…"
+          }
+        }
+      }
+    },
     "Reset Text Replacements" : {
       "localizations" : {
         "en" : {
@@ -6116,6 +6420,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restablecer reemplazos de texto"
+          }
+        }
+      }
+    },
+    "Reset the shared dictionary?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the shared dictionary?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restablecer el diccionario compartido?"
           }
         }
       }
@@ -6600,6 +6920,38 @@
         }
       }
     },
+    "Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor"
+          }
+        }
+      }
+    },
+    "Server URL" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server URL"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "URL del servidor"
+          }
+        }
+      }
+    },
     "Set Up Dictation…" : {
       "localizations" : {
         "en" : {
@@ -6724,6 +7076,150 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajustes…"
+          }
+        }
+      }
+    },
+    "Share Dictionary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Dictionary"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir diccionario"
+          }
+        }
+      }
+    },
+    "Share Dictionary With Portavoz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Dictionary With Portavoz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir diccionario con Portavoz"
+          }
+        }
+      }
+    },
+    "Shared dictionary is busy. Secreteo will try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary is busy. Secreteo will try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido está ocupado. Secreteo lo intentará de nuevo."
+          }
+        }
+      }
+    },
+    "Shared dictionary is unavailable in this sandboxed build." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary is unavailable in this sandboxed build."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido no está disponible en esta versión con sandbox."
+          }
+        }
+      }
+    },
+    "Shared dictionary locking is not supported on this volume." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary locking is not supported on this volume."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El bloqueo del diccionario compartido no es compatible con este volumen."
+          }
+        }
+      }
+    },
+    "Shared dictionary requires a newer version of Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared dictionary requires a newer version of Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El diccionario compartido requiere una versión más nueva de Secreteo."
+          }
+        }
+      }
+    },
+    "Shared replacements not in use: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared replacements not in use: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazos compartidos sin usar: %d."
+          }
+        }
+      }
+    },
+    "Shared terms not in use: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared terms not in use: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Términos compartidos sin usar: %d."
+          }
+        }
+      }
+    },
+    "Shared on this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared on this Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se comparte en esta Mac"
           }
         }
       }
@@ -7547,6 +8043,70 @@
         }
       }
     },
+    "The local server has no Polish models yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The local server has no Polish models yet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor local aún no tiene modelos para Pulir."
+          }
+        }
+      }
+    },
+    "The local server is not responding on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The local server is not responding on %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor local no responde en %@."
+          }
+        }
+      }
+    },
+    "The local server is not responding on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The local server is not responding on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor local no responde en esta Mac."
+          }
+        }
+      }
+    },
+    "The local server's model list could not be read." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The local server's model list could not be read."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer la lista de modelos del servidor local."
+          }
+        }
+      }
+    },
     "The microphone sent unusable audio. Check the input device and try again." : {
       "localizations" : {
         "en" : {
@@ -7719,6 +8279,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No quedó claro el idioma de la selección, así que no se tradujo."
+          }
+        }
+      }
+    },
+    "The shared dictionary file could not be read and was left unchanged." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The shared dictionary file could not be read and was left unchanged."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el archivo del diccionario compartido y no se modificó."
+          }
+        }
+      }
+    },
+    "The server you choose decides where the model runs, so your text may leave this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server you choose decides where the model runs, so your text may leave this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor que elijas decide dónde se ejecuta el modelo, así que tu texto puede salir de esta Mac."
           }
         }
       }
@@ -7911,6 +8503,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este par de idiomas no está disponible en esta Mac."
+          }
+        }
+      }
+    },
+    "This model runs outside this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This model runs outside this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este modelo se ejecuta fuera de esta Mac."
           }
         }
       }
@@ -8220,6 +8828,22 @@
         }
       }
     },
+    "Turning this off stops all reading and writing immediately." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning this off stops all reading and writing immediately."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al desactivar esto, Secreteo deja de leer y escribir el archivo de inmediato."
+          }
+        }
+      }
+    },
     "Type Instead" : {
       "localizations" : {
         "en" : {
@@ -8364,6 +8988,38 @@
         }
       }
     },
+    "Use a loopback address on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a loopback address on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa una dirección local (loopback) en esta Mac."
+          }
+        }
+      }
+    },
+    "Use a server other than Ollama?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use a server other than Ollama?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Usar un servidor que no sea Ollama?"
+          }
+        }
+      }
+    },
     "Use Default Shortcut" : {
       "localizations" : {
         "en" : {
@@ -8392,6 +9048,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usar Secreteo para dictar"
+          }
+        }
+      }
+    },
+    "Use Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar servidor"
           }
         }
       }
@@ -8491,6 +9163,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vocabulario lleno: %d sin agregar."
+          }
+        }
+      }
+    },
+    "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El vocabulario se está sincronizando, pero los Reemplazos de texto quedaron en pausa hasta que restablezcas la lista que no se puede leer."
           }
         }
       }
@@ -8731,6 +9419,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu diccionario ya tiene todas estas entradas."
+          }
+        }
+      }
+    },
+    "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your dictionary in Secreteo stays and is shared again. The damaged file is set aside."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu diccionario de Secreteo se conserva y se comparte de nuevo. El archivo dañado se aparta."
           }
         }
       }
@@ -9083,6 +9787,230 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "o sea,"
+          }
+        }
+      }
+    },
+    "Insert by" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insert by"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Insertar por"
+          }
+        }
+      }
+    },
+    "Press Return" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Return"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presionar Intro"
+          }
+        }
+      }
+    },
+    "Type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribir"
+          }
+        }
+      }
+    },
+    "Typing stopped partway through. Check your text before copying or discarding it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typing stopped partway through. Check your text before copying or discarding it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La escritura se detuvo a la mitad. Revisa tu texto antes de copiarlo o descartarlo."
+          }
+        }
+      }
+    },
+    "Unavailable in terminals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable in terminals"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible en terminales"
+          }
+        }
+      }
+    },
+    "Dictate Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate Text"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictar texto"
+          }
+        }
+      }
+    },
+    "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captures a local dictation in Clean mode using your vocabulary and returns the text without pasting into another app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captura un dictado local en modo Limpio con tu vocabulario y devuelve el texto sin pegarlo en otra app."
+          }
+        }
+      }
+    },
+    "Shortcuts dictation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortcuts dictation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictado de Atajos"
+          }
+        }
+      }
+    },
+    "No speech was heard. Run the action again to dictate." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No speech was heard. Run the action again to dictate."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se detectó voz. Ejecuta la acción de nuevo para dictar."
+          }
+        }
+      }
+    },
+    "Dictation was cancelled." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation was cancelled."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado fue cancelado."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish. Run the action again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish. Run the action again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar. Ejecuta la acción de nuevo."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar."
+          }
+        }
+      }
+    },
+    "Dictation timed out before it could finish. Its words are waiting in Secreteo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation timed out before it could finish. Its words are waiting in Secreteo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dictado agotó el tiempo antes de terminar. Sus palabras te esperan en Secreteo."
+          }
+        }
+      }
+    },
+    "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier words are waiting in Secreteo. Copy what you need, choose Discard and run the action again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay palabras anteriores esperándote en Secreteo. Copia lo que necesites, elige Descartar y ejecuta la acción de nuevo."
           }
         }
       }

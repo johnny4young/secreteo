@@ -78,6 +78,26 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertEqual(app.buttons["settings-dictation-dictionary-export"].label, "Export Dictionary…")
         XCTAssertEqual(app.buttons["settings-dictation-dictionary-import"].label, "Import Dictionary…")
 
+        let syncSwitch = app.control(withIdentifier: "settings-dictation-dictionary-sync-portavoz")
+        XCTAssertTrue(app.revealInSettings(syncSwitch))
+        let isOn = { syncSwitch.value as? Int == 1 || syncSwitch.value as? String == "1" }
+        XCTAssertFalse(isOn())
+        syncSwitch.click()
+        let consentSheet = app.control(withIdentifier: "settings-dictation-dictionary-sync-consent")
+        XCTAssertTrue(consentSheet.waitForExistenceFast(timeout: 5))
+        app.buttons["settings-dictation-dictionary-sync-cancel"].click()
+        XCTAssertTrue(consentSheet.waitForDisappearance(timeout: 5))
+        XCTAssertFalse(isOn())
+        syncSwitch.click()
+        XCTAssertTrue(consentSheet.waitForExistenceFast(timeout: 5))
+        XCTAssertEqual(
+            renderedText(of: app.control(withIdentifier: "settings-dictation-dictionary-sync-retention")),
+            "Deleted terms and replacement triggers stay in that file for at least 90 days.")
+        attachScreenshot(named: "pr-settings-light-sync-consent")
+        app.buttons["settings-dictation-dictionary-sync-confirm"].click()
+        XCTAssertTrue(consentSheet.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { isOn() })
+
         let disclosure = app.buttons["settings-dictation-profiles"]
         XCTAssertTrue(app.revealInSettings(disclosure))
         XCTAssertEqual(disclosure.value as? String, "Collapsed")
@@ -93,6 +113,14 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertEqual(codeToggle.value as? String, "On")
         codeToggle.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) { codeToggle.value as? String == "Off" })
+        let profileInsert = app.control(withIdentifier: "settings-dictation-profile-insert-com.apple.TextEdit")
+        XCTAssertTrue(announcedLabel(of: profileInsert).contains("Insert by"), profileInsert.debugDescription)
+        XCTAssertEqual(profileInsert.value as? String, "Paste")
+        let profileReturn = app.buttons["settings-dictation-profile-return-com.apple.TextEdit"]
+        XCTAssertTrue(announcedLabel(of: profileReturn).contains("Press Return"), profileReturn.debugDescription)
+        XCTAssertEqual(profileReturn.value as? String, "Off")
+        profileReturn.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { profileReturn.value as? String == "On" })
 
         let vocabField = app.textFields["settings-dictation-vocabulary-field"]
         XCTAssertTrue(app.revealInSettings(vocabField))
@@ -159,6 +187,55 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         let removeModel = app.buttons["settings-model-remove-0"]
         XCTAssertTrue(app.revealInSettings(removeModel))
         XCTAssertEqual(removeModel.label, "Remove Sample Voice Detector")
+    }
+
+    func testADamagedSharedDictionaryIsReportedAndCanBeReset() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""sharedDictionaryPortavozEnabled":true"#,
+            arguments: ["-seed-dictation-corrupt-shared-dictionary"])
+        defer { finishUITestApplication(app) }
+        try requireForeground(app)
+
+        app.openSettingsTab(.text)
+        let status = app.control(withIdentifier: "settings-dictation-dictionary-sync-status")
+        XCTAssertTrue(app.revealInSettings(status))
+        XCTAssertEqual(
+            renderedText(of: status),
+            "The shared dictionary file could not be read and was left unchanged.")
+
+        let reset = app.buttons["settings-dictation-dictionary-sync-reset"]
+        XCTAssertTrue(app.revealInSettings(reset))
+        attachScreenshot(named: "pr-settings-shared-dictionary-damaged")
+        reset.click()
+        let confirm = app.buttons["settings-dictation-dictionary-sync-reset-confirm"]
+        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
+        attachScreenshot(named: "pr-settings-shared-dictionary-reset-confirm")
+        try requireForeground(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(confirm.waitForDisappearance(timeout: 5))
+        XCTAssertTrue(reset.exists, "Cancelling changes nothing")
+
+        reset.click()
+        XCTAssertTrue(confirm.waitForStableFrame(timeout: 5))
+        confirm.click()
+        XCTAssertTrue(reset.waitForDisappearance(timeout: 5))
+        XCTAssertFalse(status.exists, "Sharing works again")
+    }
+
+    func testSharedTermsThatDoNotFitAreCounted() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""sharedDictionaryPortavozEnabled":true"#,
+            arguments: ["-seed-dictation-oversized-shared-dictionary"])
+        defer { finishUITestApplication(app) }
+        try requireForeground(app)
+
+        app.openSettingsTab(.text)
+        let status = app.control(withIdentifier: "settings-dictation-dictionary-sync-status")
+        // A hundred rows are taller than the usual search.
+        app.control(withIdentifier: "settings-root").scroll(byDeltaX: 0, deltaY: -2_400)
+        XCTAssertTrue(app.revealInSettings(status))
+        XCTAssertEqual(renderedText(of: status), "Shared terms not in use: 20.")
+        attachScreenshot(named: "pr-settings-shared-dictionary-unused-terms")
     }
 
     func testHistoryLightModeEscapeAndAccessibility() throws {
