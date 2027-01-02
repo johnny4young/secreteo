@@ -231,6 +231,8 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
 
         app.openSettingsTab(.text)
         let status = app.control(withIdentifier: "settings-dictation-dictionary-sync-status")
+        // A hundred rows are taller than the usual search.
+        app.control(withIdentifier: "settings-root").scroll(byDeltaX: 0, deltaY: -2_400)
         XCTAssertTrue(app.revealInSettings(status))
         XCTAssertEqual(renderedText(of: status), "Shared terms not in use: 20.")
         attachScreenshot(named: "pr-settings-shared-dictionary-unused-terms")
