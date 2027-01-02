@@ -5,6 +5,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 ## Unreleased
 
 - 🛡️ **No silent switch from your chosen microphone at start**: if it disappears or cannot be selected just as you start dictating, dictation now fails instead of recording from the system default input.
+- 🔒 **Safer update installs**: Secreteo now uses Sparkle 2.11.2, which fixes a high-severity flaw in how updates are installed by copies built without a Developer ID signature.
 - 📖 **Opt-in shared dictionary with Portavoz**: Settings › Text now includes **Share Dictionary With Portavoz** (off by default, with a consent sheet explaining what is shared on this Mac) backed by an owner-only, locked local sync file that you can reset there if it gets damaged. When the shared dictionary has more entries than Secreteo can hold, Settings shows how many are not in use and a slot you free stays free for what you add. Also, **Import Dictionary…** now accepts `portavoz-settings` v1 exports.
 - ⌨️ **Typed delivery and optional Return per app profile**: choose **Type** in Settings › Text › Application Profiles to type text instead of pasting it, and optionally **Press Return** after verified insertion in non-terminal apps. Text with line breaks or tabs is still pasted.
 - 📋 **Refused voice corrections keep your words**: when the last insertion was already sent, has changed or cannot be read, or its field rejects the change, the phrase you dictated stays on screen with **Copy**.
