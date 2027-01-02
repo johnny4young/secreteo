@@ -56,9 +56,10 @@ public enum DictationPolishFidelity {
     /// `literalPhrases` are words the user kept with "literal"; they may only gain the capital of a sentence.
     /// A recipe may restructure: its length is free and list markers are not numbers.
     /// Otherwise bullets stay as they are, unless `mayStartList` and the original speaks a list.
+    /// `contextTerms` are spelling hints, not protected: writing one for the words that were spoken changes nothing.
     public static func violation(
         original: String, candidate: String, protectedTerms: [String] = [], literalPhrases: [String] = [],
-        allowsRestructuring: Bool = false, mayStartList: Bool = true
+        contextTerms: [String] = [], allowsRestructuring: Bool = false, mayStartList: Bool = true
     ) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
@@ -84,12 +85,13 @@ public enum DictationPolishFidelity {
         }) {
             return .protectedTerm
         }
+        let spoken = splittingContextTerms(contextTerms, in: candidate, original: original)
         if !negationsMatch(
             proseOriginal: strippingIdentifiers(from: written),
-            proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
+            proseCandidate: strippingIdentifiers(from: spoken), protectedTerms: protectedTerms + contextTerms) {
             return .negation
         }
-        if !allowsRestructuring, let violation = formViolation(original: written, candidate: candidate) {
+        if !allowsRestructuring, let violation = formViolation(original: written, candidate: spoken) {
             return violation
         }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
@@ -434,5 +436,30 @@ public enum DictationPolishFidelity {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+    }
+}
+
+extension DictationPolishFidelity {
+    private static let camelBoundaryPattern = #"(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})"#
+
+    /// The rewrite with each context term written back as the words that were spoken: "dictation capsule view"
+    /// for `DictationCapsuleView`, at most as many times as the original says those words in a row.
+    private static func splittingContextTerms(_ terms: [String], in candidate: String, original: String) -> String {
+        guard !terms.isEmpty else { return candidate }
+        let said = " " + words(in: original).joined(separator: " ") + " "
+        var seen = Set<String>()
+        return terms.reduce(candidate) { text, term in
+            let segments = words(in: term.replacingOccurrences(
+                of: camelBoundaryPattern, with: " ", options: .regularExpression))
+            guard segments.count > 1, seen.insert(term.lowercased()).inserted else { return text }
+            let phrase = segments.joined(separator: " ")
+            let times = said.components(separatedBy: " \(phrase) ").count - 1
+            let pattern = #"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: term) + #"(?![\p{L}\p{N}])"#
+            return (0..<times).reduce(text) { text, _ in
+                guard let range = text.range(of: pattern, options: [.regularExpression, .caseInsensitive])
+                else { return text }
+                return text.replacingCharacters(in: range, with: phrase)
+            }
+        }
     }
 }

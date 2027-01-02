@@ -144,6 +144,14 @@ struct DictationSessionDependencies {
             DictationScreenVocabularyReader.readTerms(processID: pid)
         }
     }
+    /// Off-main-thread cursor-adjacent spelling hint extraction for Polish mode only.
+    var readCursorContext: @Sendable (pid_t, DictationBrowserURLReader.AXElementBox) async -> [String] = { pid, box in
+        await DictationCursorContextReader.detached {
+            DictationCursorContextReader.readTerms(processID: pid, element: box.element)
+        }
+    }
+    /// Main-actor check for macOS Secure Event Input (Carbon marks `IsSecureEventInputEnabled` non-thread-safe).
+    var isSecureEventInputEnabled: @MainActor () -> Bool = { IsSecureEventInputEnabled() }
 
     func runtimeAcquirer(language: String?) -> () async throws -> LiveTranscriptionRuntime {
         if let acquireRuntimeForLanguage {

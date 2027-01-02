@@ -33,6 +33,23 @@ final class DictationPolishRouterTests: XCTestCase {
         XCTAssertEqual(polished, "ollama|accent=no JS->Node.js")
     }
 
+    func testContextTermsReachOnlyEnginesThatKeepTextOnThisMac() async throws {
+        func reply(_ engine: DictationPolishEngine, _ preset: LocalOpenAIServerPreset) async throws -> String {
+            let router = makeRouter(selected: EngineSelectionBox(engine), localServerPreset: preset)
+            return try await PolishDictation.$contextTerms.withValue(["Ospino"]) { try await router.polish("hola") }
+        }
+
+        let replies = [
+            try await reply(.appleOnDevice, .ollama), try await reply(.appleOnDevice, .lmStudio),
+            try await reply(.ollama, .ollama), try await reply(.ollama, .lmStudio),
+            try await reply(.ollama, .llamaOrMLX), try await reply(.ollama, .custom)
+        ]
+
+        XCTAssertEqual(replies, [
+            "apple|context=Ospino", "apple|context=Ospino", "ollama|context=Ospino", "ollama", "ollama", "ollama"
+        ])
+    }
+
     func testUnconfiguredOllamaNeverFallsThroughToAnotherEngine() async {
         let router = makeRouter(selected: EngineSelectionBox(.ollama), localServerModel: nil)
 
@@ -370,6 +387,9 @@ private struct FixedPolisher: DictationTextPolishing {
         if !accentCorrections.isEmpty {
             let summary = accentCorrections.map { "\($0.trigger)->\($0.replacement)" }.joined(separator: ",")
             parts.append("accent=" + summary)
+        }
+        if !PolishDictation.contextTerms.isEmpty {
+            parts.append("context=" + PolishDictation.contextTerms.joined(separator: ","))
         }
         return parts.joined(separator: "|")
     }

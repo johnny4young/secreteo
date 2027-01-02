@@ -156,13 +156,13 @@ extension DictationInsertion {
             return left.first == right.first || left.last == right.last
         }
 
-        private static func hasLeadingSplitSurrogate(_ text: String) -> Bool {
+        static func hasLeadingSplitSurrogate(_ text: String) -> Bool {
             if text.first == "\u{FFFD}" { return true }
             guard let firstUnit = text.utf16.first else { return false }
             return (0xDC00...0xDFFF).contains(firstUnit)
         }
 
-        private static func hasTrailingSplitSurrogate(_ text: String) -> Bool {
+        static func hasTrailingSplitSurrogate(_ text: String) -> Bool {
             if text.last == "\u{FFFD}" { return true }
             guard let lastUnit = text.utf16.last else { return false }
             return (0xD800...0xDBFF).contains(lastUnit)

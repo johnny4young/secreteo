@@ -44,21 +44,25 @@ extension DictationController {
     func runChunkedPolish(
         _ clean: String,
         original: String,
+        contextTerms: [String],
         dependencies: DictationSessionDependencies
     ) async -> DictationIncrementalPolishResult {
         await incrementalPolish.finish(
             cleanText: clean,
             literalPhrases: textPolicy.literalPhrases(in: original),
             policy: currentPolishPolicyKey(),
-            polisher: chunkPolisher(dependencies))
+            polisher: chunkPolisher(dependencies, contextTerms: contextTerms))
     }
 
+    /// Parts sent before Stop go without cursor hints: whether focus stayed in the field is only known then.
     private func chunkPolisher(
-        _ dependencies: DictationSessionDependencies
+        _ dependencies: DictationSessionDependencies, contextTerms: [String] = []
     ) -> DictationIncrementalPolish.ChunkPolisher {
         { @MainActor text, policy, literalPhrases in
-            await dependencies.polishDictation(
-                text, policy.replacements, policy.vocabulary, policy.recipe, literalPhrases)
+            await PolishDictation.$contextTerms.withValue(contextTerms) {
+                await dependencies.polishDictation(
+                    text, policy.replacements, policy.vocabulary, policy.recipe, literalPhrases)
+            }
         }
     }
 }

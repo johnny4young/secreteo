@@ -38,6 +38,8 @@ public struct PolishDictation: Sendable {
     @TaskLocal public static var writesAmounts = true
     /// False after Clean, which already wrote every list the destination may take.
     @TaskLocal public static var mayStartList = true
+    /// Spelling hints read near the cursor for this session, sent to the model but never protected.
+    @TaskLocal public static var contextTerms: [String] = []
 
     private let polisher: any DictationTextPolishing
     private let timeout: Duration
@@ -80,7 +82,7 @@ public struct PolishDictation: Sendable {
         func violation(in candidate: String) -> DictationPolishFidelity.Violation? {
             DictationPolishFidelity.violation(
                 original: clean, candidate: candidate, protectedTerms: allProtected, literalPhrases: literalPhrases,
-                allowsRestructuring: recipe != nil, mayStartList: Self.mayStartList)
+                contextTerms: Self.contextTerms, allowsRestructuring: recipe != nil, mayStartList: Self.mayStartList)
         }
         guard let broken = violation(in: candidate) else { return .polished(candidate) }
         guard Self.writesAmounts else { return .kept(.changedMeaning(broken)) }

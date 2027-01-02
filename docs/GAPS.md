@@ -96,6 +96,7 @@ These are ported, and tests cover their logic. None has been checked on a real M
 - The panel and compact indicator anchored to a real caret in another app.
 - Browser website rules via real `AXWebArea` `AXURL` in Safari, Chrome, Arc, and a browser outside the curated list.
 - Active-window vocabulary capture in real apps.
+- Cursor-context Accessibility pre-capture for Polish in real apps (including Safari, Slack, Mail, Linear, GitHub PRs, and code editors).
 - Apple Speech regional and "Prioritize Vocabulary Over Punctuation" asset downloads.
 - Read-only `secreteo-mcp` integration from a real MCP client.
 - Dictating on macOS 15: `verify-macos-15` covers launch, onboarding, Settings and `secreteo-mcp` on a hosted runner, which has no microphone or Accessibility permission, so capture, delivery and the Fn key are unverified there.

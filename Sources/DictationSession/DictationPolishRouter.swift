@@ -28,9 +28,13 @@ enum DictationPolishEngine: String, CaseIterable, Sendable {
         preset == .ollama || defaults.bool(forKey: otherServersAcceptedKey)
     }
 
-    /// Text spoken so far may still be cancelled, so before capture ends it goes only where it stays on this Mac.
-    static func mayPolishLive(in defaults: UserDefaults, capability: FoundationModelsCapability) -> Bool {
-        current(in: defaults, capability: capability) == .appleOnDevice || localServerPreset(in: defaults) == .ollama
+    /// Only these engines get text spoken before capture ends, which may still be cancelled, and cursor hints.
+    static func keepsTextOnThisMac(in defaults: UserDefaults, capability: FoundationModelsCapability) -> Bool {
+        keepsTextOnThisMac(current(in: defaults, capability: capability), preset: localServerPreset(in: defaults))
+    }
+
+    static func keepsTextOnThisMac(_ engine: Self, preset: LocalOpenAIServerPreset) -> Bool {
+        engine == .appleOnDevice || preset == .ollama
     }
 
     static func acceptance(of preset: LocalOpenAIServerPreset) -> [String: Any] {
@@ -107,8 +111,14 @@ struct DictationPolishRouter: DictationTextPolishing {
             throw DictationPolishUnavailable(reason: L10n.text("Polish is unavailable right now."))
         }
         do {
-            return try await resolve(current).polish(
-                text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+            let polisher = try await resolve(current)
+            // Cursor hints come from text the user did not dictate, so they never go to a server that may forward them.
+            let contextTerms = DictationPolishEngine.keepsTextOnThisMac(
+                current.engine, preset: current.localServerPreset) ? PolishDictation.contextTerms : []
+            return try await PolishDictation.$contextTerms.withValue(contextTerms) {
+                try await polisher.polish(
+                    text, recipe: recipe, vocabulary: vocabulary, accentCorrections: accentCorrections)
+            }
         } catch {
             throw Self.presented(error, for: current)
         }

@@ -59,6 +59,7 @@ Dictation on, Secreteo the owner: if the menu offers Use Secreteo for Dictation,
 | Open the menu from another app and choose Dictate | Focus returns to that app and the words land there | G11 |
 | Add a website rule for `github.com` (Code) and dictate in Safari or Chrome on `github.com` vs another tab | The `github.com` tab uses Code mode; the other tab falls back to the browser's app profile | G19 |
 | Turn on Use Words From Active Window and dictate a visible identifier from a code editor or terminal window | Clean or Polish spells the identifier without saving screen text | G19 |
+| Turn on Use Text Near Cursor for Spelling in Polish mode and dictate a proper noun or identifier sitting right before the caret in Slack, Mail, Safari, or an editor | Polish spells the term from `<context_terms>` without saving it or affecting Literal/Clean sessions | G19 |
 | Switch to Apple Speech, turn on Prioritize Vocabulary Over Punctuation, prepare the regional model and dictate a Personal Vocabulary term | The asset downloads cleanly and recognition prefers the vocabulary term | G19 |
 | Enable Let Agents and Shortcuts Read History and call `list_dictations` / `search_dictations` through `secreteo-mcp` | Returns saved dictations as JSON text and `structuredContent`, and omits expired rows | G19 |
 

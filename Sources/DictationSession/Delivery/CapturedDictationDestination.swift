@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import DictationKit
 
 /// A session's destination and its delivery capability travel together. Names
@@ -24,6 +25,10 @@ struct CapturedDictationDestination {
     var armEditAnchors: (Bool) -> Void = { _ in }
     /// Keeps the profile's Return off for this destination.
     var withholdReturn: () -> Void = {}
+    /// Pinned non-secure target element with a bounded AX timeout, used only by opt-in Polish cursor context.
+    var cursorContextElement: DictationBrowserURLReader.AXElementBox?
+    /// True only while the pinned element still holds focus and remains non-secure.
+    var matchesCapturedFocus: () -> Bool = { false }
 
     static func unavailable(
         name: String?, bundleIdentifier: String? = nil, result: DictationDeliveryOutcome.Refusal
@@ -99,6 +104,22 @@ extension TextInserter {
             startDomainResolution: startDomainResolution, deliveryPolicy: deliveryPolicy)
     }
 
+    static func shouldAttachCursorContext(
+        security: FocusedFieldSecurity,
+        hasReadback: Bool,
+        processID: pid_t,
+        bundleIdentifier: String? = nil,
+        ownProcessID: pid_t = ProcessInfo.processInfo.processIdentifier,
+        isSecureEventInputEnabled: () -> Bool = { IsSecureEventInputEnabled() }
+    ) -> Bool {
+        security == .regular
+            && hasReadback
+            && !isSecureEventInputEnabled()
+            && !DictationProfilePreset.isTerminal(bundleIdentifier: bundleIdentifier)
+            && DictationCursorContextReader.isPermittedProcess(
+                elementPID: processID, ownProcessID: ownProcessID)
+    }
+
     /// The destination for a field already read: only a regular one takes text.
     @MainActor
     static func pinnedDestination(
@@ -150,6 +171,14 @@ extension TextInserter {
         }
         destination.lastInsertion = { recorded.value }
         destination.armEditAnchors = { recorded.capturesEditAnchors = $0 }
+        if shouldAttachCursorContext(
+            security: security,
+            hasReadback: readback != nil,
+            processID: application.processIdentifier,
+            bundleIdentifier: application.bundleIdentifier) {
+            destination.cursorContextElement = DictationBrowserURLReader.AXElementBox(element: element)
+        }
+        destination.matchesCapturedFocus = { targetBox.value.validate() == nil }
         return destination
     }
 

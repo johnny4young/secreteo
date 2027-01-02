@@ -9148,6 +9148,22 @@
         }
       }
     },
+    "Use Text Near Cursor for Spelling" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Text Near Cursor for Spelling"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar texto junto al cursor para la ortografía"
+          }
+        }
+      }
+    },
     "Use Words From Active Window" : {
       "localizations" : {
         "en" : {

@@ -132,6 +132,7 @@ final class DictationController {
     @ObservationIgnored var screenVocabularyWatcher: Task<Void, Never>?
     @ObservationIgnored var screenVocabularySettled = false
     @ObservationIgnored var incrementalPolish = DictationIncrementalPolish()
+    @ObservationIgnored var cursorContextTask: Task<[String], Never>?
     @ObservationIgnored var browserDomainTask: Task<String?, Never>?
     @ObservationIgnored var browserDomainWatcher: Task<Void, Never>?
     @ObservationIgnored var textModeManuallyChosen = false
@@ -414,8 +415,7 @@ final class DictationController {
 
     private func discardSession() {
         cancelEditLearning()
-        cancelScreenVocabularyRead()
-        cancelBrowserDomainRead()
+        cancelSessionReaders()
         incrementalPolish.cancel()
         releaseCancelKey()
         releaseSpeechGate()
@@ -478,8 +478,7 @@ final class DictationController {
 extension DictationController {
     func completeSession(id: UUID) {
         guard activeSessionID == id else { return }
-        cancelScreenVocabularyRead()
-        cancelBrowserDomainRead()
+        cancelSessionReaders()
         incrementalPolish.cancel()
         releaseCancelKey()
         releaseSpeechGate()
@@ -590,6 +589,7 @@ extension DictationController {
     }
 
     private func systemWillSleep() {
+        cancelCursorContextRead()
         cancelEditLearning()
         // A dispatched edit or replay must finish its clipboard restore without reviving Paste last.
         if isRetryingDelivery, let deliveryID, dispatched?.id == deliveryID {
