@@ -21,6 +21,7 @@ extension DictationPolishFidelity {
     private static let spanishNWords: Set<String> = [
         "nada", "nadie", "ninguno", "ninguna", "ning\u{FA}n", "nunca", "jam\u{E1}s", "tampoco"
     ]
+    private static let spanishProtectedNWords: Set<String> = ["nadie", "nada", "ninguno", "ninguna"]
     private static let noTermStopwords: Set<String> = [
         "es", "is", "us", "as", "te", "me", "se", "le", "de", "la",
         "el", "lo", "va", "he", "we", "be", "to", "do", "in", "on"
@@ -38,7 +39,6 @@ extension DictationPolishFidelity {
         AmbiguousSpec(bare: "cant", replacement: "can't", singleContracted: ["can't", "cannot"], splitPositive: "can"),
         AmbiguousSpec(bare: "wont", replacement: "won't", singleContracted: ["won't"], splitPositive: "will")
     ]
-    private static let maxPostingListForSearch = 32
 
     private struct AmbiguousSpec: Sendable {
         let bare: String
@@ -59,6 +59,13 @@ extension DictationPolishFidelity {
         let next: String?
     }
 
+    private struct CandidateFalseStartIndex: Sendable {
+        let words: Set<String>
+        let adjacentWordPairs: Set<String>
+        let markers: Set<String>
+        let adjacentMarkerPairs: Set<String>
+    }
+
     /// "ni" and "nor" count once, because "ni pan ni agua" and "pan ni agua" negate the same.
     static func negationMarkers(in text: String) -> [String] {
         var seenConjunctions: Set<String> = []
@@ -70,7 +77,15 @@ extension DictationPolishFidelity {
     }
 
     static func negationMarker(for word: String) -> String? {
-        let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: "'"))
+        let trimmed: String
+        if word.first == "'" || word.last == "'" {
+            var slice = word[...]
+            while slice.first == "'" { slice = slice.dropFirst() }
+            while slice.last == "'" { slice = slice.dropLast() }
+            trimmed = String(slice)
+        } else {
+            trimmed = word
+        }
         if trimmed.hasSuffix("n't") || trimmed == "cannot" || apostrophelessNegations.contains(trimmed) {
             return "not"
         }
@@ -130,18 +145,20 @@ extension DictationPolishFidelity {
             let origEligible = eligibleBareOccurrences(of: spec.bare, in: origTokens)
             guard !origEligible.isEmpty else { continue }
             let candEligible = eligibleBareOccurrences(of: spec.bare, in: candTokens)
-            let consumed = subtractExisting(from: origEligible, existing: candEligible)
+            let consumed = subtractExisting(from: origEligible, existing: candEligible, dropUnmatchedCount: true)
             guard !consumed.isEmpty else { continue }
             let origContracted = contractedOccurrences(of: spec, in: origTokens)
             let candContracted = contractedOccurrences(of: spec, in: candTokens)
-            let introducedContracted = subtractExisting(from: candContracted, existing: origContracted)
+            let introducedContracted = subtractExisting(
+                from: candContracted, existing: origContracted, dropUnmatchedCount: true)
             let (matched, unmatched) = matchConsumedAmbiguous(
                 consumed, against: introducedContracted, replacement: spec.replacement)
             replacements.append(contentsOf: matched)
             if !unmatched.isEmpty {
                 let origPositive = positiveOccurrences(of: spec.splitPositive, in: origTokens)
                 let candPositive = positiveOccurrences(of: spec.splitPositive, in: candTokens)
-                let introducedPositive = subtractExisting(from: candPositive, existing: origPositive)
+                let introducedPositive = subtractExisting(
+                    from: candPositive, existing: origPositive, dropUnmatchedCount: false)
                 if hasNeighborOverlap(unmatched, with: introducedPositive) {
                     return (normOrig, true)
                 }
@@ -192,23 +209,30 @@ extension DictationPolishFidelity {
 
     private static func positiveOccurrences(of word: String, in tokens: [IndexedToken]) -> [NeighborOccurrence] {
         var result: [NeighborOccurrence] = []
-        for index in tokens.indices where tokens[index].text == word {
-            let followedByNot = index + 1 < tokens.count
-                && tokens[index + 1].text == "not"
-                && tokens[index + 1].precededByWhitespaceOnly
-            guard !followedByNot else { continue }
-            let prev = index > 0 ? tokens[index - 1].text : nil
-            let next = index + 1 < tokens.count ? tokens[index + 1].text : nil
-            result.append(NeighborOccurrence(range: tokens[index].range, prev: prev, next: next))
+        for index in tokens.indices {
+            let text = tokens[index].text
+            if text == word {
+                let followedByNot = index + 1 < tokens.count
+                    && tokens[index + 1].text == "not"
+                    && tokens[index + 1].precededByWhitespaceOnly
+                guard !followedByNot else { continue }
+                let prev = index > 0 ? tokens[index - 1].text : nil
+                let next = index + 1 < tokens.count ? tokens[index + 1].text : nil
+                result.append(NeighborOccurrence(range: tokens[index].range, prev: prev, next: next))
+            } else if word == "will", text.hasSuffix("'ll"), text.count > 3 {
+                let subject = String(text.dropLast(3))
+                let next = index + 1 < tokens.count ? tokens[index + 1].text : nil
+                result.append(NeighborOccurrence(range: tokens[index].range, prev: subject, next: next))
+            }
         }
         return result
     }
 
     private static func subtractExisting(
-        from pool: [NeighborOccurrence], existing: [NeighborOccurrence]
+        from pool: [NeighborOccurrence], existing: [NeighborOccurrence], dropUnmatchedCount: Bool
     ) -> [NeighborOccurrence] {
         guard !existing.isEmpty else { return pool }
-        guard pool.count > existing.count else { return [] }
+        if dropUnmatchedCount && pool.count <= existing.count { return [] }
         var used = Array(repeating: false, count: pool.count)
         var byPrev: [String: [Int]] = [:]
         var byNext: [String: [Int]] = [:]
@@ -227,7 +251,7 @@ extension DictationPolishFidelity {
                 removed += 1
             }
         }
-        var remaining = existing.count - removed
+        var remaining = dropUnmatchedCount ? max(0, existing.count - removed) : 0
         var result: [NeighborOccurrence] = []
         for (idx, occ) in pool.enumerated() where !used[idx] {
             if remaining > 0 {
@@ -273,8 +297,17 @@ extension DictationPolishFidelity {
         guard !introduced.isEmpty else { return false }
         let prevs = Set(introduced.compactMap(\.prev))
         let nexts = Set(introduced.compactMap(\.next))
+        let prevPrefixes = Set(prevs.compactMap { $0.count >= 4 ? String($0.prefix(4)) : nil })
+        let nextPrefixes = Set(nexts.compactMap { $0.count >= 4 ? String($0.prefix(4)) : nil })
+        let allowEdit = consumed.count <= 32 && introduced.count <= 32
         return consumed.contains { occ in
-            occ.prev.map(prevs.contains) == true || occ.next.map(nexts.contains) == true
+            let prevMatches = occ.prev.map {
+                tokenMatchesSet($0, exact: prevs, prefix4: prevPrefixes, allowEdit: allowEdit)
+            } == true
+            let nextMatches = occ.next.map {
+                tokenMatchesSet($0, exact: nexts, prefix4: nextPrefixes, allowEdit: allowEdit)
+            } == true
+            return prevMatches || nextMatches
         }
     }
 
@@ -324,7 +357,7 @@ extension DictationPolishFidelity {
     /// so a lone negation before a word collapses only when the candidate still negates that word.
     private static func collapsingNegatedFalseStarts(in text: String, candidate: String) -> String {
         let candidate = normalizeForMatching(candidate)
-        let candidateTokens = indexedTokens(in: candidate)
+        let candIndex = buildFalseStartIndex(for: indexedTokens(in: candidate))
         var collapsed = normalizeForMatching(text)
         let pattern = #"(?<![\p{L}\p{N}'])((?:[\p{L}']++[ \t]+){0,7}[\p{L}']++)"#
             + #"(?:(?:[ \t,;\x{2026}\x{2013}\x{2014}-]|\.{2,}+)++\1)+(?![\p{L}\p{N}'])"#
@@ -340,9 +373,7 @@ extension DictationPolishFidelity {
             let nextWord = Range(match.range(at: 2), in: collapsed).map { String(collapsed[$0]) }
             let nextSuffix = nextWord.map { " " + $0 } ?? ""
             if phraseWords.count == 1,
-               !containsWord(phrase + nextSuffix, in: candidate, caseSensitive: false),
-               !matchesNormalizedFalseStart(
-                word: phraseWords[0], nextWord: nextWord, candidateTokens: candidateTokens) {
+               !matchesSingleWordFalseStart(word: phraseWords[0], nextWord: nextWord, in: candIndex) {
                 continue
             }
             collapsed.replaceSubrange(full, with: phrase + nextSuffix)
@@ -350,25 +381,43 @@ extension DictationPolishFidelity {
         return collapsed
     }
 
-    private static func matchesNormalizedFalseStart(
-        word: String, nextWord: String?, candidateTokens: [IndexedToken]
-    ) -> Bool {
-        let isSpellingChange = apostrophelessNegations.contains(word)
-            || slangNegations[word] != nil
-            || unaccentedSpanishNegations[word] != nil
-        guard isSpellingChange, let marker = negationMarker(for: word) else { return false }
-        guard let nextWord else {
-            return candidateTokens.contains { negationMarker(for: $0.text) == marker }
-        }
-        let targetNext = nextWord.lowercased()
-        for index in 0..<(max(candidateTokens.count - 1, 0)) {
-            if negationMarker(for: candidateTokens[index].text) == marker,
-               candidateTokens[index + 1].precededByWhitespaceOnly,
-               candidateTokens[index + 1].text == targetNext {
-                return true
+    private static func buildFalseStartIndex(for tokens: [IndexedToken]) -> CandidateFalseStartIndex {
+        var exactWords: Set<String> = []
+        var adjacentWordPairs: Set<String> = []
+        var markers: Set<String> = []
+        var adjacentMarkerPairs: Set<String> = []
+        for idx in tokens.indices {
+            let word = tokens[idx].text
+            exactWords.insert(word)
+            let marker = negationMarker(for: word)
+            if let marker { markers.insert(marker) }
+            if idx + 1 < tokens.count && tokens[idx + 1].precededByWhitespaceOnly {
+                let next = tokens[idx + 1].text
+                adjacentWordPairs.insert(word + " " + next)
+                if let marker { adjacentMarkerPairs.insert(marker + " " + next) }
             }
         }
-        return false
+        return CandidateFalseStartIndex(
+            words: exactWords, adjacentWordPairs: adjacentWordPairs,
+            markers: markers, adjacentMarkerPairs: adjacentMarkerPairs)
+    }
+
+    private static func matchesSingleWordFalseStart(
+        word: String, nextWord: String?, in index: CandidateFalseStartIndex
+    ) -> Bool {
+        if let nextWord {
+            let nextLower = nextWord.lowercased()
+            if index.adjacentWordPairs.contains(word + " " + nextLower) { return true }
+            let isSpellingChange = apostrophelessNegations.contains(word)
+                || slangNegations[word] != nil || unaccentedSpanishNegations[word] != nil
+            guard isSpellingChange, let marker = negationMarker(for: word) else { return false }
+            return index.adjacentMarkerPairs.contains(marker + " " + nextLower)
+        }
+        if index.words.contains(word) { return true }
+        let isSpellingChange = apostrophelessNegations.contains(word)
+            || slangNegations[word] != nil || unaccentedSpanishNegations[word] != nil
+        guard isSpellingChange, let marker = negationMarker(for: word) else { return false }
+        return index.markers.contains(marker)
     }
 
     /// Removes negation words that belong strictly to a clause-delimited self-correction cue
@@ -443,6 +492,8 @@ extension DictationPolishFidelity {
         return (fFirst == "g" && tFirst == "j") || (fFirst == "j" && tFirst == "g")
     }
 
+    // MARK: - Strict negative concord
+
     static func isValidConcordReduction(from kept: NegationSpan, to candidate: NegationSpan) -> Bool {
         var remaining = kept.markers
         var candMarkers = candidate.markers.map(\.marker)
@@ -463,11 +514,14 @@ extension DictationPolishFidelity {
                 if remaining.map(\.marker) == candMarkers { return true }
             }
         }
-        return isValidEnglishConcord(from: remaining, to: candMarkers)
+        return isValidEnglishConcord(
+            from: remaining, keptTokens: kept.tokens, to: candMarkers, candTokens: candidate.tokens)
             || isValidSpanishConcord(from: remaining, to: candMarkers)
     }
 
-    private static func isValidEnglishConcord(from remaining: [SpanMarker], to cand: [String]) -> Bool {
+    private static func isValidEnglishConcord(
+        from remaining: [SpanMarker], keptTokens: [String], to cand: [String], candTokens: [String]
+    ) -> Bool {
         guard remaining.count >= 2, !cand.isEmpty,
               multisetContains(remaining.map(\.marker), sub: cand),
               !remaining.contains(where: { nonCollapsibleMarkers.contains($0.marker) }) else { return false }
@@ -476,11 +530,53 @@ extension DictationPolishFidelity {
         let origNever = remaining.count { $0.marker == "never" }
         let candNever = cand.count { $0 == "never" }
         if remaining[0].marker == "not" {
-            if cand.contains("not") { return candNever == origNever }
-            return followers.allSatisfy(isEnglishSoleSurvivor) && cand.count == followers.count
+            if !cand.contains("not") {
+                return followers.allSatisfy(isEnglishSoleSurvivor) && cand.count == followers.count
+            }
+            guard candNever == origNever else { return false }
+            return droppedEnglishPronounsHaveNPI(
+                from: remaining, to: cand, keptTokens: keptTokens, candTokens: candTokens)
         }
-        guard englishConcordPrimaries.contains(remaining[0].marker) else { return false }
-        return cand.contains(remaining[0].marker) && candNever == origNever
+        guard englishConcordPrimaries.contains(remaining[0].marker),
+              cand.contains(remaining[0].marker), candNever == origNever else { return false }
+        return droppedEnglishPronounsHaveNPI(from: remaining, to: cand, keptTokens: keptTokens, candTokens: candTokens)
+    }
+
+    /// Dropping an English negative pronoun ("nothing", "nobody", "none", "neither", "no one") while
+    /// keeping the primary negation requires an introduced NPI so run-on second clauses cannot drop.
+    private static func droppedEnglishPronounsHaveNPI(
+        from remaining: [SpanMarker], to cand: [String], keptTokens: [String], candTokens: [String]
+    ) -> Bool {
+        var candCounts: [String: Int] = [:]
+        for marker in cand { candCounts[marker, default: 0] += 1 }
+        var dropped: [SpanMarker] = []
+        for marker in remaining {
+            if let count = candCounts[marker.marker], count > 0 {
+                candCounts[marker.marker] = count - 1
+            } else {
+                dropped.append(marker)
+            }
+        }
+        var npiSupply: [String: Int] = [:]
+        for tok in candTokens { npiSupply[tok, default: 0] += 1 }
+        for tok in keptTokens { npiSupply[tok] = max(0, (npiSupply[tok] ?? 0) - 1) }
+        for item in dropped {
+            guard let accepted = requiredNPIs(for: item) else { continue }
+            guard let matched = accepted.first(where: { (npiSupply[$0] ?? 0) > 0 }) else { return false }
+            npiSupply[matched, default: 0] -= 1
+        }
+        return true
+    }
+
+    private static func requiredNPIs(for marker: SpanMarker) -> [String]? {
+        if marker.isNoOne { return ["anyone", "anybody"] }
+        switch marker.marker {
+        case "nothing": return ["anything", "any"]
+        case "nobody": return ["anybody", "anyone"]
+        case "none": return ["any", "anything", "anyone", "anybody"]
+        case "neither": return ["either"]
+        default: return nil
+        }
     }
 
     private static func isEnglishConcordFollower(_ marker: SpanMarker) -> Bool {
@@ -498,10 +594,10 @@ extension DictationPolishFidelity {
         let expletiveNoPlusNWords = remaining[0].marker == "no"
             && remaining.dropFirst().allSatisfy { spanishNWords.contains($0.marker) }
         guard allNWords || expletiveNoPlusNWords else { return false }
-        let origNadie = remaining.count { $0.marker == "nadie" }
-        let origNada = remaining.count { $0.marker == "nada" }
-        guard cand.count(where: { $0 == "nadie" }) == origNadie,
-              cand.count(where: { $0 == "nada" }) == origNada else { return false }
+        for word in spanishProtectedNWords {
+            let origCount = remaining.count { $0.marker == word }
+            guard cand.count(where: { $0 == word }) == origCount else { return false }
+        }
         let origNunca = remaining.count { $0.marker == "nunca" }
         let origJamas = remaining.count { $0.marker == "jam\u{E1}s" }
         let droppedNunca = origNunca - cand.count { $0 == "nunca" }
@@ -512,53 +608,7 @@ extension DictationPolishFidelity {
             && (cand.count { $0 == "nunca" || $0 == "jam\u{E1}s" }) >= max(origNunca, origJamas)
     }
 
-    static func deduplicatedByContent(_ spans: [NegationSpan]) -> [NegationSpan] {
-        var seen: Set<Set<String>> = []
-        return spans.filter { seen.insert($0.contentSet).inserted }
-    }
-
-    static func buildSpanContentIndex(_ spans: [NegationSpan]) -> [String: [Int]] {
-        var index: [String: [Int]] = [:]
-        for (idx, span) in spans.enumerated() {
-            for token in span.contentSet { index[token, default: []].append(idx) }
-            for prefix in span.prefix4Set { index["#" + prefix, default: []].append(idx) }
-        }
-        return index
-    }
-
-    static func relevantSpanIndices(
-        for span: NegationSpan, totalCount: Int, index: [String: [Int]], fullScan: Bool
-    ) -> [Int] {
-        if fullScan { return Array(0..<totalCount) }
-        var seen: Set<Int> = []
-        for token in span.contentSet {
-            if let list = index[token], list.count <= maxPostingListForSearch { seen.formUnion(list) }
-        }
-        for prefix in span.prefix4Set {
-            if let list = index["#" + prefix], list.count <= maxPostingListForSearch { seen.formUnion(list) }
-        }
-        return Array(seen)
-    }
-
-    static func maxOverlap(
-        of span: NegationSpan, against targets: [NegationSpan],
-        index: [String: [Int]], allowEdit: Bool
-    ) -> Int {
-        let indices = relevantSpanIndices(
-            for: span, totalCount: targets.count, index: index, fullScan: targets.count <= 32)
-        var best = 0
-        for idx in indices {
-            let score = contentOverlap(span, targets[idx], allowEdit: allowEdit)
-            if score > best { best = score }
-        }
-        return best
-    }
-
-    static func contentOverlap(_ lhs: NegationSpan, _ rhs: NegationSpan, allowEdit: Bool) -> Int {
-        lhs.contentSet.count {
-            tokenMatchesSet($0, exact: rhs.contentSet, prefix4: rhs.prefix4Set, allowEdit: allowEdit)
-        }
-    }
+    // MARK: - Shared text and token similarity helpers
 
     static func tokenMatchesSet(
         _ token: String, exact: Set<String>, prefix4: Set<String>, allowEdit: Bool

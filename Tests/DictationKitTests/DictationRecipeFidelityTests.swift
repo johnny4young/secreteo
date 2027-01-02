@@ -67,6 +67,16 @@ struct DictationRecipeFidelityTests {
         let movedReorderedBullets = "- Don't call Luis.\n- Call Ana."
         #expect(DictationPolishFidelity.violation(
             original: movedOriginal, candidate: movedReorderedBullets, allowsRestructuring: true) == .negation)
+
+        #expect(DictationPolishFidelity.violation(
+            original: "i dont care nothing matters", candidate: "- I don't care.",
+            allowsRestructuring: true) == .negation)
+        #expect(DictationPolishFidelity.violation(
+            original: "dont ship alpha nothing works call beta", candidate: "- Nothing works.\n- Call beta.",
+            allowsRestructuring: true) == .negation)
+        #expect(DictationPolishFidelity.violation(
+            original: "he dont know nothing tell nobody about the bug", candidate: "- He doesn't know anything.",
+            allowsRestructuring: true) == .negation)
     }
 }
 

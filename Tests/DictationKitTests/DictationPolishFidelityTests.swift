@@ -241,7 +241,7 @@ struct DictationPolishFidelityTests {
     }
 
     static let acceptedNegationFidelityCases: [Case] = [
-        // Issue #392 cases 1-4: apostropheless contractions, slang, expanded "idk", and double negatives.
+        // Informal contractions, slang, expanded "idk", and double negatives.
         Case(original: "cuz i was sick i couldnt make it to the doc",
              candidate: "Cuz I was sick, I couldn't make it to the doc.", expected: nil),
         Case(original: "nah i dont think thats gonna work tbh",
@@ -471,7 +471,62 @@ struct DictationPolishFidelityTests {
         Case(original: "At noon we had no wait at the counter.",
              candidate: "At noon we had a wait at the counter.", expected: .negation),
         Case(original: "En Bogotá la gente no espera en la fila.",
-             candidate: "En Bogotá la gente espera en la fila.", expected: .negation)
+             candidate: "En Bogotá la gente espera en la fila.", expected: .negation),
+
+        // Equal-count moved negations splitting double negatives or merging negated clauses.
+        Case(original: "He don't know nothing, and call Ana.",
+             candidate: "He knows nothing, and don't call Ana.", expected: .negation),
+        Case(original: "No vino nadie ayer, y llama a Ana.",
+             candidate: "Nadie vino ayer, y no llames a Ana.", expected: .negation),
+        Case(original: "Don't call Ana, and nothing matters.",
+             candidate: "Call Ana, and nothing doesn't matter.", expected: .negation),
+
+        // Trailing unmatched negated suffixes and mid-run-on moved negations.
+        Case(original: "i dont care nothing matters",
+             candidate: "I don't care.", expected: .negation),
+        Case(original: "call ana dont call luis",
+             candidate: "Don't call Ana, call Luis.", expected: .negation),
+        Case(original: "llama a ana no llames a luis",
+             candidate: "No llames a Ana, llama a Luis.", expected: .negation),
+
+        // Polarity swaps with auxiliaries, fuzzy near-matches, repeated positive clauses, and without stopwords.
+        Case(original: "Ana will go, and Luis won't go.",
+             candidate: "Ana won't go, and Luis will go.", expected: .negation),
+        Case(original: "I can't make it, and you can make it.",
+             candidate: "I can make it, and you can't make it.", expected: .negation),
+        Case(original: "Ship without the tests, call with the team.",
+             candidate: "Ship with the tests, call without the team.", expected: .negation),
+        Case(original: "Ship without the tests, call with the client.",
+             candidate: "Ship with the tests, call without the client.", expected: .negation),
+        Case(original: "Don't call Maria, call Mario.",
+             candidate: "Call Maria, don't call Mario.", expected: .negation),
+        Case(original: "Don't call Ana, call Luis, and call Luis tomorrow.",
+             candidate: "Call Ana, don't call Luis, and call Luis tomorrow.", expected: .negation),
+
+        // Ambiguous cant/wont flip-guard edge cases (existing can, 'll contraction, typo neighbor).
+        Case(original: "she can drive and i cant go",
+             candidate: "She drives, and I can go.", expected: .negation),
+        Case(original: "he wont answer today",
+             candidate: "He'll answer today.", expected: .negation),
+        Case(original: "cant recieve the file today",
+             candidate: "I can receive the file today.", expected: .negation),
+
+        // Tightened determiner "no", Spanish pronoun "ninguno"/"ninguna", and run-on pronoun drops.
+        Case(original: "Don't vote no today",
+             candidate: "Don't vote today.", expected: .negation),
+        Case(original: "No vino ninguno ayer",
+             candidate: "No vino ayer.", expected: .negation),
+        Case(original: "Ninguno vino tampoco",
+             candidate: "Tampoco vino.", expected: .negation),
+        Case(original: "he dont care nobody called him",
+             candidate: "He doesn't care they called him.", expected: .negation),
+
+        // Unexpanded "idk" must not inflate length bounds.
+        Case(original: "idk idk idk idk idk ship it",
+             candidate: "not not not not not ship it and delete the entire production database right now please",
+             expected: .length),
+        Case(original: "idk nothing about it",
+             candidate: "Nothing about it please reschedule this meeting.", expected: .length)
     ]
 
     @Test(arguments: acceptedNegationFidelityCases + rejectedNegationFidelityCases)
@@ -508,6 +563,33 @@ struct DictationPolishFidelityTests {
             #expect(DictationPolishFidelity.violation(original: cantOrig, candidate: cantCand) == nil)
         }
         #expect(cantElapsed < .seconds(5), "ambiguous cant resolution must stay linear on ~40 KB inputs")
+        // Unmatched-tail adversarial patterns (10 KB and 64 KB) must stay linear and fast (< 0.5 s).
+        for repeatCount in [2_000, 12_800] {
+            let unmatchedOrig = "dont " + String(repeating: "word ", count: 20)
+                + String(repeating: "aaaa ", count: repeatCount) + ", call Ana."
+            let unmatchedCand = "don't " + String(repeating: "word ", count: 20)
+                + String(repeating: "bbbb ", count: repeatCount) + ", call Ana."
+            let unmatchedElapsed = ContinuousClock().measure {
+                #expect(DictationPolishFidelity.violation(original: unmatchedOrig, candidate: unmatchedCand) == nil)
+            }
+            #expect(
+                unmatchedElapsed < .milliseconds(500),
+                "unmatched tail (\(repeatCount)x) must stay linear without quadratic scans")
+        }
+        // Distinct-prefix 8 KB spans, 28 KB repeated false starts, and 48 KB multi-span splits must stay fast.
+        let distinctTokens = (0..<600).map { "tok\($0)x" }.joined(separator: " ")
+        let distinctElapsed = ContinuousClock().measure {
+            #expect(DictationPolishFidelity.violation(
+                original: "don't " + distinctTokens + ", call Ana.",
+                candidate: "Don't " + distinctTokens + ", call Ana.") == nil)
+        }
+        #expect(distinctElapsed < .milliseconds(500), "distinct-prefix large spans must stay linear")
+        let falseStartOrig = String(repeating: "dont, dont ship it. ", count: 1_400)
+        let falseStartCand = String(repeating: "Don't ship it. ", count: 1_400)
+        let falseStartElapsed = ContinuousClock().measure {
+            #expect(DictationPolishFidelity.violation(original: falseStartOrig, candidate: falseStartCand) == nil)
+        }
+        #expect(falseStartElapsed < .seconds(2), "repeated false starts must stay linear on ~28 KB inputs")
     }
 
     @Test

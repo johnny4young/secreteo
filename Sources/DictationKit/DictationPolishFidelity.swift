@@ -143,8 +143,11 @@ public enum DictationPolishFidelity {
         let originalWords = words(in: original)
         let candidateIdk = candidateWords.count { $0 == "idk" }
         let originalIdk = originalWords.count { $0 == "idk" }
+        let candidateExpansions = countIdkExpansions(in: candidateWords)
+        let originalExpansions = countIdkExpansions(in: originalWords)
+        let expandedIdk = min(max(0, originalIdk - candidateIdk), max(0, candidateExpansions - originalExpansions))
         let candidateCount = Double(candidateWords.count)
-        let originalCount = Double(max(originalWords.count + 2 * max(0, originalIdk - candidateIdk), 1))
+        let originalCount = Double(max(originalWords.count + 2 * expandedIdk, 1))
         let baseRatio = candidateCount / originalCount
         if baseRatio >= minimumLengthRatio && baseRatio <= maximumLengthRatio { return true }
         let normalized = original.precomposedStringWithCanonicalMapping
@@ -153,10 +156,35 @@ public enum DictationPolishFidelity {
         let surviving = String(normalized[..<discardedStart]) + " " + String(normalized[cue.upperBound...])
         let survivingWords = words(in: surviving)
         let survivingIdk = survivingWords.count { $0 == "idk" }
-        let survivingCount = Double(max(survivingWords.count + 2 * max(0, survivingIdk - candidateIdk), 1))
+        let survivingExpansions = countIdkExpansions(in: survivingWords)
+        let survivingExpandedIdk = min(
+            max(0, survivingIdk - candidateIdk), max(0, candidateExpansions - survivingExpansions))
+        let survivingCount = Double(max(survivingWords.count + 2 * survivingExpandedIdk, 1))
         let lowerBound = min(originalCount, survivingCount) * minimumLengthRatio
         let upperBound = max(originalCount, survivingCount) * maximumLengthRatio
         return candidateCount >= lowerBound && candidateCount <= upperBound
+    }
+
+    private static func countIdkExpansions(in tokens: [String]) -> Int {
+        var count = 0
+        var idx = 0
+        while idx < tokens.count {
+            if tokens[idx] == "i" {
+                if idx + 2 < tokens.count && tokens[idx + 1] == "don't" && tokens[idx + 2] == "know" {
+                    count += 1
+                    idx += 3
+                    continue
+                }
+                if idx + 3 < tokens.count && tokens[idx + 1] == "do"
+                    && tokens[idx + 2] == "not" && tokens[idx + 3] == "know" {
+                    count += 1
+                    idx += 4
+                    continue
+                }
+            }
+            idx += 1
+        }
+        return count
     }
 
     private static func isSubsequence(_ superset: [String], sub: [String]) -> Bool {
