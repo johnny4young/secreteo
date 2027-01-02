@@ -42,9 +42,10 @@ Or download the disk image from [the latest release](https://github.com/johnny4y
 
 Compared with cloud dictation suites and newer local-first utilities, Secreteo combines:
 
-- **Zero-cloud speech, opt-in local Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device with no accounts, no telemetry, no cloud fallback or cloud text retention, and optional refinement only through Apple Intelligence or a server on this Mac. Ollama models are checked to be local; any other server decides where its model runs, so Secreteo asks before the first use.
+- **Zero-cloud speech, zero audio on disk, opt-in local Polish:** runs Parakeet, Parakeet Ultra, or Apple Speech strictly on-device, holding audio only in memory, with no accounts, no telemetry, no cloud fallback or cloud text retention, and optional refinement only through Apple Intelligence or a server on this Mac. Ollama models are checked to be local; any other server decides where its model runs, so Secreteo asks before the first use.
 - **Native bilingual ES ↔ EN code-switching:** Automatic mode filters to Latin-script English and Spanish so short replies never drift into Cyrillic, with per-app rules (a Code / Terminal preset covers terminal apps) and per-website rules read via Accessibility (no Automation permission).
 - **Verified delivery:** Accessibility readback checks that text landed in readable fields, restores your clipboard ~50 ms after verified paste, and opens a recovery card whenever focus shifts or a field is secure.
+- **Triggers that do not stall typing:** `Fn`, modifier-key and mouse-button triggers listen off the main thread, so a busy Secreteo does not delay your typing, and they release a hold if macOS disables the listener.
 - **Read-only agent access (`secreteo-mcp`):** local stdio MCP server with lexical + on-device semantic search gated by an explicit opt-in toggle.
 - **Measured key-release-to-paste latency:** 498.6 ms median / 551.9 ms p95 (`stopRequested → deliveryReturned`, including a ~284 ms trailing-speech tail) across 15 warm real-voice bilingual utterances on an Apple M4 Max (36 GB, macOS 27.2.1, Clean mode without Polish; see [docs/DICTATION-QUALITY.md](docs/DICTATION-QUALITY.md#13-key-release-to-cursor-latency-baseline-2026-12-26)). Smaller Macs are unmeasured.
 
