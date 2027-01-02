@@ -51,9 +51,10 @@ public final class DictationStore: Sendable {
         databaseURL: URL,
         migrator: DatabaseMigrator = DictationSchema.migrator(),
         busyTimeout: TimeInterval = 2,
-        checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays
+        checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays,
+        expectedOwnerUID: uid_t = getuid()
     ) throws {
-        try Self.preparePrivateStore(at: databaseURL)
+        try Self.preparePrivateStore(at: databaseURL, expectedOwnerUID: expectedOwnerUID)
         // Read-only first: opening a writer would already change a newer database.
         if try Self.hasBeenSuperseded(at: databaseURL, migrator: migrator) {
             throw DictationStoreError.newerSchema
@@ -204,11 +205,11 @@ public final class DictationStore: Sendable {
     }
 
     /// Owner-only directory, database and SQLite sidecars, refusing symlinks without opening existing files.
-    private static func preparePrivateStore(at url: URL) throws {
-        try ensurePrivateDirectory(at: url.deletingLastPathComponent())
+    private static func preparePrivateStore(at url: URL, expectedOwnerUID: uid_t = getuid()) throws {
+        try ensurePrivateDirectory(at: url.deletingLastPathComponent(), expectedOwnerUID: expectedOwnerUID)
         let path = normalizedPath(url.path)
         for suffix in ["-wal", "-shm", "-journal"] {
-            try tightenPrivateFile(atPath: path + suffix, missingAllowed: true)
+            try tightenPrivateFile(atPath: path + suffix, missingAllowed: true, expectedOwnerUID: expectedOwnerUID)
         }
         let descriptor = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         if descriptor >= 0 {
@@ -227,17 +228,19 @@ public final class DictationStore: Sendable {
         guard failure == EEXIST || failure == ELOOP else {
             throw posixError(failure)
         }
-        try tightenPrivateFile(atPath: path, missingAllowed: false)
+        try tightenPrivateFile(atPath: path, missingAllowed: false, expectedOwnerUID: expectedOwnerUID)
     }
 
-    private static func ensurePrivateDirectory(at directory: URL) throws {
+    static func ensurePrivateDirectory(at directory: URL, expectedOwnerUID: uid_t = getuid()) throws {
         let path = normalizedPath(directory.path)
         var info = stat()
         if lstat(path, &info) != 0 {
             let failure = errno
             guard failure == ENOENT else { throw posixError(failure) }
             try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                at: URL(fileURLWithPath: path, isDirectory: true),
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
             guard lstat(path, &info) == 0 else { throw posixError(errno) }
         }
         switch info.st_mode & S_IFMT {
@@ -248,12 +251,17 @@ public final class DictationStore: Sendable {
         default:
             throw POSIXError(.ENOTDIR)
         }
+        guard info.st_uid == expectedOwnerUID else {
+            throw POSIXError(.EPERM)
+        }
         if (info.st_mode & 0o7777) != 0o700, fchmodat(AT_FDCWD, path, 0o700, AT_SYMLINK_NOFOLLOW) != 0 {
             throw posixError(errno)
         }
     }
 
-    private static func tightenPrivateFile(atPath rawPath: String, missingAllowed: Bool) throws {
+    static func tightenPrivateFile(
+        atPath rawPath: String, missingAllowed: Bool, expectedOwnerUID: uid_t = getuid()
+    ) throws {
         let path = normalizedPath(rawPath)
         var info = stat()
         if lstat(path, &info) != 0 {
@@ -261,6 +269,15 @@ public final class DictationStore: Sendable {
             if missingAllowed, failure == ENOENT { return }
             throw posixError(failure)
         }
+        try validatePrivateFile(info, expectedOwnerUID: expectedOwnerUID)
+        if (info.st_mode & 0o7777) != 0o600, fchmodat(AT_FDCWD, path, 0o600, AT_SYMLINK_NOFOLLOW) != 0 {
+            let failure = errno
+            if missingAllowed, failure == ENOENT { return }
+            throw posixError(failure)
+        }
+    }
+
+    private static func validatePrivateFile(_ info: stat, expectedOwnerUID: uid_t) throws {
         switch info.st_mode & S_IFMT {
         case S_IFREG:
             break
@@ -271,17 +288,23 @@ public final class DictationStore: Sendable {
         default:
             throw POSIXError(.EINVAL)
         }
-        if (info.st_mode & 0o7777) != 0o600, fchmodat(AT_FDCWD, path, 0o600, AT_SYMLINK_NOFOLLOW) != 0 {
-            let failure = errno
-            if missingAllowed, failure == ENOENT { return }
-            throw posixError(failure)
+        guard info.st_uid == expectedOwnerUID else {
+            throw POSIXError(.EPERM)
         }
     }
 
-    private static func normalizedPath(_ rawPath: String) -> String {
+    static func normalizedPath(_ rawPath: String) -> String {
         var path = rawPath
-        while path.count > 1, path.hasSuffix("/") {
-            path.removeLast()
+        while true {
+            if path.count > 1, path.hasSuffix("/") {
+                path.removeLast()
+            } else if path.count > 2, path.hasSuffix("/.") {
+                path.removeLast(2)
+            } else if path == "/." {
+                path = "/"
+            } else {
+                break
+            }
         }
         return path
     }

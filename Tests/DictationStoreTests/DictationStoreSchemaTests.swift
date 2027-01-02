@@ -312,6 +312,104 @@ struct DictationStoreSchemaTests {
         }
     }
 
+    @Test(arguments: ["/./", "/././"])
+    func symlinkStoreDirectoryWithTrailingDotComponentsIsRefusedWithoutModifyingTarget(dotSuffix: String) async throws {
+        try await withScratch { url in
+            let root = url.deletingLastPathComponent().deletingLastPathComponent()
+            let outsideDir = root.appendingPathComponent("outside-dir", isDirectory: true)
+            try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+            try setMode(0o755, at: outsideDir)
+
+            let linkedDir = root.appendingPathComponent("linked-dir", isDirectory: true)
+            try FileManager.default.createSymbolicLink(at: linkedDir, withDestinationURL: outsideDir)
+            let linkedDB = URL(fileURLWithPath: linkedDir.path + dotSuffix + DictationStore.fileName)
+            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: linkedDB) }
+            #expect(try permissions(of: outsideDir) == 0o755)
+            #expect(!FileManager.default.fileExists(atPath: outsideDir.appendingPathComponent(DictationStore.fileName).path))
+        }
+    }
+
+    @Test
+    func normalizedPathStripsTrailingSlashesAndDotComponentsWithoutCollapsingParentReferences() {
+        #expect(DictationStore.normalizedPath("/") == "/")
+        #expect(DictationStore.normalizedPath("/.") == "/")
+        #expect(DictationStore.normalizedPath("/./.") == "/")
+        #expect(DictationStore.normalizedPath("///") == "/")
+        #expect(DictationStore.normalizedPath(".") == ".")
+        #expect(DictationStore.normalizedPath("./") == ".")
+        #expect(DictationStore.normalizedPath("././") == ".")
+        #expect(DictationStore.normalizedPath("/linked/.") == "/linked")
+        #expect(DictationStore.normalizedPath("/linked/././") == "/linked")
+        #expect(DictationStore.normalizedPath("/linked//././/") == "/linked")
+        #expect(DictationStore.normalizedPath("foo/..") == "foo/..")
+        #expect(DictationStore.normalizedPath("/a/../linked/.") == "/a/../linked")
+        #expect(DictationStore.normalizedPath("foo/bar.") == "foo/bar.")
+        #expect(DictationStore.normalizedPath("") == "")
+    }
+
+    @Test
+    func directoryOwnedByAnotherUserIsRefusedWithoutModifyingModeOrCreatingDatabase() async throws {
+        try await withScratch { url in
+            let directory = url.deletingLastPathComponent()
+            let otherUID = getuid() &+ 1
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+
+            expectPOSIXError(.EPERM) { _ = try DictationStore(databaseURL: url, expectedOwnerUID: otherUID) }
+            #expect(try permissions(of: directory) == 0o700)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+
+            try setMode(0o755, at: directory)
+            expectPOSIXError(.EPERM) { _ = try DictationStore(databaseURL: url, expectedOwnerUID: otherUID) }
+            #expect(try permissions(of: directory) == 0o755)
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+
+            _ = try DictationStore(databaseURL: url, expectedOwnerUID: getuid())
+            #expect(try permissions(of: directory) == 0o700)
+        }
+    }
+
+    @Test
+    func filesOwnedByAnotherUserAreRefusedWithoutModifyingMode() async throws {
+        try await withScratch { url in
+            let directory = url.deletingLastPathComponent()
+            let otherUID = getuid() &+ 1
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+
+            try Data().write(to: url)
+            try setMode(0o600, at: url)
+            expectPOSIXError(.EPERM) {
+                try DictationStore.tightenPrivateFile(
+                    atPath: url.path, missingAllowed: false, expectedOwnerUID: otherUID)
+            }
+            #expect(try permissions(of: url) == 0o600)
+
+            try setMode(0o644, at: url)
+            expectPOSIXError(.EPERM) {
+                try DictationStore.tightenPrivateFile(
+                    atPath: url.path, missingAllowed: false, expectedOwnerUID: otherUID)
+            }
+            #expect(try permissions(of: url) == 0o644)
+
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let sidecar = URL(fileURLWithPath: url.path + suffix)
+                try Data().write(to: sidecar)
+                try setMode(0o600, at: sidecar)
+                expectPOSIXError(.EPERM) {
+                    try DictationStore.tightenPrivateFile(
+                        atPath: sidecar.path, missingAllowed: true, expectedOwnerUID: otherUID)
+                }
+                try setMode(0o644, at: sidecar)
+                expectPOSIXError(.EPERM) {
+                    try DictationStore.tightenPrivateFile(
+                        atPath: sidecar.path, missingAllowed: true, expectedOwnerUID: otherUID)
+                }
+                #expect(try permissions(of: sidecar) == 0o644)
+            }
+        }
+    }
+
     @Test
     func symlinkDatabaseFileIsRefusedWithoutModifyingTarget() async throws {
         try await withScratch { url in
