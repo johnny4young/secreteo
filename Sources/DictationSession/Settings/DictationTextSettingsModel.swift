@@ -20,16 +20,17 @@ final class DictationTextSettingsModel {
     /// Whether any session can use Clean or Polish, the modes that apply the
     /// filler filter and replacement rules, the one-shot shortcut's included. Unreadable
     /// profiles fall back to the default mode at runtime, so they do not count.
-    var cleanModeInUse: Bool {
+    var cleanModeInUse: Bool { isModeInUse(\.appliesCleanRules) }
+    var polishModeInUse: Bool { isModeInUse { $0 == .polish } }
+
+    private func isModeInUse(_ matches: (DictationTextMode) -> Bool) -> Bool {
         _ = DictationPreferenceSignal.shared.revision
-        return globalMode.appliesCleanRules
-            || (!hasInvalidProfiles && profiles.contains { $0.mode.appliesCleanRules })
+        return matches(globalMode)
+            || (!hasInvalidProfiles && profiles.contains { matches($0.mode) })
             || (SecondaryDictationShortcut.restore(from: defaults) != nil
-                && SecondaryDictationShortcut.mode(in: defaults).appliesCleanRules)
+                && matches(SecondaryDictationShortcut.mode(in: defaults)))
     }
-    var polishModeInUse: Bool {
-        globalMode == .polish || (!hasInvalidProfiles && profiles.contains { $0.mode == .polish })
-    }
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let temporary: Bool
     @ObservationIgnored private var applicationDisplays: [String: DictationApplicationDisplay] = [:]

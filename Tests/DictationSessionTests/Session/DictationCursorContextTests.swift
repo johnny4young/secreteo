@@ -267,6 +267,43 @@ struct DictationCursorContextTests {
         #expect(await counter.count == 0)
     }
 
+    /// The one-shot shortcut decides the read, whatever the saved mode is.
+    @Test(arguments: [(DictationTextMode.literal, DictationTextMode.polish, 1), (.polish, .literal, 0)])
+    func aOneShotModeDecidesTheCursorContextRead(
+        _ saved: DictationTextMode, _ oneShot: DictationTextMode, _ expectedReads: Int
+    ) async throws {
+        actor Counter {
+            var count = 0
+            func bump() { count += 1 }
+        }
+        let counter = Counter()
+        let harness = DictationControllerHarness(text: "open dictation capsule view")
+        defer { harness.controller.cancel() }
+        harness.set(saved.rawValue, forKey: DictationTextPreferences.modeKey)
+        harness.set(true, forKey: DictationCursorContextReader.defaultsKey)
+
+        let recorder = PolishRecorder()
+        var deps = harness.dependencies
+        deps.captureDestination = { [weak harness] in Self.destination(harness: harness) }
+        deps.readCursorContext = { _, _ in
+            await counter.bump()
+            return ["DictationCapsuleView"]
+        }
+        deps.polishDictation = { text, _, _, _, _ in
+            recorder.contextTerms.append(PolishDictation.contextTerms)
+            return .polished(text)
+        }
+
+        harness.controller.handleSecondaryHotkeyPress(using: deps, mode: oneShot, at: harness.now)
+        try await eventually { harness.controller.partialText == harness.text }
+        harness.now = harness.now.addingTimeInterval(1)
+        harness.controller.handleSecondaryHotkeyRelease(at: harness.now)
+        try await eventually { harness.insertions.count == 1 }
+
+        #expect(await counter.count == expectedReads)
+        #expect(recorder.contextTerms == Array(repeating: ["DictationCapsuleView"], count: expectedReads))
+    }
+
     @Test
     func focusChangeAtStopDropsCursorContextTerms() async throws {
         let harness = DictationControllerHarness(text: "open dictation capsule view")

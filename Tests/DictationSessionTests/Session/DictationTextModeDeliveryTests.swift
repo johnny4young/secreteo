@@ -334,8 +334,10 @@ extension DictationTextModeDeliveryTests {
         DictationFeature.store(
             [keys.keyCode: 35, keys.modifiers: 6400, keys.label: "⌃⌥⌘P"], in: defaults, temporary: true)
         #expect(model.cleanModeInUse, "A one-shot Polish dictation uses them too")
+        #expect(model.polishModeInUse)
         DictationFeature.store([SecondaryDictationShortcut.modeKey: "literal"], in: defaults, temporary: true)
         #expect(model.cleanModeInUse == false)
+        #expect(model.polishModeInUse == false)
         model.setGlobalMode(.clean)
         #expect(model.cleanModeInUse)
     }
