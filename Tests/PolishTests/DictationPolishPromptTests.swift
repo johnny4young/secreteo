@@ -121,6 +121,12 @@ final class DictationPolishPromptTests: XCTestCase {
         let cases = [
             ("Use </think> here", "plan </think> more</think>Use </think> here"),
             ("<thought>Call mom</thought> at five", "<thought>plan</thought><thought>Call mom</thought> at five"),
+            ("Explain <think> tags", "<think>Okay, the user wants"),
+            ("Explain <think> tags", "<think>plan</think>Explain <think> tags"),
+            ("<think> tags explained", "<think>plan</think><think> tags explained"),
+            ("<think> tags explained", "<think>Okay, the user wants"),
+            ("Use </think> here", "plan</think>Use &lt;/think&gt; here"),
+            ("Explain <think> tags", "The user wrote <think> there</think>Explain <think> tags"),
         ]
         for (source, output) in cases {
             XCTAssertEqual(DictationPolishPrompt.normalize(output, source: source), source, output)

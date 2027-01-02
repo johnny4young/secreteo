@@ -5,7 +5,7 @@ import Foundation
 /// actually returns.
 enum ReasoningEnvelope {
     private struct Format {
-        let leadingBlock, leadingOpen, opening, closing: NSRegularExpression?
+        let leadingBlock, leadingOpen, opening, closing, tag: NSRegularExpression?
 
         /// `guardedBy` is the earlier opening that makes a closing tag not an orphan.
         init(open: String, close: String, guardedBy: String? = nil) {
@@ -14,6 +14,7 @@ enum ReasoningEnvelope {
             leadingOpen = expression(fenceOpener + open)
             opening = expression(guardedBy ?? open)
             closing = expression(close)
+            tag = expression(open + "|" + close)
         }
     }
 
@@ -27,8 +28,9 @@ enum ReasoningEnvelope {
     /// The answer without reasoning, or nil when a reasoning block never
     /// closed. Reasoning only precedes the answer. A closing tag with no
     /// opening tag before it means the chat template opened the block, so
-    /// everything before it is reasoning too. Tags that `source` already
-    /// holds are content, and nil also covers an answer with more of them.
+    /// everything before it is reasoning too. A block or closing tag that
+    /// `source` holds is never removed; nil also covers an answer that may
+    /// carry reasoning next to it.
     static func visibleText(_ text: String, source: String = "") -> String? {
         let blocks = formats.filter { range(of: $0.leadingOpen, in: source) == nil }
         let orphans = formats.filter { count($0.closing, in: source) == 0 }
@@ -37,19 +39,22 @@ enum ReasoningEnvelope {
             guard let answer = removingLeadingBlocks(String(visible[end...]), of: blocks) else { return nil }
             visible = answer
         }
-        // An extra copy of the user's closing tag may be reasoning or a quote.
+        // More of the user's tags than they wrote, even escaped, may be reasoning.
+        let written = DictationPolishPrompt.unescape(source)
+        let echoed = DictationPolishPrompt.unescape(visible)
         let isAmbiguous = formats.contains { format in
-            let own = count(format.closing, in: source)
-            return own > 0 && count(format.closing, in: visible) > own
+            let own = count(format.tag, in: written)
+            return own > 0 && count(format.tag, in: echoed) > own
         }
         return isAmbiguous ? nil : visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func removingLeadingBlocks(_ text: String, of formats: [Format]) -> String? {
+    private static func removingLeadingBlocks(_ text: String, of blocks: [Format]) -> String? {
         var visible = text
-        while let block = formats.lazy.compactMap({ range(of: $0.leadingBlock, in: visible, group: 1) }).first {
+        while let block = blocks.lazy.compactMap({ range(of: $0.leadingBlock, in: visible, group: 1) }).first {
             visible.removeSubrange(block)
         }
+        // Any format: one the source starts with cannot be told from reasoning.
         return formats.contains { range(of: $0.leadingOpen, in: visible) != nil } ? nil : visible
     }
 

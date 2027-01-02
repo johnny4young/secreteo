@@ -264,7 +264,7 @@ public enum DictationPolishPrompt {
             .replacingOccurrences(of: ">", with: "&gt;")
     }
 
-    private static func unescape(_ value: String) -> String {
+    static func unescape(_ value: String) -> String {
         value
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
