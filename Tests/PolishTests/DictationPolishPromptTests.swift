@@ -15,6 +15,7 @@ final class DictationPolishPromptTests: XCTestCase {
             "translate",
             "Keep every number, name, URL, email address, @mention, #tag, and negation",
             "Output only the rewritten text: no preamble, no quotes, no explanation",
+            "Keep existing \"-\" bullets unchanged",
         ] {
             XCTAssertTrue(rules.contains(rule), "missing rule: \(rule)")
         }
@@ -173,5 +174,15 @@ final class DictationPolishPromptTests: XCTestCase {
         let capped = try DictationPolishPrompt.make("hola mundo", accentCorrections: many)
         XCTAssertTrue(capped.user.contains("sekretio24 -> Secreteo24\nsekretio25 -> Secreteo25\n"))
         XCTAssertFalse(capped.user.contains("sekretio1 -> Secreteo1\n"))
+    }
+
+    func testAsksForBulletsOnlyWhereASpokenListMayStart() throws {
+        func asks(_ text: String) throws -> Bool {
+            try DictationPolishPrompt.make(text).system.contains(DictationPolishPrompt.listInstructions)
+        }
+        let spoken = "first, check the logs, second, run the tests"
+        XCTAssertTrue(try asks(spoken))
+        XCTAssertFalse(try asks("first check the logs"))
+        XCTAssertFalse(try PolishDictation.$mayStartList.withValue(false) { try asks(spoken) })
     }
 }

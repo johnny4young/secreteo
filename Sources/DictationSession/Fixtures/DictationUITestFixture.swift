@@ -10,10 +10,15 @@ final class DictationUITestFixture {
     let text: String
     /// The second dictation is a spoken correction of the first, into an in-memory receiver.
     let correctsByVoice: Bool
+    /// Return submitted the first dictation, so the correction has no insertion to change.
+    let submitsInsertion: Bool
+    /// The field still holds the first dictation but refuses to change it.
+    let rejectsCorrection: Bool
     let receiver = DictationFixtureReceiver()
     private var sessions = 0
     let recoversDestination: Bool
     let refusesClipboard: Bool
+    let interruptsTyping: Bool
     let deliveryOutcome: DictationDeliveryOutcome?
     /// Real clipboard borrowing on a named board, with inert native effects.
     let exerciseClipboard: Bool
@@ -32,8 +37,9 @@ final class DictationUITestFixture {
     let omitsWords: Bool
     /// A deterministic voice detector that never hears speech; no model is loaded.
     let simulatesNoSpeech: Bool
-    /// The polish rewrite: a punctuation-only change, one that never answers, or one that drops the negation.
-    enum PolishBehavior { case polishes, holds, changesMeaning }
+    /// The polish rewrite: a punctuation-only change, one that never answers, one that drops the negation,
+    /// or one that drops it only from a text too long for one request.
+    enum PolishBehavior { case polishes, holds, changesMeaning, changesPart }
     let polish: PolishBehavior
     /// Translation swaps the two seed sentences, never answers, or reports Apple's languages as not downloaded.
     let translationIsMissing: Bool
@@ -47,6 +53,7 @@ final class DictationUITestFixture {
         guard usesTemporaryStore, arguments.contains("-seed-dictation") else { return nil }
         recoversDestination = arguments.contains("-seed-dictation-recovery")
         refusesClipboard = arguments.contains("-seed-dictation-clipboard-unavailable")
+        interruptsTyping = arguments.contains("-seed-dictation-typing-interrupted")
         deliveryOutcome = arguments.contains("-seed-dictation-delivery")
             ? (arguments.contains("-seed-dictation-verified") ? .verified : .dispatched) : nil
         finishesNextCapture = arguments.contains("-seed-dictation-source-eof")
@@ -62,13 +69,18 @@ final class DictationUITestFixture {
         exerciseClipboard = arguments.contains("-seed-dictation-clipboard")
         simulatesNoSpeech = arguments.contains("-seed-dictation-no-speech")
         polish = arguments.contains("-seed-dictation-polish-held") ? .holds
-            : arguments.contains("-seed-dictation-polish-unfaithful") ? .changesMeaning : .polishes
+            : arguments.contains("-seed-dictation-polish-unfaithful") ? .changesMeaning
+            : arguments.contains("-seed-dictation-polish-partial") ? .changesPart : .polishes
         translationIsMissing = arguments.contains("-seed-dictation-translate-missing")
         translationHolds = arguments.contains("-seed-dictation-translate-held")
-        text = arguments.contains("-seed-dictation-english")
+        let sentence = arguments.contains("-seed-dictation-english")
             ? "Don't delete these notes."
             : "No borres estas notas."
+        text = polish == .changesPart
+            ? sentence + String(repeating: " The team reads this plan again on Monday.", count: 50) : sentence
         correctsByVoice = arguments.contains("-seed-dictation-correction")
+        submitsInsertion = arguments.contains("-seed-dictation-correction-submitted")
+        rejectsCorrection = arguments.contains("-seed-dictation-correction-rejected")
     }
 
     func nextSessionText() -> String {
@@ -195,6 +207,7 @@ final class DictationUITestFixture {
             let attempt = nextAttempt()
             if let outcome = fixture?.deliveryOutcome { return outcome }
             if fixture?.refusesClipboard == true { return .refused(.clipboardUnavailable) }
+            if fixture?.interruptsTyping == true { return .refused(.typingInterrupted) }
             guard fixture?.recoversDestination == true else { return .refused(.focusUnavailable) }
             return attempt == 1 ? .refused(.targetChanged) : .dispatched
         }
@@ -224,7 +237,9 @@ final class DictationUITestFixture {
 
         func polish(_ text: String, recipe: String?, vocabulary _: [String]) async throws -> String {
             switch behavior {
-            case .polishes:
+            case .changesPart where text.hasPrefix("Don't"), .changesMeaning:
+                return text.split(separator: " ").dropFirst().joined(separator: " ")
+            case .polishes, .changesPart:
                 // A recipe turns the sentence into a one-item list.
                 let body = text
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -233,8 +248,6 @@ final class DictationUITestFixture {
             case .holds:
                 try await Task.sleep(for: .seconds(3_600))
                 return text
-            case .changesMeaning:
-                return text.split(separator: " ").dropFirst().joined(separator: " ")
             }
         }
     }
@@ -265,7 +278,12 @@ final class DictationUITestFixture {
         var destination = CapturedDictationDestination(name: "Dictation test receiver", canRetry: true) {
             fixture.receiver.insert($0)
         }
-        destination.lastInsertion = { fixture.receiver.last }
+        destination.lastInsertion = {
+            guard !fixture.submitsInsertion, let last = fixture.receiver.last else { return nil }
+            guard fixture.rejectsCorrection else { return last }
+            return DictationInsertion(
+                text: last.text, insertedAt: last.insertedAt, isIntact: last.isIntact, edit: { _, _ in nil })
+        }
         return destination
     }
 

@@ -44,7 +44,9 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         for rowPrefix in [
             "settings-dictation-profile-language-",
             "settings-dictation-profile-mode-",
-            "settings-dictation-profile-translate-"
+            "settings-dictation-profile-translate-",
+            "settings-dictation-profile-insert-",
+            "settings-dictation-profile-return-"
         ] {
             let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", rowPrefix))
             XCTAssertEqual(rows.count, 1, "One profile, one row of each control")
@@ -70,6 +72,23 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         codeToggle.click()
         XCTAssertTrue(waitForUITestCondition(timeout: 5) {
             renderedText(of: codeToggle).contains(UITestLocale.environmentLocale == "es" ? "Activado" : "On")
+        })
+        let insertPicker = app.control(
+            withIdentifier: "settings-dictation-profile-insert-com.johnny4young.secreteo.profile.fixture")
+        let pasteTitle = UITestLocale.environmentLocale == "es" ? "Pegar" : "Paste"
+        let typeTitle = UITestLocale.environmentLocale == "es" ? "Escribir" : "Type"
+        XCTAssertTrue(renderedText(of: insertPicker).contains(pasteTitle))
+        insertPicker.click()
+        let typeOption = app.menuItems["settings-dictation-profile-insert-com.johnny4young.secreteo.profile.fixture-type"]
+        XCTAssertTrue(typeOption.waitForExistenceFast(timeout: 5))
+        typeOption.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) { renderedText(of: insertPicker).contains(typeTitle) })
+        let returnToggle = app.buttons["settings-dictation-profile-return-com.johnny4young.secreteo.profile.fixture"]
+        XCTAssertTrue(returnToggle.isEnabled)
+        XCTAssertTrue(renderedText(of: returnToggle).contains(UITestLocale.environmentLocale == "es" ? "Apagado" : "Off"))
+        returnToggle.click()
+        XCTAssertTrue(waitForUITestCondition(timeout: 5) {
+            renderedText(of: returnToggle).contains(UITestLocale.environmentLocale == "es" ? "Activado" : "On")
         })
         XCTAssertTrue(renderedText(of: global).contains(cleanTitle), "An application override must not rewrite the default")
         let remove = app.buttons["settings-dictation-profile-remove-com.johnny4young.secreteo.profile.fixture"]
@@ -320,6 +339,21 @@ final class DictationTextModeUITests: SecreteoUITestCase {
     }
 
     @MainActor
+    func testTerminalProfileDisablesPressReturnToggle() throws {
+        let profiles = #"[{"bundleIdentifier":"com.apple.Terminal","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true}]"#
+        let escaped = profiles.replacingOccurrences(of: #"""#, with: #"\""#)
+        let app = try XCUIApplication.launchSettings(
+            #""dictationTextMode":"literal","dictationApplicationTextProfiles":"\#(escaped)""#)
+        defer { finishUITestApplication(app) }
+        app.openSettingsTab(.text)
+        try openProfiles(in: app)
+
+        let returnToggle = app.buttons["settings-dictation-profile-return-com.apple.Terminal"]
+        XCTAssertTrue(returnToggle.waitForExistenceFast(timeout: 5))
+        XCTAssertFalse(returnToggle.isEnabled)
+        XCTAssertEqual(returnToggle.value as? String, UITestLocale.environmentLocale == "es" ? "Apagado" : "Off")
+    }
+
     func testSeededModeOverrideShowsBadgeInCapsule() throws {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += ["-seed-dictation", "-seed-dictation-mode-override-polish"]

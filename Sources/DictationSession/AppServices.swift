@@ -28,6 +28,7 @@ protocol AppServices: AnyObject, Sendable {
     var microphonePermissions: MicrophonePermissionClient { get }
     var modelStore: LocalModelStore { get }
     var dictationPolisher: any DictationTextPolishing { get }
+    var mayPolishLive: Bool { get }
     func makeDictationSessionDependencies() -> DictationSessionDependencies
     func acquireLiveTranscriptionRuntime(
         for purpose: LiveSpeechPurpose, languageOverride: String?

@@ -32,7 +32,7 @@ Three things stay separate: the durable owner (a file), whether a process is run
 
 ## Files
 
-All files live in `~/Library/Application Support/com.johnny4young.dictation-ownership/`, mode `0700`, excluded from backups so a restore cannot bring back an old owner. An existing folder with group or other access is repaired. Failing to set the backup exclusion does not stop anything, because a restore is the only cost. The name is permanent.
+All files live in `~/Library/Application Support/com.johnny4young.dictation-ownership/`, mode `0700`, excluded from backups so a restore cannot bring back an old owner. An existing folder with group or other access is repaired. A folder that is a symbolic link or belongs to another user is refused, and so is a state file that is a symbolic link or not a regular file. Failing to set the backup exclusion does not stop anything, because a restore is the only cost. The name is permanent.
 
 A sandboxed process resolves that path into its container and would lock private files. It must detect the sandbox (`APP_SANDBOX_CONTAINER_ID` in its environment) and report `unavailable(sandboxed)` without creating anything.
 

@@ -10,6 +10,7 @@ public enum DictationPolishFidelity {
         case protectedTerm
         case negation
         case length
+        case list
         case language
         case preamble
         case empty
@@ -54,9 +55,10 @@ public enum DictationPolishFidelity {
     /// `protectedTerms` are the user's own spellings (dictionary replacements and vocabulary).
     /// `literalPhrases` are words the user kept with "literal"; they may only gain the capital of a sentence.
     /// A recipe may restructure: its length is free and list markers are not numbers.
+    /// Otherwise bullets stay as they are, unless `mayStartList` and the original speaks a list.
     public static func violation(
         original: String, candidate: String, protectedTerms: [String] = [], literalPhrases: [String] = [],
-        allowsRestructuring: Bool = false
+        allowsRestructuring: Bool = false, mayStartList: Bool = true
     ) -> Violation? {
         var candidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else { return .empty }
@@ -65,7 +67,10 @@ public enum DictationPolishFidelity {
             return .language
         }
         if allowsRestructuring { candidate = strippingListMarkers(candidate) }
-        if !numbersMatch(original: original, candidate: candidate, allowsRestructuring: allowsRestructuring) {
+        // Clean capitalizes each item it writes, so spellings are still checked against the words as they were.
+        let written = allowsRestructuring || !mayStartList
+            ? original : writingSpokenList(in: original, as: candidate)
+        if !numbersMatch(original: written, candidate: candidate, allowsRestructuring: allowsRestructuring) {
             return .numbers
         }
         if let violation = identifierViolation(
@@ -80,11 +85,13 @@ public enum DictationPolishFidelity {
             return .protectedTerm
         }
         if !negationsMatch(
-            proseOriginal: strippingIdentifiers(from: original),
+            proseOriginal: strippingIdentifiers(from: written),
             proseCandidate: strippingIdentifiers(from: candidate), protectedTerms: protectedTerms) {
             return .negation
         }
-        if !allowsRestructuring, !lengthMatches(original: original, candidate: candidate) { return .length }
+        if !allowsRestructuring, let violation = formViolation(original: written, candidate: candidate) {
+            return violation
+        }
         if startsWithPreamble(candidate) && !startsWithPreamble(original) { return .preamble }
         return nil
     }
@@ -353,6 +360,25 @@ public enum DictationPolishFidelity {
     static func strippingListMarkers(_ text: String) -> String {
         text.replacingOccurrences(
             of: #"(?m)^[ \t]*(?:\d{1,2}[.)]|[-*\x{2022}])[ \t]+"#, with: "", options: .regularExpression)
+    }
+
+    private static func formViolation(original: String, candidate: String) -> Violation? {
+        guard lengthMatches(original: original, candidate: candidate) else { return .length }
+        return bulletCount(in: original) == bulletCount(in: candidate) ? nil : .list
+    }
+
+    /// When the candidate wrote every item as a bullet, the list it must match no longer has the spoken cues.
+    private static func writingSpokenList(in original: String, as candidate: String) -> String {
+        let bullets = bulletCount(in: candidate)
+        guard bullets > 0 else { return original }
+        let listed = DictationCleanLists.applying(to: original)
+        return bulletCount(in: listed) == bullets ? listed : original
+    }
+
+    private static func bulletCount(in text: String) -> Int {
+        text.split(whereSeparator: \.isNewline).count {
+            $0.range(of: #"^[ \t]*[-*\x{2022}][ \t]+\S"#, options: .regularExpression) != nil
+        }
     }
 
     /// "ni" and "nor" count once, because "ni pan ni agua" and "pan ni agua" negate the same.

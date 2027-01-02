@@ -38,7 +38,7 @@ final class HeldLock: Sendable {
             guard let open = value else { return false }
             var held = stat()
             var current = stat()
-            guard fstat(open, &held) == 0, stat(url.path, &current) == 0 else { return false }
+            guard fstat(open, &held) == 0, lstat(url.path, &current) == 0 else { return false }
             return held.st_dev == current.st_dev && held.st_ino == current.st_ino
         }
     }
@@ -59,16 +59,22 @@ struct OwnershipFiles: Sendable {
     var stateLock: URL { root.appendingPathComponent("state.lock") }
     var stateFile: URL { root.appendingPathComponent("ownership.json") }
 
-    func prepareDirectory() -> Bool {
+    func prepareDirectory(expectedOwnerUID: uid_t = geteuid()) -> Bool {
         do {
             try FileManager.default.createDirectory(
                 at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         } catch {
             return false
         }
+        let descriptor = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
         var info = stat()
-        guard stat(root.path, &info) == 0 else { return false }
-        if info.st_mode & 0o077 != 0, chmod(root.path, 0o700) != 0 { return false }
+        guard fstat(descriptor, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFDIR,
+              info.st_uid == expectedOwnerUID
+        else { return false }
+        if info.st_mode & 0o077 != 0, fchmod(descriptor, 0o700) != 0 { return false }
         excludeFromBackups()
         return true
     }
@@ -121,9 +127,13 @@ struct OwnershipFiles: Sendable {
 
     /// Needs no lock, because a write replaces the whole file through a rename.
     func read() -> Result<OwnershipState, UnavailableReason> {
-        let descriptor = open(stateFile.path, O_RDONLY | O_CLOEXEC)
+        let descriptor = open(stateFile.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { return errno == ENOENT ? .success(.nobody) : .failure(.ioError) }
         defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            return .failure(.ioError)
+        }
         var buffer = [UInt8](repeating: 0, count: Self.maximumStateSize + 1)
         var total = 0
         while total < buffer.count {

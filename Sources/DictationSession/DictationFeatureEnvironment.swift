@@ -20,12 +20,17 @@ struct DictationFeatureEnvironment {
     var openKeyboardSettings: @MainActor () -> Void = {}
     var openAppleIntelligenceSettings: @MainActor () -> Void = {}
     var ollama = OllamaAccess()
+    var localServer = LocalServerModelsAccess()
     var openURL: @MainActor (URL) -> Void = { _ in }
     /// Nil when no real model is involved.
     var models: DictationModels?
     var appleSpeechAssets: AppleSpeechAssets = .ready
     /// Portavoz's saved settings, read only when Settings asks.
     var portavozPreferences: @MainActor () -> [String: Any] = { [:] }
+    /// Overrides the shared dictionary folder in tests and disposable launches.
+    var sharedDictionaryRoot: URL?
+    var sharedDictionaryIsSandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    var now: @Sendable () -> Date = { Date() }
 
     static func live(microphone: MicrophonePermissionClient, models: DictationModels) -> Self {
         Self(
@@ -53,6 +58,7 @@ struct DictationFeatureEnvironment {
                 }
             },
             ollama: .live,
+            localServer: .live,
             openURL: { NSWorkspace.shared.open($0) },
             models: models,
             appleSpeechAssets: .live,
@@ -92,6 +98,7 @@ struct DictationFeatureEnvironment {
             environment.systemDictationShortcut = { .rightCommandTwice }
         }
         environment.ollama = .seeded(by: arguments)
+        environment.localServer = .seeded(by: arguments)
         return environment
     }
 

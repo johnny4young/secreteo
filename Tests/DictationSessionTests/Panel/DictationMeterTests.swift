@@ -6,7 +6,7 @@ import Testing
 
 /// The meter redraws every frame, and a slow window server blocks the main thread on each
 /// one, so it must stop the moment Stop is pressed and leave the main thread to delivery.
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .exclusiveArgumentDomain, .timeLimit(.minutes(1)))
 @MainActor
 struct DictationMeterTests {
     @Test

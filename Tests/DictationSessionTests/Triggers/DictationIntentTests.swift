@@ -34,17 +34,21 @@ final class DictationIntentTests: XCTestCase {
     @MainActor
     func testWithoutDictationTheActionsSayItIsUnavailable() async {
         let previous = (
-            SecreteoAppIntentBridge.dictationHandler, SecreteoAppIntentBridge.dictationReader,
+            SecreteoAppIntentBridge.dictationHandler,
+            SecreteoAppIntentBridge.textDictationHandler,
+            SecreteoAppIntentBridge.dictationReader,
             SecreteoAppIntentBridge.historyIsUnavailable)
         defer {
             SecreteoAppIntentBridge.dictationHandler = previous.0
-            SecreteoAppIntentBridge.dictationReader = previous.1
-            SecreteoAppIntentBridge.historyIsUnavailable = previous.2
+            SecreteoAppIntentBridge.textDictationHandler = previous.1
+            SecreteoAppIntentBridge.dictationReader = previous.2
+            SecreteoAppIntentBridge.historyIsUnavailable = previous.3
         }
         DictationFeature.answerIntentsWithoutDictation()
         XCTAssertEqual(SecreteoAppIntentBridge.requestDictation(.toggle), .unavailable)
         let actions: [(String, @MainActor () async throws -> Void)] = [
             ("Dictate", { _ = try await DictateIntent().perform() }),
+            ("DictateText", { _ = try await DictateTextIntent().perform() }),
             ("Search", { _ = try await SearchDictationsIntent().perform() }),
             ("Open", { _ = try await OpenDictationsIntent().perform() })
         ]

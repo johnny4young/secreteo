@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 import DictationKit
 import DictationOwnership
 import Foundation
@@ -69,8 +70,11 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored let dictationStore: any DictationHistoryStore & DictationStatsStore & DictationEmbeddingStore
     @ObservationIgnored let history: DictationHistoryModel
     @ObservationIgnored let stats: DictationStatsModel
-    @ObservationIgnored private let pendingWrites: DictationPendingWrites
+    @ObservationIgnored let pendingWrites: DictationPendingWrites
+    let sharedDictionary = SharedDictionarySyncState()
     @ObservationIgnored let settingsWindowHolder = UUID()
+    /// Sent as the window closes, when SwiftUI may no longer deliver a state change to its views.
+    @ObservationIgnored let settingsWindowCloses = PassthroughSubject<Void, Never>()
 
     /// Created on first use, because creating it writes the initial text mode.
     @ObservationIgnored var textSettingsIfCreated: DictationTextSettingsModel?
@@ -82,6 +86,7 @@ public final class DictationFeature: AppServices {
     let appleSpeechAssets = AppleSpeechAssetPreparation()
     let modelList = DictationModelList()
     let ollamaLibrary = OllamaModelLibrary()
+    let localServerLibrary = LocalServerModelLibrary()
     private(set) var speechModelIsInstalled = false
     private(set) var detectorIsInstalled = false
     public private(set) var isEnabled: Bool
@@ -170,6 +175,7 @@ public final class DictationFeature: AppServices {
         }
         // A disposable launch owns its own scratch folder, because no user is there to take it.
         if usesTemporaryStore, !arguments.contains("-seed-dictation-no-owner") { ownership.claimScratchOwnership() }
+        configureSharedDictionary(identifier: identifier, usesTemporaryStore: usesTemporaryStore, arguments: arguments)
         wireMemoryPressure()
     }
 
@@ -206,11 +212,13 @@ public final class DictationFeature: AppServices {
         watchMemoryPressure()
         watchSystemWake()
         prewarmIfConfigured()
+        scheduleSharedDictionarySync()
     }
 
     /// A hint from the app: permissions may have changed in System Settings.
     public func applicationDidBecomeActive() {
         Task { await refreshReadiness() }
+        scheduleSharedDictionarySync()
     }
 
     public func setEnabled(_ enabled: Bool) {
@@ -347,6 +355,7 @@ public final class DictationFeature: AppServices {
             ? fixtureDependencies() : .live(services: self, beginCapture: { {} })
         dependencies.beginHistory = { [weak self] in self?.history.admit() }
         dependencies.pendingWrites = pendingWrites
+        dependencies.sessionAdmitted = { [weak self] in self?.syncSharedDictionaryIfChanged() }
         dependencies.recordStats = { [weak self] sample in self?.stats.record(sample) }
         dependencies.timingLog = timingLog.map { log in { log.append($0) } }
         dependencies.onReadinessRefusal = { [weak self] _ in
@@ -660,6 +669,12 @@ extension DictationFeature {
             temporaryStore: usesTemporaryMeetingStore)
     }
 
+    var mayPolishLive: Bool {
+        DictationPrewarmPolicy.mayPolishLive(
+            prewarmConditions, physicalMemory: ProcessInfo.processInfo.physicalMemory)
+            && DictationPolishEngine.mayPolishLive(in: defaults, capability: .current())
+    }
+
     func modelMemoryChanged() {
         warmEngine.idleLimitChanged()
         warmSpeechDetector.idleLimitChanged()
@@ -694,6 +709,7 @@ extension DictationFeature {
         if let semantic = history.semantic {
             pressure.onPressure { Task { await semantic.invalidate() } }
         }
+        pressure.onPressure { [weak self] in self?.controller.incrementalPolish.stopDispatching() }
         // Always Ready also owes the prewarm it skipped under pressure, and the voice detector.
         let staysResident: @MainActor () -> Bool = { [defaults] in
             DictationModelMemory.current(in: defaults) == .alwaysReady

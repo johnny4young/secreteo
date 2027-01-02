@@ -8,6 +8,7 @@ import LiveSpeech
 import LocalModelStore
 import MicCapture
 import Observation
+import os
 import Synchronization
 import XCTest
 
@@ -583,6 +584,27 @@ final class DictationFeatureTests: XCTestCase {
 
         feature.memoryPressureChanged(level: .normal)
         XCTAssertEqual(feature.prewarmConditions.pressureLevel, .normal)
+    }
+
+    func testMemoryPressureEndsPolishWhileListening() async throws {
+        let feature = try makeFeature()
+        let runner = DictationIncrementalPolish(streamsFrom: 0, minCharacters: 10)
+        feature.controller.incrementalPolish = runner
+        let sent = OSAllocatedUnfairLock(initialState: [String]())
+        runner.configure(polisher: { text, _, _ in
+            sent.withLock { $0.append(text) }
+            return .polished(text)
+        })
+        let policy = DictationPolishPolicyKey(mode: .polish)
+        runner.update(cleanText: "The build is ready. Next.", literalPhrases: [], policy: policy)
+        _ = await TestPolling.until { sent.withLock { $0.count == 1 } }
+
+        feature.memoryPressureChanged(level: .warning)
+        feature.memoryPressureChanged(level: .normal)
+        runner.update(cleanText: "The build is ready. The notes are ready. Next.", literalPhrases: [], policy: policy)
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(sent.withLock { $0 }, ["The build is ready."])
     }
 
     func testTheWarmModelWaitsByTheProfileAndRespectsPressureThresholds() throws {

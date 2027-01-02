@@ -34,7 +34,7 @@ final class DictationPolishRouterTests: XCTestCase {
     }
 
     func testUnconfiguredOllamaNeverFallsThroughToAnotherEngine() async {
-        let router = makeRouter(selected: EngineSelectionBox(.ollama), ollamaModel: nil)
+        let router = makeRouter(selected: EngineSelectionBox(.ollama), localServerModel: nil)
 
         await assertUnavailable(router, "Choose an Ollama model in Settings to polish dictations.")
     }
@@ -43,7 +43,7 @@ final class DictationPolishRouterTests: XCTestCase {
         let built = BuildCounter()
         let router = makeRouter(
             selected: EngineSelectionBox(.ollama),
-            ollamaEndpoint: URL(string: "http://192.168.1.20:11434/v1")!,
+            localServerEndpoint: URL(string: "http://192.168.1.20:11434/v1")!,
             built: built)
 
         await assertUnavailable(router, "Polish only uses Ollama on this Mac.")
@@ -89,7 +89,7 @@ final class DictationPolishRouterTests: XCTestCase {
     func testACloudModelNameIsRefusedBeforeBuildingAPolisher() async {
         let built = BuildCounter()
         let router = makeRouter(
-            selected: EngineSelectionBox(.ollama), ollamaModel: "gemma4:cloud", built: built)
+            selected: EngineSelectionBox(.ollama), localServerModel: "gemma4:cloud", built: built)
 
         await assertUnavailable(router, "Polish only uses models on this Mac.")
         XCTAssertEqual(built.count, 0)
@@ -109,11 +109,133 @@ final class DictationPolishRouterTests: XCTestCase {
         }
     }
 
+    func testNonOllamaPresetErrorsAndValidationFailClosed() async {
+        await assertUnavailable(
+            makeRouter(
+                selected: EngineSelectionBox(.ollama),
+                localServerPreset: .custom,
+                localServerModel: "qwen",
+                localServerEndpoint: nil),
+            "Enter a valid local server URL in Settings to polish dictations.")
+        await assertUnavailable(
+            makeRouter(
+                selected: EngineSelectionBox(.ollama),
+                localServerPreset: .lmStudio,
+                localServerModel: nil,
+                localServerEndpoint: LocalOpenAIServerPreset.lmStudio.defaultEndpoint),
+            "Choose a local server model in Settings to polish dictations.")
+        await assertUnavailable(
+            makeRouter(
+                selected: EngineSelectionBox(.ollama),
+                localServerPreset: .llamaOrMLX,
+                localServerModel: "qwen",
+                localServerEndpoint: URL(string: "http://192.168.1.20:8080/v1")!),
+            "Polish only uses local servers on this Mac.")
+
+        let lmExpected: [(any Error, String)] = [
+            (DataEgressGatewayError.modelNotInstalled("qwen"), "Model “qwen” is not available on the local server."),
+            (DataEgressGatewayError.unreadableModelList, "The local server's model list could not be read."),
+            (URLError(.cannotConnectToHost), "LM Studio is not responding on 127.0.0.1:1234.")
+        ]
+        for (error, reason) in lmExpected {
+            await assertUnavailable(
+                makeRouter(
+                    selected: EngineSelectionBox(.ollama),
+                    localServerPreset: .lmStudio,
+                    localServerEndpoint: LocalOpenAIServerPreset.lmStudio.defaultEndpoint,
+                    ollama: ThrowingPolisher(error: error)),
+                reason)
+        }
+
+        await assertUnavailable(
+            makeRouter(
+                selected: EngineSelectionBox(.ollama),
+                localServerPreset: .custom,
+                localServerEndpoint: URL(string: "http://[::1]:9000/v1"),
+                ollama: ThrowingPolisher(error: URLError(.cannotConnectToHost))),
+            "The local server is not responding on [::1]:9000.")
+    }
+
+    func testOtherLocalServersAreAskedToSkipReasoning() async throws {
+        for preset in [LocalOpenAIServerPreset.lmStudio, .llamaOrMLX, .custom] {
+            let gateway = BodyCapturingGateway()
+            let polisher = DictationPolishRouter.liveLocalServer(
+                preset: preset, endpoint: try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1")), model: "qwen",
+                gateway: gateway)
+
+            _ = try await polisher.polish("eh hello", recipe: nil, vocabulary: [])
+
+            let sent = await gateway.bodies
+            XCTAssertEqual(sent.map { $0.contains(#""reasoning_effort":"none""#) }, [true], preset.rawValue)
+        }
+    }
+
+    func testAStoredServerGetsNothingUntilItIsAcceptedAndTheAcceptanceSurvivesARelaunch() async throws {
+        for preset in [LocalOpenAIServerPreset.lmStudio, .llamaOrMLX, .custom] {
+            let suite = ScratchDefaults("polish-acceptance")
+            defer { suite.remove() }
+            suite.defaults.set("ollama", forKey: DictationPolishEngine.defaultsKey)
+            suite.defaults.set(preset.rawValue, forKey: DictationPolishEngine.localServerPresetKey)
+            suite.defaults.set("qwen", forKey: DictationPolishEngine.localServerModelKey(for: preset))
+            suite.defaults.set("http://127.0.0.1:9000/v1", forKey: DictationPolishEngine.localServerCustomURLKey)
+            let gateway = BodyCapturingGateway()
+
+            await assertUnavailable(
+                storedRouter(suite, gateway), "Choose a local server in Settings to polish dictations.")
+            let refused = await gateway.bodies
+            XCTAssertEqual(refused, [], preset.rawValue)
+
+            await MainActor.run {
+                DictationFeature.store(
+                    DictationPolishEngine.acceptance(of: preset), in: suite.defaults, temporary: false)
+            }
+            let polished = try await storedRouter(suite, gateway).polish("hola qué tal")
+            XCTAssertEqual(polished, "Hello.", preset.rawValue)
+            let sent = await gateway.bodies
+            XCTAssertEqual(sent.count, 1, preset.rawValue)
+        }
+    }
+
+    private func storedRouter(_ suite: ScratchDefaults, _ gateway: BodyCapturingGateway) -> DictationPolishRouter {
+        DictationPolishRouter(
+            selection: { DictationPolishSelection.current(in: suite.reopened()) },
+            makeApple: { FixedPolisher(text: "apple") },
+            makeLocalServer: { preset, endpoint, model in
+                DictationPolishRouter.liveLocalServer(
+                    preset: preset, endpoint: endpoint, model: model, gateway: gateway)
+            })
+    }
+
+    func testLegacyOllamaPrefsMigrateAndPerPresetModelsStayIsolated() {
+        let suite = ScratchDefaults("polish-presets")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        defaults.set("ollama", forKey: DictationPolishEngine.defaultsKey)
+        defaults.set("qwen3:8b", forKey: DictationPolishEngine.ollamaModelKey)
+
+        XCTAssertEqual(DictationPolishEngine.localServerPreset(in: defaults), .ollama)
+        XCTAssertEqual(DictationPolishEngine.localServerModel(for: .ollama, in: defaults), "qwen3:8b")
+
+        defaults.set(LocalOpenAIServerPreset.lmStudio.rawValue, forKey: DictationPolishEngine.localServerPresetKey)
+        defaults.set(
+            "lm-qwen", forKey: DictationPolishEngine.localServerModelKey(for: .lmStudio))
+        XCTAssertEqual(DictationPolishEngine.localServerModel(for: .lmStudio, in: defaults), "lm-qwen")
+        XCTAssertEqual(DictationPolishEngine.localServerModel(for: .ollama, in: defaults), "qwen3:8b")
+
+        defaults.set(LocalOpenAIServerPreset.custom.rawValue, forKey: DictationPolishEngine.localServerPresetKey)
+        defaults.set("https://api.example.com/v1", forKey: DictationPolishEngine.localServerCustomURLKey)
+        XCTAssertNil(DictationPolishEngine.localServerEndpoint(for: .custom, in: defaults))
+        defaults.set("http://127.0.0.1:9000/custom/v1", forKey: DictationPolishEngine.localServerCustomURLKey)
+        XCTAssertEqual(
+            DictationPolishEngine.localServerEndpoint(for: .custom, in: defaults)?.absoluteString,
+            "http://127.0.0.1:9000/custom/v1")
+    }
+
     func testMissingServicesAreUnavailable() async {
         let router = DictationPolishRouter(
             selection: { nil },
             makeApple: { FixedPolisher(text: "apple") },
-            makeOllama: { _, _ in FixedPolisher(text: "ollama") })
+            makeLocalServer: { _, _, _ in FixedPolisher(text: "ollama") })
 
         await assertUnavailable(router, "Polish is unavailable right now.")
     }
@@ -130,7 +252,7 @@ final class DictationPolishRouterTests: XCTestCase {
         defaults.set("ollama", forKey: DictationPolishEngine.defaultsKey)
         defaults.set("  ", forKey: DictationPolishEngine.ollamaModelKey)
         XCTAssertEqual(DictationPolishEngine.current(in: defaults, capability: .available), .ollama)
-        XCTAssertNil(DictationPolishEngine.ollamaModel(in: defaults))
+        XCTAssertNil(DictationPolishEngine.localServerModel(for: .ollama, in: defaults))
     }
 
     func testMacOSVersionUnavailabilityReasonLocalizesAndDefaultsToOllama() async throws {
@@ -168,8 +290,9 @@ final class DictationPolishRouterTests: XCTestCase {
 
     private func makeRouter(
         selected: EngineSelectionBox,
-        ollamaModel: String? = "qwen-local",
-        ollamaEndpoint: URL = OllamaService.openAIEndpoint,
+        localServerPreset: LocalOpenAIServerPreset = .ollama,
+        localServerModel: String? = "qwen-local",
+        localServerEndpoint: URL? = OllamaService.openAIEndpoint,
         capability: FoundationModelsCapability = .available,
         ollama: any DictationTextPolishing = FixedPolisher(text: "ollama"),
         built: BuildCounter = BuildCounter()
@@ -178,15 +301,18 @@ final class DictationPolishRouterTests: XCTestCase {
             selection: {
                 DictationPolishSelection(
                     engine: selected.engine,
-                    ollamaModel: ollamaModel,
-                    ollamaEndpoint: ollamaEndpoint,
+                    localServerPreset: localServerPreset,
+                    localServerIsAccepted: true,
+                    localServerModel: localServerModel,
+                    localServerEndpoint: localServerEndpoint,
                     foundationModelsCapability: capability)
             },
             makeApple: { FixedPolisher(text: "apple") },
-            makeOllama: { endpoint, model in
+            makeLocalServer: { preset, endpoint, model in
                 built.increment()
-                XCTAssertEqual(endpoint, ollamaEndpoint)
-                XCTAssertEqual(model, ollamaModel)
+                XCTAssertEqual(preset, localServerPreset)
+                XCTAssertEqual(endpoint, localServerEndpoint)
+                XCTAssertEqual(model, localServerModel)
                 return ollama
             })
     }
@@ -280,5 +406,14 @@ private actor RecordingPolisher: DictationTextPolishing {
     ) async throws -> String {
         seen = (accentCorrections, vocabulary)
         return text
+    }
+}
+
+private actor BodyCapturingGateway: DataEgressGateway {
+    private(set) var bodies: [String] = []
+
+    func perform(_ networkRequest: URLRequest, metadata: DataEgressRequest) async throws -> DataEgressResponse {
+        bodies.append(String(decoding: networkRequest.httpBody ?? Data(), as: UTF8.self))
+        return DataEgressResponse(data: Data(#"{"choices":[{"message":{"content":"Hello."}}]}"#.utf8), statusCode: 200)
     }
 }
