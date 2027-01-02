@@ -4,56 +4,72 @@ import Foundation
 /// `<thinking>`, `<thought>` or Gemma 4's thought channel) from the answer it
 /// actually returns.
 enum ReasoningEnvelope {
-    // `guardedBy` is the earlier opening that makes a closing tag not an orphan.
+    private struct Format {
+        let leadingBlock, leadingOpen, opening, closing: NSRegularExpression?
+
+        /// `guardedBy` is the earlier opening that makes a closing tag not an orphan.
+        init(open: String, close: String, guardedBy: String? = nil) {
+            let fenceOpener = #"^\s*(?:```[A-Za-z]*\s*)?"#
+            leadingBlock = expression(fenceOpener + "(" + open + ".*?" + close + ")")
+            leadingOpen = expression(fenceOpener + open)
+            opening = expression(guardedBy ?? open)
+            closing = expression(close)
+        }
+    }
+
     // Every Gemma channel ends with the same token, so any channel guards it.
     private static let formats = [
-        (open: #"<think(?:ing)?(?:\s[^>]*)?>"#, close: #"</think(?:ing)?\s*>"#, guardedBy: String?.none),
-        (open: #"<thought(?:\s[^>]*)?>"#, close: #"</thought\s*>"#, guardedBy: nil),
-        (open: #"<\|channel>[ \t]*thought(?!\w)"#, close: #"<channel\|>"#, guardedBy: #"<\|channel>"#)
+        Format(open: #"<think(?:ing)?(?:\s[^>]*)?>"#, close: #"</think(?:ing)?\s*>"#),
+        Format(open: #"<thought(?:\s[^>]*)?>"#, close: #"</thought\s*>"#),
+        Format(open: #"<\|channel>[ \t]*thought(?!\w)"#, close: #"<channel\|>"#, guardedBy: #"<\|channel>"#)
     ]
-    private static let fenceOpener = #"^\s*(?:```[A-Za-z]*\s*)?"#
-    private static let leadingBlock = expression(
-        fenceOpener + "(" + formats.map { $0.open + ".*?" + $0.close }.joined(separator: "|") + ")")
-    private static let leadingOpen = expression(
-        fenceOpener + "(?:" + formats.map(\.open).joined(separator: "|") + ")")
-    private static let orphans = formats.map {
-        (opening: expression($0.guardedBy ?? $0.open), closing: expression($0.close))
-    }
 
     /// The answer without reasoning, or nil when a reasoning block never
-    /// closed. Reasoning only precedes the answer, so tags quoted later stay.
-    /// A closing tag with no opening tag before it means the chat template
-    /// opened the block, so everything before it is reasoning too.
-    static func visibleText(_ text: String) -> String? {
-        guard var visible = removingLeadingBlocks(text) else { return nil }
-        // Once a leading block has closed, a later closing tag is quoted text.
-        if visible == text, let end = orphanCloseEnd(in: text) {
-            guard let answer = removingLeadingBlocks(String(text[end...])) else { return nil }
+    /// closed. Reasoning only precedes the answer. A closing tag with no
+    /// opening tag before it means the chat template opened the block, so
+    /// everything before it is reasoning too. Tags that `source` already
+    /// holds are content, and nil also covers an answer with more of them.
+    static func visibleText(_ text: String, source: String = "") -> String? {
+        let blocks = formats.filter { range(of: $0.leadingOpen, in: source) == nil }
+        let orphans = formats.filter { count($0.closing, in: source) == 0 }
+        guard var visible = removingLeadingBlocks(text, of: blocks) else { return nil }
+        if let end = orphanCloseEnd(in: visible, of: orphans) {
+            guard let answer = removingLeadingBlocks(String(visible[end...]), of: blocks) else { return nil }
             visible = answer
         }
-        return visible.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An extra copy of the user's closing tag may be reasoning or a quote.
+        let isAmbiguous = formats.contains { format in
+            let own = count(format.closing, in: source)
+            return own > 0 && count(format.closing, in: visible) > own
+        }
+        return isAmbiguous ? nil : visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func removingLeadingBlocks(_ text: String) -> String? {
+    private static func removingLeadingBlocks(_ text: String, of formats: [Format]) -> String? {
         var visible = text
-        while let block = range(of: leadingBlock, in: visible, group: 1) {
+        while let block = formats.lazy.compactMap({ range(of: $0.leadingBlock, in: visible, group: 1) }).first {
             visible.removeSubrange(block)
         }
-        return range(of: leadingOpen, in: visible) == nil ? visible : nil
+        return formats.contains { range(of: $0.leadingOpen, in: visible) != nil } ? nil : visible
     }
 
-    private static func orphanCloseEnd(in text: String) -> String.Index? {
-        let closes = orphans.compactMap { format -> Range<String.Index>? in
+    // The last one wins: reasoning can name another format's closing tag.
+    private static func orphanCloseEnd(in text: String, of formats: [Format]) -> String.Index? {
+        let closes = formats.compactMap { format -> Range<String.Index>? in
             guard let close = range(of: format.closing, in: text),
                 range(of: format.opening, in: String(text[..<close.lowerBound])) == nil
             else { return nil }
             return close
         }
-        return closes.min { $0.lowerBound < $1.lowerBound }?.upperBound
+        return closes.max { $0.lowerBound < $1.lowerBound }?.upperBound
     }
 
     private static func expression(_ pattern: String) -> NSRegularExpression? {
         try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
+    }
+
+    private static func count(_ expression: NSRegularExpression?, in text: String) -> Int {
+        expression?.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text)) ?? 0
     }
 
     private static func range(

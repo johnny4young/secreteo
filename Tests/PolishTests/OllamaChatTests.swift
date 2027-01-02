@@ -449,6 +449,10 @@ final class ReasoningEnvelopeTests: XCTestCase {
             ("<channel|>Hola.", "Hola."),
             ("Keep <think> literal\n<channel|>Keep <think> literal.", "Keep <think> literal."),
             ("plan\n<channel|>\n<|channel>thought\nmore<channel|>Hola.", "Hola."),
+            ("<think>plan <think>inner</think> more reasoning</think>Hola.", "Hola."),
+            ("<|channel>thought\nplan <channel|> more<channel|>Hola.", "Hola."),
+            ("The user quotes <channel|> here.\n</think>\nHola.", "Hola."),
+            ("plan about </think> tag\n<channel|>Hola.", "Hola."),
         ]
         for (input, expected) in cases {
             XCTAssertEqual(ReasoningEnvelope.visibleText(input), expected, input)
@@ -483,14 +487,12 @@ final class ReasoningEnvelopeTests: XCTestCase {
             XCTAssertNil(ReasoningEnvelope.visibleText(unclosed), unclosed)
         }
 
-        XCTAssertEqual(
-            ReasoningEnvelope.visibleText("<|channel>thought\nExplain </think> tag\n<channel|>Explain </think> tag."),
-            "Explain </think> tag.")
-        XCTAssertEqual(
-            ReasoningEnvelope.visibleText("<think>plan</think>\nThe closing tag is </think>."),
-            "The closing tag is </think>.")
-        XCTAssertEqual(
-            ReasoningEnvelope.visibleText("<|channel>thought\nplan\n<channel|>The closing tag is <channel|>."),
-            "The closing tag is <channel|>.")
+        for (output, answer) in [
+            ("<|channel>thought\nExplain </think> tag\n<channel|>Explain </think> tag.", "Explain </think> tag."),
+            ("<think>plan</think>\nThe closing tag is </think>.", "The closing tag is </think>."),
+            ("<|channel>thought\nplan\n<channel|>The closing tag is <channel|>.", "The closing tag is <channel|>."),
+        ] {
+            XCTAssertEqual(ReasoningEnvelope.visibleText(output, source: answer), answer, output)
+        }
     }
 }

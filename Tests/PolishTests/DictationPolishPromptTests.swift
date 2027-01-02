@@ -108,6 +108,23 @@ final class DictationPolishPromptTests: XCTestCase {
         XCTAssertEqual(
             DictationPolishPrompt.normalize("Write &amp;lt; literally.", source: "write &lt; literally"),
             "Write &lt; literally.")
+        for own in [
+            "Use </thought> to close the block in the prompt",
+            "<thought>Call mom</thought> at five",
+            "Type <channel|> to end",
+        ] {
+            XCTAssertEqual(DictationPolishPrompt.normalize(own, source: own), own)
+        }
+    }
+
+    func testReasoningThatRepeatsTheUserTagsKeepsTheDictation() {
+        let cases = [
+            ("Use </think> here", "plan </think> more</think>Use </think> here"),
+            ("<thought>Call mom</thought> at five", "<thought>plan</thought><thought>Call mom</thought> at five"),
+        ]
+        for (source, output) in cases {
+            XCTAssertEqual(DictationPolishPrompt.normalize(output, source: source), source, output)
+        }
     }
 
     func testVocabularyBlockIsFencedEscapedDeduplicatedAndBounded() throws {

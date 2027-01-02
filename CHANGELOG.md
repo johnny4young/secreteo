@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🧠 **Cleaner Gemma 4 Polish output**: local Polish and Rewrite now strip Gemma 4 `<|channel>thought...<channel|>` headers and `<thought>` reasoning blocks—and keep your dictation if a block never closes—so raw reasoning tokens do not leak on `llama-server`, `mlx_lm.server`, or older Ollama builds.
+- 🧠 **Cleaner Gemma 4 Polish output**: local Polish and Rewrite now strip Gemma 4 `<|channel>thought...<channel|>` headers and `<thought>` reasoning blocks, keep tags that are part of your own text, and keep your dictation if a block never closes, so raw reasoning tokens do not leak on `llama-server`, `mlx_lm.server`, or older Ollama builds.
 - 🛡️ **Ollama cloud models are recognized behind a local proxy**: Polish and Rewrite now refuse a cloud model that a proxy serves under a path such as `/ollama/v1`, or that is named another way, such as `model:local`. A server under a path is also refused when `/api/tags` at a parent path of the proxy gives an unreadable answer.
 - 🛡️ **No silent switch from your chosen microphone at start**: if it disappears or cannot be selected just as you start dictating, dictation now fails instead of recording from the system default input.
 - 🔒 **Safer update installs**: Secreteo now uses Sparkle 2.11.2, which fixes a high-severity flaw in how updates are installed by copies built without a Developer ID signature.
