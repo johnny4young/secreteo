@@ -26,6 +26,9 @@ final class SyncGeneration: Sendable {
 final class SharedDictionarySyncState {
     var showsConsent = false
     var status: SharedDictionaryStatus = .idle
+    /// Shared entries the last sync had no room for.
+    var unusedTerms = 0
+    var unusedReplacements = 0
     @ObservationIgnored var store = DictationSharedDictionaryStore(
         root: FileManager.default.temporaryDirectory
             .appendingPathComponent("shared-dictionary-unconfigured", isDirectory: true),
@@ -57,16 +60,31 @@ extension DictationFeature {
             .appendingPathComponent("shared-dictionary-\(UUID().uuidString)", isDirectory: true)
         let resolvedSharedRoot = environment.sharedDictionaryRoot
             ?? (usesRealShared ? DictationSharedDictionaryStore.defaultRoot : sharedScratchRoot)
-        if usesTemporaryStore, !usesRealShared, arguments.contains("-seed-dictation-corrupt-shared-dictionary") {
-            try? FileManager.default.createDirectory(
-                at: resolvedSharedRoot, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try? Data("{".utf8).write(
-                to: resolvedSharedRoot.appendingPathComponent(DictationSharedDictionaryStore.fileName))
+        if usesTemporaryStore, !usesRealShared {
+            Self.seedSharedDictionary(at: resolvedSharedRoot, arguments: arguments)
         }
         sharedDictionary.store = DictationSharedDictionaryStore(
             root: resolvedSharedRoot,
             isSandboxed: environment.sharedDictionaryIsSandboxed)
         controller.onDictionaryLearned = { [weak self] in self?.localDictionaryDidChange() }
+    }
+
+    private static func seedSharedDictionary(at root: URL, arguments: [String]) {
+        let content: Data?
+        if arguments.contains("-seed-dictation-corrupt-shared-dictionary") {
+            content = Data("{".utf8)
+        } else if arguments.contains("-seed-dictation-oversized-shared-dictionary") {
+            let terms = (1...DictationDictionaryBackup.maximumVocabularyTerms + 20).map {
+                DictationSharedDictionary.VocabularyEntry(
+                    term: String(format: "Term%03d", $0), updatedAt: Date(timeIntervalSince1970: 1_777_000_000))
+            }
+            content = try? DictationSharedDictionary(vocabulary: terms).encode()
+        } else {
+            return
+        }
+        try? FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? content?.write(to: root.appendingPathComponent(DictationSharedDictionaryStore.fileName))
     }
 
     var isSharedDictionaryEnabled: Bool {
@@ -92,10 +110,11 @@ extension DictationFeature {
         guard isSharedDictionaryEnabled else { return nil }
         switch sharedDictionary.status {
         case .idle, .synced, .unavailable(.cancelled):
-            return nil
+            return unusedSharedEntriesMessage
         case .replacementsUnreadable:
-            return L10n.text(
+            let paused = L10n.text(
                 "Vocabulary is syncing, but Text Replacements paused until you reset the unreadable list.")
+            return [paused, unusedSharedEntriesMessage].compactMap(\.self).joined(separator: " ")
         case .unavailable(.newerVersion):
             return L10n.text("Shared dictionary requires a newer version of Secreteo.")
         case .unavailable(.sandboxed):
@@ -109,6 +128,17 @@ extension DictationFeature {
         case .unavailable(.ioError):
             return L10n.text("Could not access the shared dictionary file.")
         }
+    }
+
+    private var unusedSharedEntriesMessage: String? {
+        var messages: [String] = []
+        if sharedDictionary.unusedTerms > 0 {
+            messages.append(L10n.format("Shared terms not in use: %d.", sharedDictionary.unusedTerms))
+        }
+        if sharedDictionary.unusedReplacements > 0 {
+            messages.append(L10n.format("Shared replacements not in use: %d.", sharedDictionary.unusedReplacements))
+        }
+        return messages.isEmpty ? nil : messages.joined(separator: " ")
     }
 
     func confirmEnableSharedDictionary() {
@@ -129,6 +159,8 @@ extension DictationFeature {
         store([Self.sharedDictionaryPortavozKey: false])
         pauseSharedDictionaryBaseline()
         sharedDictionary.status = .idle
+        sharedDictionary.unusedTerms = 0
+        sharedDictionary.unusedReplacements = 0
         sharedDictionary.needsResync = false
     }
 
@@ -148,6 +180,7 @@ extension DictationFeature {
         guard var baseline = storedSharedDictionaryBaseline else { return }
         baseline.replacements = nil
         baseline.replacementDeletions = nil
+        baseline.freedReplacementSlots = nil
         saveSharedDictionaryBaseline(baseline)
     }
 
@@ -231,6 +264,9 @@ extension DictationFeature {
             let latest = storedSharedDictionaryBaseline
             var published = SharedDictionaryBaseline(published: localDelta, in: merged, after: latest)
             published.editedAtMs = latest?.editedAtMs
+            published.freedVocabularySlots = baseline.freedVocabularySlots(local: localVocabulary)
+            published.freedReplacementSlots = storedReplacements.map(baseline.freedReplacementSlots(local:))
+                ?? latest?.freedReplacementSlots
             if freezeReplacements {
                 published.replacements = latest?.replacements
                 published.replacementDeletions = latest?.replacementDeletions
@@ -259,28 +295,36 @@ extension DictationFeature {
         let vocabOutcome = Self.reconcileVocabulary(
             local: localVocabulary,
             merged: merged.vocabulary,
+            freedSlots: priorBaseline.freedVocabularySlots(local: localVocabulary),
             fallbackTimestamp: fallbackTimestamp)
         var updates: [String: Any] = [:]
-        if vocabOutcome.terms != localVocabulary {
-            updates[DictationController.vocabularyKey] = vocabOutcome.terms.joined(separator: ", ")
+        if vocabOutcome.entries != localVocabulary {
+            updates[DictationController.vocabularyKey] = vocabOutcome.entries.joined(separator: ", ")
         }
         var nextBaseline = SharedDictionaryBaseline(
             vocabulary: vocabOutcome.baseline,
             replacements: priorBaseline.replacements,
             vocabularyDeletions: SharedDictionaryBaseline.deletions(in: merged.vocabulary),
-            replacementDeletions: priorBaseline.replacementDeletions)
+            replacementDeletions: priorBaseline.replacementDeletions,
+            freedVocabularySlots: vocabOutcome.freedSlots,
+            freedReplacementSlots: priorBaseline.freedReplacementSlots)
+        sharedDictionary.unusedTerms = vocabOutcome.unused
+        sharedDictionary.unusedReplacements = 0
 
         if let localReplacements {
             let ruleOutcome = Self.reconcileReplacements(
                 local: localReplacements,
                 merged: merged.replacements,
                 prior: priorBaseline.replacements ?? [:],
+                freedSlots: priorBaseline.freedReplacementSlots(local: localReplacements),
                 fallbackTimestamp: fallbackTimestamp)
-            if ruleOutcome.rules != DictationTextRules.canonical(localReplacements) {
-                updates[DictationController.replacementsKey] = DictationTextRules.encode(ruleOutcome.rules)
+            if ruleOutcome.entries != DictationTextRules.canonical(localReplacements) {
+                updates[DictationController.replacementsKey] = DictationTextRules.encode(ruleOutcome.entries)
             }
             nextBaseline.replacements = ruleOutcome.baseline
             nextBaseline.replacementDeletions = SharedDictionaryBaseline.deletions(in: merged.replacements)
+            nextBaseline.freedReplacementSlots = ruleOutcome.freedSlots
+            sharedDictionary.unusedReplacements = ruleOutcome.unused
         }
 
         if !updates.isEmpty {
@@ -304,6 +348,9 @@ extension DictationFeature {
             return clearSharedDictionaryBaseline()
         }
         baseline.isPaused = true
+        // Turning sharing on again is how the user asks for the shared entries left out.
+        baseline.freedVocabularySlots = nil
+        baseline.freedReplacementSlots = nil
         saveSharedDictionaryBaseline(baseline)
     }
 
@@ -450,8 +497,9 @@ extension DictationFeature {
     nonisolated private static func reconcileVocabulary(
         local: [String],
         merged: [DictationSharedDictionary.VocabularyEntry],
+        freedSlots: Int,
         fallbackTimestamp: Date
-    ) -> (terms: [String], baseline: [String: SharedDictionaryBaseline.VocabularyItem]) {
+    ) -> SharedDictionaryOutcome<String, SharedDictionaryBaseline.VocabularyItem> {
         let mergedByKey = Dictionary(uniqueKeysWithValues: merged.map { ($0.key, $0) })
         var kept: [String] = []
         var seen = Set<String>()
@@ -470,7 +518,8 @@ extension DictationFeature {
             vocabulary: incoming,
             replacements: [],
             intoVocabulary: kept.joined(separator: ", "),
-            replacements: [])
+            replacements: [],
+            reservingVocabulary: freedSlots)
         let finalTerms = DictationVocabularyNormalizer.parse(mergeResult.vocabulary)
         var baseline: [String: SharedDictionaryBaseline.VocabularyItem] = [:]
         for term in finalTerms {
@@ -478,15 +527,18 @@ extension DictationFeature {
             let updatedAt = mergedByKey[key]?.updatedAt ?? fallbackTimestamp
             baseline[key] = .init(term: term, updatedAtMs: DictationSharedDictionary.milliseconds(of: updatedAt))
         }
-        return (finalTerms, baseline)
+        return .init(
+            entries: finalTerms, baseline: baseline,
+            unused: mergeResult.skipped.vocabularyAtLimit, freedSlots: freedSlots)
     }
 
     nonisolated private static func reconcileReplacements(
         local: [DictationReplacement],
         merged: [DictationSharedDictionary.ReplacementEntry],
         prior: [String: SharedDictionaryBaseline.ReplacementItem],
+        freedSlots: Int,
         fallbackTimestamp: Date
-    ) -> (rules: [DictationReplacement], baseline: [String: SharedDictionaryBaseline.ReplacementItem]) {
+    ) -> SharedDictionaryOutcome<DictationReplacement, SharedDictionaryBaseline.ReplacementItem> {
         let mergedByKey = Dictionary(uniqueKeysWithValues: merged.map { ($0.key, $0) })
         var kept: [DictationReplacement] = []
         var seen = Set<String>()
@@ -507,7 +559,8 @@ extension DictationFeature {
             vocabulary: [],
             replacements: incoming,
             intoVocabulary: "",
-            replacements: kept)
+            replacements: kept,
+            reservingReplacements: freedSlots)
         var baseline: [String: SharedDictionaryBaseline.ReplacementItem] = [:]
         for rule in mergeResult.replacements {
             let key = DictationDictionaryMerge.triggerKey(rule.trigger)
@@ -522,7 +575,25 @@ extension DictationFeature {
                 replacement: rule.replacement,
                 updatedAtMs: DictationSharedDictionary.milliseconds(of: updatedAt))
         }
-        return (mergeResult.replacements, baseline)
+        return .init(
+            entries: mergeResult.replacements, baseline: baseline,
+            unused: mergeResult.skipped.replacementsAtLimit, freedSlots: freedSlots)
+    }
+}
+
+private struct SharedDictionaryOutcome<Entry, Item> {
+    let entries: [Entry]
+    let baseline: [String: Item]
+    /// Shared entries the local list has no room for.
+    let unused: Int
+    /// Nothing is left out once every shared entry fits, so no slot needs holding.
+    let freedSlots: Int
+
+    init(entries: [Entry], baseline: [String: Item], unused: Int, freedSlots: Int) {
+        self.entries = entries
+        self.baseline = baseline
+        self.unused = unused
+        self.freedSlots = unused > 0 ? freedSlots : 0
     }
 }
 
@@ -552,6 +623,9 @@ private struct SharedDictionaryBaseline: Codable, Equatable, Sendable {
     /// When each entry missing from the local list was last known to be deleted, until its tombstone expires.
     var vocabularyDeletions: [String: Int64]?
     var replacementDeletions: [String: Int64]?
+    /// Slots local deletions freed while shared entries were left out. Only local additions take them.
+    var freedVocabularySlots: Int?
+    var freedReplacementSlots: Int?
     /// The last local edit not known to be published, so a late sync does not date it as new.
     var editedAtMs: Int64?
     /// Sharing is off. The entries stay, and local deletions leave them instead of becoming tombstones.
@@ -605,6 +679,25 @@ extension SharedDictionaryBaseline {
             in: merged.vocabulary, published: delta.vocabulary, known: latest?.vocabularyDeletions)
         replacementDeletions = Self.deletions(
             in: merged.replacements, published: delta.replacements, known: latest?.replacementDeletions)
+    }
+
+    func freedVocabularySlots(local: [String]) -> Int {
+        Self.freedSlots(
+            freedVocabularySlots, known: vocabulary?.keys, local: local.map(DictationDictionaryMerge.vocabularyKey))
+    }
+
+    func freedReplacementSlots(local: [DictationReplacement]) -> Int {
+        Self.freedSlots(
+            freedReplacementSlots, known: replacements?.keys,
+            local: DictationTextRules.canonical(local).map { DictationDictionaryMerge.triggerKey($0.trigger) })
+    }
+
+    private static func freedSlots(
+        _ prior: Int?, known: (some Sequence<String>)?, local: [String]
+    ) -> Int {
+        guard let known = known.map({ Set($0) }) else { return 0 }
+        let local = Set(local)
+        return max(0, (prior ?? 0) + known.subtracting(local).count - local.subtracting(known).count)
     }
 
     static func deletions<Entry: SharedDictionaryDeletable>(in merged: [Entry]) -> [String: Int64] {

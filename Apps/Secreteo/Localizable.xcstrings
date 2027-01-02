@@ -7176,6 +7176,38 @@
         }
       }
     },
+    "Shared replacements not in use: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared replacements not in use: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazos compartidos sin usar: %d."
+          }
+        }
+      }
+    },
+    "Shared terms not in use: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared terms not in use: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Términos compartidos sin usar: %d."
+          }
+        }
+      }
+    },
     "Shared on this Mac" : {
       "localizations" : {
         "en" : {

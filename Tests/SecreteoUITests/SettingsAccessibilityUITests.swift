@@ -222,6 +222,20 @@ final class SettingsAccessibilityUITests: SecreteoUITestCase {
         XCTAssertFalse(status.exists, "Sharing works again")
     }
 
+    func testSharedTermsThatDoNotFitAreCounted() throws {
+        let app = try XCUIApplication.launchSettings(
+            #""sharedDictionaryPortavozEnabled":true"#,
+            arguments: ["-seed-dictation-oversized-shared-dictionary"])
+        defer { finishUITestApplication(app) }
+        try requireForeground(app)
+
+        app.openSettingsTab(.text)
+        let status = app.control(withIdentifier: "settings-dictation-dictionary-sync-status")
+        XCTAssertTrue(app.revealInSettings(status))
+        XCTAssertEqual(renderedText(of: status), "Shared terms not in use: 20.")
+        attachScreenshot(named: "pr-settings-shared-dictionary-unused-terms")
+    }
+
     func testHistoryLightModeEscapeAndAccessibility() throws {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += [

@@ -321,11 +321,14 @@ public enum DictationDictionaryMerge {
     }
 
     /// Leaves the stored replacements alone when they are `nil`, which means unreadable.
+    /// Incoming entries never take the reserved slots.
     public static func merge(
         vocabulary incomingVocabulary: [String],
         replacements incomingReplacements: [DictationReplacement],
         intoVocabulary storedVocabulary: String,
-        replacements storedReplacements: [DictationReplacement]?
+        replacements storedReplacements: [DictationReplacement]?,
+        reservingVocabulary reservedTerms: Int = 0,
+        reservingReplacements reservedRules: Int = 0
     ) -> DictationDictionaryBackup.MergeResult {
         var vocabList: [String] = []
         var seenVocab = Set<String>()
@@ -338,7 +341,7 @@ public enum DictationDictionaryMerge {
         var importedVocab = 0
         var vocabularyAtLimit = 0
         for term in newVocabulary {
-            if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
+            if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms - reservedTerms {
                 vocabList.append(term)
                 importedVocab += 1
             } else {
@@ -355,7 +358,7 @@ public enum DictationDictionaryMerge {
         var importedRules = 0
         var replacementsAtLimit = 0
         for rule in newReplacements {
-            if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
+            if mergedRules.count < DictationDictionaryBackup.maximumReplacements - reservedRules {
                 mergedRules.append(rule)
                 importedRules += 1
             } else {

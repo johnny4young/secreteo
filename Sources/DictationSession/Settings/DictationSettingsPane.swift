@@ -63,7 +63,7 @@ public struct DictationSettingsArrangement: Equatable {
     let countsStatistics: Bool
     let profiles: Int
     let recipes: Int
-    let sharedDictionaryStatus: SharedDictionaryStatus
+    let sharedDictionaryMessage: String?
 }
 
 extension DictationFeature {
@@ -72,7 +72,7 @@ extension DictationFeature {
             isEnabled: isEnabled, preferences: preferenceRevision, history: history.policy,
             countsStatistics: stats.isEnabled, profiles: textSettingsIfCreated?.profiles.count ?? 0,
             recipes: textSettingsIfCreated?.recipes.count ?? 0,
-            sharedDictionaryStatus: sharedDictionary.status)
+            sharedDictionaryMessage: sharedDictionaryStatusMessage)
     }
 }
 
