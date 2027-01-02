@@ -9,7 +9,7 @@ enum ReasoningEnvelope {
     private static let formats = [
         (open: #"<think(?:ing)?(?:\s[^>]*)?>"#, close: #"</think(?:ing)?\s*>"#, guardedBy: String?.none),
         (open: #"<thought(?:\s[^>]*)?>"#, close: #"</thought\s*>"#, guardedBy: nil),
-        (open: #"<\|channel>[ \t]*thought(?!\w)"#, close: #"<channel\|>"#, guardedBy: #"<\|channel>"#),
+        (open: #"<\|channel>[ \t]*thought(?!\w)"#, close: #"<channel\|>"#, guardedBy: #"<\|channel>"#)
     ]
     private static let fenceOpener = #"^\s*(?:```[A-Za-z]*\s*)?"#
     private static let leadingBlock = expression(
