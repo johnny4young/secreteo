@@ -371,3 +371,20 @@ final class DownmixTests: XCTestCase {
         }
     }
 }
+
+final class MicrophoneSourcePinnedDeviceTests: XCTestCase {
+    func testWarmUpWithMissingPinnedDeviceDoesNotRecordFromTheDefaultInput() async throws {
+        // Without a default input there is nothing to fall back to, so the test would prove nothing.
+        try XCTSkipIf(AudioDeviceCatalog.defaultInputDeviceID() == nil, "Needs a default input device")
+        let source = MicrophoneSource(deviceIdentifier: "secreteo-tests-missing-\(UUID().uuidString)")
+
+        await source.warmUp()
+        do {
+            _ = try await source.start()
+            XCTFail("Capture started on the default input instead of the pinned device")
+        } catch AudioCaptureError.noInputDevice {
+            // Expected.
+        }
+        await source.stop()
+    }
+}
