@@ -49,7 +49,7 @@ extension DictationFeature {
             },
             set: {
                 self.store([RewriteSelectionShortcut.defaultsKey: $0])
-                self.syncRewriteSelectionShortcut()
+                self.triggersChanged()
             })
     }
 
