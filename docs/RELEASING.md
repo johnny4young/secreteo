@@ -15,6 +15,7 @@ Every release from 1.0.0 to 1.4.0 followed this path. An agent can run it top to
    - If the minimum changed since the last release, update `README.md`, `site/index.html` and `site/es/index.html` here.
    - `scripts/verify_release.py`, `scripts/verify_appcast.py` and `packaging/Casks/secreteo.rb` must already hold the new minimum. A stale `verify_release.py` fails only after the owner's approval, and a stale `verify_appcast.py` only after the release is published.
    - The macOS 15 run must move to the new minimum too, or it blocks `publish` after the approval: the version check in `scripts/verify-macos-15.sh`, `runs-on` and `verify-ci-toolchain.sh` in the `verify-macos-15` job of `release.yml` and `nightly.yml`, and `Tests/MacOS15Smoke/project.yml`.
+   - GitHub deprecates the `macos-15` runner image on **2027-08-02** and retires it on **2027-11-29** (`actions/runner-images#15456`; brownouts proposed for **2027-11-01 to 2027-11-24**). Before **2027-08-02**, choose one of: run Sequoia in a self-hosted Tart VM, raise minimum macOS to 26, or retire the hosted `verify-macos-15` lane.
    - Merging this PR deploys the site, so that copy is early until the release is out.
 
    No README or site string names the app version. Check it before pushing:

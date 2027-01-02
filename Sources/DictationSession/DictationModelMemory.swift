@@ -9,6 +9,8 @@ enum DictationModelMemory: String, Equatable, Sendable {
     static let key = "modelMemoryProfile"
     /// Macs at or below 8 GiB default to Parakeet v3 instead of Parakeet Ultra.
     static let lightweightMemoryFloorBytes: UInt64 = 8 * 1_024 * 1_024 * 1_024
+    /// Polish may run during live capture only on Macs with at least this much. A chosen limit, not a measured one.
+    static let liveCapturePolishFloorBytes: UInt64 = 32 * 1_024 * 1_024 * 1_024
     static let defaultProfile: Self = .alwaysReady
 
     /// Memory pressure level that evicts an idle model for this profile.
@@ -162,16 +164,23 @@ enum DictationPrewarmPolicy {
 
     /// Keeps the lightweight voice detector warm alongside Always Ready, including on Apple Speech.
     static func shouldWarmDetector(_ conditions: Conditions) -> Bool {
-        conditions.dictationEnabled && conditions.profile == .alwaysReady
-            && conditions.pressureLevel == .normal && !conditions.lowPowerMode
-            && !conditions.temporaryStore
+        conditions.profile == .alwaysReady && mayRunAhead(conditions)
     }
 
     /// Core ML keeps its compiled model per macOS build, so the first load after a macOS
     /// update takes seconds. Loading once at launch moves that wait off the first dictation.
     static func shouldCompile(_ conditions: Conditions) -> Bool {
-        conditions.dictationEnabled && [.parakeet, .parakeetUltra].contains(conditions.engine)
-            && conditions.pressureLevel == .normal && !conditions.lowPowerMode
+        [.parakeet, .parakeetUltra].contains(conditions.engine) && mayRunAhead(conditions)
+    }
+
+    /// A local model may run beside the recognizer only on a Mac with room for both.
+    static func mayPolishLive(_ conditions: Conditions, physicalMemory: UInt64) -> Bool {
+        physicalMemory >= DictationModelMemory.liveCapturePolishFloorBytes
+            && conditions.profile != .lightweight && mayRunAhead(conditions)
+    }
+
+    private static func mayRunAhead(_ conditions: Conditions) -> Bool {
+        conditions.dictationEnabled && conditions.pressureLevel == .normal && !conditions.lowPowerMode
             && !conditions.temporaryStore
     }
 }

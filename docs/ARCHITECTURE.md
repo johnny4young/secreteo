@@ -9,7 +9,7 @@ Secreteo is a set of SwiftPM libraries, one thin app target that XcodeGen genera
 | `Apps/Secreteo` | The app target: `@main`, plist, catalogs, assets and the Sparkle wrapper. `project.yml` generates its project | `AppUI`, `secreteo-mcp`, Sparkle |
 | `AppUI` | Composition root, status item, menu rows, Settings window, onboarding window, launch at login, single-instance lock, move to Applications | `DictationSession` |
 | `DictationSession` | Session controller, capture, speech gate and measurement; text delivery; triggers; the panel, Settings panes, history window, menu dashboard, onboarding steps and App Intents | `DictationKit`, `DictationOwnership`, `DictationStore`, `LiveSpeech`, `MicCapture`, `Polish`, `SpeechCore`, `LocalModelStore` |
-| `Polish` | The prompt, Apple Foundation Models, the Ollama client and the loopback-only gateway | `DictationKit` |
+| `Polish` | The prompt, Apple Foundation Models, the Ollama and local loopback OpenAI-compatible server catalog, and the loopback-only gateway | `DictationKit` |
 | `DictationKit` | The dictation domain, pure text rules and the on-device sentence embedding the app and the MCP server share | `SpeechCore` |
 | `DictationStore` | The GRDB database: history, search, sentence vectors and statistics | `DictationKit`, `SpeechCore`, GRDB |
 | `DictationAgents` | The read-only MCP server and its dictation tools | `DictationKit`, `DictationStore`, `SpeechCore` |
@@ -70,7 +70,8 @@ A separate target exists only where it isolates compilation or tests. The dictat
 
 - `SECRETEO_GLOBAL_DICTATION` is `YES` in every configuration, so every build creates `DictationFeature` ([D28](DECISIONS.md#d28-release-builds-run-global-dictation-from-010)). The Info.plist key it fills is still the switch.
 - The panel lives in `DictationSession` because it reads the controller's internal state.
-- The session reaches Polish through the `DictationTextPolishing` port ([D24](DECISIONS.md#d24-polish-runs-only-on-this-mac-and-keeps-no-journal)).
+- The session reaches Polish through the `DictationTextPolishing` port ([D24](DECISIONS.md#d24-polish-sends-text-only-to-a-loopback-address-and-keeps-no-journal)).
+- Text of up to 2,000 characters always goes to that port whole, in one request after capture ends. Past that, and without a recipe, `DictationIncrementalPolish` sends the confirmed sentences in groups of at least 400 characters, one request at a time, while it is still listening. That needs `mayPolishLive`: the conditions of `DictationPrewarmPolicy`, a memory profile other than Lightweight, at least 32 GB of memory (`DictationModelMemory.liveCapturePolishFloorBytes`), and Apple's model or the Ollama preset. It is asked again before each request; otherwise nothing is sent until capture ends. The last group waits for the sentence after it, and a sentence that opens with a correction ("I mean", "perdón") stays with the one before it. A failed request pauses this for 10 seconds. Memory pressure or Stop ends it, and a running request gives way to the batch pass. A revision that brings the text back to 2,000 characters or fewer cancels it. At Stop, Polish reuses the rewrites whose text did not change, retries the ones that failed and joins the rest into larger requests. Whatever misses the 5-second deadline keeps its clean text, and a notice says when that is only part of it. Recipes run only at Stop, on the whole text, up to 2,000 characters. Rewrites live in memory and end with the session.
 - `ModifierKeyPTT`, `MouseButtonPTT` and `SpaceMuteMonitor` share `EventTapThread`, which owns each session event tap, its dedicated run-loop thread and its teardown.
 - `ModifierKeyPTT` runs its session event tap on a dedicated background run loop with an idle fast path, so main-thread stalls never delay typing.
 - `SpaceMuteMonitor` runs a session event tap on its own background run loop only while an opted-in hands-free dictation is listening ([D39](DECISIONS.md#d39-holding-space-mutes-a-hands-free-dictation-only-when-asked)), deferring `Space` for up to 250 ms, flushing pending spaces in FIFO order ahead of any other input, and marking muted capture chunks with `AudioChunk.isMuted`.
@@ -131,10 +132,10 @@ Rewrite Selection is a card in the same language: `SelectionRewriteView` draws o
 
 ## Agents and Shortcuts
 
-- `secreteo-mcp` opens the enclosing app's database read-only on its first call, and reads only while the user lets agents and Shortcuts read the history. The consent is a column of the database, checked in the same read as the rows.
+- `secreteo-mcp` opens the enclosing app's database read-only on its first call, and reads only while the user lets agents and Shortcuts read the history. The consent is a column of the database, checked in the same read as the rows. `--doctor` opens it the same way and reads only the consent, never a dictation. A read-only open never writes the database, but SQLite may recreate a missing `-shm` file.
 - A search adds meaning to words as the history window does, comparing the query against vectors the app saved; the helper never writes one.
 - The helper loads Apple's embedding on its first search and keeps it, about 14 MiB of footprint that unloading would not return. Reading 10,000 saved vectors takes about 90 ms per search in Release.
-- The App Intents live in `DictationSession/Intents` and reach the app through a chain of `AppIntentsPackage` types.
+- The App Intents live in `DictationSession/Intents` and reach the app through a chain of `AppIntentsPackage` types. `DictateTextIntentSession` runs one dictation for Dictate Text and answers once its lease is released, so the next action can dictate at once. Words that a handoff, a microphone failure, sleep or its own time limit leaves behind stay in recovery, and the Shortcut gets the error, never partial text.
 
 ## Models
 

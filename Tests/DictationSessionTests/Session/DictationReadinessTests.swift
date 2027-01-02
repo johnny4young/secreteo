@@ -10,6 +10,9 @@ import XCTest
 
 @MainActor
 final class DictationReadinessTests: XCTestCase {
+    // Harness preferences live in the argument domain every suite reads first; this restores it.
+    override func setUp() async throws { _ = scratchSuite("dictation-readiness-domain") }
+
     func testDelayedFirstBufferDoesNotCountPreparationTowardMinimumCapture() async {
         for text in ["No borres estas notas", "Don’t delete these notes"] {
             for elapsed in [0.0, 0.74, 0.75] {

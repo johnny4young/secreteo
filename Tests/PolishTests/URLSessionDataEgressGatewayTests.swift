@@ -173,6 +173,109 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
             [OllamaService.baseURL.appendingPathComponent("api/tags")])
     }
 
+    func testURLWithUserInfoQueryOrFragmentIsRejectedBeforeAnyRequest() async throws {
+        let userInfo = ["demo", "placeholder"].joined(separator: ":")
+        let disallowed = [
+            "http://\(userInfo)@127.0.0.1:1234/v1",
+            "http://demo@127.0.0.1:1234/v1",
+            "http://127.0.0.1:1234/v1?x=1",
+            "http://127.0.0.1:1234/v1#"
+        ]
+        for raw in disallowed {
+            EgressStubProtocol.reset()
+            let (request, metadata) = try polishRequest(endpoint: try XCTUnwrap(URL(string: raw)))
+            await assertRejected(
+                request, metadata,
+                with: .invalidMetadata("destination must not contain credentials, query, or fragment"))
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0 }, [], raw)
+        }
+    }
+
+    func testNonDefaultLoopbackPortProceedsWhenTagsReturnsNotOllama() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:1234/v1"))
+        let body = Data(#"{"choices":[]}"#.utf8)
+        let lmStudioError = Data(#"{"error":"Unexpected endpoint or method. (GET /api/tags)"}"#.utf8)
+        for (status, tags) in [(404, Data()), (405, Data()), (501, Data()), (200, lmStudioError)] {
+            EgressStubProtocol.reset(
+                reply: .http(status: 200, headers: [:], body: body),
+                tagsReply: .http(status: status, headers: [:], body: tags))
+            let (request, metadata) = try polishRequest(endpoint: endpoint)
+            let response = try await perform(request, metadata)
+            XCTAssertEqual(response.statusCode, 200, "HTTP \(status)")
+            assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"], then: ["/v1/chat/completions"])
+        }
+    }
+
+    func testOllamaPortFailsClosedWhenTagsReturnsNotOllama() async throws {
+        for (status, tags) in [(404, Data()), (200, Data(#"{"error":"unknown route"}"#.utf8))] {
+            EgressStubProtocol.reset(tagsReply: .http(status: status, headers: [:], body: tags))
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint)
+
+            await assertRejected(request, metadata, with: .unreadableModelList)
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+        }
+    }
+
+    func testNonDefaultPortRefusesAliasedRemoteModelAndPreservesPathPrefix() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/ollama/v1"))
+        EgressStubProtocol.reset(tagsReply: .http(
+            status: 200,
+            headers: [:],
+            body: Data(#"{"models":[{"name":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#.utf8)))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
+        assertRequested(listsInAnyOrder: ["/ollama/api/tags", "/ollama/v1/models"])
+    }
+
+    func testNonDefaultPortRefusesModelsTheServerDeclaresRemoteOrDoesNotList() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:9000/v1"))
+        let cases: [(String, DataEgressGatewayError)] = [
+            (#"{"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#, .remoteModelRefused("qwen-local")),
+            (#"{"data":[{"id":"qwen-local"}],"models":[{"name":"qwen-local","remote_host":"https://ollama.com"}]}"#,
+             .remoteModelRefused("qwen-local")),
+            (#"{"data":[{"id":"another-model"}]}"#, .modelNotInstalled("qwen-local"))
+        ]
+        for (models, expected) in cases {
+            EgressStubProtocol.reset(
+                tagsReply: .http(status: 404, headers: [:], body: Data()),
+                modelsReply: .http(status: 200, headers: [:], body: Data(models.utf8)))
+            let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+            await assertRejected(request, metadata, with: expected)
+            assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"])
+        }
+    }
+
+    func testNonDefaultPortFailsClosedOnTagsRedirect() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:1234/v1"))
+        EgressStubProtocol.reset(tagsReply: .redirect(to: try XCTUnwrap(URL(string: "https://example.com/api/tags"))))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        await assertRejected(request, metadata, with: .unreadableModelList)
+        assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"])
+    }
+
+    func testIPv6LoopbackNonDefaultPortSucceeds() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://[::1]:1234/v1"))
+        EgressStubProtocol.reset(
+            reply: .http(status: 200, headers: [:], body: Data(#"{"choices":[]}"#.utf8)),
+            tagsReply: .http(status: 404, headers: [:], body: Data()))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        let response = try await perform(request, metadata)
+        XCTAssertEqual(response.statusCode, 200)
+        assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"], then: ["/v1/chat/completions"])
+    }
+
+    private func assertRequested(
+        listsInAnyOrder lists: [String], then rest: [String] = [], file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let paths = EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }
+        XCTAssertEqual(paths.prefix(lists.count).sorted(), lists, file: file, line: line)
+        XCTAssertEqual(Array(paths.dropFirst(lists.count)), rest, file: file, line: line)
+    }
+
     private func perform(_ request: URLRequest, _ metadata: DataEgressRequest) async throws -> DataEgressResponse {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [EgressStubProtocol.self]
@@ -217,17 +320,22 @@ private final class EgressStubProtocol: URLProtocol {
     static let redirectStatus = 302
     static let defaultTags = Reply.http(
         status: 200, headers: [:], body: Data(#"{"models":[{"name":"qwen-local:latest"}]}"#.utf8))
+    static let defaultModels = Reply.http(
+        status: 200, headers: [:], body: Data(#"{"data":[{"id":"qwen-local"}]}"#.utf8))
     static let requestedURLs = Mutex<[URL]>([])
     private static let reply = Mutex<Reply>(.http(status: 200, headers: [:], body: Data()))
     private static let tagsReply = Mutex<Reply>(defaultTags)
+    private static let modelsReply = Mutex<Reply>(defaultModels)
 
     static func reset(
         reply next: Reply = .http(status: 200, headers: [:], body: Data()),
-        tagsReply nextTags: Reply = defaultTags
+        tagsReply nextTags: Reply = defaultTags,
+        modelsReply nextModels: Reply = defaultModels
     ) {
         requestedURLs.withLock { $0.removeAll() }
         reply.withLock { $0 = next }
         tagsReply.withLock { $0 = nextTags }
+        modelsReply.withLock { $0 = nextModels }
     }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
@@ -235,13 +343,15 @@ private final class EgressStubProtocol: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let isTags = url.path == "/api/tags"
         let alreadyRedirected = Self.requestedURLs.withLock { urls in
             let seen = urls.contains(url)
             urls.append(url)
             return seen
         }
-        let chosen = isTags ? Self.tagsReply.withLock { $0 } : Self.reply.withLock { $0 }
+        let chosen =
+            if url.path.hasSuffix("/api/tags") { Self.tagsReply.withLock { $0 } }
+            else if url.path.hasSuffix("/models") { Self.modelsReply.withLock { $0 } }
+            else { Self.reply.withLock { $0 } }
         switch chosen {
         case .http(let status, let headers, let body):
             finish(Self.response(url, status: status, headers: headers), body)

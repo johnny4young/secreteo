@@ -133,7 +133,9 @@ final class DictationTextSettingsModel {
         updated.append(.init(
             bundleIdentifier: bundleIdentifier, domain: normalizedDomain, mode: choice.mode,
             polishRecipeID: choice.recipeID, translationTarget: translation,
-            preservesCodeTokens: keepsCode, language: language))
+            preservesCodeTokens: keepsCode, language: language,
+            insertMethod: existing?.insertMethod,
+            pressReturnAfterInsert: existing?.pressReturnAfterInsert))
         save(updated)
     }
 
@@ -362,5 +364,19 @@ final class DictationTextSettingsModel {
 
     private func write(_ value: String, forKey key: String) {
         DictationTextPreferences.store(value, forKey: key, in: defaults, temporary: temporary)
+    }
+}
+
+extension DictationTextSettingsModel {
+    func setProfile(bundleIdentifier: String, domain: String? = nil, insertMethod: DictationInsertMethod?) {
+        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) {
+            $0.insertMethod = insertMethod == .paste ? nil : insertMethod
+        }
+    }
+
+    func setProfile(bundleIdentifier: String, domain: String? = nil, pressReturnAfterInsert: Bool) {
+        updateProfile(bundleIdentifier: bundleIdentifier, domain: domain) {
+            $0.pressReturnAfterInsert = pressReturnAfterInsert ? true : nil
+        }
     }
 }

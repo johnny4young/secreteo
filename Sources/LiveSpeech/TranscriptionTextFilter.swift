@@ -4,7 +4,7 @@ import SpeechCore
 /// Small, deterministic transcript hygiene rules for live dictation. They are
 /// intentionally conservative: ASR should keep real words, but punctuation-only
 /// deltas and character noise should not reach the text.
-enum TranscriptionTextFilter {
+public enum TranscriptionTextFilter {
     private static let lexicalCharacters = CharacterSet.letters.union(.decimalDigits)
     private static let whitespace = CharacterSet.whitespacesAndNewlines
     private static let separators = whitespace.union(.punctuationCharacters)
@@ -51,7 +51,7 @@ enum TranscriptionTextFilter {
     /// noise when, after normalizing, every "word" is the same character
     /// repeated. Real words ("dado", "lll" inside a code name mixed with
     /// prose) never consist ONLY of such runs.
-    static func isCharacterNoise(_ text: String) -> Bool {
+    public static func isCharacterNoise(_ text: String) -> Bool {
         let phrase = normalizedPhrase(text)
         guard !phrase.isEmpty else { return true }
         let words = phrase.split(separator: " ")
