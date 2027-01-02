@@ -620,8 +620,16 @@ extension DictationPolishFidelity {
                 let gap = makeSpan(
                     from: Array(span.tokens[(gapStart - bound.lowerBound)..<(next.lowerBound - bound.lowerBound)]))
                 if !gap.markers.isEmpty {
-                    addCut(gapStart)
-                    if !gap.contentTokens.isEmpty { addCut(next.lowerBound) }
+                    let prevHasNegation = span.tokens[
+                        (prev.lowerBound - bound.lowerBound)...(prev.upperBound - bound.lowerBound)
+                    ].contains { negationMarker(for: $0) != nil }
+                    if gap.contentTokens.isEmpty && prevHasNegation
+                        && gap.markers.allSatisfy(isEnglishConcordFollower) {
+                        addCut(next.lowerBound)
+                    } else {
+                        addCut(gapStart)
+                        if !gap.contentTokens.isEmpty { addCut(next.lowerBound) }
+                    }
                     continue
                 }
             }

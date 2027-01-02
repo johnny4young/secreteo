@@ -310,6 +310,8 @@ struct DictationPolishFidelityTests {
              candidate: "Don't call Ana, call Luis.", expected: nil),
         Case(original: "cuz i was sick he dont know nothing about the calender",
              candidate: "Cuz I was sick, he doesn't know anything about the calendar.", expected: nil),
+        Case(original: "i dont know nothing call luis",
+             candidate: "I don't know anything, call Luis.", expected: nil),
 
         // Single-clause negative concord (English and Spanish).
         Case(original: "he dont know nothing about the calender",
@@ -502,6 +504,8 @@ struct DictationPolishFidelityTests {
              candidate: "Call Maria, don't call Mario.", expected: .negation),
         Case(original: "Don't call Ana, call Luis, and call Luis tomorrow.",
              candidate: "Call Ana, don't call Luis, and call Luis tomorrow.", expected: .negation),
+        Case(original: "Don't call Ana, call Luis, and call Luis.",
+             candidate: "Call Ana, don't call Luis, and call Luis today.", expected: .negation),
 
         // Ambiguous cant/wont flip-guard edge cases (existing can, 'll contraction, typo neighbor).
         Case(original: "she can drive and i cant go",

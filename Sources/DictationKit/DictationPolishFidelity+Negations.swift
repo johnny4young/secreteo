@@ -579,7 +579,7 @@ extension DictationPolishFidelity {
         }
     }
 
-    private static func isEnglishConcordFollower(_ marker: SpanMarker) -> Bool {
+    static func isEnglishConcordFollower(_ marker: SpanMarker) -> Bool {
         englishNegativePronouns.contains(marker.marker) || marker.marker == "never" || marker.isDeterminerNo
     }
 

@@ -41,7 +41,7 @@ extension DictationPolishFidelity {
 
     private struct PositiveBaseline: Sendable {
         let span: NegationSpan
-        let baseline: Int
+        var baseline: Int
     }
 
     // MARK: - Strict negative concord
@@ -140,11 +140,18 @@ extension DictationPolishFidelity {
     }
 
     private static func buildPositiveBaselines(from pairing: PairingResult, allowEdit: Bool) -> [PositiveBaseline] {
-        var result: [PositiveBaseline] = pairing.unpairedKept.map { PositiveBaseline(span: $0, baseline: 0) }
-        var seen: Set<Set<String>> = Set(pairing.unpairedKept.map(\.overlapContentSet))
+        var result: [PositiveBaseline] = []
+        var indexByContent: [Set<String>: Int] = [:]
+        for span in pairing.unpairedKept where indexByContent[span.overlapContentSet] == nil {
+            indexByContent[span.overlapContentSet] = result.count
+            result.append(PositiveBaseline(span: span, baseline: 0))
+        }
         for pair in pairing.pairs where pair.kept.overlapContentSet != pair.candidate.overlapContentSet {
             let baseline = weightedOverlap(pair.kept, pair.candidate, allowEdit: allowEdit)
-            if seen.insert(pair.kept.overlapContentSet).inserted {
+            if let idx = indexByContent[pair.kept.overlapContentSet] {
+                result[idx].baseline = min(result[idx].baseline, baseline)
+            } else {
+                indexByContent[pair.kept.overlapContentSet] = result.count
                 result.append(PositiveBaseline(span: pair.kept, baseline: baseline))
             }
         }
