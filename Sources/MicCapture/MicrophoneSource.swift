@@ -61,9 +61,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     private let restartPolicy: RestartPolicy
     private let monotonicNow: @Sendable () -> ContinuousClock.Instant
     private let customRebuildEngine: (@Sendable () -> Bool)?
-    #if DEBUG
-    private let deviceControl: DeviceControl?
-    #endif
     private let restartQueue = DispatchQueue(label: "com.johnny4young.secreteo.mic-restart")
     private let delivery = CaptureDeliveryBuffer(channel: .microphone)
     private var continuation: CaptureDeliveryBuffer?
@@ -95,7 +92,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     }
     private var observer: (any NSObjectProtocol)?
     private var tapInstalled = false
-    private var pinnedDeviceApplied = false
     private var routeTransitions = AudioRouteTransitionGate()
     /// Rate of the first device; the stream promises this rate for its whole
     /// life, so replacement devices get resampled to it. Written once.
@@ -130,9 +126,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
         self.restartPolicy = .production
         self.monotonicNow = { .now }
         self.customRebuildEngine = nil
-        #if DEBUG
-        self.deviceControl = nil
-        #endif
     }
 
     #if DEBUG
@@ -140,14 +133,12 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
         deviceIdentifier: String? = nil,
         restartPolicy: RestartPolicy = .production,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
-        rebuildEngine: (@Sendable () -> Bool)? = nil,
-        deviceControl: DeviceControl? = nil
+        rebuildEngine: (@Sendable () -> Bool)? = nil
     ) {
         self.deviceIdentifier = deviceIdentifier
         self.restartPolicy = restartPolicy
         self.monotonicNow = now
         self.customRebuildEngine = rebuildEngine
-        self.deviceControl = deviceControl
     }
     #endif
 
@@ -157,26 +148,20 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
     /// `start()` does the full setup itself when the engine isn't warm.
     public func warmUp() async {
         restartQueue.sync {
-            guard delivery.isAccepting, continuation == nil, !engineIsRunning else { return }
-            do {
-                try applyPinnedDeviceIfNeeded(required: true)
-            } catch {
-                return
-            }
+            guard delivery.isAccepting, continuation == nil, !engine.isRunning else { return }
+            // `start()` trusts a running engine, so never warm one on another device.
+            guard (try? applyPinnedDeviceIfNeeded(required: true)) != nil else { return }
             // AVAudioEngine.prepare() can raise an Objective-C exception
             // instead of a Swift error when the current input route has no
             // hardware format. Fail closed and let start() surface the typed
             // no-input-device failure once the user actually starts capture.
-            guard hasUsableInputFormat else {
-                pinnedDeviceApplied = false
+            guard AudioInputFormatPolicy.isUsable(
+                engine.inputNode.outputFormat(forBus: 0)
+            ) else {
                 return
             }
-            prepareEngine()
-            do {
-                try startEngine()
-            } catch {
-                pinnedDeviceApplied = false
-            }
+            engine.prepare()
+            try? engine.start()
         }
     }
 
@@ -185,16 +170,14 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             guard delivery.isAccepting, continuation == nil else {
                 throw CaptureDeliveryFailure(cause: .sourceFailed)
             }
-            let needsPinnedPolicy = deviceIdentifier != nil && !pinnedDeviceApplied
-            if !engineIsRunning || needsPinnedPolicy {
-                if engineIsRunning {
-                    stopEngine()
-                }
-                // Cold start or an unverified running engine must enforce pinned selection.
+            let input = engine.inputNode
+            if !engine.isRunning {
+                // Cold start; a warm engine already has device policy applied.
                 try applyPinnedDeviceIfNeeded(required: true)
             }
 
-            guard let sampleRate = inputSampleRate() else {
+            let format = input.outputFormat(forBus: 0)
+            guard AudioInputFormatPolicy.isUsable(format) else {
                 throw AudioCaptureError.noInputDevice
             }
 
@@ -202,14 +185,14 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             let stream = delivery.stream()
             let continuation = delivery
             self.continuation = continuation
-            streamSampleRate = sampleRate
+            streamSampleRate = format.sampleRate
             routeTransitions.activate()
             installTap()
 
-            if !engineIsRunning {
-                prepareEngine()
+            if !engine.isRunning {
+                engine.prepare()
                 do {
-                    try startEngine()
+                    try engine.start()
                 } catch {
                     teardown()
                     throw error
@@ -243,21 +226,14 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
             NotificationCenter.default.removeObserver(observer)
         }
         observer = nil
-        pinnedDeviceApplied = false
-        stopEngine()
+        engine.stop()
         if tapInstalled {
-            removeTap()
+            engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
     }
 
     private func installConfigurationObserver() {
-        #if DEBUG
-        if let deviceControl {
-            deviceControl.installObserver()
-            return
-        }
-        #endif
         let observedEngine = engine
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
@@ -277,13 +253,6 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
         // carried phase is expressed in the old device's frames. Interpolating
         // across that boundary blends two unrelated streams.
         delivered.withLock { $0.resampler.reset() }
-        #if DEBUG
-        if let deviceControl {
-            deviceControl.installTap()
-            tapInstalled = true
-            return
-        }
-        #endif
         let input = engine.inputNode
         let target = streamSampleRate
         guard
@@ -461,21 +430,16 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
 
     private func rebuildHardwareEngine() -> Bool {
         discardCurrentEngine()
-        #if DEBUG
-        if deviceControl == nil {
-            engine = AVAudioEngine()
-        }
-        #else
         engine = AVAudioEngine()
-        #endif
         try? applyPinnedDeviceIfNeeded(required: false)
-        guard hasUsableInputFormat else {
+        let input = engine.inputNode
+        guard AudioInputFormatPolicy.isUsable(input.outputFormat(forBus: 0)) else {
             return false
         }
         installTap()
-        prepareEngine()
+        engine.prepare()
         do {
-            try startEngine()
+            try engine.start()
             installConfigurationObserver()
             return true
         } catch {
@@ -493,41 +457,7 @@ public final class MicrophoneSource: CaptureReportingSource, @unchecked Sendable
         delivery.finish(failure: .routeUnavailable)
     }
 
-    private func resampled(
-        _ samples: [Float],
-        from source: Double,
-        to target: Double,
-        muted: Bool
-    ) throws -> [Float] {
-        try delivered.withLock { state in
-            if muted { state.resampler.discardCarriedSample() }
-            return try state.resampler.resample(samples, from: source, to: target)
-        }
-    }
-
-    private func deliveredSnapshot() -> Int {
-        delivered.withLock { $0.samplesDelivered }
-    }
-
-    private func setDelivered(_ count: Int) {
-        delivered.withLock { $0.samplesDelivered = count }
-    }
-}
-
-extension MicrophoneSource {
     #if DEBUG
-    struct DeviceControl: Sendable {
-        let applyPinnedDevice: @Sendable (_ identifier: String, _ required: Bool) throws -> Void
-        let isEngineRunning: @Sendable () -> Bool
-        let hasUsableFormat: @Sendable () -> Bool
-        var sampleRate: @Sendable () -> Double = { 48_000 }
-        var prepareEngine: @Sendable () -> Void = {}
-        var startEngine: @Sendable () throws -> Void = {}
-        var stopEngine: @Sendable () -> Void = {}
-        var installTap: @Sendable () -> Void = {}
-        var installObserver: @Sendable () -> Void = {}
-    }
-
     /// Activates the delivery buffer and route gate without opening hardware audio,
     /// so unit tests can exercise bounded restart recovery deterministically.
     func beginSyntheticRouteRecoveryForTesting() {
@@ -545,81 +475,12 @@ extension MicrophoneSource {
     }
     #endif
 
-    private var engineIsRunning: Bool {
-        #if DEBUG
-        if let deviceControl { return deviceControl.isEngineRunning() }
-        #endif
-        return engine.isRunning
-    }
-
-    private var hasUsableInputFormat: Bool {
-        #if DEBUG
-        if let deviceControl { return deviceControl.hasUsableFormat() }
-        #endif
-        return AudioInputFormatPolicy.isUsable(engine.inputNode.outputFormat(forBus: 0))
-    }
-
-    private func inputSampleRate() -> Double? {
-        #if DEBUG
-        if let deviceControl {
-            return deviceControl.hasUsableFormat() ? deviceControl.sampleRate() : nil
-        }
-        #endif
-        let format = engine.inputNode.outputFormat(forBus: 0)
-        return AudioInputFormatPolicy.isUsable(format) ? format.sampleRate : nil
-    }
-
-    private func prepareEngine() {
-        #if DEBUG
-        if let deviceControl {
-            deviceControl.prepareEngine()
-            return
-        }
-        #endif
-        engine.prepare()
-    }
-
-    private func startEngine() throws {
-        #if DEBUG
-        if let deviceControl {
-            try deviceControl.startEngine()
-            return
-        }
-        #endif
-        try engine.start()
-    }
-
-    private func stopEngine() {
-        #if DEBUG
-        if let deviceControl {
-            deviceControl.stopEngine()
-            return
-        }
-        #endif
-        engine.stop()
-    }
-
-    private func removeTap() {
-        #if DEBUG
-        if deviceControl != nil { return }
-        #endif
-        engine.inputNode.removeTap(onBus: 0)
-    }
-
     /// Re-selects the pinned input device. `required` start fails hard on a
     /// missing device; a mid-recording restart falls back to the default
     /// input instead (the pinned device may be the one that vanished).
     private func applyPinnedDeviceIfNeeded(required: Bool) throws {
-        guard let deviceIdentifier else { return }
-        pinnedDeviceApplied = false
-        #if DEBUG
-        if let deviceControl {
-            try deviceControl.applyPinnedDevice(deviceIdentifier, required)
-            pinnedDeviceApplied = true
-            return
-        }
-        #endif
         #if os(macOS)
+        guard let deviceIdentifier else { return }
         guard
             let device = try? AudioDeviceCatalog.inputDevice(matching: deviceIdentifier),
             let audioUnit = engine.inputNode.audioUnit
@@ -645,7 +506,26 @@ extension MicrophoneSource {
             }
             return
         }
-        pinnedDeviceApplied = true
         #endif
+    }
+
+    private func resampled(
+        _ samples: [Float],
+        from source: Double,
+        to target: Double,
+        muted: Bool
+    ) throws -> [Float] {
+        try delivered.withLock { state in
+            if muted { state.resampler.discardCarriedSample() }
+            return try state.resampler.resample(samples, from: source, to: target)
+        }
+    }
+
+    private func deliveredSnapshot() -> Int {
+        delivered.withLock { $0.samplesDelivered }
+    }
+
+    private func setDelivered(_ count: Int) {
+        delivered.withLock { $0.samplesDelivered = count }
     }
 }

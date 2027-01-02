@@ -38,7 +38,7 @@ Copied from an export (`git archive`) of one frozen commit of [`johnny4young/por
 | `Sources/MicCapture/CapturePCMGeometry.swift` | `Sources/AudioCaptureKit/CapturePCMGeometry.swift` | Renames |
 | `Sources/MicCapture/CaptureDeliveryBuffer.swift` | `Sources/AudioCaptureKit/CaptureDeliveryBuffer.swift` | Renames. Later: the silence that fills a gap is marked as padding |
 | `Sources/MicCapture/AudioCaptureSource.swift` | `Sources/AudioCaptureKit/AudioCaptureSource.swift` | Seam: no `AudioRetentionPolicy`, which only meetings use. Later: the unused recovery protocol is gone |
-| `Sources/MicCapture/MicrophoneSource.swift` | `Sources/AudioCaptureKit/MicrophoneSource.swift` | Seam: queue label and two comments name Secreteo. Later: `OSAllocatedUnfairLock` replaces `NSLock` for resampler and mute state; voice processing, never enabled, is gone |
+| `Sources/MicCapture/MicrophoneSource.swift` | `Sources/AudioCaptureKit/MicrophoneSource.swift` | Seam: queue label and two comments name Secreteo. Later: `OSAllocatedUnfairLock` replaces `NSLock` for resampler and mute state; voice processing, never enabled, is gone; warm-up no longer starts the default input when the pinned device cannot be selected |
 | `Sources/MicCapture/MicrophonePermissionClient.swift` | `Sources/PlatformKit/MicrophonePermissionClient.swift` | Renames |
 | `Sources/SpeechCore/CaptureReport.swift` | `Sources/PortavozCore/CaptureReport.swift` | Renames. Later: the unused `CaptureReport`, its validity checks and `writerFailed` are gone |
 | `Sources/SpeechCore/StreamingLinearResampler.swift` | `Sources/PortavozCore/StreamingLinearResampler.swift` | Renames |
