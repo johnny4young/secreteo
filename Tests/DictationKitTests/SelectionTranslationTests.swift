@@ -324,6 +324,7 @@ struct SelectionTranslationTests {
                      terms: ["PortaVoz"], expected: .protectedTerm),
         FidelityCase(original: "Don't delete these notes.", candidate: "   ", expected: .empty),
         FidelityCase(original: "Don't delete these notes.", candidate: "Borra estas notas.", expected: .negation),
+        FidelityCase(original: "bring your jamas for the sleepover", candidate: "Trae tu pijama.", expected: nil),
         FidelityCase(original: "The payment was not approved.", candidate: "El pago fue aprobado.",
                      expected: .negation),
         FidelityCase(original: "Borra estas notas.", candidate: "Don't delete these notes.",

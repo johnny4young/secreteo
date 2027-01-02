@@ -155,11 +155,13 @@ public enum DictationPolishFidelity {
     private static func negationsMatch(
         proseOriginal: String, proseCandidate: String, protectedTerms: [String]
     ) -> Bool {
+        let spoken = proseOriginal
+        let proseOriginal = spellingOutNegations(in: spoken, rewrite: proseCandidate)
+        let proseCandidate = spellingOutNegations(in: proseCandidate)
         let before = negationMarkers(in: proseOriginal)
         let after = negationMarkers(in: proseCandidate)
         // Candidate must never invent a negation, and must keep every one the speaker still means.
         guard multisetContains(before, sub: after) else { return false }
-        if before.count == after.count { return true }
         var kept = proseOriginal.precomposedStringWithCanonicalMapping
         // In order, so each clause is compared with what replaced it. The cues after it never move from the end.
         for later in selfCorrectionCueRanges(in: kept).indices.reversed() {
@@ -170,6 +172,9 @@ public enum DictationPolishFidelity {
         }
         kept = strippingSafeNegationArtifacts(from: kept, candidate: proseCandidate, protectedTerms: protectedTerms)
         kept = collapsingNegatedFalseStarts(in: kept, candidate: proseCandidate)
+        // A respelled negation adds to the count, so it must stay where it was said.
+        if spoken != proseOriginal, !keepsNegatedPhrases(of: kept, in: proseCandidate) { return false }
+        if before.count == after.count { return true }
         return multisetContains(after, sub: negationMarkers(in: kept))
     }
 
@@ -220,6 +225,8 @@ public enum DictationPolishFidelity {
     }
 
     private static func lengthMatches(original: String, candidate: String) -> Bool {
+        let original = spellingOutNegations(in: original)
+        let candidate = spellingOutNegations(in: candidate)
         let candidateCount = Double(words(in: candidate).count)
         let originalCount = Double(max(words(in: original).count, 1))
         let baseRatio = candidateCount / originalCount
@@ -389,7 +396,7 @@ public enum DictationPolishFidelity {
         }
     }
 
-    private static func negationMarker(for word: String) -> String? {
+    static func negationMarker(for word: String) -> String? {
         if word.hasSuffix("n't") || word == "cannot" { return "not" }
         return negations.contains(word) ? word : nil
     }

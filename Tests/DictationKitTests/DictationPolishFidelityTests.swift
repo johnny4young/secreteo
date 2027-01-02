@@ -233,6 +233,78 @@ struct DictationPolishFidelityTests {
         Case(original: "no quiero pan ni agua hoy", candidate: "No quiero pan y agua hoy.", expected: .negation)
     ]
 
+    static let respelledNegations: [Case] = [
+        Case(original: "cuz i was sick i couldnt make it to the doc",
+             candidate: "Cuz I was sick, I couldn\u{2019}t make it to the doc.", expected: nil),
+        Case(original: "nah i dont think thats gonna work tbh",
+             candidate: "nah I don't think that's gonna work tbh", expected: nil),
+        Case(original: "idk maybe we should ask the boss first",
+             candidate: "I don't know; maybe we should ask the boss first.", expected: nil),
+        Case(original: "he dont know nothing about the calender",
+             candidate: "He doesn't know anything about the calendar.", expected: nil),
+        Case(original: "idk if he called", candidate: "I don't know if he called.", expected: nil),
+        Case(original: "idk if he called", candidate: "idk if he called.", expected: nil),
+        Case(original: "idk, we should ship it today",
+             candidate: "I don't know, but we should ship it today.", expected: nil),
+        Case(original: "dont, dont send the contract", candidate: "Don't send the contract.", expected: nil),
+        Case(original: "dont call ana call luis", candidate: "Don't call Ana, call Luis.", expected: nil),
+        Case(original: "dont call ana call luis and email the team",
+             candidate: "Email the team. Call Luis. Don't call Ana.", expected: nil),
+        Case(original: "dont you think Ana is right", candidate: "You think Ana is right, don't you?", expected: nil),
+        Case(original: "no hay ningun problema", candidate: "No hay ningún problema.", expected: nil),
+        Case(original: "jamas lo borres", candidate: "Jamás lo borres.", expected: nil),
+        Case(original: "bring your jamas for the sleepover",
+             candidate: "Bring your pajamas for the sleepover.", expected: nil),
+        Case(original: "i cant make it and he wont answer",
+             candidate: "I cannot make it, and he won't answer.", expected: nil),
+        Case(original: "as was his wont, he spoke in cant",
+             candidate: "As was his wont, he spoke in cant.", expected: nil),
+        Case(original: "I don't think that we really need to call Ana today",
+             candidate: "I think that we really don't need to call Ana today.", expected: nil),
+
+        // Spelling a negation out must not pay for another one.
+        Case(original: "i couldnt make it to the doc", candidate: "I could make it to the doc.", expected: .negation),
+        Case(original: "idk maybe we should ask the boss first",
+             candidate: "Maybe we should ask the boss first.", expected: .negation),
+        Case(original: "idk, we should ship it today", candidate: "We shouldn't ship it today.", expected: .negation),
+        Case(original: "idk if he called",
+             candidate: "I don't know if he called you earlier today about the meeting.", expected: .length),
+        Case(original: "i cant make it tomorrow", candidate: "I can make it tomorrow.", expected: .negation),
+        Case(original: "he wont answer today", candidate: "He'll answer today.", expected: .negation),
+        Case(original: "as was his wont, he arrived early",
+             candidate: "As was his habit, he won't arrive early.", expected: .negation),
+        Case(original: "dont call ana call luis", candidate: "Call Ana, don't call Luis.", expected: .negation),
+        Case(original: "i dont want to call ana i want to call luis",
+             candidate: "I want to call Ana, I don't want to call Luis.", expected: .negation),
+        Case(original: "no llames a ana y dont call luis",
+             candidate: "Llama a Ana y don't call Luis.", expected: .negation)
+    ]
+
+    /// A second negation that the rewrite drops usually changes what was said.
+    static let droppedSecondNegations: [Case] = [
+        Case(original: "he dont know nothing about the calender",
+             candidate: "He knows everything about the calendar.", expected: .negation),
+        Case(original: "i dont know nothing works", candidate: "I don't know anything works.", expected: .negation),
+        Case(original: "I did not know that nobody came",
+             candidate: "I did not know that anybody came.", expected: .negation),
+        Case(original: "i didn't say nobody called", candidate: "I didn't say anybody called.", expected: .negation),
+        Case(original: "I never said no one helped", candidate: "I never said anyone helped.", expected: .negation),
+        Case(original: "we can't just do nothing about this",
+             candidate: "We can't just do anything about this.", expected: .negation),
+        Case(original: "it is not for nothing that he won",
+             candidate: "It is not for anything that he won.", expected: .negation),
+        Case(original: "no firmó ningún contrato ayer", candidate: "No firmó el contrato ayer.", expected: .negation),
+        Case(original: "no creo que ningún cliente venga",
+             candidate: "No creo que el cliente venga.", expected: .negation),
+        Case(original: "don't say no to Ana", candidate: "Don't say to Ana.", expected: .negation)
+    ]
+
+    @Test(arguments: respelledNegations + droppedSecondNegations)
+    func respellingANegationNeitherLosesNorMovesIt(_ example: Case) {
+        #expect(DictationPolishFidelity.violation(
+            original: example.original, candidate: example.candidate) == example.expected)
+    }
+
     @Test(arguments: cases + numericAndNegationCases + faithfulRewrites + changedFacts)
     func rewritesKeepFactsAndOnlyChangeForm(_ example: Case) {
         #expect(DictationPolishFidelity.violation(
