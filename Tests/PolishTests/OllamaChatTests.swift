@@ -141,17 +141,124 @@ final class OllamaServiceTests: XCTestCase {
             " gemma4:cloud\n",
             "gemma4:cloud /",
             "deepseek-v3.1:671B-Cloud/",
-            "registry.local:5000/org/gemma4:cloud/"
+            "registry.local:5000/org/gemma4:cloud/",
+            "gemma4:cloud:local",
+            "gpt-oss:120b-cloud:local",
+            "gemma4:cloud:LOCAL",
+            "gemma4:cloud:local/"
         ] {
             XCTAssertTrue(OllamaService.isRemoteModelName(remote), remote)
         }
         for local in [
             "registry.local:5000/my-cloud",
             "registry.local:5000/my-cloud/",
+            "registry.local:5000/my-cloud:local",
+            "gemma4:cloud/extra",
+            "mine:local",
+            "qwen3:8b:local",
             "qwen3:8b/"
         ] {
             XCTAssertFalse(OllamaService.isRemoteModelName(local), local)
         }
+    }
+
+    func testParseModelsSupportsModelAliasesPropagatesRemoteAndRejectsNamelessEntries() throws {
+        let json = """
+            {"models":[
+              {"model":"local-only:latest"},
+              {"model":"remote-only:latest","remote_host":"https://ollama.com"},
+              {"name":"Display Name","model":"aliased-model:latest","remote_host":"https://ollama.com"},
+              {"name":"Friendly","model":"gemma4:cloud"},
+              {"name":"dup-local:latest"},
+              {"name":"registry.ollama.ai/library/DUP-LOCAL:latest","remote_host":"https://ollama.com"},
+              {"name":"mine:local"},
+              {"name":"mine:latest","remote_host":"https://ollama.com"}
+            ]}
+            """
+        let models = try OllamaService.parseModels(Data(json.utf8))
+        XCTAssertEqual(models.map(\.name), [
+            "local-only:latest",
+            "remote-only:latest",
+            "Display Name",
+            "Friendly",
+            "dup-local:latest",
+            "registry.ollama.ai/library/DUP-LOCAL:latest",
+            "mine:local",
+            "mine:latest"
+        ])
+        XCTAssertEqual(models.map(\.isRemote), [false, true, true, true, true, true, true, true])
+        XCTAssertEqual(OllamaService.model(named: "aliased-model", in: models)?.isRemote, true)
+        XCTAssertEqual(OllamaService.model(named: "local-only", in: models)?.isRemote, false)
+
+        for invalid in [
+            #"{"models":[{"name":7}]}"#,
+            #"{"models":[{}]}"#,
+            #"{"models":[{"name":"   "}]}"#,
+            #"{"models":[{"id":"qwen"}]}"#,
+            #"{"models":[{"remote_host":"https://ollama.com"}]}"#
+        ] {
+            XCTAssertThrowsError(try OllamaService.parseModels(Data(invalid.utf8)), invalid)
+        }
+    }
+
+    func testModelLookupNormalizesAliasesLocalSuffixAndPrefersRemote() {
+        let models: [OllamaService.Model] = [
+            .init(name: "qwen-local:latest", parameterSize: "", bytes: 0),
+            .init(name: "qwen3:8b", parameterSize: "", bytes: 0),
+            .init(name: "llama3.2:latest", parameterSize: "", bytes: 0),
+            .init(name: "bare-model", parameterSize: "", bytes: 0),
+            .init(name: "hf.co/Org/Model:Q4_K_M", parameterSize: "", bytes: 0),
+            .init(name: "notes:latest", parameterSize: "", bytes: 0, isRemote: true),
+            .init(name: "mine:local", parameterSize: "", bytes: 0),
+            .init(name: "mine:latest", parameterSize: "", bytes: 0, isRemote: true),
+            .init(name: "dual:latest", parameterSize: "", bytes: 0),
+            .init(name: "registry.ollama.ai/library/DUAL:latest", parameterSize: "", bytes: 0, isRemote: true)
+        ]
+
+        for query in [
+            "QWEN-LOCAL",
+            "  qwen-local  ",
+            "library/qwen-local",
+            "ollama.com/library/qwen-local",
+            "registry.ollama.ai/library/qwen-local:latest",
+            "qwen-local:local"
+        ] {
+            XCTAssertEqual(OllamaService.model(named: query, in: models)?.name, "qwen-local:latest", query)
+        }
+
+        XCTAssertEqual(OllamaService.model(named: "qwen3:8b:local", in: models)?.name, "qwen3:8b")
+        XCTAssertEqual(OllamaService.model(named: "llama3.2:LOCAL", in: models)?.name, "llama3.2:latest")
+        XCTAssertEqual(OllamaService.model(named: "bare-model:latest", in: models)?.name, "bare-model")
+        XCTAssertEqual(OllamaService.model(named: "hf.co/org/model:q4_k_m", in: models)?.name, "hf.co/Org/Model:Q4_K_M")
+        XCTAssertEqual(OllamaService.model(named: "notes:local", in: models)?.isRemote, true)
+        XCTAssertEqual(OllamaService.model(named: "mine:local", in: models)?.isRemote, true)
+        XCTAssertEqual(OllamaService.model(named: "dual", in: models)?.isRemote, true)
+
+        for unmatched in [
+            "registry.ollama.ai/ollama.com/qwen-local",
+            "https://registry.ollama.ai/library/notes",
+            "qwen3:8b:local:local"
+        ] {
+            XCTAssertNil(OllamaService.model(named: unmatched, in: models), unmatched)
+        }
+
+        let literalLocal = [OllamaService.Model(name: "mine:local", parameterSize: "", bytes: 0)]
+        XCTAssertEqual(OllamaService.model(named: "mine:local", in: literalLocal)?.name, "mine:local")
+    }
+
+    func testWithoutLocalSuffixRejectsEmptyOrSlashTerminatedNames() {
+        for invalid in [
+            "foo:local/",
+            "foo:local///",
+            "localhost:local/",
+            "localhost:local/model",
+            ":local",
+            "library/:local"
+        ] {
+            XCTAssertNil(OllamaService.withoutLocalSuffix(invalid), invalid)
+        }
+        XCTAssertEqual(OllamaService.withoutLocalSuffix("qwen3:8b:local"), "qwen3:8b")
+        XCTAssertEqual(OllamaService.withoutLocalSuffix("  qwen-local:LOCAL  "), "qwen-local")
     }
 
     func testTheServiceIsOnLoopback() {

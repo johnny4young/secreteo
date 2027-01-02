@@ -268,6 +268,197 @@ final class URLSessionDataEgressGatewayTests: XCTestCase {
         assertRequested(listsInAnyOrder: ["/api/tags", "/v1/models"], then: ["/v1/chat/completions"])
     }
 
+    func testPrefixedProxyRefusesAliasedRemoteModelAtRootTagsBeforePosting() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/ollama/v1"))
+        EgressStubProtocol.reset(pathReplies: [
+            "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+            "/api/tags": .http(
+                status: 200,
+                headers: [:],
+                body: Data(#"{"models":[{"name":"aliased:latest","remote_host":"https://ollama.com"}]}"#.utf8)),
+            "/ollama/v1/models": .http(
+                status: 200, headers: [:], body: Data(#"{"data":[{"id":"aliased:latest"}]}"#.utf8))
+        ])
+        let (request, metadata) = try polishRequest(endpoint: endpoint, model: "aliased:latest")
+
+        await assertRejected(request, metadata, with: .remoteModelRefused("aliased:latest"))
+        assertRequested(listsInAnyOrder: ["/api/tags", "/ollama/api/tags", "/ollama/v1/models"])
+    }
+
+    func testPrefixedBackendAllowsOwnModelRefusesRootOnlyAndBlocksOverlappingRemote() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/lmstudio/v1"))
+        let rootTags = """
+            {"models":[
+              {"name":"root-only:latest"},
+              {"name":"aliased:latest","remote_host":"https://ollama.com"}
+            ]}
+            """
+        let replies: [String: EgressStubProtocol.Reply] = [
+            "/lmstudio/api/tags": .http(status: 404, headers: [:], body: Data()),
+            "/api/tags": .http(status: 200, headers: [:], body: Data(rootTags.utf8)),
+            "/lmstudio/v1/models": .http(
+                status: 200, headers: [:], body: Data(#"{"data":[{"id":"lm-local"},{"id":"aliased:latest"}]}"#.utf8)),
+            "/lmstudio/v1/chat/completions": .http(status: 200, headers: [:], body: Data(#"{"choices":[]}"#.utf8))
+        ]
+
+        EgressStubProtocol.reset(pathReplies: replies)
+        let (localRequest, localMetadata) = try polishRequest(endpoint: endpoint, model: "lm-local")
+        let response = try await perform(localRequest, localMetadata)
+        XCTAssertEqual(response.statusCode, 200)
+        assertRequested(
+            listsInAnyOrder: ["/api/tags", "/lmstudio/api/tags", "/lmstudio/v1/models"],
+            then: ["/lmstudio/v1/chat/completions"])
+
+        EgressStubProtocol.reset(pathReplies: replies)
+        let (rootOnlyRequest, rootOnlyMetadata) = try polishRequest(endpoint: endpoint, model: "root-only:latest")
+        await assertRejected(rootOnlyRequest, rootOnlyMetadata, with: .modelNotInstalled("root-only:latest"))
+        assertRequested(listsInAnyOrder: ["/api/tags", "/lmstudio/api/tags", "/lmstudio/v1/models"])
+
+        EgressStubProtocol.reset(pathReplies: replies)
+        let (remoteRequest, remoteMetadata) = try polishRequest(endpoint: endpoint, model: "aliased:latest")
+        await assertRejected(remoteRequest, remoteMetadata, with: .remoteModelRefused("aliased:latest"))
+        assertRequested(listsInAnyOrder: ["/api/tags", "/lmstudio/api/tags", "/lmstudio/v1/models"])
+    }
+
+    func testPrefixedProxyFailsClosedOnUnreadableOrTimedOutRootTagsBeforePosting() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/ollama/v1"))
+        let elsewhere = try XCTUnwrap(URL(string: "https://example.com/api/tags"))
+        let unreadableReplies: [EgressStubProtocol.Reply] = [
+            .http(status: 500, headers: [:], body: Data("error".utf8)),
+            .http(status: 401, headers: [:], body: Data()),
+            .http(status: 403, headers: [:], body: Data()),
+            .http(status: 429, headers: [:], body: Data()),
+            .redirect(to: elsewhere),
+            .http(status: 200, headers: [:], body: Data("<!doctype html>".utf8)),
+            .http(status: 200, headers: [:], body: Data(#"{"models":[{}]}"#.utf8)),
+            .http(status: 200, headers: [:], body: Data(#"{"models":[{"na"#.utf8))
+        ]
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+        for rootReply in unreadableReplies {
+            EgressStubProtocol.reset(pathReplies: [
+                "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+                "/api/tags": rootReply,
+                "/ollama/v1/models": .http(status: 200, headers: [:], body: Data(#"{"data":[{"id":"qwen-local"}]}"#.utf8))
+            ])
+            await assertRejected(request, metadata, with: .unreadableModelList)
+            XCTAssertFalse(
+                EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }.contains("/ollama/v1/chat/completions"))
+        }
+
+        EgressStubProtocol.reset(pathReplies: [
+            "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+            "/api/tags": .error(URLError(.timedOut)),
+            "/ollama/v1/models": .http(status: 200, headers: [:], body: Data(#"{"data":[{"id":"qwen-local"}]}"#.utf8))
+        ])
+        do {
+            _ = try await perform(request, metadata)
+            XCTFail("expected URLError.timedOut")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+        XCTAssertFalse(
+            EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }.contains("/ollama/v1/chat/completions"))
+    }
+
+    func testGatewayAliasNormalizationAndModelOnlyEntriesRefuseRemoteBeforePosting() async throws {
+        let tagsPayloads = [
+            #"{"models":[{"name":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#,
+            #"{"models":[{"model":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#
+        ]
+        let queries = [
+            "QWEN-LOCAL",
+            "library/qwen-local",
+            "ollama.com/library/qwen-local",
+            "registry.ollama.ai/library/qwen-local:latest",
+            "qwen-local:local"
+        ]
+        for tagsJSON in tagsPayloads {
+            for model in queries {
+                EgressStubProtocol.reset(tagsReply: .http(status: 200, headers: [:], body: Data(tagsJSON.utf8)))
+                let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: model)
+                await assertRejected(request, metadata, with: .remoteModelRefused(model))
+                XCTAssertEqual(
+                    EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"], model)
+            }
+        }
+    }
+
+    func testGatewayHandlesLocalSuffixForLocalCloudMissingAndMixedModels() async throws {
+        for cloud in ["gemma4:cloud:local", "gpt-oss:120b-cloud:local"] {
+            EgressStubProtocol.reset()
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: cloud)
+            await assertRejected(request, metadata, with: .remoteModelRefused(cloud))
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0 }, [], cloud)
+        }
+
+        let localTags = """
+            {"models":[
+              {"name":"qwen3:8b"},
+              {"name":"qwen-local:latest"},
+              {"name":"mine:local"}
+            ]}
+            """
+        for local in ["qwen3:8b:local", "qwen-local:local", "qwen-local:LOCAL", "mine:local"] {
+            EgressStubProtocol.reset(
+                reply: .http(status: 200, headers: [:], body: Data(#"{"choices":[]}"#.utf8)),
+                tagsReply: .http(status: 200, headers: [:], body: Data(localTags.utf8)))
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: local)
+            let response = try await perform(request, metadata)
+            XCTAssertEqual(response.statusCode, 200, local)
+        }
+
+        for missing in ["missing:local", "qwen3:8b:local:local"] {
+            EgressStubProtocol.reset(tagsReply: .http(status: 200, headers: [:], body: Data(localTags.utf8)))
+            let (request, metadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: missing)
+            await assertRejected(request, metadata, with: .modelNotInstalled(missing))
+            XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"], missing)
+        }
+
+        let mixedTags = """
+            {"models":[
+              {"name":"mine:local"},
+              {"name":"mine:latest","remote_host":"https://ollama.com"}
+            ]}
+            """
+        EgressStubProtocol.reset(tagsReply: .http(status: 200, headers: [:], body: Data(mixedTags.utf8)))
+        let (mixedRequest, mixedMetadata) = try polishRequest(endpoint: OllamaService.openAIEndpoint, model: "mine:local")
+        await assertRejected(mixedRequest, mixedMetadata, with: .remoteModelRefused("mine:local"))
+        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/api/tags"])
+    }
+
+    func testOllamaPortPrefixedEndpointUsesRootTagsFailClosed() async throws {
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:11434/ollama/v1"))
+        let (request, metadata) = try polishRequest(endpoint: endpoint)
+
+        EgressStubProtocol.reset(pathReplies: [
+            "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+            "/api/tags": .http(status: 200, headers: [:], body: Data(#"{"models":[{"name":"qwen-local:latest"}]}"#.utf8)),
+            "/ollama/v1/chat/completions": .http(status: 200, headers: [:], body: Data(#"{"choices":[]}"#.utf8))
+        ])
+        let ok = try await perform(request, metadata)
+        XCTAssertEqual(ok.statusCode, 200)
+        XCTAssertEqual(
+            EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) },
+            ["/ollama/api/tags", "/api/tags", "/ollama/v1/chat/completions"])
+
+        EgressStubProtocol.reset(pathReplies: [
+            "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+            "/api/tags": .http(
+                status: 200,
+                headers: [:],
+                body: Data(#"{"models":[{"name":"qwen-local:latest","remote_host":"https://ollama.com"}]}"#.utf8))
+        ])
+        await assertRejected(request, metadata, with: .remoteModelRefused("qwen-local"))
+        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/ollama/api/tags", "/api/tags"])
+
+        EgressStubProtocol.reset(pathReplies: [
+            "/ollama/api/tags": .http(status: 404, headers: [:], body: Data()),
+            "/api/tags": .http(status: 404, headers: [:], body: Data())
+        ])
+        await assertRejected(request, metadata, with: .unreadableModelList)
+        XCTAssertEqual(EgressStubProtocol.requestedURLs.withLock { $0.map(\.path) }, ["/ollama/api/tags", "/api/tags"])
+    }
+
     private func assertRequested(
         listsInAnyOrder lists: [String], then rest: [String] = [], file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -315,6 +506,7 @@ private final class EgressStubProtocol: URLProtocol {
         case http(status: Int, headers: [String: String], body: Data)
         case nonHTTP
         case redirect(to: URL)
+        case error(URLError)
     }
 
     static let redirectStatus = 302
@@ -326,16 +518,19 @@ private final class EgressStubProtocol: URLProtocol {
     private static let reply = Mutex<Reply>(.http(status: 200, headers: [:], body: Data()))
     private static let tagsReply = Mutex<Reply>(defaultTags)
     private static let modelsReply = Mutex<Reply>(defaultModels)
+    private static let pathReplies = Mutex<[String: Reply]>([:])
 
     static func reset(
         reply next: Reply = .http(status: 200, headers: [:], body: Data()),
         tagsReply nextTags: Reply = defaultTags,
-        modelsReply nextModels: Reply = defaultModels
+        modelsReply nextModels: Reply = defaultModels,
+        pathReplies nextPathReplies: [String: Reply] = [:]
     ) {
         requestedURLs.withLock { $0.removeAll() }
         reply.withLock { $0 = next }
         tagsReply.withLock { $0 = nextTags }
         modelsReply.withLock { $0 = nextModels }
+        pathReplies.withLock { $0 = nextPathReplies }
     }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
@@ -349,7 +544,8 @@ private final class EgressStubProtocol: URLProtocol {
             return seen
         }
         let chosen =
-            if url.path.hasSuffix("/api/tags") { Self.tagsReply.withLock { $0 } }
+            if let specific = Self.pathReplies.withLock({ $0[url.path] }) { specific }
+            else if url.path.hasSuffix("/api/tags") { Self.tagsReply.withLock { $0 } }
             else if url.path.hasSuffix("/models") { Self.modelsReply.withLock { $0 } }
             else { Self.reply.withLock { $0 } }
         switch chosen {
@@ -366,6 +562,8 @@ private final class EgressStubProtocol: URLProtocol {
             finish(redirect, Data())
         case .redirect:
             finish(Self.response(url, status: 200, headers: [:]), Data())
+        case .error(let error):
+            client?.urlProtocol(self, didFailWithError: error)
         }
     }
 

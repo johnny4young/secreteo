@@ -16,20 +16,26 @@ public enum OllamaService {
 
     public struct Model: Sendable, Identifiable, Equatable {
         public let name: String
+        public let aliases: [String]
         public let parameterSize: String
         public let bytes: Int64
         public let isRemote: Bool
         public let isEmbeddingOnly: Bool
         public var id: String { name }
 
+        var allNames: [String] { [name] + aliases }
+        var canonicalNames: [String] { allNames.map(OllamaService.canonicalModelName).filter { !$0.isEmpty } }
+
         public init(
             name: String,
+            aliases: [String] = [],
             parameterSize: String,
             bytes: Int64,
             isRemote: Bool = false,
             isEmbeddingOnly: Bool = false
         ) {
             self.name = name
+            self.aliases = aliases
             self.parameterSize = parameterSize
             self.bytes = bytes
             self.isRemote = isRemote
@@ -109,12 +115,13 @@ public enum OllamaService {
         return tools.contains(where: exists) ? .installedNotRunning(app: nil) : .notInstalled
     }
 
-    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`). A colon before a slash is a registry port.
+    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`), including a trailing `:local` override.
+    /// A colon before a slash is a registry port.
     public static func isRemoteModelName(_ name: String) -> Bool {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "/")))
-        guard let colon = trimmed.lastIndex(of: ":") else { return false }
-        let tag = trimmed[trimmed.index(after: colon)...].lowercased()
-        return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
+        let trimmed = name
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "/")))
+            .lowercased()
+        return hasCloudTag(trimmed) || withoutLocalSuffix(trimmed).map(hasCloudTag) == true
     }
 
     /// Fallback check when an older Ollama lists models without capabilities.
@@ -128,9 +135,21 @@ public enum OllamaService {
             || base.hasPrefix("all-minilm-")
     }
 
-    /// Ollama reads a name without a tag as `:latest`.
+    /// Matches a model name after Ollama canonicalization, preferring any remote entry over a local one.
     public static func model(named name: String, in models: [Model]) -> Model? {
-        models.first { $0.name == name } ?? models.first { $0.name == "\(name):latest" }
+        let candidates = matchKeys(for: name)
+        guard !candidates.isEmpty else { return nil }
+        if let remote = models.first(where: { model in
+            model.isRemote && candidates.contains(where: model.canonicalNames.contains)
+        }) {
+            return remote
+        }
+        for candidate in candidates {
+            if let match = models.first(where: { $0.canonicalNames.contains(candidate) }) {
+                return match
+            }
+        }
+        return nil
     }
 
     /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
@@ -284,7 +303,8 @@ public enum OllamaService {
         let models: [Entry]
     }
     private struct Entry: Decodable {
-        let name: String
+        let name: String?
+        let model: String?
         let size: Size?
         let details: Details?
         let capabilities: [String]?
@@ -321,16 +341,24 @@ public enum OllamaService {
     static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(Tags.self, from: data).models.map {
-            let isRemote = $0.remoteHost?.isEmpty == false || $0.remoteModel?.isEmpty == false
-                || isRemoteModelName($0.name)
+        let parsed = try decoder.decode(Tags.self, from: data).models.map { entry -> Model in
+            let names = [entry.name, entry.model]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            guard let primaryName = names.first else { throw unreadableList }
+            let primaryCanonical = canonicalModelName(primaryName)
+            let aliases = names.dropFirst().filter { canonicalModelName($0) != primaryCanonical }
+            let isRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
+                || names.contains(where: isRemoteModelName)
             return Model(
-                name: $0.name,
-                parameterSize: $0.details?.parameterSize ?? "",
-                bytes: $0.size?.bytes ?? 0,
+                name: primaryName,
+                aliases: aliases,
+                parameterSize: entry.details?.parameterSize ?? "",
+                bytes: entry.size?.bytes ?? 0,
                 isRemote: isRemote,
-                isEmbeddingOnly: !isRemote && isEmbeddingOnly($0.name, capabilities: $0.capabilities))
+                isEmbeddingOnly: !isRemote && isEmbeddingOnly(primaryName, capabilities: entry.capabilities))
         }
+        return propagateRemoteFlags(into: parsed, from: parsed)
     }
 
     /// Pinned to the fixed loopback service.
@@ -363,5 +391,73 @@ private actor ThinkingCache {
 
     func set(_ value: Bool?, for model: String) {
         supports[model] = value
+    }
+}
+
+extension OllamaService {
+    static func normalizedModelName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func lastModelPathComponent(_ name: String) -> Substring {
+        guard let slash = name.lastIndex(of: "/") else { return name[...] }
+        return name[name.index(after: slash)...]
+    }
+
+    private static func hasCloudTag(_ normalized: String) -> Bool {
+        let last = lastModelPathComponent(normalized)
+        guard let colon = last.lastIndex(of: ":") else { return false }
+        let tag = last[last.index(after: colon)...]
+        return tag == "cloud" || tag.hasSuffix("-cloud")
+    }
+
+    static func canonicalModelName(_ name: String) -> String {
+        var value = normalizedModelName(name)
+        for host in ["registry.ollama.ai/", "ollama.com/"] where value.hasPrefix(host) {
+            value.removeFirst(host.count)
+            break
+        }
+        if value.hasPrefix("library/") {
+            value.removeFirst("library/".count)
+        }
+        guard !value.isEmpty else { return "" }
+        return lastModelPathComponent(value).contains(":") ? value : "\(value):latest"
+    }
+
+    static func withoutLocalSuffix(_ name: String) -> String? {
+        let normalized = normalizedModelName(name)
+        let last = lastModelPathComponent(normalized)
+        let suffix = ":local"
+        guard last.hasSuffix(suffix), last.count > suffix.count else { return nil }
+        return String(normalized.dropLast(suffix.count))
+    }
+
+    static func matchKeys(for name: String) -> [String] {
+        let primary = canonicalModelName(name)
+        guard !primary.isEmpty else { return [] }
+        if let stripped = withoutLocalSuffix(name) {
+            let base = canonicalModelName(stripped)
+            if !base.isEmpty, base != primary {
+                return [primary, base]
+            }
+        }
+        return [primary]
+    }
+
+    static func propagateRemoteFlags(into models: [Model], from source: [Model]) -> [Model] {
+        let remoteNames = Set(source.filter(\.isRemote).flatMap(\.canonicalNames))
+        guard !remoteNames.isEmpty else { return models }
+        return models.map { model in
+            guard !model.isRemote,
+                  model.allNames.flatMap(matchKeys(for:)).contains(where: remoteNames.contains)
+            else { return model }
+            return Model(
+                name: model.name,
+                aliases: model.aliases,
+                parameterSize: model.parameterSize,
+                bytes: model.bytes,
+                isRemote: true,
+                isEmbeddingOnly: false)
+        }
     }
 }

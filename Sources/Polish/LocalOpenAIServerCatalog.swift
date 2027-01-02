@@ -33,6 +33,7 @@ public enum LocalOpenAIServerCatalog {
 
     enum OllamaTagsProbeResult: Sendable, Equatable {
         case ollamaModels([OllamaService.Model])
+        case rootFallbackOllamaModels([OllamaService.Model])
         case notOllama
     }
 
@@ -104,10 +105,12 @@ public enum LocalOpenAIServerCatalog {
     static func listedModels(at endpoint: URL, session: URLSession) async throws -> [OllamaService.Model] {
         if endpoint.port == OllamaService.baseURL.port {
             // Ollama's own port must prove the model is local.
-            guard case .ollamaModels(let tagged) = try await probeOllamaTags(for: endpoint, session: session) else {
+            switch try await probeOllamaTags(for: endpoint, session: session) {
+            case .ollamaModels(let tagged), .rootFallbackOllamaModels(let tagged):
+                return tagged
+            case .notOllama:
                 throw DataEgressGatewayError.unreadableModelList
             }
-            return tagged
         }
         // Together, so a slow server spends one time limit, not two. Both must answer: Polish sends chat below the first.
         async let openAIModels = fetchOpenAIModels(endpoint: endpoint, session: session)
@@ -115,19 +118,12 @@ public enum LocalOpenAIServerCatalog {
         let listed = try await openAIModels
         switch try await ollamaTags {
         case .ollamaModels(let tagged):
-            let remoteNames = Set(listed.filter(\.isRemote).map { untagged($0.name) })
-            return tagged.map { model in
-                guard !model.isRemote, remoteNames.contains(untagged(model.name)) else { return model }
-                return OllamaService.Model(
-                    name: model.name, parameterSize: model.parameterSize, bytes: model.bytes, isRemote: true)
-            }
-        case .notOllama: return listed
+            return OllamaService.propagateRemoteFlags(into: tagged, from: listed)
+        case .rootFallbackOllamaModels(let rootTagged):
+            return OllamaService.propagateRemoteFlags(into: listed, from: rootTagged)
+        case .notOllama:
+            return listed
         }
-    }
-
-    /// Ollama reads a name without a tag as `:latest`, so both spellings are one model.
-    private static func untagged(_ name: String) -> String {
-        name.hasSuffix(":latest") ? String(name.dropLast(":latest".count)) : name
     }
 
     static func openAIBaseURL(forChat url: URL) -> URL? {
@@ -147,13 +143,41 @@ public enum LocalOpenAIServerCatalog {
 
     static func probeOllamaTags(
         for endpoint: URL,
+        timeout: TimeInterval = listTimeout,
+        now: @Sendable () -> ContinuousClock.Instant = { .now },
         session: URLSession
     ) async throws -> OllamaTagsProbeResult {
         guard let baseURL = ollamaServiceBaseURL(for: endpoint) else {
             throw DataEgressGatewayError.unreadableModelList
         }
+        let deadline = now().advanced(by: .seconds(timeout))
+        let prefixed = try await probeOllamaTags(at: baseURL, timeout: timeout, session: session)
+        guard case .notOllama = prefixed, !trimTrailingSlashes(baseURL.path).isEmpty else {
+            return prefixed
+        }
+        let remaining = now().duration(to: deadline)
+        let remainingSeconds = Double(remaining.components.seconds) + Double(remaining.components.attoseconds) * 1e-18
+        guard remainingSeconds > 0 else {
+            throw URLError(.timedOut)
+        }
+        guard let rootURL = rootBaseURL(for: baseURL) else {
+            throw DataEgressGatewayError.unreadableModelList
+        }
+        switch try await probeOllamaTags(at: rootURL, timeout: min(timeout, remainingSeconds), session: session) {
+        case .ollamaModels(let models), .rootFallbackOllamaModels(let models):
+            return .rootFallbackOllamaModels(models)
+        case .notOllama:
+            return .notOllama
+        }
+    }
+
+    private static func probeOllamaTags(
+        at baseURL: URL,
+        timeout: TimeInterval,
+        session: URLSession
+    ) async throws -> OllamaTagsProbeResult {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/tags"))
-        request.timeoutInterval = listTimeout
+        request.timeoutInterval = timeout
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let data: Data
@@ -177,6 +201,14 @@ public enum LocalOpenAIServerCatalog {
         }
     }
 
+    private static func rootBaseURL(for url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        return components.url
+    }
+
     static func parseOpenAIModels(_ data: Data) throws -> [OllamaService.Model] {
         let payload: OpenAIModelsPayload
         do {
@@ -191,19 +223,65 @@ public enum LocalOpenAIServerCatalog {
         }
         let entries = (payload.data ?? []).map(\.listed) + (payload.models ?? []).map(\.listed)
         // A server can list one model twice and mark only one of the entries.
-        let remoteNames = Set(entries.filter(\.isRemote).flatMap(\.names).map(untagged))
-        var seen = Set<String>()
+        var seenIndex: [String: Int] = [:]
+        var knownCanonicalByIndex: [Set<String>] = []
         var result: [OllamaService.Model] = []
         for entry in entries {
-            guard let id = entry.names.first, seen.insert(id).inserted else { continue }
-            let isRemote = remoteNames.contains(untagged(id))
+            guard let id = entry.names.first else { continue }
             let kind = entry.type?.lowercased()
-            let isEmbeddingOnly = !isRemote && (
-                kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id))
-            result.append(OllamaService.Model(
-                name: id, parameterSize: "", bytes: 0, isRemote: isRemote, isEmbeddingOnly: isEmbeddingOnly))
+            let entryIsEmbeddingOnly =
+                kind == "embedding" || kind == "embeddings" || OllamaService.isEmbeddingModelName(id)
+            if let index = seenIndex[id] {
+                result[index] = merge(
+                    entry, into: result[index],
+                    knownCanonical: &knownCanonicalByIndex[index],
+                    isEmbeddingOnly: entryIsEmbeddingOnly)
+            } else {
+                let canonicalID = OllamaService.canonicalModelName(id)
+                var knownCanonical: Set<String> = canonicalID.isEmpty ? [] : [canonicalID]
+                var aliases: [String] = []
+                for alias in entry.names.dropFirst() {
+                    let canonical = OllamaService.canonicalModelName(alias)
+                    if !canonical.isEmpty, knownCanonical.insert(canonical).inserted {
+                        aliases.append(alias)
+                    }
+                }
+                let isRemote = entry.isRemote
+                result.append(OllamaService.Model(
+                    name: id,
+                    aliases: aliases,
+                    parameterSize: "",
+                    bytes: 0,
+                    isRemote: isRemote,
+                    isEmbeddingOnly: !isRemote && entryIsEmbeddingOnly))
+                seenIndex[id] = result.count - 1
+                knownCanonicalByIndex.append(knownCanonical)
+            }
         }
-        return result
+        return OllamaService.propagateRemoteFlags(into: result, from: result)
+    }
+
+    private static func merge(
+        _ entry: ListedEntry,
+        into existing: OllamaService.Model,
+        knownCanonical: inout Set<String>,
+        isEmbeddingOnly entryIsEmbeddingOnly: Bool
+    ) -> OllamaService.Model {
+        var aliases = existing.aliases
+        for alias in entry.names {
+            let canonical = OllamaService.canonicalModelName(alias)
+            if !canonical.isEmpty, knownCanonical.insert(canonical).inserted {
+                aliases.append(alias)
+            }
+        }
+        let isRemote = existing.isRemote || entry.isRemote
+        return OllamaService.Model(
+            name: existing.name,
+            aliases: aliases,
+            parameterSize: existing.parameterSize,
+            bytes: existing.bytes,
+            isRemote: isRemote,
+            isEmbeddingOnly: !isRemote && (existing.isEmbeddingOnly || entryIsEmbeddingOnly))
     }
 
     private static func fetchOpenAIModels(
