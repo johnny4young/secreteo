@@ -115,8 +115,8 @@ class InfoTests(unittest.TestCase):
 
 
 class PayloadTests(unittest.TestCase):
-    def problems(self, paths, sparkle="2.11.1"):
-        return verify_release.payload_problems(paths, sparkle, "2.11.1")
+    def problems(self, paths, sparkle="2.11.2"):
+        return verify_release.payload_problems(paths, sparkle, "2.11.2")
 
     def test_a_clean_payload_passes(self):
         self.assertEqual(self.problems(GOOD_PATHS), [])
@@ -144,7 +144,7 @@ class PayloadTests(unittest.TestCase):
             self.assertTrue(any(font in problem for problem in problems), font)
 
     def test_a_drifted_sparkle_fails(self):
-        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.10.1"))
+        self.assertTrue(self.problems(GOOD_PATHS, sparkle="2.11.1"))
 
 
 class LinkageTests(unittest.TestCase):
@@ -194,7 +194,10 @@ class LinkageTests(unittest.TestCase):
             self.assertEqual(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:])), [], version)
 
     def test_a_newer_or_missing_deployment_target_fails(self):
-        for version in ("15.1", "15.0.1", "15.0.0.1", "26.0"):
+        for version in (
+            "15.1", "15.0.1", "15.0.0.1", "26.0",
+            "15.-1", "-27.0", "1_5.0", "١٥.٠", "15.x", "15.", ".15", "15..0",
+        ):
             self.assertEqual(len(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:]))), 1, version)
         self.assertEqual(len(verify_release.linkage_problems(self.app, self.MAIN, "")), 1)
 
@@ -384,7 +387,7 @@ class CaskTests(unittest.TestCase):
 
 class WorkflowContractTests(unittest.TestCase):
     def workflow_names(self):
-        return sorted(path.name for path in (ROOT / ".github/workflows").glob("*.yml"))
+        return sorted(path.name for path in (ROOT / ".github/workflows").glob("*.y*ml"))
 
     def workflow(self, name):
         return (ROOT / ".github/workflows" / name).read_text()
@@ -482,30 +485,45 @@ class WorkflowContractTests(unittest.TestCase):
     def test_verify_ci_toolchain_allows_macos_27_only_with_supported_majors(self):
         script = ROOT / "scripts/verify-ci-toolchain.sh"
         with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
+            root = Path(scratch).resolve()
             bin_dir = root / "bin"
             bin_dir.mkdir()
             dev_dir = root / "Xcode_27.1.app/Contents/Developer"
             swift = dev_dir / "usr/bin/swift"
             swift.parent.mkdir(parents=True)
-            swift.write_text("#!/bin/sh\necho 'Apple Swift version 6.4'\n")
-            swift.chmod(0o755)
+            frontend = swift.with_name("swift-frontend")
+            frontend.write_text('#!/bin/sh\necho "Apple Swift version 6.4 (${0##*/})"\n')
+            frontend.chmod(0o755)
+            swift.symlink_to(frontend.name)
             stubs = {
                 "sw_vers": "#!/bin/sh\necho 27.0.1\n",
                 "xcodebuild": "#!/bin/sh\necho 'Xcode 27.1'\n",
-                "xcrun": f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(str(swift.resolve()))} || echo 27.1\n",
+                "xcrun": f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(str(swift))} || echo 27.1\n",
             }
             for name, content in stubs.items():
                 stub = bin_dir / name
                 stub.write_text(content)
                 stub.chmod(0o755)
+            decoy_bin = root / "decoy-bin"
+            decoy_bin.mkdir()
+            decoy_swift = decoy_bin / "swift"
+            decoy_swift.write_text("#!/bin/sh\necho DECOY >&2\nexit 99\n")
+            decoy_swift.chmod(0o755)
+            evil_swift = root / "evil-swift"
+            evil_swift.write_text("#!/bin/sh\necho EVIL\n")
+            evil_swift.chmod(0o755)
+            decoy_root = root / "decoy-root"
+            decoy_dev_dir = decoy_root / "Xcode_27.1.app/Contents/Developer"
+            decoy_dev_dir.mkdir(parents=True)
             env = {
-                "PATH": f"{bin_dir}:{swift.parent}:/usr/bin:/bin",
+                "PATH": f"{decoy_bin}:{bin_dir}:{swift.parent}:/usr/bin:/bin",
                 "DEVELOPER_DIR": str(dev_dir),
             }
             ok = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True, env=env,
                                 check=False)
             self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertIn("Apple Swift version 6.4 (swift)", ok.stdout)
+            self.assertNotIn("DECOY", ok.stderr)
             for major, xcode in (("26", "26.6"), ("27", "26.6")):
                 mismatch = subprocess.run(["bash", str(script), major, xcode], capture_output=True, text=True,
                                           env=env, check=False)
@@ -515,6 +533,20 @@ class WorkflowContractTests(unittest.TestCase):
                                      env=env, check=False)
                 self.assertEqual(bad.returncode, 64, (major, bad.stderr))
                 self.assertIn("Unsupported CI macOS major", bad.stderr)
+            cdpath_env = {
+                **env,
+                "DEVELOPER_DIR": "Xcode_27.1.app/Contents/Developer",
+                "CDPATH": str(decoy_root),
+            }
+            cdpath_ok = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True,
+                                       env=cdpath_env, cwd=root, check=False)
+            self.assertEqual(cdpath_ok.returncode, 0, cdpath_ok.stderr)
+            self.assertIn(str(dev_dir), cdpath_ok.stdout)
+            swift.unlink()
+            swift.symlink_to(evil_swift)
+            escaped = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True,
+                                     env=env, check=False)
+            self.assertEqual(escaped.returncode, 2, escaped.stdout + escaped.stderr)
 
     def test_macos_15_verification_needs_a_hosted_runner_and_a_dmg(self):
         script = ROOT / "scripts/verify-macos-15.sh"
@@ -725,7 +757,7 @@ class ContractTests(unittest.TestCase):
         pin = re.search(r'(?m)^SPARKLE_VERSION="\$\{SPARKLE_VERSION:-(\d+)\.(\d+)\.(\d+)\}"$',
                         (ROOT / "scripts/fetch-sparkle.sh").read_text())
         self.assertIsNotNone(pin, "the pin must be a stable x.y.z version")
-        self.assertGreaterEqual(tuple(map(int, pin.groups())), (2, 11, 1))
+        self.assertGreaterEqual(tuple(map(int, pin.groups())), (2, 11, 2))
 
     def test_every_sparkle_helper_is_signed_before_the_app(self):
         text = (ROOT / "scripts/sign-app.sh").read_text()
