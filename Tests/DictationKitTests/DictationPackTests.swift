@@ -277,9 +277,12 @@ struct DictationPackTests {
             "replacements": [
                 ["trigger": "ok", "replacement": "Fine\nLine two"],
                 ["trigger": "bad\u{202E}trigger", "replacement": "Nope"],
-                ["trigger": "zw", "replacement": "Bad\u{200B}text"]
+                ["trigger": "zw", "replacement": "Bad\u{200B}text"],
+                ["trigger": "hid\u{E0148}den", "replacement": "Nope"],
+                ["trigger": "hidden body", "replacement": "Hi\u{FE0F}\u{FE0E}\u{FE0F}"],
+                ["trigger": "two selectors", "replacement": "葛\u{E0100}\u{E0148}"]
             ],
-            "vocabulary": ["Ze\u{200B}ro"],
+            "vocabulary": ["Ze\u{200B}ro", "Swift\u{E0148}\u{E0155}", "Kot\u{034F}lin"],
             "recipes": [
                 ["id": nfcID, "name": "Conflict", "instruction": "Different."],
                 ["id": "bad-name", "name": "Line\nBreak", "instruction": "Invalid."],
@@ -295,7 +298,8 @@ struct DictationPackTests {
         #expect(merged.existingRecipeIDConflicts == 1)
         #expect(merged.newRecipes == [DictationRecipe(id: "good-nl", name: "Good", instruction: "Line 1\nLine 2")])
         #expect(merged.skipped.invalidRecipes == 4)
-        #expect(merged.skipped.unsafe == 3)
+        #expect(merged.newVocabulary.isEmpty)
+        #expect(merged.skipped.unsafe == 8)
 
         // A file with nothing else still opens, so its preview can say why.
         let onlyUnsafe = try DictationPack.decode(
@@ -349,12 +353,14 @@ struct DictationPackTests {
             DictationReplacement(trigger: "go main", replacement: "func main() {\n\treturn\n}"),
             DictationReplacement(trigger: "persian", replacement: "می\u{200C}خواهم"),
             DictationReplacement(trigger: "hindi", replacement: "क्षत्रिय"),
-            DictationReplacement(trigger: "kanji", replacement: "葛\u{E0100}")
+            DictationReplacement(trigger: "kanji", replacement: "葛\u{E0100}城市"),
+            DictationReplacement(trigger: "heart", replacement: "❤\u{FE0F}")
         ]
         let recipe = DictationRecipe(id: "r", name: "Code", instruction: "Indent:\n\tlike this")
-        let pack = DictationPack(vocabulary: ["Swift"], replacements: rules, recipes: [recipe])
+        let pack = DictationPack(vocabulary: ["Swift", "葛\u{E0100}城"], replacements: rules, recipes: [recipe])
         #expect(pack.replacements == rules)
         let merged = try DictationPack.decode(pack.encode()).merging(intoVocabulary: "", replacements: [], recipes: [])
+        #expect(merged.newVocabulary == ["Swift", "葛\u{E0100}城"])
         #expect(merged.newReplacements == rules)
         #expect(merged.newRecipes == [recipe])
         #expect(merged.skipped == DictationPack.Skipped())

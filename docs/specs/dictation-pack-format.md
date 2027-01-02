@@ -38,10 +38,10 @@ An offline, portable JSON file for sharing Personal Vocabulary, Text Replacement
   - `description`: ≤ 280 characters
   - `author`: ≤ 80 characters
   - `languages`: ≤ 12 entries, each ≤ 32 characters
-- Vocabulary and Text Replacements share `DictationDictionaryBackup` limits (100 terms × 64 chars, 500 rules × 80-char trigger / 2,000-char body). Terms and rules with control, bidirectional or invisible characters are skipped and counted in `unsafe`. Replacement bodies and instructions keep tabs and line breaks, and joiners (U+200C, U+200D) are kept outside terms and recipe IDs.
+- Vocabulary and Text Replacements share `DictationDictionaryBackup` limits (100 terms × 64 chars, 500 rules × 80-char trigger / 2,000-char body). Terms and rules with control, bidirectional or invisible characters are skipped and counted in `unsafe`. That includes U+034F and variation selectors, which can hide text from the preview, except one right after an ideograph and one U+FE0E or U+FE0F after any other character. Replacement bodies and instructions keep tabs and line breaks, and joiners (U+200C, U+200D) are kept outside terms and recipe IDs.
 - Recipes share `DictationRecipe` limits (20 custom recipes, 60-char name, 500-char instruction, 32,768 encoded UTF-8 bytes):
   - `builtin.` IDs are counted in `builtInRecipes` and skipped.
-  - Blank, control-character, or > 128-character IDs, or blank name/instruction entries, are counted in `invalidRecipes` and skipped per entry. So are recipes with U+034F or a variation selector other than U+FE0E and U+FE0F, which can hide text from the preview.
+  - Blank, control-character, or > 128-character IDs, or blank name/instruction entries, are counted in `invalidRecipes` and skipped per entry. So are recipes with the same hidden characters in the name or instruction.
   - Over-length names/instructions are counted in `tooLong`.
 
 ## Non-Destructive Merge Semantics

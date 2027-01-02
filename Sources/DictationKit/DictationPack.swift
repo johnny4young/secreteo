@@ -35,15 +35,11 @@ public struct DictationPack: Equatable, Sendable {
         recipes: [DictationRecipe] = []
     ) {
         self.metadata = metadata.flatMap { $0.isEmpty ? nil : $0 }
-        rawVocabulary = vocabulary
+        rawVocabulary = vocabulary.filter(Self.isSafeTerm)
         rawReplacements = replacements.filter(Self.isSafeReplacement)
         rawRecipes = recipes
-        unsafeEntries = replacements.count - rawReplacements.count
-            + vocabulary.filter {
-                $0.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars
-                    .contains(where: CharacterSet.controlCharacters.contains)
-            }.count
-        let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: rawReplacements)
+        unsafeEntries = vocabulary.count - rawVocabulary.count + replacements.count - rawReplacements.count
+        let backup = DictationDictionaryBackup(vocabulary: rawVocabulary, replacements: rawReplacements)
         self.vocabulary = backup.vocabulary
         self.replacements = backup.replacements
         self.recipes = Self.canonicalRecipes(recipes).recipes
@@ -339,16 +335,33 @@ extension DictationPack {
         text.unicodeScalars.contains { isDisallowedControlScalar($0, allowingNewlines: allowingNewlines) }
     }
 
-    /// Variation selectors other than the text and emoji ones can hide text that Polish reads and no preview shows.
+    /// Selectors can hide text that Polish reads and no preview shows. One may follow an ideograph, as in a
+    /// kanji variant, and one text or emoji selector may follow any visible character.
     private static func hasHiddenSelector(_ text: String) -> Bool {
-        text.unicodeScalars.contains {
-            $0.value == 0x034F || (0xFE00...0xFE0D).contains($0.value) || (0xE0100...0xE01EF).contains($0.value)
+        func isSelector(_ value: UInt32) -> Bool {
+            (0xFE00...0xFE0F).contains(value) || (0xE0100...0xE01EF).contains(value)
         }
+        var previous: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            defer { previous = scalar }
+            if scalar.value == 0x034F { return true }
+            guard isSelector(scalar.value), previous?.properties.isIdeographic != true else { continue }
+            guard (0xFE0E...0xFE0F).contains(scalar.value), let previous, !isSelector(previous.value) else {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isSafeTerm(_ term: String) -> Bool {
+        !hasHiddenSelector(term) && !term.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars
+            .contains(where: CharacterSet.controlCharacters.contains)
     }
 
     private static func isSafeReplacement(_ rule: DictationReplacement) -> Bool {
         !hasDisallowedControlScalar(rule.trigger, allowingNewlines: false)
             && !hasDisallowedControlScalar(rule.replacement, allowingNewlines: true)
+            && !hasHiddenSelector(rule.trigger) && !hasHiddenSelector(rule.replacement)
     }
 
     private static func canonicalRecipes(_ raw: [DictationRecipe]) -> PackClassifiedRecipes {
