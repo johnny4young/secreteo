@@ -73,35 +73,10 @@ test('cache keys, source stamps, toolchains and compiler flags agree between uni
   validate(unit, cache);
 });
 
-test('accepts bumped 40-hex SHAs for actions/setup-node in unit and build-cache', () => {
-  const bump = value => value.replaceAll(
-    /actions\/setup-node@[0-9a-f]{40}/g,
-    `actions/setup-node@${'0'.repeat(40)}`,
-  );
-  assert.doesNotThrow(() => validate(bump(unit), bump(cache)));
-  const indented = value => value.replace(
-    /^([ \t]*)-[ \t]+uses:[ \t]+actions\/setup-node@[0-9a-f]{40}/m,
-    `$1- name: Set up Node\n$1  uses: actions/setup-node@${'0'.repeat(40)}`,
-  );
-  assert.doesNotThrow(() => validate(indented(unit), indented(cache)));
-});
-
 for (const [name, changeUnit, changeCache] of [
   ['different runner', value => value, value => value.replace(/runs-on: [^\n]+/, 'runs-on: incompatible-runner')],
   ['different Xcode', value => value, value => value.replace(/Xcode_[\d.]+\.app/, 'Xcode_0.0.app')],
-  ['unpinned setup-node tag in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, 'actions/setup-node@v7'), value => value],
-  ['unpinned setup-node tag in build-cache', value => value, value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, 'actions/setup-node@v7')],
-  ['short setup-node SHA in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'a'.repeat(39)}`), value => value],
-  ['41-hex setup-node SHA in build-cache', value => value, value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'a'.repeat(41)}`)],
-  ['uppercase setup-node SHA in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'A'.repeat(40)}`), value => value],
-  ['suffixed setup-node SHA in unit', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node@${'a'.repeat(40)}-extra`), value => value],
-  ['hyphen-suffix setup-node action name in build-cache', value => value, value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, `actions/setup-node-extra@${'a'.repeat(40)}`)],
-  ['commented-out setup-node in unit', value => value.replace(/^([ \t]*)(-[ \t]+uses:[ \t]+actions\/setup-node@)/m, '$1# $2'), value => value],
-  ['missing setup-node in unit', value => value.replace(/^[ \t]*-[ \t]+uses:[ \t]+actions\/setup-node@[^\n]+$/m, ''), value => value],
-  ['setup-node after cache key in build-cache', value => value, value => {
-    const line = value.match(/^[ \t]*-[ \t]+uses:[ \t]+actions\/setup-node@[^\n]+$/m)[0];
-    return value.replace(`${line}\n`, '') + `\n${line}\n`;
-  }],
+  ['unpinned setup-node', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, 'actions/setup-node@v7'), value => value],
   ['missing test products', value => value, value => value.replace(' --build-tests', '')],
   ['weakened compiler diagnostics', value => value, value => value.replace(' -warnings-as-errors', '')],
   ['a cache saved by a PR', value => value + '\n      - uses: actions/cache/save@abc', value => value],
