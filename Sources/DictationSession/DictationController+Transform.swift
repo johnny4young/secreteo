@@ -40,6 +40,7 @@ extension DictationController {
     func selectTextMode(_ mode: DictationTextMode) {
         guard canChangeTextMode else { return }
         textModeManuallyChosen = true
+        oneShot.mode = nil
         textPolicy.mode = mode
         if mode.appliesCleanRules {
             if screenVocabularyTask == nil, !screenVocabularySettled,
@@ -69,6 +70,7 @@ extension DictationController {
     func selectTextChoice(_ choice: DictationTextChoice) {
         guard canChangeTextMode else { return }
         textModeManuallyChosen = true
+        oneShot.mode = nil
         textPolicy.mode = choice.mode
         textPolicy.recipeID = choice.recipeID
         if choice.mode.appliesCleanRules {

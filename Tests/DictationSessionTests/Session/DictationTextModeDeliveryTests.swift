@@ -330,6 +330,12 @@ extension DictationTextModeDeliveryTests {
         #expect(model.cleanModeInUse, "One Clean application profile still uses them")
         model.removeProfile(bundleIdentifier: "com.johnny4young.secreteo.fixture")
         #expect(model.cleanModeInUse == false)
+        let keys = SecondaryDictationShortcut.keys
+        DictationFeature.store(
+            [keys.keyCode: 35, keys.modifiers: 6400, keys.label: "⌃⌥⌘P"], in: defaults, temporary: true)
+        #expect(model.cleanModeInUse, "A one-shot Polish dictation uses them too")
+        DictationFeature.store([SecondaryDictationShortcut.modeKey: "literal"], in: defaults, temporary: true)
+        #expect(model.cleanModeInUse == false)
         model.setGlobalMode(.clean)
         #expect(model.cleanModeInUse)
     }
