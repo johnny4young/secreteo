@@ -149,3 +149,7 @@ Secreteo can prove where a Polish request goes, not where the model runs. LM Stu
 A spoken list goes without its line breaks into the terminal apps listed in `DictationProfilePreset.terminalBundleIdentifiers`; one that Polish, translation or a spoken correction changed goes there on one line. A terminal that is not on that list gets the list with line breaks. So does a terminal inside an editor, such as the one in VS Code, because it reports the editor as its app, unless that app has a Code / Terminal profile when the dictation starts. Paste Last does not read that profile. Copy keeps the line breaks, because Secreteo does not know where copied words go. Rewrite Selection starts no list in a listed terminal, but a recipe may still write one.
 
 A single-line field may join the items, and with text already on the caret's line the first bullet starts on that line.
+
+## G30. Symlinked dictation store paths
+
+When the store folder, `Dictations.sqlite` or an SQLite file beside it (`-wal`, `-shm`, `-journal`) is a symlink, the app and `secreteo-mcp` both refuse the history, and `--doctor` reports `symbolicLink`. Someone who moved the store elsewhere with a symlink has no history until the real folder or file is back in its place. The refusal covers a `--db` path too. A symlink higher in the path is still followed.

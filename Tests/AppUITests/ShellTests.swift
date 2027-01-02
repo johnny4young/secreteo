@@ -26,6 +26,14 @@ struct SingleInstanceLockTests {
             return
         }
     }
+
+    @Test func aNewLockDirectoryIsOwnerOnly() throws {
+        let directory = lockFile().deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        _ = try SingleInstanceLock.acquire(at: directory.appendingPathComponent("instance.lock"))
+        let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
+    }
 }
 
 @MainActor

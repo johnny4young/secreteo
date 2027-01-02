@@ -29,7 +29,8 @@ public final class SingleInstanceLock: Sendable {
     /// launch there would be worse than a second instance the user started.
     public static func acquire(at url: URL) throws -> Attempt {
         try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
         let descriptor = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
         if descriptor >= 0 { return .acquired(SingleInstanceLock(descriptor: descriptor)) }
         let failure = errno

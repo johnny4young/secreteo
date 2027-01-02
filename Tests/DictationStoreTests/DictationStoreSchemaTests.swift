@@ -223,6 +223,74 @@ struct DictationStoreSchemaTests {
     }
 
     @Test
+    func anExistingDirectoryAndSidecarsAreMadeOwnerOnly() async throws {
+        try await withScratch { url in
+            try await insertRecord("Permisos existentes.", into: DictationStore(databaseURL: url))
+            let paths = [url.deletingLastPathComponent().path, url.path, url.path + "-wal", url.path + "-shm"]
+            for path in paths {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: path == paths[0] ? 0o755 : 0o644], ofItemAtPath: path)
+            }
+
+            _ = try DictationStore(databaseURL: url)
+            #expect(try paths.map { try permissions(of: URL(fileURLWithPath: $0)) } == [0o700, 0o600, 0o600, 0o600])
+        }
+    }
+
+    @Test
+    func accessControlListsAreRemovedFromTheStore() async throws {
+        try await withScratch { url in
+            try await insertRecord("Permisos heredados.", into: DictationStore(databaseURL: url))
+            let paths = [url.deletingLastPathComponent().path, url.path, url.path + "-wal", url.path + "-shm"]
+            let chmod = Process()
+            chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+            chmod.arguments = ["+a", "everyone allow read"] + paths
+            try chmod.run()
+            chmod.waitUntilExit()
+            #expect(paths.allSatisfy(hasAccessControlList))
+
+            _ = try DictationStore(databaseURL: url)
+            #expect(!paths.contains(where: hasAccessControlList))
+        }
+    }
+
+    @Test
+    func aSymlinkedStoreDirectoryIsRefusedWithoutTouchingItsTarget() async throws {
+        try await withScratch { url in
+            let target = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(
+                at: target, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            let link = target.deletingLastPathComponent().appendingPathComponent("link", isDirectory: true)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+            let linked = link.appendingPathComponent(DictationStore.fileName)
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore(databaseURL: linked) }
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore.openForReading(at: linked) }
+            #expect(try permissions(of: target) == 0o755)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
+        }
+    }
+
+    @Test(arguments: ["", "-wal", "-shm", "-journal"])
+    func aSymlinkedFileIsRefusedWithoutTouchingItsTarget(suffix: String) async throws {
+        try await withScratch { url in
+            let directory = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let target = directory.appendingPathComponent("target")
+            FileManager.default.createFile(atPath: target.path, contents: nil, attributes: [.posixPermissions: 0o644])
+            let link = URL(fileURLWithPath: url.path + suffix)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore(databaseURL: url) }
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore.openForReading(at: url) }
+            #expect(try permissions(of: target) == 0o644)
+            #expect(try Data(contentsOf: target).isEmpty)
+            let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            #expect(Set(names) == ["target", link.lastPathComponent])
+        }
+    }
+
+    @Test
     func theFilesAreOwnerOnlyAndErasedTextLeavesNoBytesBehind() async throws {
         try await withScratch { url in
             let store = try DictationStore(databaseURL: url)
@@ -286,6 +354,12 @@ struct DictationStoreSchemaTests {
             let file = URL(fileURLWithPath: url.path + suffix)
             if FileManager.default.fileExists(atPath: file.path) { data += try Data(contentsOf: file) }
         }
+    }
+
+    private func hasAccessControlList(_ path: String) -> Bool {
+        guard let accessList = acl_get_link_np(path, ACL_TYPE_EXTENDED) else { return false }
+        acl_free(UnsafeMutableRawPointer(accessList))
+        return true
     }
 
     private func permissions(of url: URL) throws -> Int {
