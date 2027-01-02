@@ -248,7 +248,7 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
     fileprivate static func canonicalVocabulary(_ raw: [String], enforceLimit: Bool = true) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
-        for term in raw {
+        for term in raw where term.isBounded(toCharacters: maximumVocabularyTermCharacters) {
             let cleaned = term.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleaned.isEmpty,
@@ -267,6 +267,8 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         _ raw: [DictationReplacement], enforceLimit: Bool = true
     ) -> [DictationReplacement] {
         let filtered = raw.compactMap { rule -> DictationReplacement? in
+            guard rule.trigger.isBounded(toCharacters: maximumTriggerCharacters),
+                  rule.replacement.isBounded(toCharacters: maximumReplacementCharacters) else { return nil }
             let trigger = rule.trigger.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let replacement = rule.replacement.precomposedStringWithCanonicalMapping
@@ -308,16 +310,26 @@ public enum DictationDictionaryMerge {
         vocabulary: [String], replacements: [DictationReplacement],
         storedTerms: Set<String> = [], storedTriggers: Set<String> = []
     ) -> Int {
-        let terms = vocabulary
+        let isBoundedTerm = { (term: String) in
+            term.isBounded(toCharacters: DictationDictionaryBackup.maximumVocabularyTermCharacters)
+        }
+        let isBoundedRule = { (rule: DictationReplacement) in
+            rule.trigger.isBounded(toCharacters: DictationDictionaryBackup.maximumTriggerCharacters)
+        }
+        let terms = vocabulary.filter(isBoundedTerm)
             .map { $0.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.count > DictationDictionaryBackup.maximumVocabularyTermCharacters }
             .map(vocabularyKey)
-        let triggers = DictationTextRules.canonical(replacements).filter {
+        let limit = DictationDictionaryBackup.maximumReplacementCharacters
+        let triggers = DictationTextRules.canonical(replacements.filter(isBoundedRule)).filter {
             $0.trigger.count > DictationDictionaryBackup.maximumTriggerCharacters
-                || $0.replacement.precomposedStringWithCanonicalMapping.count
-                > DictationDictionaryBackup.maximumReplacementCharacters
+                || !$0.replacement.isBounded(toCharacters: limit)
+                || $0.replacement.precomposedStringWithCanonicalMapping.count > limit
         }.map { triggerKey($0.trigger) }
-        return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count
+        // Hashing a String normalizes it, so unbounded ones are told apart by their bytes.
+        let unbounded = Set(vocabulary.filter { !isBoundedTerm($0) }.map { Array($0.utf8) }).count
+            + Set(replacements.filter { !isBoundedRule($0) }.map { Array($0.trigger.utf8) }).count
+        return Set(terms).subtracting(storedTerms).count + Set(triggers).subtracting(storedTriggers).count + unbounded
     }
 
     /// Leaves the stored replacements alone when they are `nil`, which means unreadable.
@@ -379,5 +391,13 @@ public enum DictationDictionaryMerge {
                     vocabulary: incomingVocabulary, replacements: incomingReplacements,
                     storedTerms: seenVocab, storedTriggers: storedTriggers),
                 replacementsUnreadable: storedReplacements == nil && !usableRules.isEmpty))
+    }
+}
+
+extension String {
+    /// A character limit alone lets one character carry megabytes of combining marks, which also take quadratic
+    /// time to normalize. Check this on text from a file before normalizing, hashing or comparing it.
+    func isBounded(toCharacters limit: Int) -> Bool {
+        utf8.count <= limit * 32 && allSatisfy { $0.unicodeScalars.count <= 32 }
     }
 }

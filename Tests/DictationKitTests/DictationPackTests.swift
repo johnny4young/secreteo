@@ -238,18 +238,6 @@ struct DictationPackTests {
         #expect(preview.skipped.vocabularyAtLimit == 1)
         #expect(preview.skipped.recipesAtLimit == 1)
 
-        let picked = pack.merging(
-            intoVocabulary: storedVocab,
-            replacements: [],
-            recipes: storedRecipes,
-            selectedVocabulary: [],
-            selectedReplacements: [],
-            selectedRecipeIDs: ["p-2"])
-        #expect(picked.recipes.contains { $0.id == "p-2" })
-        #expect(!picked.recipes.contains { $0.id == "p-1" })
-        #expect(picked.skipped.vocabularyAtLimit == 0)
-        #expect(picked.skipped.recipesAtLimit == 0)
-
         // Multibyte UTF-8 recipes near the 32 KiB JSON limit: each emoji is 4 UTF-8 bytes.
         let heavyInstruction = String(repeating: "😀", count: 480)
         let heavyStored = (1...16).map {
@@ -291,11 +279,13 @@ struct DictationPackTests {
                 ["trigger": "bad\u{202E}trigger", "replacement": "Nope"],
                 ["trigger": "zw", "replacement": "Bad\u{200B}text"]
             ],
+            "vocabulary": ["Ze\u{200B}ro"],
             "recipes": [
                 ["id": nfcID, "name": "Conflict", "instruction": "Different."],
                 ["id": "bad-name", "name": "Line\nBreak", "instruction": "Invalid."],
                 ["id": "bad-esc", "name": "Esc", "instruction": "Bad\u{001B}seq"],
                 ["id": "bidi", "name": "Bidi\u{202E}Name", "instruction": "Invalid."],
+                ["id": "hidden", "name": "Hidden", "instruction": "Be brief.\u{E0148}\u{E0155}"],
                 ["id": "good-nl", "name": "Good", "instruction": "Line 1\nLine 2"]
             ]
         ]
@@ -304,7 +294,13 @@ struct DictationPackTests {
         #expect(merged.newReplacements == [DictationReplacement(trigger: "ok", replacement: "Fine\nLine two")])
         #expect(merged.existingRecipeIDConflicts == 1)
         #expect(merged.newRecipes == [DictationRecipe(id: "good-nl", name: "Good", instruction: "Line 1\nLine 2")])
-        #expect(merged.skipped.invalidRecipes == 3)
+        #expect(merged.skipped.invalidRecipes == 4)
+        #expect(merged.skipped.unsafe == 3)
+
+        // A file with nothing else still opens, so its preview can say why.
+        let onlyUnsafe = try DictationPack.decode(
+            Data(#"{"version":1,"replacements":[{"trigger":"a\u202E","replacement":"b"}]}"#.utf8))
+        #expect(onlyUnsafe.merging(intoVocabulary: "", replacements: [], recipes: []).skipped.unsafe == 1)
     }
 
     @Test
@@ -321,6 +317,47 @@ struct DictationPackTests {
         #expect(merged.newReplacements == [safe])
         #expect(merged.duplicateReplacementCount == 1)
         #expect(merged.duplicateVocabularyCount == 1)
+    }
+
+    /// Each field is one visible character over kilobytes of marks, so only a bound on scalars refuses it.
+    @Test(arguments: ["vocabulary", "trigger", "replacement", "recipe", "metadata"])
+    func oneCharacterCannotCarryAnUnboundedRunOfMarks(field: String) throws {
+        let heavy = "a" + String(repeating: "\u{0301}\u{0323}", count: 400)
+        #expect(heavy.count == 1)
+        var file: [String: Any] = ["format": "secreteo-pack/1", "vocabulary": ["Swift"]]
+        switch field {
+        case "vocabulary": file["vocabulary"] = ["Swift", heavy]
+        case "trigger": file["replacements"] = [["trigger": heavy, "replacement": "b"]]
+        case "replacement": file["replacements"] = [["trigger": "b", "replacement": heavy]]
+        case "recipe": file["recipes"] = [["id": "r", "name": "N", "instruction": heavy]]
+        default: file["metadata"] = ["name": heavy]
+        }
+        let data = try JSONSerialization.data(withJSONObject: file)
+        guard field != "metadata" else {
+            #expect(throws: DictationPack.Failure.invalidFormat) { _ = try DictationPack.decode(data) }
+            return
+        }
+        let merged = try DictationPack.decode(data).merging(intoVocabulary: "", replacements: [], recipes: [])
+        #expect(merged.newVocabulary == ["Swift"])
+        #expect(merged.newReplacements.isEmpty && merged.newRecipes.isEmpty)
+        #expect(merged.skipped.tooLong == 1)
+    }
+
+    @Test
+    func everythingAPackExportsComesBackIncludingTabsAndJoiners() throws {
+        let rules = [
+            DictationReplacement(trigger: "go main", replacement: "func main() {\n\treturn\n}"),
+            DictationReplacement(trigger: "persian", replacement: "می\u{200C}خواهم"),
+            DictationReplacement(trigger: "hindi", replacement: "क्षत्रिय"),
+            DictationReplacement(trigger: "kanji", replacement: "葛\u{E0100}")
+        ]
+        let recipe = DictationRecipe(id: "r", name: "Code", instruction: "Indent:\n\tlike this")
+        let pack = DictationPack(vocabulary: ["Swift"], replacements: rules, recipes: [recipe])
+        #expect(pack.replacements == rules)
+        let merged = try DictationPack.decode(pack.encode()).merging(intoVocabulary: "", replacements: [], recipes: [])
+        #expect(merged.newReplacements == rules)
+        #expect(merged.newRecipes == [recipe])
+        #expect(merged.skipped == DictationPack.Skipped())
     }
 
     @Test

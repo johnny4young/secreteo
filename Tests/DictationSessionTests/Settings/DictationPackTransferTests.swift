@@ -22,7 +22,7 @@ struct DictationPackTransferTests {
         try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: goodURL)
         let loaded = await feature.loadPackPreview(from: linkURL)
         #expect(loaded.errorMessage == nil)
-        #expect(loaded.preview?.pack.vocabulary == ["Secreteo"])
+        #expect(loaded.preview?.merge.newVocabulary == ["Secreteo"])
 
         let fifoURL = dir.appendingPathComponent("pipe.json")
         #expect(mkfifo(fifoURL.path, 0o600) == 0)
@@ -45,7 +45,8 @@ struct DictationPackTransferTests {
         let longBody = String(repeating: "z", count: DictationDictionaryBackup.maximumReplacementCharacters + 1)
         defaults.set(DictationTextRules.encode([
             DictationReplacement(trigger: "ok", replacement: "Okay"),
-            DictationReplacement(trigger: "big", replacement: longBody)
+            DictationReplacement(trigger: "big", replacement: longBody),
+            DictationReplacement(trigger: "bidi", replacement: "a\u{202E}b")
         ]), forKey: DictationController.replacementsKey)
         defaults.set("not-json", forKey: DictationTextPreferences.recipesKey)
 
@@ -54,30 +55,32 @@ struct DictationPackTransferTests {
         #expect(snapshot.vocabulary.count == 101)
         #expect(snapshot.replacementsUnreadable == false)
         #expect(snapshot.recipesUnreadable == true)
-        #expect(snapshot.overlongReplacementTriggers == ["big"])
+        #expect(snapshot.unsupportedTriggers == ["big", "bidi"])
 
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("out.json")
 
-        let refusedUnreadable = await feature.exportPack(
-            metadata: nil,
-            selection: .init(vocabulary: ["Term1"], recipeIDs: ["unreadable"]),
-            to: url)
-        #expect(refusedUnreadable.message == "One of the selected sections could not be read, so the pack was not exported.")
-        #expect(!FileManager.default.fileExists(atPath: url.path))
-
         let refusedEmpty = await feature.exportPack(
             metadata: nil,
-            selection: .init(vocabulary: [], replacements: ["big"], recipeIDs: []),
-            to: url)
+            selection: .init(),
+            from: snapshot, to: url)
         #expect(refusedEmpty.message == "Select at least one item to export.")
+        let refusedPartial = await feature.exportPack(
+            metadata: nil, selection: .init(vocabulary: ["Term1"], replacements: ["big"]), from: snapshot, to: url)
+        #expect(!refusedPartial.saved && refusedPartial.message == "Could not export the pack.")
         #expect(!FileManager.default.fileExists(atPath: url.path))
 
+        // A sync may save another value while the sheet is open, and an older file may sit at the destination.
+        defaults.set(
+            DictationTextRules.encode([DictationReplacement(trigger: "ok", replacement: "Never reviewed")]),
+            forKey: DictationController.replacementsKey)
+        try Data("old".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
         let exported = await feature.exportPack(
             metadata: .init(name: "Team", description: nil, languages: ["en"], author: nil),
             selection: .init(vocabulary: ["Term1"], replacements: ["ok"], recipeIDs: []),
-            to: url)
+            from: snapshot, to: url)
         #expect(exported.message == "Pack exported.")
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
@@ -97,14 +100,14 @@ struct DictationPackTransferTests {
         let badMeta = await feature.presentPackSavePanel(
             metadata: .init(name: longName),
             selection: .init(vocabulary: ["Swift"]),
-            for: nil)
+            from: feature.currentPackExportSnapshot(), for: nil)
         #expect(!badMeta.saved)
         #expect(badMeta.message == "Check the pack details and try again.")
 
         let missingWindow = await feature.presentPackSavePanel(
             metadata: .init(name: "Valid"),
             selection: .init(vocabulary: ["Swift"]),
-            for: nil)
+            from: feature.currentPackExportSnapshot(), for: nil)
         #expect(!missingWindow.saved)
         #expect(missingWindow.message == "Open Settings to export a pack.")
     }
@@ -123,7 +126,7 @@ struct DictationPackTransferTests {
         let message = await feature.exportPack(
             metadata: .init(name: "Long"),
             selection: .init(vocabulary: ["SwiftUI"]),
-            to: url)
+            from: feature.currentPackExportSnapshot(), to: url)
         #expect(message.message == "Pack exported.")
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
@@ -158,7 +161,7 @@ struct DictationPackTransferTests {
             vocabulary: ["Alpha", "Beta"],
             replacements: [DictationReplacement(trigger: "sig", replacement: "Signature")],
             recipes: [DictationRecipe(id: "r1", name: "Crisp", instruction: "Make it crisp.")])
-        let preview = feature.makePackImportPreview(for: pack)
+        let preview = PackImportPreview(pack: pack, library: feature.currentPackLibrary())
 
         // Fill vocabulary while preview is open so live re-evaluation catches the change.
         let full = (1...DictationDictionaryBackup.maximumVocabularyTerms).map { "Fill\($0)" }
@@ -168,8 +171,31 @@ struct DictationPackTransferTests {
             preview: preview,
             selection: .init(vocabulary: ["Alpha", "Beta"], replacements: ["sig"], recipeIDs: ["r1"]))
         #expect(status == "Imported 2 pack entries. Vocabulary full: 2 not added.")
-        #expect(feature.textSettings.customRecipes.map(\.id) == ["r1"])
+        #expect(feature.textSettings.customRecipes.map(\.name) == ["Crisp"])
         #expect(DictationTextPreferences.storedReplacements(in: defaults)?.map(\.trigger) == ["sig"])
+    }
+
+    @Test
+    func importedRecipeNeverTakesOverTheChoiceOfADeletedOne() throws {
+        let suite = ScratchDefaults("DictationPackDeletedRecipeTests")
+        defer { suite.remove() }
+        let feature = try DictationFeature(
+            usesTemporaryStore: true, arguments: ["-use-temp-store"], defaults: suite.defaults)
+        let text = feature.textSettings
+        #expect(text.saveRecipe(DictationRecipe(id: "status-brief", name: "Mine", instruction: "Mine.")))
+        text.setGlobalChoice(DictationTextChoice(mode: .polish, recipeID: "status-brief"))
+        text.deleteRecipe(id: "status-brief")
+
+        let pack = DictationPack(vocabulary: [], replacements: [], recipes: [
+            DictationRecipe(id: "status-brief", name: "Theirs", instruction: "Theirs.")
+        ])
+        let preview = PackImportPreview(pack: pack, library: feature.currentPackLibrary())
+        _ = feature.applyPackImport(preview: preview, selection: .init(recipeIDs: ["status-brief"]))
+        #expect(text.customRecipes.map(\.name) == ["Theirs"])
+        #expect(DictationTextPreferences.snapshot(in: suite.defaults, bundleIdentifier: nil).polishRecipe == nil)
+        // The content still counts as already there.
+        let again = PackImportPreview(pack: pack, library: feature.currentPackLibrary())
+        #expect(again.merge.newRecipes.isEmpty && again.merge.duplicateRecipeCount == 1)
     }
 
     @Test
@@ -192,7 +218,7 @@ struct DictationPackTransferTests {
             replacements: [DictationReplacement(trigger: "sig", replacement: "Signature")],
             recipes: [DictationRecipe(id: "r1", name: "Crisp", instruction: "Make it crisp.")])
         _ = feature.applyPackImport(
-            preview: feature.makePackImportPreview(for: pack),
+            preview: PackImportPreview(pack: pack, library: feature.currentPackLibrary()),
             selection: .init(vocabulary: ["Alpha"], replacements: ["sig"], recipeIDs: ["r1"]))
         await feature.sharedDictionary.syncTask?.value
 

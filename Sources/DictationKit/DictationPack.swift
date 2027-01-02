@@ -25,6 +25,8 @@ public struct DictationPack: Equatable, Sendable {
     let rawVocabulary: [String]
     let rawReplacements: [DictationReplacement]
     let rawRecipes: [DictationRecipe]
+    /// Terms and rules dropped for control, bidirectional or invisible characters.
+    let unsafeEntries: Int
 
     public init(
         metadata: Metadata? = nil,
@@ -34,9 +36,14 @@ public struct DictationPack: Equatable, Sendable {
     ) {
         self.metadata = metadata.flatMap { $0.isEmpty ? nil : $0 }
         rawVocabulary = vocabulary
-        rawReplacements = replacements
+        rawReplacements = replacements.filter(Self.isSafeReplacement)
         rawRecipes = recipes
-        let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: replacements)
+        unsafeEntries = replacements.count - rawReplacements.count
+            + vocabulary.filter {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars
+                    .contains(where: CharacterSet.controlCharacters.contains)
+            }.count
+        let backup = DictationDictionaryBackup(vocabulary: vocabulary, replacements: rawReplacements)
         self.vocabulary = backup.vocabulary
         self.replacements = backup.replacements
         self.recipes = Self.canonicalRecipes(recipes).recipes
@@ -86,26 +93,25 @@ public struct DictationPack: Equatable, Sendable {
         } catch {
             throw Failure.invalidFormat
         }
-        guard raw.hasFormat else {
-            _ = try DictationDictionaryBackup.decode(data)
-            return Self(vocabulary: raw.vocabulary ?? [], replacements: raw.replacements ?? [])
-        }
-        guard let format = raw.format else { throw Failure.invalidFormat }
-        let version = try parseFormatVersion(format)
-        if version > currentVersion { throw Failure.unsupportedVersion(version) }
-        if version < currentVersion { throw Failure.invalidFormat }
+        let version = try raw.format.map(parseFormatVersion) ?? raw.legacyVersion
+        let supported = raw.format == nil ? DictationDictionaryBackup.currentVersion : currentVersion
+        if version > supported { throw Failure.unsupportedVersion(version) }
+        if version < supported { throw Failure.invalidFormat }
+        // A Dictionary Backup carries only these two lists.
+        if raw.format == nil, raw.vocabulary == nil, raw.replacements == nil { throw Failure.invalidFormat }
         guard raw.vocabulary != nil || raw.replacements != nil || raw.recipes != nil else {
             throw Failure.invalidFormat
         }
-        let metadata = try Metadata.decodeValidated(raw.metadata)
+        let metadata = raw.format == nil ? nil : try Metadata.decodeValidated(raw.metadata)
         let pack = Self(
             metadata: metadata,
             vocabulary: raw.vocabulary ?? [],
             replacements: raw.replacements ?? [],
-            recipes: raw.recipes ?? [])
+            recipes: raw.format == nil ? [] : raw.recipes ?? [])
         let probe = pack.merging(intoVocabulary: "", replacements: [], recipes: [])
         guard !probe.newVocabulary.isEmpty || !probe.newReplacements.isEmpty || !probe.newRecipes.isEmpty
             || probe.skipped.tooLong > 0 || probe.skipped.builtInRecipes > 0 || probe.skipped.invalidRecipes > 0
+            || probe.skipped.unsafe > 0
         else { throw Failure.empty }
         return pack
     }
@@ -157,6 +163,14 @@ extension DictationPack {
             if let languages = raw.languages, languages.count > DictationPack.maximumMetadataLanguages {
                 throw Failure.invalidFormat
             }
+            let fields = [
+                (raw.name, DictationPack.maximumMetadataNameLength),
+                (raw.description, DictationPack.maximumMetadataDescriptionLength),
+                (raw.author, DictationPack.maximumMetadataAuthorLength)
+            ] + (raw.languages ?? []).map { ($0, DictationPack.maximumMetadataLanguageLength) }
+            guard fields.allSatisfy({ $0.0?.isBounded(toCharacters: $0.1) ?? true }) else {
+                throw Failure.invalidFormat
+            }
             return try Metadata(
                 name: raw.name,
                 description: raw.description,
@@ -196,20 +210,22 @@ extension DictationPack {
     }
 
     public struct Skipped: Equatable, Sendable {
-        public let vocabularyAtLimit: Int
-        public let replacementsAtLimit: Int
-        public let recipesAtLimit: Int
-        public let tooLong: Int
-        public let builtInRecipes: Int
-        public let invalidRecipes: Int
-        public let replacementsUnreadable: Bool
-        public let recipesUnreadable: Bool
+        public var vocabularyAtLimit: Int
+        public var replacementsAtLimit: Int
+        public var recipesAtLimit: Int
+        public var tooLong: Int
+        public var unsafe: Int
+        public var builtInRecipes: Int
+        public var invalidRecipes: Int
+        public var replacementsUnreadable: Bool
+        public var recipesUnreadable: Bool
 
         public init(
             vocabularyAtLimit: Int = 0,
             replacementsAtLimit: Int = 0,
             recipesAtLimit: Int = 0,
             tooLong: Int = 0,
+            unsafe: Int = 0,
             builtInRecipes: Int = 0,
             invalidRecipes: Int = 0,
             replacementsUnreadable: Bool = false,
@@ -219,6 +235,7 @@ extension DictationPack {
             self.replacementsAtLimit = replacementsAtLimit
             self.recipesAtLimit = recipesAtLimit
             self.tooLong = tooLong
+            self.unsafe = unsafe
             self.builtInRecipes = builtInRecipes
             self.invalidRecipes = invalidRecipes
             self.replacementsUnreadable = replacementsUnreadable
@@ -251,41 +268,33 @@ extension DictationPack {
     public func merging(
         intoVocabulary storedVocabulary: String,
         replacements storedReplacements: [DictationReplacement]?,
-        recipes storedRecipes: [DictationRecipe]?,
-        selectedVocabulary: Set<String>? = nil,
-        selectedReplacements: Set<String>? = nil,
-        selectedRecipeIDs: Set<String>? = nil
+        recipes storedRecipes: [DictationRecipe]?
     ) -> MergeResult {
-        let safeReplacements = rawReplacements.filter(Self.isSafeReplacement)
-        let preview = DictationDictionaryMerge.merge(
-            vocabulary: rawVocabulary, replacements: safeReplacements,
+        let merged = DictationDictionaryMerge.merge(
+            vocabulary: rawVocabulary, replacements: rawReplacements,
             intoVocabulary: storedVocabulary, replacements: storedReplacements)
         // Against an empty library every distinct usable entry is new, so the difference is what it already has.
         let distinct = DictationDictionaryMerge.merge(
-            vocabulary: rawVocabulary, replacements: safeReplacements, intoVocabulary: "", replacements: [])
-        let applied = DictationDictionaryMerge.merge(
-            vocabulary: preview.newVocabulary.filter { selectedVocabulary?.contains($0) ?? true },
-            replacements: preview.newReplacements.filter { selectedReplacements?.contains($0.trigger) ?? true },
-            intoVocabulary: storedVocabulary, replacements: storedReplacements)
-        let storedTermCount = DictationVocabularyNormalizer.parse(applied.vocabulary).count
-            - applied.importedVocabularyCount
-        let storedRuleCount = applied.replacements.count - applied.importedReplacementCount
+            vocabulary: rawVocabulary, replacements: rawReplacements, intoVocabulary: "", replacements: [])
+        let storedTermCount = DictationVocabularyNormalizer.parse(merged.vocabulary).count
+            - merged.importedVocabularyCount
+        let storedRuleCount = merged.replacements.count - merged.importedReplacementCount
         let recipeOutcome = Self.mergeRecipes(
-            incoming: rawRecipes, stored: storedRecipes, selectedIDs: selectedRecipeIDs)
+            incoming: rawRecipes, stored: storedRecipes)
 
         return MergeResult(
-            vocabulary: applied.vocabulary,
-            replacements: applied.replacements,
+            vocabulary: merged.vocabulary,
+            replacements: merged.replacements,
             recipes: recipeOutcome.merged,
-            importedVocabularyCount: applied.importedVocabularyCount,
-            importedReplacementCount: applied.importedReplacementCount,
+            importedVocabularyCount: merged.importedVocabularyCount,
+            importedReplacementCount: merged.importedReplacementCount,
             importedRecipeCount: recipeOutcome.imported,
-            newVocabulary: preview.newVocabulary,
-            newReplacements: preview.newReplacements,
+            newVocabulary: merged.newVocabulary,
+            newReplacements: merged.newReplacements,
             newRecipes: recipeOutcome.newRecipes,
-            duplicateVocabularyCount: distinct.newVocabulary.count - preview.newVocabulary.count,
+            duplicateVocabularyCount: distinct.newVocabulary.count - merged.newVocabulary.count,
             duplicateReplacementCount: storedReplacements == nil
-                ? 0 : distinct.newReplacements.count - preview.newReplacements.count,
+                ? 0 : distinct.newReplacements.count - merged.newReplacements.count,
             duplicateRecipeCount: recipeOutcome.duplicates,
             existingRecipeIDConflicts: recipeOutcome.idConflicts,
             vocabularySlots: max(0, DictationDictionaryBackup.maximumVocabularyTerms - storedTermCount),
@@ -293,13 +302,14 @@ extension DictationPack {
                 ? 0 : max(0, DictationDictionaryBackup.maximumReplacements - storedRuleCount),
             recipeSlots: recipeOutcome.slots,
             skipped: Skipped(
-                vocabularyAtLimit: applied.skipped.vocabularyAtLimit,
-                replacementsAtLimit: applied.skipped.replacementsAtLimit,
+                vocabularyAtLimit: merged.skipped.vocabularyAtLimit,
+                replacementsAtLimit: merged.skipped.replacementsAtLimit,
                 recipesAtLimit: recipeOutcome.atLimit,
-                tooLong: preview.skipped.tooLong + recipeOutcome.tooLong,
+                tooLong: merged.skipped.tooLong + recipeOutcome.tooLong,
+                unsafe: unsafeEntries,
                 builtInRecipes: recipeOutcome.builtIn,
                 invalidRecipes: recipeOutcome.invalid,
-                replacementsUnreadable: preview.skipped.replacementsUnreadable,
+                replacementsUnreadable: merged.skipped.replacementsUnreadable,
                 recipesUnreadable: recipeOutcome.unreadable))
     }
 
@@ -316,10 +326,10 @@ extension DictationPack {
 
     static func isDisallowedControlScalar(_ scalar: Unicode.Scalar, allowingNewlines: Bool) -> Bool {
         let value = scalar.value
-        if value == 0x200D { return false }
-        if allowingNewlines, value == 0x0A || value == 0x0D { return false }
+        if value == 0x200C || value == 0x200D { return false }
+        if allowingNewlines, value == 0x0A || value == 0x0D || value == 0x09 { return false }
         if CharacterSet.controlCharacters.contains(scalar) { return true }
-        return (0x200B...0x200C).contains(value)
+        return value == 0x200B
             || value == 0xFEFF
             || (0x202A...0x202E).contains(value)
             || (0x2066...0x2069).contains(value)
@@ -327,6 +337,13 @@ extension DictationPack {
 
     private static func hasDisallowedControlScalar(_ text: String, allowingNewlines: Bool) -> Bool {
         text.unicodeScalars.contains { isDisallowedControlScalar($0, allowingNewlines: allowingNewlines) }
+    }
+
+    /// Variation selectors other than the text and emoji ones can hide text that Polish reads and no preview shows.
+    private static func hasHiddenSelector(_ text: String) -> Bool {
+        text.unicodeScalars.contains {
+            $0.value == 0x034F || (0xFE00...0xFE0D).contains($0.value) || (0xE0100...0xE01EF).contains($0.value)
+        }
     }
 
     private static func isSafeReplacement(_ rule: DictationReplacement) -> Bool {
@@ -343,12 +360,21 @@ extension DictationPack {
         var result: [DictationRecipe] = []
 
         for item in raw {
+            guard item.id.isBounded(toCharacters: maximumRecipeIDLength) else {
+                invalid += 1
+                continue
+            }
+            guard item.name.isBounded(toCharacters: DictationRecipe.maximumNameLength),
+                  item.instruction.isBounded(toCharacters: DictationRecipe.maximumInstructionLength) else {
+                tooLong += 1
+                continue
+            }
             let id = item.id.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = item.name.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
             let instruction = item.instruction.precomposedStringWithCanonicalMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let hasControlID = id.unicodeScalars.contains {
-                $0.value == 0x200D || isDisallowedControlScalar($0, allowingNewlines: false)
+                $0.value == 0x200C || $0.value == 0x200D || isDisallowedControlScalar($0, allowingNewlines: false)
             }
             if id.isEmpty || id.count > maximumRecipeIDLength || hasControlID {
                 invalid += 1
@@ -360,7 +386,8 @@ extension DictationPack {
             }
             if name.isEmpty || instruction.isEmpty
                 || hasDisallowedControlScalar(name, allowingNewlines: false)
-                || hasDisallowedControlScalar(instruction, allowingNewlines: true) {
+                || hasDisallowedControlScalar(instruction, allowingNewlines: true)
+                || hasHiddenSelector(name) || hasHiddenSelector(instruction) {
                 invalid += 1
                 continue
             }
@@ -377,7 +404,7 @@ extension DictationPack {
     }
 
     private static func mergeRecipes(
-        incoming: [DictationRecipe], stored: [DictationRecipe]?, selectedIDs: Set<String>?
+        incoming: [DictationRecipe], stored: [DictationRecipe]?
     ) -> PackRecipeMergeOutcome {
         let classified = canonicalRecipes(incoming)
         guard let stored else {
@@ -409,11 +436,10 @@ extension DictationPack {
                 newRecipes.append(recipe)
             }
         }
-        let chosen = newRecipes.filter { selectedIDs?.contains($0.id) ?? true }
-        let accepted = fittingRecipes(chosen, beside: stored)
+        let accepted = fittingRecipes(newRecipes, beside: stored)
         return PackRecipeMergeOutcome(
             merged: stored + accepted, newRecipes: newRecipes,
-            imported: accepted.count, atLimit: chosen.count - accepted.count,
+            imported: accepted.count, atLimit: newRecipes.count - accepted.count,
             duplicates: duplicates, idConflicts: idConflicts, tooLong: classified.tooLong,
             builtIn: classified.builtIn, invalid: classified.invalid,
             slots: max(0, DictationRecipe.maximumCustomRecipes - stored.count), unreadable: false)
@@ -462,8 +488,9 @@ struct PackRawMetadata: Decodable {
 }
 
 private struct PackRawPayload: Decodable {
-    let hasFormat: Bool
+    /// Absent in a Dictionary Backup, which has a version instead.
     let format: String?
+    let legacyVersion: Int
     let metadata: PackRawMetadata?
     let vocabulary: [String]?
     let replacements: [DictationReplacement]?
@@ -475,11 +502,12 @@ private struct PackRawPayload: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        hasFormat = container.contains(.format)
+        let hasFormat = container.contains(.format)
         if hasFormat, container.contains(.version) {
             throw DictationPack.Failure.invalidFormat
         }
         format = hasFormat ? try container.decode(String.self, forKey: .format) : nil
+        legacyVersion = hasFormat ? 0 : try container.decode(Int.self, forKey: .version)
         metadata = try container.decodeIfPresent(PackRawMetadata.self, forKey: .metadata)
         vocabulary = try Self.decodeBoundedArray(
             String.self, from: container, forKey: .vocabulary,

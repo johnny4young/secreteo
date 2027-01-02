@@ -30,17 +30,18 @@ An offline, portable JSON file for sharing Personal Vocabulary, Text Replacement
 
 ## Bounds and Validation
 
-- Maximum file size: 5 MiB (`DictationDictionaryBackup.maximumBytes`). Files are opened non-blocking after symlink resolution and rejected unless `S_ISREG`. Exported files are written atomically and end up owner-only (`0600`).
+- Maximum file size: 5 MiB (`DictationDictionaryBackup.maximumBytes`). Files are opened non-blocking after symlink resolution and rejected unless `S_ISREG`. Exported files are staged in a private folder and moved into place owner-only (`0600`).
 - Raw arrays beyond 10,000 terms, 10,000 rules or 500 recipes are rejected with `invalidFormat`.
+- Besides its character limit, every text field holds at most 32 UTF-8 bytes per allowed character and 32 Unicode scalars in any one character. This is checked before normalization, and Dictionary Backup import applies it too. An entry over the bound counts as `tooLong`; metadata over it is rejected with `invalidFormat`.
 - Metadata (control characters stripped, trimmed; all-blank normalized to `nil`):
   - `name`: ≤ 80 characters
   - `description`: ≤ 280 characters
   - `author`: ≤ 80 characters
   - `languages`: ≤ 12 entries, each ≤ 32 characters
-- Vocabulary and Text Replacements share `DictationDictionaryBackup` limits (100 terms × 64 chars, 500 rules × 80-char trigger / 2,000-char body). Rules with control, zero-width or bidirectional characters are skipped (a zero-width joiner is kept for emoji).
+- Vocabulary and Text Replacements share `DictationDictionaryBackup` limits (100 terms × 64 chars, 500 rules × 80-char trigger / 2,000-char body). Terms and rules with control, bidirectional or invisible characters are skipped and counted in `unsafe`. Replacement bodies and instructions keep tabs and line breaks, and joiners (U+200C, U+200D) are kept outside terms and recipe IDs.
 - Recipes share `DictationRecipe` limits (20 custom recipes, 60-char name, 500-char instruction, 32,768 encoded UTF-8 bytes):
   - `builtin.` IDs are counted in `builtInRecipes` and skipped.
-  - Blank, control-character, or > 128-character IDs, or blank name/instruction entries, are counted in `invalidRecipes` and skipped per entry.
+  - Blank, control-character, or > 128-character IDs, or blank name/instruction entries, are counted in `invalidRecipes` and skipped per entry. So are recipes with U+034F or a variation selector other than U+FE0E and U+FE0F, which can hide text from the preview.
   - Over-length names/instructions are counted in `tooLong`.
 
 ## Non-Destructive Merge Semantics
@@ -53,3 +54,5 @@ An offline, portable JSON file for sharing Personal Vocabulary, Text Replacement
   3. Intra-pack duplicate `id` or `(name, instruction)` → first valid occurrence wins.
 - Import confirm re-evaluates live preferences, pre-encodes all changed categories (aborting with zero writes on encoding failure), commits changed keys in a single `store(_:)` call, and reloads `DictationTextSettingsModel`.
 - Imported vocabulary and replacements follow the same path as a dictionary import, so they also reach the [shared dictionary](shared-dictionary-protocol.md) when sharing is on. Recipes never do.
+- An imported recipe gets a new ID. A deleted recipe leaves its ID in the global and per-app settings, so an ID from a file could otherwise turn the import on.
+- Export offers only what the codec accepts and writes the values the sheet showed, even if a sync changes the library meanwhile.

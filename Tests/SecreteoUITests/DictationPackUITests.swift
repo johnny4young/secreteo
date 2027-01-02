@@ -37,7 +37,7 @@ final class DictationPackUITests: SecreteoUITestCase {
         authorField.click()
         authorField.typeText("Johnny")
 
-        XCTAssertTrue(app.control(withIdentifier: "settings-pack-export-too-long").exists)
+        XCTAssertTrue(app.control(withIdentifier: "settings-pack-export-unsupported").exists)
         app.checkBoxes["settings-pack-export-vocabulary-toggle"].click()
         app.checkBoxes["settings-pack-export-replacements-toggle"].click()
         app.checkBoxes["settings-pack-export-recipes-toggle"].click()

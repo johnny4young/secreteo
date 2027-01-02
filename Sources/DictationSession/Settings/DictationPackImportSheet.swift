@@ -19,7 +19,7 @@ struct DictationPackImportSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Import Pack")
                 .font(.secreteo(.body, .bold))
-            if let metadata = preview.pack.metadata {
+            if let metadata = preview.metadata {
                 metadataView(metadata)
             }
             if !vocabulary.entries.isEmpty {

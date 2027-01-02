@@ -9,9 +9,9 @@ struct PackExportSnapshot: Equatable, Sendable {
     let recipes: [DictationRecipe]
     let replacementsUnreadable: Bool
     let recipesUnreadable: Bool
-    let overlongVocabularyTerms: Set<String>
-    let overlongReplacementTriggers: Set<String>
-    let overlongRecipeIDs: Set<String>
+    let unsupportedTerms: Set<String>
+    let unsupportedTriggers: Set<String>
+    let unsupportedRecipeIDs: Set<String>
 }
 
 struct PackSelection: Equatable, Sendable {
@@ -20,11 +20,28 @@ struct PackSelection: Equatable, Sendable {
     var recipeIDs: Set<String> = []
 }
 
+/// The saved lists a pack meets; nil means saved but unreadable.
+struct PackLibrary: Sendable {
+    let vocabulary: String
+    let replacements: [DictationReplacement]?
+    let recipes: [DictationRecipe]?
+
+    func merging(_ pack: DictationPack) -> DictationPack.MergeResult {
+        pack.merging(intoVocabulary: vocabulary, replacements: replacements, recipes: recipes)
+    }
+}
+
 struct PackImportPreview: Identifiable, Equatable, Sendable {
     let id = UUID()
-    let pack: DictationPack
+    let metadata: DictationPack.Metadata?
     let storedRecipes: [DictationRecipe]
     let merge: DictationPack.MergeResult
+
+    init(pack: DictationPack, library: PackLibrary) {
+        metadata = pack.metadata
+        storedRecipes = library.recipes ?? []
+        merge = library.merging(pack)
+    }
 }
 
 struct PackLoadOutcome: Sendable {
@@ -43,41 +60,33 @@ extension DictationFeature {
     }
 
     func currentPackExportSnapshot() -> PackExportSnapshot {
-        let vocabulary = uniqueVocabularyTerms(
-            DictationVocabularyNormalizer.parse(defaults.string(forKey: DictationController.vocabularyKey) ?? ""))
-        let storedReplacements = DictationTextPreferences.storedReplacements(in: defaults)
-        let replacements = storedReplacements.map(DictationTextRules.canonical) ?? []
-        let storedRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
-        let recipes = storedRecipes ?? []
-
-        let overlongTerms = Set(vocabulary.filter {
-            DictationDictionaryBackup(vocabulary: [$0], replacements: []).vocabulary.isEmpty
-        })
-        let overlongTriggers = Set(replacements.filter {
-            DictationDictionaryBackup(vocabulary: [], replacements: [$0]).replacements.isEmpty
-        }.map(\.trigger))
-        let overlongRecipes = Set(recipes.filter { !$0.isValid || $0.isBuiltIn }.map(\.id))
+        let library = currentPackLibrary()
+        let vocabulary = uniqueVocabularyTerms(DictationVocabularyNormalizer.parse(library.vocabulary))
+        let replacements = library.replacements.map(DictationTextRules.canonical) ?? []
+        let recipes = library.recipes ?? []
+        // The codec decides what a pack can hold, so an entry the sheet offers is never dropped later.
+        let packableRecipes = DictationPack(vocabulary: [], replacements: [], recipes: recipes).recipes
 
         return PackExportSnapshot(
             vocabulary: vocabulary,
             replacements: replacements,
             recipes: recipes,
-            replacementsUnreadable: storedReplacements == nil,
-            recipesUnreadable: storedRecipes == nil,
-            overlongVocabularyTerms: overlongTerms,
-            overlongReplacementTriggers: overlongTriggers,
-            overlongRecipeIDs: overlongRecipes)
+            replacementsUnreadable: library.replacements == nil,
+            recipesUnreadable: library.recipes == nil,
+            unsupportedTerms: Set(vocabulary.filter {
+                DictationPack(vocabulary: [$0], replacements: []).vocabulary.isEmpty
+            }),
+            unsupportedTriggers: Set(replacements.filter {
+                DictationPack(vocabulary: [], replacements: [$0]).replacements.isEmpty
+            }.map(\.trigger)),
+            unsupportedRecipeIDs: Set(recipes.map(\.id)).subtracting(packableRecipes.map(\.id)))
     }
 
-    func makePackImportPreview(for pack: DictationPack) -> PackImportPreview {
-        let storedVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
-        let storedReplacements = DictationTextPreferences.storedReplacements(in: defaults)
-        let storedRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
-        let merge = pack.merging(
-            intoVocabulary: storedVocabulary,
-            replacements: storedReplacements,
-            recipes: storedRecipes)
-        return PackImportPreview(pack: pack, storedRecipes: storedRecipes ?? [], merge: merge)
+    func currentPackLibrary() -> PackLibrary {
+        PackLibrary(
+            vocabulary: defaults.string(forKey: DictationController.vocabularyKey) ?? "",
+            replacements: DictationTextPreferences.storedReplacements(in: defaults),
+            recipes: try? DictationTextPreferences.loadRecipes(in: defaults))
     }
 
     func choosePackImportFile() async -> PackLoadOutcome? {
@@ -97,16 +106,17 @@ extension DictationFeature {
     }
 
     func loadPackPreview(from url: URL) async -> PackLoadOutcome {
+        let library = currentPackLibrary()
         do {
-            let pack = try await Task.detached(priority: .userInitiated) { () throws -> DictationPack? in
+            let preview = try await Task.detached(priority: .userInitiated) { () throws -> PackImportPreview? in
                 let data = try Self.readBoundedRegularFile(at: url, maximumBytes: DictationPack.maximumBytes)
-                return data.isEmpty ? nil : try DictationPack.decode(data)
+                return data.isEmpty ? nil : PackImportPreview(pack: try DictationPack.decode(data), library: library)
             }.value
             guard !Task.isCancelled else { return PackLoadOutcome(preview: nil, errorMessage: nil) }
-            guard let pack else {
+            guard let preview else {
                 return PackLoadOutcome(preview: nil, errorMessage: L10n.text("That pack file is empty."))
             }
-            return PackLoadOutcome(preview: makePackImportPreview(for: pack), errorMessage: nil)
+            return PackLoadOutcome(preview: preview, errorMessage: nil)
         } catch let failure as DictationPack.Failure {
             return PackLoadOutcome(preview: nil, errorMessage: Self.packErrorMessage(failure))
         } catch {
@@ -114,17 +124,16 @@ extension DictationFeature {
         }
     }
 
+    /// Merges only the chosen entries, into what is saved now.
     func applyPackImport(preview: PackImportPreview, selection: PackSelection) -> String {
-        let liveVocabulary = defaults.string(forKey: DictationController.vocabularyKey) ?? ""
-        let liveReplacements = DictationTextPreferences.storedReplacements(in: defaults)
-        let liveRecipes = try? DictationTextPreferences.loadRecipes(in: defaults)
-        let merged = preview.pack.merging(
-            intoVocabulary: liveVocabulary,
-            replacements: liveReplacements,
-            recipes: liveRecipes,
-            selectedVocabulary: selection.vocabulary,
-            selectedReplacements: selection.replacements,
-            selectedRecipeIDs: selection.recipeIDs)
+        let offered = preview.merge
+        let merged = currentPackLibrary().merging(DictationPack(
+            vocabulary: offered.newVocabulary.filter(selection.vocabulary.contains),
+            replacements: offered.newReplacements.filter { selection.replacements.contains($0.trigger) },
+            // A deleted recipe leaves its ID in the text settings, so an ID from a file could switch this one on.
+            recipes: offered.newRecipes.filter { selection.recipeIDs.contains($0.id) }.map {
+                DictationRecipe(id: UUID().uuidString, name: $0.name, instruction: $0.instruction)
+            }))
 
         var updates: [String: Any] = [:]
         if merged.importedVocabularyCount > 0 {
@@ -143,11 +152,20 @@ extension DictationFeature {
             store(updates)
             textSettingsIfCreated?.reload()
         }
-        return Self.packImportStatusMessage(for: merged)
+        var skipped = offered.skipped
+        skipped.vocabularyAtLimit = merged.skipped.vocabularyAtLimit
+        skipped.replacementsAtLimit = merged.skipped.replacementsAtLimit
+        skipped.recipesAtLimit = merged.skipped.recipesAtLimit
+        skipped.replacementsUnreadable = skipped.replacementsUnreadable || merged.skipped.replacementsUnreadable
+        skipped.recipesUnreadable = skipped.recipesUnreadable || merged.skipped.recipesUnreadable
+        return Self.packImportStatusMessage(
+            imported: merged.importedVocabularyCount + merged.importedReplacementCount + merged.importedRecipeCount,
+            skipped: skipped, existingRecipeIDConflicts: offered.existingRecipeIDConflicts)
     }
 
     func presentPackSavePanel(
-        metadata: DictationPack.Metadata?, selection: PackSelection, for window: NSWindow?
+        metadata: DictationPack.Metadata?, selection: PackSelection, from snapshot: PackExportSnapshot,
+        for window: NSWindow?
     ) async -> PackSaveOutcome {
         do {
             _ = try metadata?.validated()
@@ -165,41 +183,27 @@ extension DictationFeature {
         guard await panel.beginSheetModal(for: targetWindow) == .OK, !Task.isCancelled, let url = panel.url else {
             return PackSaveOutcome(saved: false, message: nil)
         }
-        return await exportPack(metadata: metadata, selection: selection, to: url)
+        return await exportPack(metadata: metadata, selection: selection, from: snapshot, to: url)
     }
 
+    /// Writes the values the sheet showed, not what a sync may have saved since.
     func exportPack(
-        metadata: DictationPack.Metadata?, selection: PackSelection, to url: URL
+        metadata: DictationPack.Metadata?, selection: PackSelection, from snapshot: PackExportSnapshot, to url: URL
     ) async -> PackSaveOutcome {
-        let snapshot = currentPackExportSnapshot()
-        if (snapshot.replacementsUnreadable && !selection.replacements.isEmpty)
-            || (snapshot.recipesUnreadable && !selection.recipeIDs.isEmpty) {
-            return PackSaveOutcome(
-                saved: false,
-                message: L10n.text("One of the selected sections could not be read, so the pack was not exported."))
-        }
-        let chosenVocabulary = snapshot.vocabulary.filter {
-            selection.vocabulary.contains($0) && !snapshot.overlongVocabularyTerms.contains($0)
-        }
-        let chosenReplacements = snapshot.replacements.filter {
-            selection.replacements.contains($0.trigger)
-                && !snapshot.overlongReplacementTriggers.contains($0.trigger)
-        }
-        let chosenRecipes = snapshot.recipes.filter {
-            selection.recipeIDs.contains($0.id) && !snapshot.overlongRecipeIDs.contains($0.id)
-        }
-        let pack = DictationPack(
-            metadata: metadata,
-            vocabulary: chosenVocabulary,
-            replacements: chosenReplacements,
-            recipes: chosenRecipes)
-        guard !pack.vocabulary.isEmpty || !pack.replacements.isEmpty || !pack.recipes.isEmpty else {
+        let terms = snapshot.vocabulary.filter { selection.vocabulary.contains($0) }
+        let rules = snapshot.replacements.filter { selection.replacements.contains($0.trigger) }
+        let recipes = snapshot.recipes.filter { selection.recipeIDs.contains($0.id) }
+        guard !terms.isEmpty || !rules.isEmpty || !recipes.isEmpty else {
             return PackSaveOutcome(saved: false, message: L10n.text("Select at least one item to export."))
+        }
+        let pack = DictationPack(metadata: metadata, vocabulary: terms, replacements: rules, recipes: recipes)
+        guard pack.vocabulary.count == terms.count, pack.replacements.count == rules.count,
+              pack.recipes.count == recipes.count else {
+            return PackSaveOutcome(saved: false, message: L10n.text("Could not export the pack."))
         }
         do {
             try await Task.detached(priority: .userInitiated) {
-                try pack.encode().write(to: url, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                try Self.writeOwnerOnly(pack.encode(), to: url)
             }.value
             guard !Task.isCancelled else { return PackSaveOutcome(saved: false, message: nil) }
             return PackSaveOutcome(saved: true, message: L10n.text("Pack exported."))
@@ -210,6 +214,19 @@ extension DictationFeature {
         } catch {
             return PackSaveOutcome(saved: false, message: L10n.text("Could not export the pack."))
         }
+    }
+
+    /// Stages the file in a private folder on the same volume, so it never has wider permissions.
+    nonisolated private static func writeOwnerOnly(_ data: Data, to url: URL) throws {
+        let files = FileManager.default
+        let folder = try files.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? files.removeItem(at: folder) }
+        let staged = folder.appendingPathComponent(url.lastPathComponent)
+        guard files.createFile(atPath: staged.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        _ = try files.replaceItemAt(url, withItemAt: staged, options: .usingNewMetadataOnly)
     }
 
     private var packPickerDirectory: URL? {
@@ -235,11 +252,12 @@ extension DictationFeature {
         }
     }
 
-    private static func packImportStatusMessage(for merged: DictationPack.MergeResult) -> String {
-        let total = merged.importedVocabularyCount + merged.importedReplacementCount + merged.importedRecipeCount
-        var sentences = merged.skipped.messages
-        if merged.existingRecipeIDConflicts > 0 {
-            sentences.append(L10n.format("Kept yours (same ID): %d.", merged.existingRecipeIDConflicts))
+    private static func packImportStatusMessage(
+        imported total: Int, skipped: DictationPack.Skipped, existingRecipeIDConflicts: Int
+    ) -> String {
+        var sentences = skipped.messages
+        if existingRecipeIDConflicts > 0 {
+            sentences.append(L10n.format("Kept yours (same ID): %d.", existingRecipeIDConflicts))
         }
         if total == 0 {
             return sentences.isEmpty
@@ -275,6 +293,9 @@ extension DictationPack.Skipped {
         }
         if tooLong > 0 {
             result.append(L10n.format("Too long: %d not added.", tooLong))
+        }
+        if unsafe > 0 {
+            result.append(L10n.format("Hidden or control characters: %d not added.", unsafe))
         }
         if builtInRecipes > 0 {
             result.append(L10n.format("Built-in recipes skipped: %d.", builtInRecipes))

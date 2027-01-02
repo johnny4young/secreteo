@@ -23,9 +23,9 @@ struct DictationPackExportSheet: View {
         let vocabulary = vocabularyList
         let replacements = replacementList
         let recipes = recipeList
-        let tooLongCount = snapshot.overlongVocabularyTerms.count
-            + snapshot.overlongReplacementTriggers.count
-            + snapshot.overlongRecipeIDs.count
+        let unsupportedCount = snapshot.unsupportedTerms.count
+            + snapshot.unsupportedTriggers.count
+            + snapshot.unsupportedRecipeIDs.count
         let canExport = !isSaving
             && (!vocabulary.chosen.isEmpty || !replacements.chosen.isEmpty || !recipes.chosen.isEmpty)
         VStack(alignment: .leading, spacing: 12) {
@@ -75,11 +75,11 @@ struct DictationPackExportSheet: View {
                     entryIdentifier: "settings-pack-export-recipes-entry",
                     picked: $pickedRecipeIDs)
             }
-            if tooLongCount > 0 {
-                Text(L10n.format("Exceeds pack limits: %d.", tooLongCount))
+            if unsupportedCount > 0 {
+                Text(L10n.format("Can't go in a pack: %d.", unsupportedCount))
                     .font(.secreteo(.micro))
                     .foregroundStyle(SecreteoDesign.secondaryText)
-                    .accessibilityIdentifier("settings-pack-export-too-long")
+                    .accessibilityIdentifier("settings-pack-export-unsupported")
             }
             if let errorMessage {
                 Text(verbatim: errorMessage)
@@ -138,8 +138,8 @@ struct DictationPackExportSheet: View {
                 PackEntryItem(
                     id: term,
                     title: term,
-                    disabledReason: snapshot.overlongVocabularyTerms.contains(term)
-                        ? L10n.text("Too long for a pack") : nil)
+                    disabledReason: snapshot.unsupportedTerms.contains(term)
+                        ? L10n.text("Can't go in a pack") : nil)
             },
             picked: pickedVocabulary,
             slots: DictationDictionaryBackup.maximumVocabularyTerms)
@@ -152,8 +152,8 @@ struct DictationPackExportSheet: View {
                     id: rule.trigger,
                     title: rule.trigger,
                     detail: rule.replacement,
-                    disabledReason: snapshot.overlongReplacementTriggers.contains(rule.trigger)
-                        ? L10n.text("Too long for a pack") : nil)
+                    disabledReason: snapshot.unsupportedTriggers.contains(rule.trigger)
+                        ? L10n.text("Can't go in a pack") : nil)
             },
             picked: pickedReplacements,
             slots: DictationDictionaryBackup.maximumReplacements)
@@ -166,8 +166,8 @@ struct DictationPackExportSheet: View {
                     id: recipe.id,
                     title: recipe.name,
                     detail: recipe.instruction,
-                    disabledReason: snapshot.overlongRecipeIDs.contains(recipe.id)
-                        ? L10n.text("Too long for a pack") : nil)
+                    disabledReason: snapshot.unsupportedRecipeIDs.contains(recipe.id)
+                        ? L10n.text("Can't go in a pack") : nil)
             },
             picked: pickedRecipeIDs,
             slots: DictationRecipe.maximumCustomRecipes)

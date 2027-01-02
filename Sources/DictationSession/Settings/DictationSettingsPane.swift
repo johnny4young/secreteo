@@ -302,7 +302,7 @@ struct DictationTextTab: View {
                 snapshot: item.snapshot,
                 onSave: { metadata, selection, window in
                     await dictation.presentPackSavePanel(
-                        metadata: metadata, selection: selection, for: window)
+                        metadata: metadata, selection: selection, from: item.snapshot, for: window)
                 },
                 onExported: { message in
                     packStatusContent = packContent

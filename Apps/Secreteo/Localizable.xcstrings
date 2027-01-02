@@ -1269,6 +1269,38 @@
         }
       }
     },
+    "Can't go in a pack" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't go in a pack"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede incluir en un paquete"
+          }
+        }
+      }
+    },
+    "Can't go in a pack: %d." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't go in a pack: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pueden incluir en un paquete: %d."
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "en" : {
@@ -3302,22 +3334,6 @@
         }
       }
     },
-    "Exceeds pack limits: %d." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exceeds pack limits: %d."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fuera de los límites del paquete: %d."
-          }
-        }
-      }
-    },
     "Enter a valid http:// or https:// URL." : {
       "localizations" : {
         "en" : {
@@ -3618,6 +3634,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo que se oye"
+          }
+        }
+      }
+    },
+    "Hidden or control characters: %d not added." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden or control characters: %d not added."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caracteres ocultos o de control: %d sin agregar."
           }
         }
       }
@@ -5108,22 +5140,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La traducción en el dispositivo requiere macOS 26 o posterior."
-          }
-        }
-      }
-    },
-    "One of the selected sections could not be read, so the pack was not exported." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One of the selected sections could not be read, so the pack was not exported."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo leer una de las secciones seleccionadas, así que no se exportó el paquete."
           }
         }
       }
@@ -9047,22 +9063,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hoy"
-          }
-        }
-      }
-    },
-    "Too long for a pack" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Too long for a pack"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Demasiado largo para un paquete"
           }
         }
       }
