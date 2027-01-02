@@ -106,6 +106,7 @@ final class DictateTextIntentTests: XCTestCase {
 
         var sideEffects: [String] = []
         var dependencies = harness.dependencies
+        dependencies.lexicon = DictationLexicon { _, _ in false }
         dependencies.canInsert = { sideEffects.append("accessibility"); return false }
         dependencies.beginHistory = { sideEffects.append("history"); return nil }
         dependencies.recordStats = { _ in sideEffects.append("stats") }

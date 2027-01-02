@@ -7,7 +7,9 @@ struct DictationLearnableCorrection {
     let defaults: UserDefaults
     let temporary: Bool
     let wait: @MainActor (Duration) async throws -> Void
+}
 
+extension DictationLearnableCorrection {
     @MainActor
     init?(
         _ command: DictationCorrectionCommand, edit: DictationCorrectionCommand.Edit, in text: String,
@@ -57,15 +59,22 @@ extension DictationController {
         guard let last = lastInsertion, last.text == reference, last.isFresh(at: dependencies.now()), last.isIntact()
         else {
             measurement?.finish(.deliveryRejected)
-            failSession(id: sessionID, message: L10n.text(
-                "Secreteo can correct only its last insertion while it is unchanged in a field it can read."))
+            // The phrase may have been meant as text, so Copy offers it; Paste last keeps the text it refers to.
+            failSession(
+                id: sessionID,
+                message: L10n.text(
+                    "Secreteo can correct only its last insertion while it is unchanged in a field it can read."),
+                keepsWords: true, renewsPasteLast: false)
             return true
         }
         dispatched = (sessionID, false)
         guard let updated = await last.edit(edit.range, edit.replacement) else {
             guard activeSessionID == sessionID else { return true }
             measurement?.finish(.deliveryRejected)
-            failSession(id: sessionID, message: L10n.text("This field did not accept the correction. Nothing changed."))
+            failSession(
+                id: sessionID,
+                message: L10n.text("This field did not accept the correction. Nothing changed."),
+                keepsWords: true, renewsPasteLast: false)
             return true
         }
         guard activeSessionID == sessionID else { return true }
@@ -108,7 +117,8 @@ extension DictationController {
             preservesCodeTokens: textPolicy.preservesCodeTokens,
             writesAmounts: textPolicy.writesAmounts,
             // The replacement lands inside a sentence, where a list would break the line.
-            formatsLists: false)
+            formatsLists: false,
+            lexicon: textPolicy.lexicon)
         // "change JSON to Jason" undoes a rule; rewriting it back to the target would be a no-op.
         guard !normalized.isEmpty,
               normalized.compare(target, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
@@ -252,6 +262,7 @@ extension DictationController {
                 in: learnable.defaults, temporary: learnable.temporary)
         }
         DictationPreferenceSignal.shared.revision += 1
+        onDictionaryLearned?()
         correctionSummary = L10n.format("From now on, “%@” is written “%@”.", rule.trigger, rule.replacement)
         scheduleFeedbackDismiss(after: Self.resultFeedbackDuration, wait: learnable.wait)
     }

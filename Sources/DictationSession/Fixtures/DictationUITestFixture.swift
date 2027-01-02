@@ -10,10 +10,15 @@ final class DictationUITestFixture {
     let text: String
     /// The second dictation is a spoken correction of the first, into an in-memory receiver.
     let correctsByVoice: Bool
+    /// Return submitted the first dictation, so the correction has no insertion to change.
+    let submitsInsertion: Bool
+    /// The field still holds the first dictation but refuses to change it.
+    let rejectsCorrection: Bool
     let receiver = DictationFixtureReceiver()
     private var sessions = 0
     let recoversDestination: Bool
     let refusesClipboard: Bool
+    let interruptsTyping: Bool
     let deliveryOutcome: DictationDeliveryOutcome?
     /// Real clipboard borrowing on a named board, with inert native effects.
     let exerciseClipboard: Bool
@@ -48,6 +53,7 @@ final class DictationUITestFixture {
         guard usesTemporaryStore, arguments.contains("-seed-dictation") else { return nil }
         recoversDestination = arguments.contains("-seed-dictation-recovery")
         refusesClipboard = arguments.contains("-seed-dictation-clipboard-unavailable")
+        interruptsTyping = arguments.contains("-seed-dictation-typing-interrupted")
         deliveryOutcome = arguments.contains("-seed-dictation-delivery")
             ? (arguments.contains("-seed-dictation-verified") ? .verified : .dispatched) : nil
         finishesNextCapture = arguments.contains("-seed-dictation-source-eof")
@@ -73,6 +79,8 @@ final class DictationUITestFixture {
         text = polish == .changesPart
             ? sentence + String(repeating: " The team reads this plan again on Monday.", count: 50) : sentence
         correctsByVoice = arguments.contains("-seed-dictation-correction")
+        submitsInsertion = arguments.contains("-seed-dictation-correction-submitted")
+        rejectsCorrection = arguments.contains("-seed-dictation-correction-rejected")
     }
 
     func nextSessionText() -> String {
@@ -199,6 +207,7 @@ final class DictationUITestFixture {
             let attempt = nextAttempt()
             if let outcome = fixture?.deliveryOutcome { return outcome }
             if fixture?.refusesClipboard == true { return .refused(.clipboardUnavailable) }
+            if fixture?.interruptsTyping == true { return .refused(.typingInterrupted) }
             guard fixture?.recoversDestination == true else { return .refused(.focusUnavailable) }
             return attempt == 1 ? .refused(.targetChanged) : .dispatched
         }
@@ -269,7 +278,12 @@ final class DictationUITestFixture {
         var destination = CapturedDictationDestination(name: "Dictation test receiver", canRetry: true) {
             fixture.receiver.insert($0)
         }
-        destination.lastInsertion = { fixture.receiver.last }
+        destination.lastInsertion = {
+            guard !fixture.submitsInsertion, let last = fixture.receiver.last else { return nil }
+            guard fixture.rejectsCorrection else { return last }
+            return DictationInsertion(
+                text: last.text, insertedAt: last.insertedAt, isIntact: last.isIntact, edit: { _, _ in nil })
+        }
         return destination
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import DictationKit
 import Observation
 
 /// The last dictated text, kept only in memory so it can be pasted again.
@@ -15,6 +16,8 @@ final class DictationLastText {
     private(set) var alternateIsOriginal = false
     /// The same words with and without list formatting, under the same lifetime.
     private(set) var lists: DictationListForms?
+    /// True while a field may still hold the start of these words from a typed delivery that stopped.
+    private(set) var isPartlyTyped = false
     private var storedAt: Date?
     /// The app the words were dictated into, for the menu's card.
     private var app: String?
@@ -101,6 +104,7 @@ final class DictationLastText {
         self.alternate = alternate == value ? nil : alternate
         alternateIsOriginal = self.alternate != nil && isOriginal
         self.lists = lists
+        isPartlyTyped = false
         storedAt = now()
         expiry?.cancel()
         // Expired text leaves memory on time, whether or not anything asks for it.
@@ -114,7 +118,18 @@ final class DictationLastText {
     /// The same words sent again keep the alternate stored with them; a replay brings none of its own.
     func renew(_ value: String, app: String? = nil, lists: DictationListForms? = nil) {
         let kept = current == value ? alternate : nil
+        let wasPartlyTyped = isPartlyTyped
         remember(value, app: app, alternate: kept, isOriginal: kept != nil && alternateIsOriginal, lists: lists)
+        isPartlyTyped = wasPartlyTyped
+    }
+
+    /// A refusal that sent nothing leaves what an earlier attempt typed.
+    func noteDelivery(_ outcome: DictationDeliveryOutcome) {
+        switch outcome {
+        case .refused(.typingInterrupted): isPartlyTyped = true
+        case .refused: break
+        case .verified, .dispatched: isPartlyTyped = false
+        }
     }
 
     func clear() {
@@ -124,6 +139,7 @@ final class DictationLastText {
         alternate = nil
         alternateIsOriginal = false
         lists = nil
+        isPartlyTyped = false
         storedAt = nil
         app = nil
         onClear?()

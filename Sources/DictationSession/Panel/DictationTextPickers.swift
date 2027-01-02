@@ -173,3 +173,35 @@ struct DictationLanguagePicker: View {
         }
     }
 }
+
+/// Paste (default) or Type for one application profile.
+struct DictationInsertMethodPicker: View {
+    let identifier: String
+    let label: Text
+    let selection: DictationInsertMethod
+    let onSelect: (DictationInsertMethod) -> Void
+
+    var body: some View {
+        LabeledContent {
+            Menu {
+                Button("Paste") { onSelect(.paste) }
+                    .accessibilityIdentifier(identifier + "-paste")
+                Button("Type") { onSelect(.type) }
+                    .accessibilityIdentifier(identifier + "-type")
+            } label: {
+                SettingsSharedMenuLabel { title }
+            }
+            .accessibilityIdentifier(identifier)
+            .accessibilityLabel(label)
+            .accessibilityValue(title)
+            .settingsMenuChromeInSettings()
+        } label: { label }
+    }
+
+    private var title: Text {
+        switch selection {
+        case .paste: Text("Paste")
+        case .type: Text("Type")
+        }
+    }
+}

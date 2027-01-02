@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import DictationKit
 import Foundation
 import LiveSpeech
@@ -418,5 +420,141 @@ struct DictationProfileLanguageAndTransferTests {
         feature.resetReplacements()
         #expect(await feature.exportDictionary(to: earlier) == "Dictionary exported.")
         #expect(try DictationDictionaryBackup.decode(Data(contentsOf: earlier)).vocabulary == ["Secreteo"])
+    }
+
+    @Test
+    func profilePersistsInsertMethodAndPressReturnAcrossModeAndAppReselect() {
+        let suite = ScratchDefaults("DictationProfileDeliveryTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", mode: .clean)
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", insertMethod: .type)
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", pressReturnAfterInsert: true)
+
+        // Updating mode/code toggle via the 4-parameter setter must preserve delivery fields.
+        model.setProfile(
+            bundleIdentifier: "com.tinyspeck.slackmacgap",
+            choice: DictationTextChoice(mode: .polish),
+            preservesCodeTokens: true)
+        let saved = model.profiles.first { $0.bundleIdentifier == "com.tinyspeck.slackmacgap" }
+        #expect(saved?.insertMethod == .type)
+        #expect(saved?.pressReturnAfterInsert == true)
+
+        let snap = DictationTextPreferences.snapshot(
+            in: defaults, bundleIdentifier: "com.tinyspeck.slackmacgap")
+        #expect(snap.insertMethod == .type)
+        #expect(snap.pressReturnAfterInsert == true)
+
+        // Default `.paste` normalizes to nil, compares equal to nil, and is omitted from JSON.
+        #expect(
+            DictationApplicationTextProfile(bundleIdentifier: "com.apple.TextEdit", mode: .clean, insertMethod: .paste)
+                == DictationApplicationTextProfile(bundleIdentifier: "com.apple.TextEdit", mode: .clean))
+        model.setProfile(bundleIdentifier: "com.tinyspeck.slackmacgap", insertMethod: .paste)
+        #expect(model.profiles.first { $0.bundleIdentifier == "com.tinyspeck.slackmacgap" }?.insertMethod == nil)
+        let storedJSON = defaults.string(forKey: DictationTextPreferences.profilesKey) ?? ""
+        #expect(!storedJSON.contains("insertMethod"))
+    }
+
+    @Test
+    func unknownInsertMethodFallsBackToPasteWithoutDroppingProfiles() throws {
+        let json = """
+        [
+          {"bundleIdentifier":"com.tinyspeck.slackmacgap","mode":"clean","insertMethod":"voice","pressReturnAfterInsert":"yes"},
+          {"bundleIdentifier":"com.apple.TextEdit","mode":"literal","insertMethod":"type","pressReturnAfterInsert":true}
+        ]
+        """
+        let profiles = try DictationTextPreferences.decodeProfiles(json)
+        #expect(profiles.count == 2)
+        let slack = try #require(profiles.first { $0.bundleIdentifier == "com.tinyspeck.slackmacgap" })
+        let textEdit = try #require(profiles.first { $0.bundleIdentifier == "com.apple.TextEdit" })
+        #expect(slack.effectiveInsertMethod == .paste)
+        #expect(slack.pressesReturnAfterInsert == false)
+        #expect(textEdit.effectiveInsertMethod == .type)
+        #expect(textEdit.pressesReturnAfterInsert == true)
+    }
+
+    @Test
+    func terminalProfileJSONForcesPressReturnOff() throws {
+        let suite = ScratchDefaults("DictationTerminalReturnTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let json = """
+        [
+          {"bundleIdentifier":"com.apple.Terminal","domain":" . ","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true},
+          {"bundleIdentifier":"com.googlecode.iterm2","domain":"example.com","mode":"clean","insertMethod":"type","pressReturnAfterInsert":true}
+        ]
+        """
+        let profiles = try DictationTextPreferences.decodeProfiles(json)
+        let terminal = try #require(profiles.first { $0.bundleIdentifier == "com.apple.Terminal" })
+        let iterm = try #require(profiles.first { $0.bundleIdentifier == "com.googlecode.iterm2" })
+        #expect(terminal.domain == nil)
+        #expect(terminal.pressesReturnAfterInsert == false)
+        #expect(iterm.pressesReturnAfterInsert == false)
+
+        defaults.set(json, forKey: DictationTextPreferences.profilesKey)
+        let snap = DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: "com.apple.Terminal")
+        #expect(snap.insertMethod == .type)
+        #expect(snap.pressReturnAfterInsert == false)
+
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        model.setProfile(bundleIdentifier: "com.apple.Terminal", pressReturnAfterInsert: true)
+        model.setProfile(
+            bundleIdentifier: "com.googlecode.iterm2", domain: "example.com", pressReturnAfterInsert: true)
+        #expect(model.profiles.count == 2)
+        #expect(model.profiles.allSatisfy { !$0.pressesReturnAfterInsert })
+    }
+
+    @Test
+    func browserDomainRuleOverridesInsertMethodAndReturnOnBothRoutes() {
+        let suite = ScratchDefaults("DictationBrowserDeliveryTests")
+        defer { suite.remove() }
+        let defaults = suite.defaults
+        let safari = "com.apple.Safari"
+        let model = DictationTextSettingsModel(defaults: defaults, temporary: false)
+        model.setProfile(bundleIdentifier: safari, mode: .clean)
+        model.setProfile(bundleIdentifier: safari, insertMethod: .paste)
+        model.setProfile(bundleIdentifier: safari, pressReturnAfterInsert: false)
+        #expect(model.addDomainProfile(bundleIdentifier: safari, rawDomain: "app.slack.com"))
+        model.setProfile(bundleIdentifier: safari, domain: "app.slack.com", insertMethod: .type)
+        model.setProfile(bundleIdentifier: safari, domain: "app.slack.com", pressReturnAfterInsert: true)
+
+        let baseSnap = DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: safari)
+        #expect(baseSnap.insertMethod == .paste)
+        #expect(baseSnap.pressReturnAfterInsert == false)
+        let slackSnap = DictationTextPreferences.snapshot(
+            in: defaults, bundleIdentifier: safari, activeDomain: "app.slack.com")
+        #expect(slackSnap.insertMethod == .type)
+        #expect(slackSnap.pressReturnAfterInsert == true)
+
+        model.setProfile(bundleIdentifier: safari, pressReturnAfterInsert: true)
+        #expect(DictationTextPreferences.snapshot(in: defaults, bundleIdentifier: safari).pressReturnAfterInsert)
+        model.setProfile(bundleIdentifier: safari, domain: "app.slack.com", pressReturnAfterInsert: false)
+        for (host, pressesReturn) in [(nil, false), ("app.slack.com", false), ("example.com", true)] {
+            let snap = DictationTextPreferences.snapshot(
+                in: defaults, bundleIdentifier: safari, activeDomain: host)
+            #expect(snap.pressReturnAfterInsert == pressesReturn, "\(host ?? "unknown site")")
+        }
+
+        var policies: [String] = []
+        let board = NSPasteboard(name: .init("com.johnny4young.secreteo.policy-test." + UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let resolver: TextInserter.DeliveryPolicy = { _, host in
+            policies.append(host ?? "app")
+            return (.paste, false)
+        }
+        let session = TextInserter.sessionDestination(for: .current, pasteboard: board, deliveryPolicy: resolver)
+        session.applyResolvedDomain("app.slack.com")
+        let pinned = TextInserter.pinnedDestination(
+            for: .current, element: AXUIElementCreateSystemWide(), security: .regular,
+            pasteboard: board, deliveryPolicy: resolver)
+        pinned.applyResolvedDomain("app.slack.com")
+        #expect(policies == ["app", "app.slack.com", "app", "app.slack.com"])
+
+        var target = TextInserter.Target(processID: 101, validate: { nil })
+        target.apply((.type, true))
+        #expect(target.insertMethod == .type)
+        #expect(target.pressReturnAfterInsert)
     }
 }
