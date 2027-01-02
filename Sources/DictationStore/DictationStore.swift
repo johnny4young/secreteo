@@ -51,10 +51,9 @@ public final class DictationStore: Sendable {
         databaseURL: URL,
         migrator: DatabaseMigrator = DictationSchema.migrator(),
         busyTimeout: TimeInterval = 2,
-        checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays,
-        expectedOwnerUID: uid_t = getuid()
+        checkpointRetryDelays: [Duration] = DictationStore.defaultCheckpointRetryDelays
     ) throws {
-        try Self.preparePrivateStore(at: databaseURL, expectedOwnerUID: expectedOwnerUID)
+        try Self.preparePrivateStore(at: databaseURL)
         // Read-only first: opening a writer would already change a newer database.
         if try Self.hasBeenSuperseded(at: databaseURL, migrator: migrator) {
             throw DictationStoreError.newerSchema
@@ -204,113 +203,42 @@ public final class DictationStore: Sendable {
         return configuration
     }
 
-    /// Owner-only directory, database and SQLite sidecars, refusing symlinks without opening existing files.
-    private static func preparePrivateStore(at url: URL, expectedOwnerUID: uid_t = getuid()) throws {
-        try ensurePrivateDirectory(at: url.deletingLastPathComponent(), expectedOwnerUID: expectedOwnerUID)
-        let path = normalizedPath(url.path)
-        for suffix in ["-wal", "-shm", "-journal"] {
-            try tightenPrivateFile(atPath: path + suffix, missingAllowed: true, expectedOwnerUID: expectedOwnerUID)
-        }
-        let descriptor = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        if descriptor >= 0 {
-            guard fchmod(descriptor, 0o600) == 0 else {
-                let failure = errno
-                _ = close(descriptor)
-                _ = unlink(path)
-                throw posixError(failure)
-            }
-            guard close(descriptor) == 0 else {
-                throw posixError(errno)
-            }
-            return
-        }
-        let failure = errno
-        guard failure == EEXIST || failure == ELOOP else {
-            throw posixError(failure)
-        }
-        try tightenPrivateFile(atPath: path, missingAllowed: false, expectedOwnerUID: expectedOwnerUID)
-    }
-
-    static func ensurePrivateDirectory(at directory: URL, expectedOwnerUID: uid_t = getuid()) throws {
-        let path = normalizedPath(directory.path)
-        var info = stat()
-        if lstat(path, &info) != 0 {
-            let failure = errno
-            guard failure == ENOENT else { throw posixError(failure) }
+    /// Owner-only before SQLite opens anything, because SQLite keeps the mode of files that already exist.
+    private static func preparePrivateStore(at url: URL) throws {
+        let directory = url.deletingLastPathComponent()
+        if try !makeOwnerOnly(directory.path, type: S_IFDIR, mode: 0o700) {
             try FileManager.default.createDirectory(
-                at: URL(fileURLWithPath: path, isDirectory: true),
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])
-            guard lstat(path, &info) == 0 else { throw posixError(errno) }
+                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
-        switch info.st_mode & S_IFMT {
-        case S_IFDIR:
-            break
-        case S_IFLNK:
-            throw POSIXError(.ELOOP)
-        default:
-            throw POSIXError(.ENOTDIR)
+        // Sidecars first, so a refused one leaves no empty database behind.
+        for suffix in ["-wal", "-shm", "-journal"] {
+            _ = try makeOwnerOnly(url.path + suffix, type: S_IFREG, mode: 0o600)
         }
-        guard info.st_uid == expectedOwnerUID else {
-            throw POSIXError(.EPERM)
-        }
-        if (info.st_mode & 0o7777) != 0o700, fchmodat(AT_FDCWD, path, 0o700, AT_SYMLINK_NOFOLLOW) != 0 {
-            throw posixError(errno)
-        }
+        if try makeOwnerOnly(url.path, type: S_IFREG, mode: 0o600) { return }
+        let descriptor = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw posixError() }
+        close(descriptor)
     }
 
-    static func tightenPrivateFile(
-        atPath rawPath: String, missingAllowed: Bool, expectedOwnerUID: uid_t = getuid()
-    ) throws {
-        let path = normalizedPath(rawPath)
+    /// Returns false when nothing is at the path, and refuses a symlink. It works by path, so a file
+    /// SQLite may already have open is never opened and closed beside it.
+    private static func makeOwnerOnly(_ path: String, type: mode_t, mode: mode_t) throws -> Bool {
         var info = stat()
-        if lstat(path, &info) != 0 {
-            let failure = errno
-            if missingAllowed, failure == ENOENT { return }
-            throw posixError(failure)
+        guard lstat(path, &info) == 0 else {
+            if errno == ENOENT { return false }
+            throw posixError()
         }
-        try validatePrivateFile(info, expectedOwnerUID: expectedOwnerUID)
-        if (info.st_mode & 0o7777) != 0o600, fchmodat(AT_FDCWD, path, 0o600, AT_SYMLINK_NOFOLLOW) != 0 {
-            let failure = errno
-            if missingAllowed, failure == ENOENT { return }
-            throw posixError(failure)
+        guard info.st_mode & S_IFMT == type else {
+            throw POSIXError(info.st_mode & S_IFMT == S_IFLNK ? .ELOOP : .EINVAL)
         }
+        if info.st_mode & 0o7777 != mode, fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW) != 0 {
+            throw posixError()
+        }
+        return true
     }
 
-    private static func validatePrivateFile(_ info: stat, expectedOwnerUID: uid_t) throws {
-        switch info.st_mode & S_IFMT {
-        case S_IFREG:
-            break
-        case S_IFLNK:
-            throw POSIXError(.ELOOP)
-        case S_IFDIR:
-            throw POSIXError(.EISDIR)
-        default:
-            throw POSIXError(.EINVAL)
-        }
-        guard info.st_uid == expectedOwnerUID else {
-            throw POSIXError(.EPERM)
-        }
-    }
-
-    static func normalizedPath(_ rawPath: String) -> String {
-        var path = rawPath
-        while true {
-            if path.count > 1, path.hasSuffix("/") {
-                path.removeLast()
-            } else if path.count > 2, path.hasSuffix("/.") {
-                path.removeLast(2)
-            } else if path == "/." {
-                path = "/"
-            } else {
-                break
-            }
-        }
-        return path
-    }
-
-    private static func posixError(_ code: Int32) -> POSIXError {
-        POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    private static func posixError() -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 
     private static func hasWALSidecars(at url: URL) -> Bool {

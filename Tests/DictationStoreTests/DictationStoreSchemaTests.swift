@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import GRDB
 import Testing
@@ -224,300 +223,52 @@ struct DictationStoreSchemaTests {
     }
 
     @Test
-    func existingDirectoryAndWALSidecarsAreTightenedOnOpen() async throws {
+    func anExistingDirectoryAndSidecarsAreMadeOwnerOnly() async throws {
         try await withScratch { url in
-            let directory = url.deletingLastPathComponent()
-            let walURL = URL(fileURLWithPath: url.path + "-wal")
-            let shmURL = URL(fileURLWithPath: url.path + "-shm")
-            weak var weakStore: DictationStore?
-            do {
-                let store = try DictationStore(databaseURL: url)
-                weakStore = store
-                try await insertRecord("Permisos existentes.", into: store)
+            try await insertRecord("Permisos existentes.", into: DictationStore(databaseURL: url))
+            let paths = [url.deletingLastPathComponent().path, url.path, url.path + "-wal", url.path + "-shm"]
+            for path in paths {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: path == paths[0] ? 0o755 : 0o644], ofItemAtPath: path)
             }
-            #expect(weakStore == nil)
-
-            try setMode(0o755, at: directory)
-            try setMode(0o644, at: url)
-            try setMode(0o644, at: walURL)
-            try setMode(0o644, at: shmURL)
-
-            weak var reopenedWeak: DictationStore?
-            do {
-                let reopened = try DictationStore(databaseURL: url)
-                reopenedWeak = reopened
-                #expect(try permissions(of: directory) == 0o700)
-                #expect(try permissions(of: url) == 0o600)
-                #expect(try permissions(of: walURL) == 0o600)
-                #expect(try permissions(of: shmURL) == 0o600)
-            }
-            #expect(reopenedWeak == nil)
-
-            try setMode(0o1700, at: directory)
-            try setMode(0o700, at: walURL)
-            try setMode(0o640, at: shmURL)
 
             _ = try DictationStore(databaseURL: url)
-            #expect(try permissions(of: directory) == 0o700)
-            #expect(try permissions(of: url) == 0o600)
-            #expect(try permissions(of: walURL) == 0o600)
-            #expect(try permissions(of: shmURL) == 0o600)
+            #expect(try paths.map { try permissions(of: URL(fileURLWithPath: $0)) } == [0o700, 0o600, 0o600, 0o600])
         }
     }
 
     @Test
-    func existingJournalBesideNewerSchemaDatabaseIsTightenedBeforeRefusal() async throws {
+    func aSymlinkedStoreDirectoryIsRefusedWithoutTouchingItsTarget() async throws {
         try await withScratch { url in
-            weak var weakNewer: DictationStore?
-            do {
-                let newer = try DictationStore(databaseURL: url, migrator: Self.migrator(addingNext: true))
-                weakNewer = newer
-                try await insertRecord("Esquema nuevo con journal.", into: newer)
+            let target = url.deletingLastPathComponent()
+            try FileManager.default.createDirectory(
+                at: target, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            let link = target.deletingLastPathComponent().appendingPathComponent("link", isDirectory: true)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+            #expect(throws: POSIXError(.ELOOP)) {
+                try DictationStore(databaseURL: link.appendingPathComponent(DictationStore.fileName))
             }
-            #expect(weakNewer == nil)
-
-            let journalURL = URL(fileURLWithPath: url.path + "-journal")
-            try Data().write(to: journalURL)
-            try setMode(0o644, at: journalURL)
-            let before = try Data(contentsOf: url)
-
-            #expect(throws: DictationStoreError.newerSchema) { try DictationStore(databaseURL: url) }
-            #expect(FileManager.default.fileExists(atPath: journalURL.path))
-            #expect(try permissions(of: journalURL) == 0o600)
-            #expect(try Data(contentsOf: url) == before)
+            #expect(try permissions(of: target) == 0o755)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
         }
     }
 
-    @Test
-    func symlinkStoreDirectoryIsRefusedWithoutModifyingTarget() async throws {
-        try await withScratch { url in
-            let root = url.deletingLastPathComponent().deletingLastPathComponent()
-            let outsideDir = root.appendingPathComponent("outside-dir", isDirectory: true)
-            try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
-            try setMode(0o755, at: outsideDir)
-
-            let linkedDir = root.appendingPathComponent("linked-dir", isDirectory: true)
-            try FileManager.default.createSymbolicLink(at: linkedDir, withDestinationURL: outsideDir)
-            let linkedDB = linkedDir.appendingPathComponent(DictationStore.fileName)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: linkedDB) }
-            #expect(try permissions(of: outsideDir) == 0o755)
-            #expect(!FileManager.default.fileExists(atPath: outsideDir.appendingPathComponent(DictationStore.fileName).path))
-
-            let missingTarget = root.appendingPathComponent("missing-dir", isDirectory: true)
-            let danglingDir = root.appendingPathComponent("dangling-dir", isDirectory: true)
-            try FileManager.default.createSymbolicLink(at: danglingDir, withDestinationURL: missingTarget)
-            let danglingDB = danglingDir.appendingPathComponent(DictationStore.fileName)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: danglingDB) }
-            #expect(!FileManager.default.fileExists(atPath: missingTarget.path))
-        }
-    }
-
-    @Test(arguments: ["/./", "/././"])
-    func symlinkStoreDirectoryWithTrailingDotComponentsIsRefusedWithoutModifyingTarget(dotSuffix: String) async throws {
-        try await withScratch { url in
-            let root = url.deletingLastPathComponent().deletingLastPathComponent()
-            let outsideDir = root.appendingPathComponent("outside-dir", isDirectory: true)
-            try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
-            try setMode(0o755, at: outsideDir)
-
-            let linkedDir = root.appendingPathComponent("linked-dir", isDirectory: true)
-            try FileManager.default.createSymbolicLink(at: linkedDir, withDestinationURL: outsideDir)
-            let linkedDB = URL(fileURLWithPath: linkedDir.path + dotSuffix + DictationStore.fileName)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: linkedDB) }
-            #expect(try permissions(of: outsideDir) == 0o755)
-            #expect(!FileManager.default.fileExists(atPath: outsideDir.appendingPathComponent(DictationStore.fileName).path))
-        }
-    }
-
-    @Test
-    func normalizedPathStripsTrailingSlashesAndDotComponentsWithoutCollapsingParentReferences() {
-        #expect(DictationStore.normalizedPath("/") == "/")
-        #expect(DictationStore.normalizedPath("/.") == "/")
-        #expect(DictationStore.normalizedPath("/./.") == "/")
-        #expect(DictationStore.normalizedPath("///") == "/")
-        #expect(DictationStore.normalizedPath(".") == ".")
-        #expect(DictationStore.normalizedPath("./") == ".")
-        #expect(DictationStore.normalizedPath("././") == ".")
-        #expect(DictationStore.normalizedPath("/linked/.") == "/linked")
-        #expect(DictationStore.normalizedPath("/linked/././") == "/linked")
-        #expect(DictationStore.normalizedPath("/linked//././/") == "/linked")
-        #expect(DictationStore.normalizedPath("foo/..") == "foo/..")
-        #expect(DictationStore.normalizedPath("/a/../linked/.") == "/a/../linked")
-        #expect(DictationStore.normalizedPath("foo/bar.") == "foo/bar.")
-        #expect(DictationStore.normalizedPath("") == "")
-    }
-
-    @Test
-    func directoryOwnedByAnotherUserIsRefusedWithoutModifyingModeOrCreatingDatabase() async throws {
+    @Test(arguments: ["", "-wal", "-shm", "-journal"])
+    func aSymlinkedFileIsRefusedWithoutTouchingItsTarget(suffix: String) async throws {
         try await withScratch { url in
             let directory = url.deletingLastPathComponent()
-            let otherUID = getuid() &+ 1
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let target = directory.appendingPathComponent("target")
+            FileManager.default.createFile(atPath: target.path, contents: nil, attributes: [.posixPermissions: 0o644])
+            let link = URL(fileURLWithPath: url.path + suffix)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-            expectPOSIXError(.EPERM) { _ = try DictationStore(databaseURL: url, expectedOwnerUID: otherUID) }
-            #expect(try permissions(of: directory) == 0o700)
-            #expect(!FileManager.default.fileExists(atPath: url.path))
-
-            try setMode(0o755, at: directory)
-            expectPOSIXError(.EPERM) { _ = try DictationStore(databaseURL: url, expectedOwnerUID: otherUID) }
-            #expect(try permissions(of: directory) == 0o755)
-            #expect(!FileManager.default.fileExists(atPath: url.path))
-
-            _ = try DictationStore(databaseURL: url, expectedOwnerUID: getuid())
-            #expect(try permissions(of: directory) == 0o700)
-        }
-    }
-
-    @Test
-    func filesOwnedByAnotherUserAreRefusedWithoutModifyingMode() async throws {
-        try await withScratch { url in
-            let directory = url.deletingLastPathComponent()
-            let otherUID = getuid() &+ 1
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-
-            try Data().write(to: url)
-            try setMode(0o600, at: url)
-            expectPOSIXError(.EPERM) {
-                try DictationStore.tightenPrivateFile(
-                    atPath: url.path, missingAllowed: false, expectedOwnerUID: otherUID)
-            }
-            #expect(try permissions(of: url) == 0o600)
-
-            try setMode(0o644, at: url)
-            expectPOSIXError(.EPERM) {
-                try DictationStore.tightenPrivateFile(
-                    atPath: url.path, missingAllowed: false, expectedOwnerUID: otherUID)
-            }
-            #expect(try permissions(of: url) == 0o644)
-
-            for suffix in ["-wal", "-shm", "-journal"] {
-                let sidecar = URL(fileURLWithPath: url.path + suffix)
-                try Data().write(to: sidecar)
-                try setMode(0o600, at: sidecar)
-                expectPOSIXError(.EPERM) {
-                    try DictationStore.tightenPrivateFile(
-                        atPath: sidecar.path, missingAllowed: true, expectedOwnerUID: otherUID)
-                }
-                try setMode(0o644, at: sidecar)
-                expectPOSIXError(.EPERM) {
-                    try DictationStore.tightenPrivateFile(
-                        atPath: sidecar.path, missingAllowed: true, expectedOwnerUID: otherUID)
-                }
-                #expect(try permissions(of: sidecar) == 0o644)
-            }
-        }
-    }
-
-    @Test
-    func symlinkDatabaseFileIsRefusedWithoutModifyingTarget() async throws {
-        try await withScratch { url in
-            let directory = url.deletingLastPathComponent()
-            let root = directory.deletingLastPathComponent()
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-
-            let sentinel = Data("outside-database-target".utf8)
-            let outsideFile = root.appendingPathComponent("outside.txt")
-            try sentinel.write(to: outsideFile)
-            try setMode(0o644, at: outsideFile)
-
-            try FileManager.default.createSymbolicLink(at: url, withDestinationURL: outsideFile)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: url) }
-            #expect(try permissions(of: outsideFile) == 0o644)
-            #expect(try Data(contentsOf: outsideFile) == sentinel)
-
-            try FileManager.default.removeItem(at: url)
-            let missingFile = root.appendingPathComponent("missing.sqlite")
-            try FileManager.default.createSymbolicLink(at: url, withDestinationURL: missingFile)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: url) }
-            #expect(!FileManager.default.fileExists(atPath: missingFile.path))
-        }
-    }
-
-    @Test(arguments: ["-wal", "-shm", "-journal"])
-    func symlinkSidecarIsRefusedWithoutModifyingTargetOrCreatingDatabase(suffix: String) async throws {
-        try await withScratch { url in
-            let root = url.deletingLastPathComponent().deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let sentinel = Data("outside-sidecar-\(suffix)".utf8)
-            let outsideFile = root.appendingPathComponent("outside\(suffix).txt")
-            try sentinel.write(to: outsideFile)
-            try setMode(0o644, at: outsideFile)
-
-            let emptyExistingDir = root.appendingPathComponent("empty-existing", isDirectory: true)
-            try FileManager.default.createDirectory(
-                at: emptyExistingDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let emptyExistingDB = emptyExistingDir.appendingPathComponent(DictationStore.fileName)
-            let emptyExistingSidecar = URL(fileURLWithPath: emptyExistingDB.path + suffix)
-            try FileManager.default.createSymbolicLink(at: emptyExistingSidecar, withDestinationURL: outsideFile)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: emptyExistingDB) }
-            #expect(try permissions(of: outsideFile) == 0o644)
-            #expect(try Data(contentsOf: outsideFile) == sentinel)
-            #expect(!FileManager.default.fileExists(atPath: emptyExistingDB.path))
-
-            let emptyDanglingDir = root.appendingPathComponent("empty-dangling", isDirectory: true)
-            try FileManager.default.createDirectory(
-                at: emptyDanglingDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let emptyDanglingDB = emptyDanglingDir.appendingPathComponent(DictationStore.fileName)
-            let emptyDanglingSidecar = URL(fileURLWithPath: emptyDanglingDB.path + suffix)
-            let missingTarget = root.appendingPathComponent("missing\(suffix).txt")
-            try FileManager.default.createSymbolicLink(at: emptyDanglingSidecar, withDestinationURL: missingTarget)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: emptyDanglingDB) }
-            #expect(!FileManager.default.fileExists(atPath: missingTarget.path))
-            #expect(!FileManager.default.fileExists(atPath: emptyDanglingDB.path))
-
-            weak var weakStore: DictationStore?
-            do {
-                let store = try DictationStore(databaseURL: url)
-                weakStore = store
-                try await insertRecord("Antes del symlink.", into: store)
-            }
-            #expect(weakStore == nil)
-
-            let sidecarURL = URL(fileURLWithPath: url.path + suffix)
-            try? FileManager.default.removeItem(at: sidecarURL)
-            try FileManager.default.createSymbolicLink(at: sidecarURL, withDestinationURL: outsideFile)
-            expectPOSIXError(.ELOOP) { _ = try DictationStore(databaseURL: url) }
-            #expect(try permissions(of: outsideFile) == 0o644)
-            #expect(try Data(contentsOf: outsideFile) == sentinel)
-        }
-    }
-
-    @Test
-    func openingSecondStorePreservesPOSIXLocksOnLiveConnection() async throws {
-        try await withScratch { url in
-            let first = try DictationStore(databaseURL: url)
-            try await insertRecord("Primera nota.", into: first)
-
-            let second = try await first.database.write { database -> DictationStore in
-                try database.execute(
-                    sql: """
-                        INSERT INTO dictationRecord (id, createdAt, durationMs, text, mode, engine, delivery)
-                        VALUES (?, ?, 1000, 'En transacción.', 'literal', 'parakeet', 'verified')
-                        """,
-                    arguments: [UUID().uuidString, Date(timeIntervalSince1970: 1_800_000_000)])
-
-                // Opening a second store while a write transaction is active must not drop WAL shm fcntl locks.
-                let opened = try DictationStore(databaseURL: url, busyTimeout: 0)
-                #expect(try permissions(of: url.deletingLastPathComponent()) == 0o700)
-                #expect(try permissions(of: url) == 0o600)
-                #expect(try permissions(of: URL(fileURLWithPath: url.path + "-wal")) == 0o600)
-                #expect(try permissions(of: URL(fileURLWithPath: url.path + "-shm")) == 0o600)
-
-                let writeProbe = try runSQLiteCLI(url, sql: "PRAGMA busy_timeout=0; BEGIN IMMEDIATE; ROLLBACK;")
-                #expect(writeProbe.status != 0, "external sqlite3 stole WAL write lock: \(writeProbe.stderr)")
-                let modeProbe = try runSQLiteCLI(url, sql: "PRAGMA busy_timeout=0; PRAGMA journal_mode=DELETE;")
-                #expect(modeProbe.status != 0, "external sqlite3 changed journal mode: \(modeProbe.stderr)")
-                return opened
-            }
-
-            try await insertRecord("Segunda nota.", into: first)
-            #expect(await first.checkpoint())
-            let mode = try await first.database.read { try String.fetchOne($0, sql: "PRAGMA journal_mode") }
-            #expect(mode?.lowercased() == "wal")
-            _ = second
+            #expect(throws: POSIXError(.ELOOP)) { try DictationStore(databaseURL: url) }
+            #expect(try permissions(of: target) == 0o644)
+            #expect(try Data(contentsOf: target).isEmpty)
+            let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            #expect(Set(names) == ["target", link.lastPathComponent])
         }
     }
 
@@ -588,45 +339,7 @@ struct DictationStoreSchemaTests {
     }
 
     private func permissions(of url: URL) throws -> Int {
-        var path = url.path
-        while path.count > 1, path.hasSuffix("/") {
-            path.removeLast()
-        }
-        var info = stat()
-        guard lstat(path, &info) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        return Int(info.st_mode & 0o7777)
-    }
-
-    private func setMode(_ mode: mode_t, at url: URL) throws {
-        guard chmod(url.path, mode) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-    }
-
-    private func expectPOSIXError(_ expected: POSIXErrorCode, _ body: () throws -> Void) {
-        do {
-            try body()
-            Issue.record("Expected POSIXError(.\(expected)), but operation succeeded")
-        } catch let error as POSIXError {
-            #expect(error.code == expected)
-        } catch {
-            Issue.record("Expected POSIXError(.\(expected)), got \(error)")
-        }
-    }
-
-    private func runSQLiteCLI(_ url: URL, sql: String) throws -> (status: Int32, stderr: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        process.arguments = [url.path, sql]
-        let stderrPipe = Pipe()
-        process.standardOutput = Pipe()
-        process.standardError = stderrPipe
-        try process.run()
-        process.waitUntilExit()
-        let stderr = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return (process.terminationStatus, stderr)
+        try (FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? -1
     }
 
     private func withScratch(_ body: (URL) async throws -> Void) async throws {

@@ -4,7 +4,7 @@ User-visible changes, newest first. Dictation history before Secreteo is in [Por
 
 ## Unreleased
 
-- 🔒 **Owner-only permissions on the dictation database folder and sidecars**: Secreteo now creates its Application Support folder owner-only and tightens existing `Dictations.sqlite`, `-wal`, `-shm`, and `-journal` files on launch without following symlinks. If the store folder or any of its files is a symlink, history stays unavailable and existing data is left untouched.
+- 🔒 **Dictation history readable only by you**: the history folder and every database file in it are now private to your macOS account, even if they were restored from a backup with wider permissions. If the folder or one of those files is a symbolic link, history is unavailable and nothing is changed.
 - 🛡️ **No silent switch from your chosen microphone at start**: if it disappears or cannot be selected just as you start dictating, dictation now fails instead of recording from the system default input.
 - 🔒 **Safer update installs**: Secreteo now uses Sparkle 2.11.2, which fixes a high-severity flaw in how updates are installed by copies built without a Developer ID signature.
 - 📖 **Opt-in shared dictionary with Portavoz**: Settings › Text now includes **Share Dictionary With Portavoz** (off by default, with a consent sheet explaining what is shared on this Mac) backed by an owner-only, locked local sync file that you can reset there if it gets damaged. When the shared dictionary has more entries than Secreteo can hold, Settings shows how many are not in use and a slot you free stays free for what you add. Also, **Import Dictionary…** now accepts `portavoz-settings` v1 exports.

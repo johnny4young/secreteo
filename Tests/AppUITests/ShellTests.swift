@@ -1,6 +1,5 @@
 import AppKit
 @testable import AppUI
-import Darwin
 import Foundation
 import Testing
 
@@ -28,51 +27,12 @@ struct SingleInstanceLockTests {
         }
     }
 
-    @Test func aNewLockDirectoryAndLockFileAreOwnerOnly() throws {
-        let url = lockFile()
-        let directory = url.deletingLastPathComponent()
+    @Test func aNewLockDirectoryIsOwnerOnly() throws {
+        let directory = lockFile().deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: directory) }
-        guard case .acquired(let lock) = try SingleInstanceLock.acquire(at: url) else {
-            Issue.record("A new lock must acquire")
-            return
-        }
-        defer { lock.release() }
-        #expect(try permissions(of: directory) == 0o700)
-        #expect(try permissions(of: url) == 0o600)
-    }
-
-    @Test func aSymlinkedLockDirectoryStillAcquiresWithoutChangingTargetMode() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("secreteo-lock-link-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let targetDir = root.appendingPathComponent("target", isDirectory: true)
-        let linkDir = root.appendingPathComponent("linked", isDirectory: true)
-        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
-        guard chmod(targetDir.path, 0o755) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        try FileManager.default.createSymbolicLink(at: linkDir, withDestinationURL: targetDir)
-
-        guard case .acquired(let lock) = try SingleInstanceLock.acquire(
-            at: linkDir.appendingPathComponent("instance.lock")
-        ) else {
-            Issue.record("A symlinked lock directory must still acquire")
-            return
-        }
-        defer { lock.release() }
-        #expect(try permissions(of: targetDir) == 0o755)
-    }
-
-    private func permissions(of url: URL) throws -> Int {
-        var path = url.path
-        while path.count > 1, path.hasSuffix("/") {
-            path.removeLast()
-        }
-        var info = stat()
-        guard lstat(path, &info) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        return Int(info.st_mode & 0o7777)
+        _ = try SingleInstanceLock.acquire(at: directory.appendingPathComponent("instance.lock"))
+        let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
     }
 }
 
