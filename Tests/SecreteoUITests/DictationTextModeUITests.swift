@@ -354,6 +354,7 @@ final class DictationTextModeUITests: SecreteoUITestCase {
         XCTAssertEqual(returnToggle.value as? String, UITestLocale.environmentLocale == "es" ? "Apagado" : "Off")
     }
 
+    @MainActor
     func testSeededModeOverrideShowsBadgeInCapsule() throws {
         let app = try XCUIApplication.secreteo(showMenuBarContent: true)
         app.launchArguments += ["-seed-dictation", "-seed-dictation-mode-override-polish"]
