@@ -80,9 +80,12 @@ if git rev-parse --verify --quiet HEAD >/dev/null; then
   fi
 fi
 
-if compgen -G '.github/workflows/*.yml' >/dev/null; then
+shopt -s nullglob
+workflow_files=(.github/workflows/*.yml .github/workflows/*.yaml)
+shopt -u nullglob
+if (( ${#workflow_files[@]} > 0 )); then
   mutable_actions="$(
-    grep -nE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]+[^[:space:]]+@' .github/workflows/*.yml \
+    grep -nE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]+[^[:space:]]+@' "${workflow_files[@]}" \
       | grep -Ev '@[0-9a-f]{40}([[:space:]]|#|$)' || true
   )"
   if [[ -n "$mutable_actions" ]]; then
