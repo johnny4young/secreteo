@@ -248,8 +248,22 @@ final class DictationMCPDoctorTests: XCTestCase {
         try shell.run()
         shell.waitUntilExit()
         XCTAssertEqual(shell.terminationStatus, 0)
-        let repaired = await DictationMCPDoctor.inspect(databaseURL: linkURL, executable: executable, embedding: nil)
+        let linked = await DictationMCPDoctor.inspect(databaseURL: linkURL, executable: executable, embedding: nil)
+        XCTAssertEqual(linked.files.exposedPaths, [])
+        XCTAssertEqual(linked.schemaStatus, .symbolicLink)
+        XCTAssertFalse(linked.isHealthy)
+        let repaired = await DictationMCPDoctor.inspect(databaseURL: realURL, executable: executable, embedding: nil)
         XCTAssertTrue(repaired.isHealthy, repaired.rendered())
+    }
+
+    func testADanglingLinkIsNotAMissingDatabase() async throws {
+        let dir = try scratch()
+        let url = dir.appendingPathComponent(DictationStore.fileName)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: dir.appendingPathComponent("gone"))
+
+        let report = await DictationMCPDoctor.inspect(databaseURL: url, executable: executable, embedding: nil)
+
+        XCTAssertEqual(report.schemaStatus, .symbolicLink)
     }
 
     func testALogFileOthersCanReadIsNotHealthy() async throws {

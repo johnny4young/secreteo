@@ -15,6 +15,8 @@ public enum DictationStoreError: Error, Equatable {
     case needsUpgrade
     /// WAL companion files are absent, so the app must open the store once before read-only clients can attach.
     case needsReopen
+    /// The store folder or one of its files is a symbolic link.
+    case symbolicLink
     case invalidDictationRecord(String)
     case invalidPersistedUUID(table: String, column: String, value: String)
     case invalidPersistedValue(table: String, column: String, value: String)
@@ -74,6 +76,7 @@ public final class DictationStore: Sendable {
     }
 
     static func openForReading(at databaseURL: URL, migrator: DatabaseMigrator) throws -> DictationStore {
+        try refuseSymbolicLinks(at: databaseURL)
         guard FileManager.default.fileExists(atPath: databaseURL.path) else { throw DictationStoreError.notCreated }
         let pool: DatabasePool
         do {
@@ -203,38 +206,53 @@ public final class DictationStore: Sendable {
         return configuration
     }
 
-    /// Owner-only before SQLite opens anything, because SQLite keeps the mode of files that already exist.
-    private static func preparePrivateStore(at url: URL) throws {
-        let directory = url.deletingLastPathComponent()
-        if try !makeOwnerOnly(directory.path, type: S_IFDIR, mode: 0o700) {
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    /// For the writer and for readers: agents must not read a history whose consent the app cannot change.
+    private static func refuseSymbolicLinks(at url: URL) throws {
+        for path in [url.deletingLastPathComponent().path, url.path] + sidecarPaths(of: url) {
+            var info = stat()
+            if lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK { throw DictationStoreError.symbolicLink }
         }
-        // Sidecars first, so a refused one leaves no empty database behind.
-        for suffix in ["-wal", "-shm", "-journal"] {
-            _ = try makeOwnerOnly(url.path + suffix, type: S_IFREG, mode: 0o600)
-        }
-        if try makeOwnerOnly(url.path, type: S_IFREG, mode: 0o600) { return }
-        let descriptor = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw posixError() }
-        close(descriptor)
     }
 
-    /// Returns false when nothing is at the path, and refuses a symlink. It works by path, so a file
-    /// SQLite may already have open is never opened and closed beside it.
-    private static func makeOwnerOnly(_ path: String, type: mode_t, mode: mode_t) throws -> Bool {
-        var info = stat()
-        guard lstat(path, &info) == 0 else {
-            if errno == ENOENT { return false }
+    private static func sidecarPaths(of url: URL) -> [String] {
+        ["-wal", "-shm", "-journal"].map { url.path + $0 }
+    }
+
+    /// Owner-only before SQLite opens anything, because SQLite keeps the mode of files that already exist.
+    private static func preparePrivateStore(at url: URL) throws {
+        try refuseSymbolicLinks(at: url)
+        let directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try makeOwnerOnly(directory.path, type: S_IFDIR, mode: 0o700)
+        let descriptor = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        if descriptor >= 0 {
+            close(descriptor)
+        } else if errno != EEXIST {
             throw posixError()
         }
-        guard info.st_mode & S_IFMT == type else {
-            throw POSIXError(info.st_mode & S_IFMT == S_IFLNK ? .ELOOP : .EINVAL)
+        for path in [url.path] + sidecarPaths(of: url) {
+            try makeOwnerOnly(path, type: S_IFREG, mode: 0o600)
         }
+    }
+
+    /// Sets the mode and removes any access control list, which would grant access despite the mode.
+    /// A missing file is fine. Works by path, so a file SQLite may already have open is never closed here.
+    private static func makeOwnerOnly(_ path: String, type: mode_t, mode: mode_t) throws {
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            if errno == ENOENT { return }
+            throw posixError()
+        }
+        guard info.st_mode & S_IFMT == type else { throw POSIXError(.EINVAL) }
         if info.st_mode & 0o7777 != mode, fchmodat(AT_FDCWD, path, mode, AT_SYMLINK_NOFOLLOW) != 0 {
             throw posixError()
         }
-        return true
+        guard let accessList = acl_get_link_np(path, ACL_TYPE_EXTENDED) else { return }
+        acl_free(UnsafeMutableRawPointer(accessList))
+        guard let empty = acl_init(0) else { throw posixError() }
+        defer { acl_free(UnsafeMutableRawPointer(empty)) }
+        guard acl_set_link_np(path, ACL_TYPE_EXTENDED, empty) == 0 else { throw posixError() }
     }
 
     private static func posixError() -> POSIXError {

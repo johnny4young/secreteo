@@ -238,6 +238,23 @@ struct DictationStoreSchemaTests {
     }
 
     @Test
+    func accessControlListsAreRemovedFromTheStore() async throws {
+        try await withScratch { url in
+            try await insertRecord("Permisos heredados.", into: DictationStore(databaseURL: url))
+            let paths = [url.deletingLastPathComponent().path, url.path, url.path + "-wal", url.path + "-shm"]
+            let chmod = Process()
+            chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+            chmod.arguments = ["+a", "everyone allow read"] + paths
+            try chmod.run()
+            chmod.waitUntilExit()
+            #expect(paths.allSatisfy(hasAccessControlList))
+
+            _ = try DictationStore(databaseURL: url)
+            #expect(!paths.contains(where: hasAccessControlList))
+        }
+    }
+
+    @Test
     func aSymlinkedStoreDirectoryIsRefusedWithoutTouchingItsTarget() async throws {
         try await withScratch { url in
             let target = url.deletingLastPathComponent()
@@ -246,9 +263,9 @@ struct DictationStoreSchemaTests {
             let link = target.deletingLastPathComponent().appendingPathComponent("link", isDirectory: true)
             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-            #expect(throws: POSIXError(.ELOOP)) {
-                try DictationStore(databaseURL: link.appendingPathComponent(DictationStore.fileName))
-            }
+            let linked = link.appendingPathComponent(DictationStore.fileName)
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore(databaseURL: linked) }
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore.openForReading(at: linked) }
             #expect(try permissions(of: target) == 0o755)
             #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
         }
@@ -264,7 +281,8 @@ struct DictationStoreSchemaTests {
             let link = URL(fileURLWithPath: url.path + suffix)
             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-            #expect(throws: POSIXError(.ELOOP)) { try DictationStore(databaseURL: url) }
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore(databaseURL: url) }
+            #expect(throws: DictationStoreError.symbolicLink) { try DictationStore.openForReading(at: url) }
             #expect(try permissions(of: target) == 0o644)
             #expect(try Data(contentsOf: target).isEmpty)
             let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
@@ -336,6 +354,12 @@ struct DictationStoreSchemaTests {
             let file = URL(fileURLWithPath: url.path + suffix)
             if FileManager.default.fileExists(atPath: file.path) { data += try Data(contentsOf: file) }
         }
+    }
+
+    private func hasAccessControlList(_ path: String) -> Bool {
+        guard let accessList = acl_get_link_np(path, ACL_TYPE_EXTENDED) else { return false }
+        acl_free(UnsafeMutableRawPointer(accessList))
+        return true
     }
 
     private func permissions(of url: URL) throws -> Int {

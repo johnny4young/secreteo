@@ -152,4 +152,4 @@ A single-line field may join the items, and with text already on the caret's lin
 
 ## G30. Symlinked dictation store paths
 
-`DictationStore` refuses to open when its store folder, `Dictations.sqlite`, or any SQLite companion file (`-wal`, `-shm`, `-journal`) is a symlink, leaving history unavailable and existing data untouched. `secreteo-mcp --doctor` resolves symlinks when inspecting the default path or a `--db` path, so it can report a symlinked database as healthy even though the app itself will not open it.
+When the store folder, `Dictations.sqlite` or an SQLite file beside it (`-wal`, `-shm`, `-journal`) is a symlink, the app and `secreteo-mcp` both refuse the history, and `--doctor` reports `symbolicLink`. Someone who moved the store elsewhere with a symlink has no history until the real folder or file is back in its place. The refusal covers a `--db` path too. A symlink higher in the path is still followed.

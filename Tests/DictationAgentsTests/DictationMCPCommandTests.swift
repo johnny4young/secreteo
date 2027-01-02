@@ -103,4 +103,22 @@ final class DictationMCPCommandTests: XCTestCase {
             XCTAssertEqual(error as? DictationMCPError, .needsReopen)
         }
     }
+
+    func testAgentsCannotReadAHistoryBehindASymbolicLink() async throws {
+        let folder = try scratch().appendingPathComponent("real", isDirectory: true)
+        let store = try DictationStore(databaseURL: folder.appendingPathComponent(DictationStore.fileName))
+        _ = try await store.setDictationHistoryPolicy(
+            isEnabled: true, keepsOriginal: false, retentionDays: 30, exposesToAgents: true)
+        let link = try scratch().appendingPathComponent("link", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+        let url = link.appendingPathComponent(DictationStore.fileName)
+        let tool = try XCTUnwrap(DictationToolbox.tools(reader: .opening(url, embedding: nil)).first { $0.name == "list_dictations" })
+
+        do {
+            _ = try await tool.handler(Data("{}".utf8))
+            XCTFail("expected symbolicLink")
+        } catch {
+            XCTAssertEqual(error as? DictationMCPError, .symbolicLink)
+        }
+    }
 }

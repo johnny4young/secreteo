@@ -97,6 +97,7 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
         case ok
         case notCreated
         case needsReopen
+        case symbolicLink
         case versionMismatch(VersionMismatchCause)
         case unreadable
         case inaccessible(folder: URL)
@@ -213,6 +214,11 @@ struct DictationMCPDiagnosticReport: Equatable, Sendable {
                 "schema: needsReopen",
                 "remediation: Open \(appName) once so companion WAL files are ready for read-only access."
             ]
+        case .symbolicLink:
+            return [
+                "schema: symbolicLink",
+                "remediation: Replace the symbolic link with the folder or file it points to."
+            ]
         case .versionMismatch(.needsUpgrade):
             return [
                 "schema: versionMismatch (needsUpgrade)",
@@ -285,7 +291,7 @@ enum DictationMCPDoctor {
         files: DictationMCPDiagnosticReport.Files
     ) async -> (DictationMCPDiagnosticReport.SchemaStatus, DictationHistoryPolicy?) {
         switch files.database {
-        case .missing: return (.notCreated, nil)
+        case .missing: break
         case .inaccessible: return (.inaccessible(folder: closedFolder(above: files.resolvedURL)), nil)
         case .present(_, let isRegularFile):
             guard isRegularFile else { return (.unreadable, nil) }
@@ -297,6 +303,8 @@ enum DictationMCPDoctor {
             return (.notCreated, nil)
         } catch DictationStoreError.needsReopen {
             return (.needsReopen, nil)
+        } catch DictationStoreError.symbolicLink {
+            return (.symbolicLink, nil)
         } catch DictationStoreError.needsUpgrade {
             return (.versionMismatch(.needsUpgrade), nil)
         } catch DictationStoreError.newerSchema {

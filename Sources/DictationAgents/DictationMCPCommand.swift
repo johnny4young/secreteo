@@ -115,6 +115,8 @@ private actor StoreOpener {
             throw DictationMCPError.versionMismatch
         } catch DictationStoreError.needsReopen {
             throw DictationMCPError.needsReopen
+        } catch DictationStoreError.symbolicLink {
+            throw DictationMCPError.symbolicLink
         }
     }
 }
@@ -123,12 +125,14 @@ enum DictationMCPError: Error, Equatable, LocalizedError {
     case notCreated
     case versionMismatch
     case needsReopen
+    case symbolicLink
 
     var errorDescription: String? {
         switch self {
         case .notCreated: "Secreteo has not created its dictation history yet. Open Secreteo once."
         case .versionMismatch: "This helper and the Secreteo that saved the history are different versions."
         case .needsReopen: "Open Secreteo once so agents can read its dictation history."
+        case .symbolicLink: "Secreteo does not read a dictation history through a symbolic link."
         }
     }
 }
