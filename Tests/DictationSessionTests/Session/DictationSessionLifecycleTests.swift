@@ -486,18 +486,18 @@ extension DictationControllerTests {
 
         let start = harness.now
         harness.controller.handleSecondaryHotkeyPress(using: dependencies, mode: .polish, at: start)
-        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        XCTAssertEqual(harness.controller.oneShot.mode, .polish)
         XCTAssertEqual(harness.controller.textMode, .polish)
         let settled = await awaitEventually { domainResolved && harness.controller.partialText == harness.text }
         XCTAssertTrue(settled)
         XCTAssertEqual(harness.controller.textMode, .polish)
-        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        XCTAssertEqual(harness.controller.oneShot.mode, .polish)
 
         harness.now = start.addingTimeInterval(1)
         harness.controller.handleSecondaryHotkeyRelease(at: harness.now)
         let delivered = await awaitEventually { harness.insertions == [harness.text] }
         XCTAssertTrue(delivered)
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
 
         // Next primary turn reverts to the profile mode.
         var nextDeps = harness.dependencies
@@ -508,7 +508,7 @@ extension DictationControllerTests {
         }
         harness.controller.handleHotkeyPress(using: nextDeps, at: start.addingTimeInterval(2))
         XCTAssertEqual(harness.controller.textMode, .literal)
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
     }
 
     func testSecondaryTriggerManualSwitchCancelAndOwnershipGuards() async {
@@ -518,16 +518,16 @@ extension DictationControllerTests {
 
         // Manual capsule choice clears the trigger override badge.
         harness.controller.handleSecondaryHotkeyPress(using: harness.dependencies, mode: .polish, at: harness.now)
-        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        XCTAssertEqual(harness.controller.oneShot.mode, .polish)
         harness.controller.selectTextMode(.literal)
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
         XCTAssertEqual(harness.controller.textMode, .literal)
         harness.controller.cancel()
 
         harness.controller.handleSecondaryHotkeyPress(using: harness.dependencies, mode: .polish, at: harness.now)
-        XCTAssertEqual(harness.controller.sessionModeOverride, .polish)
+        XCTAssertEqual(harness.controller.oneShot.mode, .polish)
         harness.controller.selectTextChoice(.init(mode: .clean))
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
         XCTAssertEqual(harness.controller.textMode, .clean)
         harness.controller.cancel()
 
@@ -536,7 +536,7 @@ extension DictationControllerTests {
         internalDeps.deliversInternally = true
         harness.controller.handleSecondaryHotkeyPress(using: internalDeps, mode: .polish, at: harness.now)
         XCTAssertEqual(harness.controller.textMode, .polish)
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
         harness.controller.cancel()
 
         // Secondary press is ignored during a primary-owned session.
@@ -548,7 +548,7 @@ extension DictationControllerTests {
             using: harness.dependencies, mode: .literal, at: t0.addingTimeInterval(0.5))
         XCTAssertEqual(harness.controller.phase, .listening)
         XCTAssertEqual(harness.controller.textMode, .clean)
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
         harness.controller.handleSecondaryHotkeyRelease(at: t0.addingTimeInterval(2))
         XCTAssertEqual(harness.controller.phase, .listening)
         harness.controller.cancel()
@@ -560,7 +560,7 @@ extension DictationControllerTests {
         harness.controller.handleHotkeyPress(using: harness.dependencies, at: t0.addingTimeInterval(0.5))
         XCTAssertEqual(harness.controller.phase, .listening)
         XCTAssertEqual(harness.controller.textMode, .literal)
-        XCTAssertEqual(harness.controller.sessionModeOverride, .literal)
+        XCTAssertEqual(harness.controller.oneShot.mode, .literal)
         XCTAssertTrue(harness.insertions.isEmpty)
         harness.controller.handleHotkeyRelease(at: t0.addingTimeInterval(2))
         XCTAssertEqual(harness.controller.phase, .listening)
@@ -569,7 +569,7 @@ extension DictationControllerTests {
             using: harness.dependencies, mode: .literal, at: t0.addingTimeInterval(1))
         let delivered = await awaitEventually { harness.insertions == [harness.text] }
         XCTAssertTrue(delivered)
-        XCTAssertNil(harness.controller.sessionModeOverride)
+        XCTAssertNil(harness.controller.oneShot.mode)
     }
 
 }

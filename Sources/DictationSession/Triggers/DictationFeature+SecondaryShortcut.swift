@@ -17,10 +17,7 @@ extension DictationFeature {
     var secondaryShortcutModeBinding: Binding<DictationTextMode> {
         Binding(
             get: { self.secondaryShortcutMode },
-            set: {
-                let sanitized = SecondaryDictationShortcut.allowedModes.contains($0) ? $0 : .polish
-                self.store([SecondaryDictationShortcut.modeKey: sanitized.rawValue])
-            })
+            set: { self.store([SecondaryDictationShortcut.modeKey: $0.rawValue]) })
     }
 
     func recordSecondaryShortcut(_ setting: HotkeySetting) {
@@ -33,24 +30,21 @@ extension DictationFeature {
     }
 
     func clearSecondaryShortcut() {
-        SecondaryDictationShortcut.clear(in: defaults, temporary: usesTemporaryMeetingStore)
-        DictationPreferenceSignal.shared.revision += 1
+        Self.remove(SecondaryDictationShortcut.keys.all, in: defaults, temporary: usesTemporaryMeetingStore)
         preferenceRevision += 1
         triggersChanged()
     }
 
-    func secondaryShortcutConflicts(with setting: HotkeySetting) -> Bool {
-        let primary = HotkeySetting.restore(from: defaults).setting
-        let pasteLast = defaults.bool(forKey: PasteLastShortcut.defaultsKey) ? PasteLastShortcut.setting : nil
-        let rewrite = defaults.bool(forKey: RewriteSelectionShortcut.defaultsKey)
-            ? RewriteSelectionShortcut.setting : nil
-        return SecondaryDictationShortcut.conflicts(
-            setting: setting, primary: primary, pasteLast: pasteLast, rewriteSelection: rewrite)
+    private func secondaryShortcutConflicts(with setting: HotkeySetting) -> Bool {
+        var taken = [HotkeySetting.restore(from: defaults).setting]
+        if defaults.bool(forKey: PasteLastShortcut.defaultsKey) { taken.append(PasteLastShortcut.setting) }
+        if defaults.bool(forKey: RewriteSelectionShortcut.defaultsKey) {
+            taken.append(RewriteSelectionShortcut.setting)
+        }
+        return taken.contains { $0.keyCode == setting.keyCode && $0.modifiers == setting.modifiers }
     }
 
     func syncSecondaryShortcut() {
-        secondaryShortcutRegistration?.unregister()
-        secondaryShortcutRegistration = nil
         let wanted = !isRecordingShortcut && dictationTriggersMayArm
             && defaults.bool(forKey: DictationController.defaultsKey)
         guard wanted, let setting = SecondaryDictationShortcut.restore(from: defaults) else {

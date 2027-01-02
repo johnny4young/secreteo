@@ -8,7 +8,6 @@ struct HotkeyRecorder: View {
     struct Labels {
         let title: Text
         let identifier: String
-        var emptyLabel = Text("Off")
         var clearIdentifier: String?
         var clearLabel: String?
 
@@ -40,7 +39,7 @@ struct HotkeyRecorder: View {
                     } else if let setting {
                         SettingsKeyCaps(shortcut: setting.label)
                     } else {
-                        labels.emptyLabel
+                        Text("Off")
                             .foregroundStyle(SecreteoDesign.secondaryText)
                     }
                 }

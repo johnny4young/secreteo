@@ -249,17 +249,19 @@ final class DictationFeatureTests: XCTestCase {
         }
 
         var settings: [HotkeySetting] = []
-        var active = 0
+        private var held: [HotkeySetting] = []
+        var active: Int { held.count }
         var isTaken = false
         var press: () -> Void = {}
 
         var registrar: DictationShortcut.Registrar {
             { @MainActor [self] setting, press, _ in
-                guard !isTaken else { return nil }
+                // Carbon refuses a combination this process already holds.
+                guard !isTaken, !held.contains(setting) else { return nil }
                 settings.append(setting)
-                active += 1
+                held.append(setting)
                 self.press = press
-                return Registration { [self] in active -= 1 }
+                return Registration { [self] in held.removeAll { $0 == setting } }
             }
         }
     }
@@ -448,8 +450,10 @@ final class DictationFeatureTests: XCTestCase {
         feature.triggersChanged()
         XCTAssertEqual(registrations.active, 1)
 
-        // Conflict with primary shortcut rejects registration.
-        feature.recordSecondaryShortcut(HotkeySetting.default)
+        // Conflict with primary shortcut rejects registration, whatever its label says.
+        let primary = HotkeySetting.default
+        feature.recordSecondaryShortcut(
+            HotkeySetting(keyCode: primary.keyCode, modifiers: primary.modifiers, label: "Other"))
         XCTAssertEqual(registrations.active, 0)
         XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
 
@@ -459,6 +463,8 @@ final class DictationFeatureTests: XCTestCase {
         XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
         feature.pasteLastShortcutBinding.wrappedValue = true
         XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
+        XCTAssertFalse(feature.pasteLastShortcutIsUnavailable, "The secondary shortcut frees the keys first")
+        XCTAssertEqual(registrations.active, 1)
         feature.pasteLastShortcutBinding.wrappedValue = false
         XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
 
@@ -467,6 +473,8 @@ final class DictationFeatureTests: XCTestCase {
         XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
         feature.rewriteSelectionShortcutBinding.wrappedValue = true
         XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
+        XCTAssertFalse(feature.rewriteSelectionShortcutIsUnavailable)
+        XCTAssertEqual(registrations.active, 1)
         feature.rewriteSelectionShortcutBinding.wrappedValue = false
         XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
 
@@ -491,10 +499,10 @@ final class DictationFeatureTests: XCTestCase {
         registrations.press()
 
         await waitUntil { feature.controller.isActive }
-        XCTAssertEqual(feature.controller.sessionModeOverride, .literal)
+        XCTAssertEqual(feature.controller.oneShot.mode, .literal)
         XCTAssertEqual(feature.controller.textMode, .literal)
         feature.controller.cancel()
-        XCTAssertNil(feature.controller.sessionModeOverride)
+        XCTAssertNil(feature.controller.oneShot.mode)
     }
 
     func testSecondaryShortcutReadsGlobalModeDynamicallyAndModeChangeKeepsRegistration() async throws {
@@ -535,7 +543,7 @@ final class DictationFeatureTests: XCTestCase {
         registrations.press()
 
         await waitUntil { feature.controller.isActive }
-        XCTAssertEqual(feature.controller.sessionModeOverride, .literal)
+        XCTAssertEqual(feature.controller.oneShot.mode, .literal)
         XCTAssertEqual(feature.controller.textMode, .literal)
         feature.controller.cancel()
     }

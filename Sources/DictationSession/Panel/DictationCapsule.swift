@@ -272,7 +272,7 @@ struct DictationCapsuleView: View {
                     .accessibilityIdentifier("dictation-panel-language")
             }
             if controller.isActive, controller.phase != .delivering,
-               density != .minimal, let overrideMode = controller.sessionModeOverride {
+               density != .minimal, let overrideMode = controller.oneShot.mode {
                 Text(verbatim: "1×")
                     .lineLimit(1)
                     .fixedSize()

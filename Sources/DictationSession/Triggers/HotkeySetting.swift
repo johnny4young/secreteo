@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 /// modifier mask + a display label. Pure and testable; the recorder UI writes it,
 /// `DictationController` reads it.
 struct HotkeySetting: Equatable {
-    struct KeySet: Equatable {
+    struct KeySet {
         let keyCode: String
         let modifiers: String
         let label: String
@@ -68,27 +68,14 @@ struct HotkeySetting: Equatable {
         return UInt32(number.stringValue)
     }
 
-    func save(to defaults: UserDefaults = .standard, keys: KeySet = .primary) {
-        defaults.set(Int(keyCode), forKey: keys.keyCode)
-        defaults.set(Int(modifiers), forKey: keys.modifiers)
-        defaults.set(label, forKey: keys.label)
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(Int(keyCode), forKey: Self.keyCodeKey)
+        defaults.set(Int(modifiers), forKey: Self.modifiersKey)
+        defaults.set(label, forKey: Self.labelKey)
         // A deliberate edit supersedes startup overrides for this setting.
         // Keep unrelated command-line/volatile values and their precedence.
         var overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        for key in keys.all {
-            overrides.removeValue(forKey: key)
-        }
-        defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
-    }
-
-    static func clear(in defaults: UserDefaults = .standard, keys: KeySet, temporary: Bool = false) {
-        if !temporary {
-            for key in keys.all {
-                defaults.removeObject(forKey: key)
-            }
-        }
-        var overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        for key in keys.all {
+        for key in [Self.keyCodeKey, Self.modifiersKey, Self.labelKey] {
             overrides.removeValue(forKey: key)
         }
         defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)

@@ -24,33 +24,7 @@ enum SecondaryDictationShortcut {
         return stored
     }
 
-    static func saveMode(_ mode: DictationTextMode, to defaults: UserDefaults) {
-        let sanitized: DictationTextMode = allowedModes.contains(mode) ? mode : .polish
-        defaults.set(sanitized.rawValue, forKey: modeKey)
-        var overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        overrides.removeValue(forKey: modeKey)
-        defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
-    }
-
     static func restore(from defaults: UserDefaults) -> HotkeySetting? {
         HotkeySetting.restoreStored(from: defaults, keys: keys).setting
-    }
-
-    static func save(_ setting: HotkeySetting, to defaults: UserDefaults) {
-        setting.save(to: defaults, keys: keys)
-    }
-
-    static func clear(in defaults: UserDefaults, temporary: Bool = false) {
-        HotkeySetting.clear(in: defaults, keys: keys, temporary: temporary)
-    }
-
-    static func conflicts(
-        setting: HotkeySetting,
-        primary: HotkeySetting,
-        pasteLast: HotkeySetting?,
-        rewriteSelection: HotkeySetting?
-    ) -> Bool {
-        let active = [primary, pasteLast, rewriteSelection].compactMap { $0 }
-        return active.contains { $0.keyCode == setting.keyCode && $0.modifiers == setting.modifiers }
     }
 }

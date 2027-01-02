@@ -378,8 +378,6 @@ public final class DictationFeature: AppServices {
         }
         if launchArguments.contains("-seed-dictation-mode-override-polish") {
             dependencies.textModeOverride = .polish
-        } else if launchArguments.contains("-seed-dictation-mode-override-literal") {
-            dependencies.textModeOverride = .literal
         }
         return dependencies
     }
@@ -420,6 +418,9 @@ public final class DictationFeature: AppServices {
     }
 
     private func syncDictationTriggers(promptIfNeeded: Bool = false) {
+        // First, or Carbon refuses these keys to the shortcut that takes precedence over it.
+        secondaryShortcutRegistration?.unregister()
+        secondaryShortcutRegistration = nil
         if !isRecordingShortcut { controller.syncHotkey(services: self) }
         syncPasteLastShortcut()
         syncRewriteSelectionShortcut()

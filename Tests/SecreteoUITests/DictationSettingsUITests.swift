@@ -249,7 +249,7 @@ final class DictationSettingsUITests: SecreteoUITestCase {
         defer { finishUITestApplication(off) }
         let recorder = off.control(withIdentifier: "settings-dictation-secondary-hotkey-recorder")
         XCTAssertTrue(off.revealInSettings(recorder, tab: .dictation))
-        XCTAssertTrue(recorder.value as? String == (UITestLocale.environmentLocale == "es" ? "Desactivado" : "Off"))
+        XCTAssertTrue(recorder.value as? String == (UITestLocale.environmentLocale == "es" ? "Apagado" : "Off"))
         XCTAssertFalse(off.control(withIdentifier: "settings-dictation-secondary-hotkey-clear").exists)
         XCTAssertFalse(off.control(withIdentifier: "settings-dictation-secondary-shortcut-unavailable").exists)
         let mode = off.control(withIdentifier: "settings-dictation-secondary-mode")

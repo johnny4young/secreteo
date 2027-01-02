@@ -7,11 +7,6 @@ import XCTest
 
 @MainActor
 final class SecondaryDictationShortcutTests: XCTestCase {
-    private let validShortcut = HotkeySetting(
-        keyCode: UInt32(kVK_ANSI_P),
-        modifiers: UInt32(controlKey | optionKey | cmdKey),
-        label: "⌃⌥⌘P")
-
     func testDefaultsOffAndReturnsNilWhenMalformedOrIncomplete() {
         let absent = scratchDefaults("secondary-shortcut-absent")
         absent.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
@@ -65,68 +60,25 @@ final class SecondaryDictationShortcutTests: XCTestCase {
         XCTAssertEqual(SecondaryDictationShortcut.mode(in: defaults), .literal)
     }
 
-    func testSaveAndClearPreserveUnrelatedArgumentDomainOverrides() {
-        let suite = ScratchDefaults("secondary-shortcut-save")
+    func testRemovingTheShortcutKeepsUnrelatedOverridesAndPersistedValuesOfADisposableLaunch() {
+        let suite = ScratchDefaults("secondary-shortcut-remove")
         defer { suite.remove() }
         let defaults = suite.defaults
-        defaults.setVolatileDomain([
-            SecondaryDictationShortcut.keyCodeKey: -1,
-            SecondaryDictationShortcut.modifiersKey: 0,
-            SecondaryDictationShortcut.labelKey: "invalid",
-            "unrelatedPreference": "kept",
-        ], forName: UserDefaults.argumentDomain)
+        let keys = SecondaryDictationShortcut.keys
+        let persisted = HotkeySetting(
+            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
+        defaults.set(Int(persisted.keyCode), forKey: keys.keyCode)
+        defaults.set(Int(persisted.modifiers), forKey: keys.modifiers)
+        defaults.set(persisted.label, forKey: keys.label)
+        defaults.setVolatileDomain(
+            [keys.keyCode: Int(kVK_ANSI_L), "unrelatedPreference": "kept"], forName: UserDefaults.argumentDomain)
 
-        SecondaryDictationShortcut.save(validShortcut, to: defaults)
-        XCTAssertEqual(SecondaryDictationShortcut.restore(from: defaults), validShortcut)
+        DictationFeature.remove(keys.all, in: defaults, temporary: true)
+        XCTAssertEqual(SecondaryDictationShortcut.restore(from: defaults), persisted)
         XCTAssertEqual(defaults.string(forKey: "unrelatedPreference"), "kept")
-        XCTAssertEqual(defaults.volatileDomain(forName: UserDefaults.argumentDomain).count, 1)
 
-        SecondaryDictationShortcut.saveMode(.literal, to: defaults)
-        XCTAssertEqual(SecondaryDictationShortcut.mode(in: defaults), .literal)
-        SecondaryDictationShortcut.saveMode(.clean, to: defaults)
-        XCTAssertEqual(SecondaryDictationShortcut.mode(in: defaults), .polish)
-
-        defaults.setVolatileDomain([
-            SecondaryDictationShortcut.keyCodeKey: Int(validShortcut.keyCode),
-            "unrelatedPreference": "kept",
-        ], forName: UserDefaults.argumentDomain)
-        SecondaryDictationShortcut.clear(in: defaults)
+        DictationFeature.remove(keys.all, in: defaults, temporary: false)
         XCTAssertNil(SecondaryDictationShortcut.restore(from: defaults))
         XCTAssertEqual(defaults.string(forKey: "unrelatedPreference"), "kept")
-        XCTAssertEqual(defaults.volatileDomain(forName: UserDefaults.argumentDomain).count, 1)
-
-        // Temporary clear drops volatile overrides without erasing persisted values.
-        SecondaryDictationShortcut.save(validShortcut, to: defaults)
-        defaults.setVolatileDomain([
-            SecondaryDictationShortcut.keyCodeKey: Int(kVK_ANSI_L),
-            "unrelatedPreference": "kept",
-        ], forName: UserDefaults.argumentDomain)
-        SecondaryDictationShortcut.clear(in: defaults, temporary: true)
-        XCTAssertEqual(SecondaryDictationShortcut.restore(from: defaults), validShortcut)
-        XCTAssertEqual(defaults.string(forKey: "unrelatedPreference"), "kept")
-        XCTAssertEqual(defaults.volatileDomain(forName: UserDefaults.argumentDomain).count, 1)
-    }
-
-    func testConflictChecksIgnoreDisplayLabelAndDisabledFixedShortcuts() {
-        let primary = HotkeySetting.default
-        let pasteLast = PasteLastShortcut.setting
-        let rewrite = RewriteSelectionShortcut.setting
-
-        let relabeledPrimary = HotkeySetting(keyCode: primary.keyCode, modifiers: primary.modifiers, label: "Other")
-        XCTAssertTrue(SecondaryDictationShortcut.conflicts(
-            setting: relabeledPrimary, primary: primary, pasteLast: nil, rewriteSelection: nil))
-
-        XCTAssertFalse(SecondaryDictationShortcut.conflicts(
-            setting: pasteLast, primary: primary, pasteLast: nil, rewriteSelection: nil))
-        XCTAssertTrue(SecondaryDictationShortcut.conflicts(
-            setting: pasteLast, primary: primary, pasteLast: pasteLast, rewriteSelection: nil))
-
-        XCTAssertFalse(SecondaryDictationShortcut.conflicts(
-            setting: rewrite, primary: primary, pasteLast: nil, rewriteSelection: nil))
-        XCTAssertTrue(SecondaryDictationShortcut.conflicts(
-            setting: rewrite, primary: primary, pasteLast: nil, rewriteSelection: rewrite))
-
-        XCTAssertFalse(SecondaryDictationShortcut.conflicts(
-            setting: validShortcut, primary: primary, pasteLast: pasteLast, rewriteSelection: rewrite))
     }
 }

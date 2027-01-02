@@ -100,9 +100,7 @@ final class DictationController {
     /// True while the active session was started by the mouse button, so
     /// only that button's release may deliver (`MousePTTGesture`).
     var mouseOwnsSession = false
-    /// True while the active session was started by the secondary one-shot trigger.
-    var secondaryOwnsSession = false
-    var sessionModeOverride: DictationTextMode?
+    var oneShot = OneShotTriggerState()
     var modifierTrigger = ModifierTriggerState()
     var spaceMute = SpaceMuteTriggerState()
     var microphone: (any AudioCaptureSource)?
@@ -262,8 +260,7 @@ final class DictationController {
         targetApp = destination.name
         panelAnchor = dependencies.locatePanelAnchor()
         textPolicy = Self.textPolicy(for: dependencies, destination: destination)
-        sessionModeOverride = dependencies.deliversInternally ? nil : dependencies.textModeOverride
-        secondaryOwnsSession = false
+        oneShot = OneShotTriggerState(mode: dependencies.deliversInternally ? nil : dependencies.textModeOverride)
         sessionLanguage = dependencies.resolvedLanguage(languageOverride: textPolicy.languageOverride)
         resetPolicyForNewSession()
         sessionEngine = nil
@@ -438,20 +435,15 @@ final class DictationController {
         sessionFeedbackWait = nil
         activeSessionID = nil
         textPolicy = .inert
-        sessionModeOverride = nil
         sessionClock = nil
         confirmedText = ""
         partialText = ""
         micLevel = 0
         retireMicrophoneReadiness()
         retireSpaceMute()
-        mouseOwnsSession = false
-        secondaryOwnsSession = false
-        modifierTrigger.resetSessionState()
+        resetTriggerSessionState()
         stopTask?.cancel()
         stopTask = nil
-        pressedAtUptime = nil
-        pressedSessionID = nil
         cancelFeedbackDismissal()
         session?.cancel()
         session = nil
@@ -493,10 +485,7 @@ extension DictationController {
         releaseSpeechGate()
         activeSessionID = nil
         textPolicy = .inert
-        sessionModeOverride = nil
         sessionClock = nil
-        pressedAtUptime = nil
-        pressedSessionID = nil
         sessionFeedbackWait = nil
         session = nil
         retireSpaceMute()
@@ -504,9 +493,7 @@ extension DictationController {
         feed = nil
         stopTask = nil
         retireMicrophoneReadiness()
-        mouseOwnsSession = false
-        secondaryOwnsSession = false
-        modifierTrigger.resetSessionState()
+        resetTriggerSessionState()
     }
 
     var holdsProtectedRecovery: Bool {

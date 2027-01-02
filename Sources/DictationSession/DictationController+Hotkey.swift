@@ -1,7 +1,22 @@
 import DictationKit
 import Foundation
 
+/// The one-shot shortcut: whether it started the active session, and the mode the capsule marks as forced.
+struct OneShotTriggerState {
+    var mode: DictationTextMode?
+    var ownsSession = false
+}
+
 extension DictationController {
+    /// No trigger outlives the session it started.
+    func resetTriggerSessionState() {
+        mouseOwnsSession = false
+        oneShot = OneShotTriggerState()
+        modifierTrigger.resetSessionState()
+        pressedAtUptime = nil
+        pressedSessionID = nil
+    }
+
     /// Re-register the configured hotkey after either Settings value changes.
     func syncHotkey(services: AppServices) {
         if !services.defaults.bool(forKey: Self.defaultsKey), isActive, phase != .delivering {
@@ -41,7 +56,7 @@ extension DictationController {
     }
 
     func handleHotkeyPress(using dependencies: DictationSessionDependencies, atUptime uptime: TimeInterval) {
-        guard !(isActive && secondaryOwnsSession) else { return }
+        guard !(isActive && oneShot.ownsSession) else { return }
         let wasActive = isActive
         toggle(using: dependencies)
         // Only a press that actually began this session can later finish it
@@ -56,7 +71,7 @@ extension DictationController {
     }
 
     func handleHotkeyRelease(atUptime uptime: TimeInterval) {
-        guard !secondaryOwnsSession else { return }
+        guard !oneShot.ownsSession else { return }
         releaseOwnedHotkey(atUptime: uptime)
     }
 
@@ -82,19 +97,19 @@ extension DictationController {
             if isActive {
                 pressedAtUptime = uptime
                 pressedSessionID = activeSessionID
-                secondaryOwnsSession = true
+                oneShot.ownsSession = true
             }
             return
         }
         // Only the trigger that began this session may finish it via tap-to-toggle.
-        guard secondaryOwnsSession, activeSessionID != nil else { return }
+        guard oneShot.ownsSession, activeSessionID != nil else { return }
         pressedAtUptime = nil
         pressedSessionID = nil
         toggle(using: dependencies)
     }
 
     func handleSecondaryHotkeyRelease(atUptime uptime: TimeInterval) {
-        guard secondaryOwnsSession else { return }
+        guard oneShot.ownsSession else { return }
         releaseOwnedHotkey(atUptime: uptime)
     }
 
