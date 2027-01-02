@@ -28,6 +28,17 @@ extension DictationFeature {
         DictationPreferenceSignal.shared.revision += 1
     }
 
+    /// The counterpart of `store`: a disposable launch never erases persisted choices.
+    static func remove(_ keys: [String], in defaults: UserDefaults, temporary: Bool) {
+        var domain = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        for key in keys {
+            domain.removeValue(forKey: key)
+            if !temporary { defaults.removeObject(forKey: key) }
+        }
+        defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
+        DictationPreferenceSignal.shared.revision += 1
+    }
+
     var textSettings: DictationTextSettingsModel {
         if let textSettingsIfCreated { return textSettingsIfCreated }
         let model = DictationTextSettingsModel(defaults: defaults, temporary: usesTemporaryMeetingStore)
@@ -125,7 +136,7 @@ extension DictationFeature {
             },
             set: {
                 self.store([PasteLastShortcut.defaultsKey: $0])
-                self.syncPasteLastShortcut()
+                self.triggersChanged()
             })
     }
 

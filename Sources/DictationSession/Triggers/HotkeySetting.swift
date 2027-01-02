@@ -5,6 +5,19 @@ import Carbon.HIToolbox
 /// modifier mask + a display label. Pure and testable; the recorder UI writes it,
 /// `DictationController` reads it.
 struct HotkeySetting: Equatable {
+    struct KeySet {
+        let keyCode: String
+        let modifiers: String
+        let label: String
+
+        var all: [String] { [keyCode, modifiers, label] }
+
+        static let primary = KeySet(
+            keyCode: HotkeySetting.keyCodeKey,
+            modifiers: HotkeySetting.modifiersKey,
+            label: HotkeySetting.labelKey)
+    }
+
     static let keyCodeKey = "dictationHotkeyKeyCode"
     static let modifiersKey = "dictationHotkeyModifiers"
     static let labelKey = "dictationHotkeyLabel"
@@ -24,19 +37,25 @@ struct HotkeySetting: Equatable {
     }
 
     static func restore(from defaults: UserDefaults = .standard) -> (setting: HotkeySetting, usedFallback: Bool) {
-        let keys = [keyCodeKey, modifiersKey, labelKey]
-        guard keys.contains(where: { defaults.object(forKey: $0) != nil }) else {
-            return (.default, false)
+        let restored = restoreStored(from: defaults, keys: .primary)
+        return (restored.setting ?? .default, restored.usedFallback)
+    }
+
+    static func restoreStored(
+        from defaults: UserDefaults, keys: KeySet
+    ) -> (setting: HotkeySetting?, usedFallback: Bool) {
+        guard keys.all.contains(where: { defaults.object(forKey: $0) != nil }) else {
+            return (nil, false)
         }
         let allowedModifiers = UInt32(cmdKey | optionKey | controlKey | shiftKey)
-        guard let code = storedUInt32(defaults.object(forKey: keyCodeKey)),
+        guard let code = storedUInt32(defaults.object(forKey: keys.keyCode)),
               code <= UInt32(UInt16.max),
-              let modifiers = storedUInt32(defaults.object(forKey: modifiersKey)),
+              let modifiers = storedUInt32(defaults.object(forKey: keys.modifiers)),
               modifiers & ~allowedModifiers == 0,
               modifiers & UInt32(cmdKey | optionKey) != 0,
-              let storedLabel = defaults.object(forKey: labelKey) as? String, storedLabel.count <= 64,
+              let storedLabel = defaults.object(forKey: keys.label) as? String, storedLabel.count <= 64,
               let label = displayLabel(keyCode: code, modifiers: modifiers, storedLabel: storedLabel)
-        else { return (.default, true) }
+        else { return (nil, true) }
         return (HotkeySetting(keyCode: code, modifiers: modifiers, label: label), false)
     }
 

@@ -18,9 +18,16 @@ public enum OllamaService {
         public let name: String
         public let parameterSize: String
         public let bytes: Int64
-        public let isRemote: Bool
-        public let isEmbeddingOnly: Bool
+        public internal(set) var isRemote: Bool
+        public internal(set) var isEmbeddingOnly: Bool
+        /// The rest of the names its server gives it. Settings shows only `name`.
+        var otherNames: [String] = []
+        /// Only Ollama is known to read `Foo`, `library/foo` and `foo:local` as `foo`.
+        var needsExactName = false
         public var id: String { name }
+
+        var canonicalNames: Set<String> { Set(([name] + otherNames).map(OllamaService.canonicalName)) }
+        var matchingNames: Set<String> { Set(([name] + otherNames).flatMap(OllamaService.matchingNames)) }
 
         public init(
             name: String,
@@ -109,11 +116,13 @@ public enum OllamaService {
         return tools.contains(where: exists) ? .installedNotRunning(app: nil) : .notInstalled
     }
 
-    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`). A colon before a slash is a registry port.
+    /// Ollama's cloud tag convention (`:cloud` or `:<tag>-cloud`), even with a `:local` suffix.
+    /// A colon before a slash is a registry port.
     public static func isRemoteModelName(_ name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "/")))
-        guard let colon = trimmed.lastIndex(of: ":") else { return false }
-        let tag = trimmed[trimmed.index(after: colon)...].lowercased()
+        let base = withoutLocalSuffix(trimmed) ?? trimmed.lowercased()
+        guard let colon = base.lastIndex(of: ":") else { return false }
+        let tag = base[base.index(after: colon)...]
         return !tag.contains("/") && (tag == "cloud" || tag.hasSuffix("-cloud"))
     }
 
@@ -128,9 +137,61 @@ public enum OllamaService {
             || base.hasPrefix("all-minilm-")
     }
 
-    /// Ollama reads a name without a tag as `:latest`.
+    /// Finds a model by its exact name or without `:latest`, and an Ollama one under any name Ollama accepts.
+    /// A remote model comes first, and any of its names finds it on every server.
     public static func model(named name: String, in models: [Model]) -> Model? {
-        models.first { $0.name == name } ?? models.first { $0.name == "\(name):latest" }
+        let names = matchingNames(for: name)
+        let matches = models.filter { !names.isDisjoint(with: $0.canonicalNames) }
+        return matches.first(where: \.isRemote)
+            ?? matches.first { $0.name == name }
+            ?? matches.first { $0.name == "\(name):latest" }
+            ?? matches.first { !$0.needsExactName }
+    }
+
+    /// `models`, marking as remote each one that shares a name with a remote entry of either list.
+    /// An entry with two names passes the mark from one to the other, so it repeats until nothing changes.
+    static func markingRemote(_ models: [Model], from source: [Model] = []) -> [Model] {
+        var all = models + source
+        var remote = Set(all.filter(\.isRemote).flatMap(\.canonicalNames))
+        let names = all.map(\.matchingNames)
+        var changed = true
+        while changed {
+            changed = false
+            for index in all.indices where !all[index].isRemote && !remote.isDisjoint(with: names[index]) {
+                all[index].isRemote = true
+                all[index].isEmbeddingOnly = false
+                remote.formUnion(all[index].canonicalNames)
+                changed = true
+            }
+        }
+        return Array(all.prefix(models.count))
+    }
+
+    /// Ollama reads `:local` as "only on this Mac", so the model without it has to be local too.
+    private static func matchingNames(for name: String) -> Set<String> {
+        Set([name, withoutLocalSuffix(name)].compactMap { $0 }.map(canonicalName))
+    }
+
+    /// `llama3.2`, `library/llama3.2` and `registry.ollama.ai/library/llama3.2:latest` are one model.
+    private static func canonicalName(_ name: String) -> String {
+        var name = normalizedName(name)
+        // Without a namespace after it, Ollama reads the host as the namespace.
+        for host in ["registry.ollama.ai/", "ollama.com/"]
+        where name.hasPrefix(host) && name.dropFirst(host.count).contains("/") {
+            name.removeFirst(host.count)
+            break
+        }
+        if name.hasPrefix("library/") { name.removeFirst("library/".count) }
+        return name.split(separator: "/").last?.contains(":") == true ? name : "\(name):latest"
+    }
+
+    private static func withoutLocalSuffix(_ name: String) -> String? {
+        let name = normalizedName(name)
+        return name.hasSuffix(":local") ? String(name.dropLast(":local".count)) : nil
+    }
+
+    private static func normalizedName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     /// The models Ollama lists, remote ones included. Throws when it does not answer or the list is unreadable.
@@ -284,7 +345,8 @@ public enum OllamaService {
         let models: [Entry]
     }
     private struct Entry: Decodable {
-        let name: String
+        let name: String?
+        let model: String?
         let size: Size?
         let details: Details?
         let capabilities: [String]?
@@ -321,16 +383,21 @@ public enum OllamaService {
     static func parseModels(_ data: Data) throws -> [Model] {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(Tags.self, from: data).models.map {
-            let isRemote = $0.remoteHost?.isEmpty == false || $0.remoteModel?.isEmpty == false
-                || isRemoteModelName($0.name)
-            return Model(
-                name: $0.name,
-                parameterSize: $0.details?.parameterSize ?? "",
-                bytes: $0.size?.bytes ?? 0,
+        let models = try decoder.decode(Tags.self, from: data).models.map { entry in
+            let names = [entry.name, entry.model].compactMap { $0 }.filter { !normalizedName($0).isEmpty }
+            guard let name = names.first else { throw unreadableList }
+            let isRemote = entry.remoteHost?.isEmpty == false || entry.remoteModel?.isEmpty == false
+                || names.contains(where: isRemoteModelName)
+            var model = Model(
+                name: name,
+                parameterSize: entry.details?.parameterSize ?? "",
+                bytes: entry.size?.bytes ?? 0,
                 isRemote: isRemote,
-                isEmbeddingOnly: !isRemote && isEmbeddingOnly($0.name, capabilities: $0.capabilities))
+                isEmbeddingOnly: !isRemote && isEmbeddingOnly(name, capabilities: entry.capabilities))
+            model.otherNames = names.filter { $0 != name }
+            return model
         }
+        return markingRemote(models)
     }
 
     /// Pinned to the fixed loopback service.

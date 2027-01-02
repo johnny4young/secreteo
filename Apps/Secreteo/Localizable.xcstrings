@@ -850,6 +850,22 @@
         }
       }
     },
+    "Another shortcut already uses %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another shortcut already uses %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro atajo ya usa %@."
+          }
+        }
+      }
+    },
     "Another shortcut already uses ⌃⌥⌘R." : {
       "localizations" : {
         "en" : {
@@ -4472,6 +4488,22 @@
         }
       }
     },
+    "Mode override" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode override"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo temporal"
+          }
+        }
+      }
+    },
     "Model" : {
       "localizations" : {
         "en" : {
@@ -5140,6 +5172,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La traducción en el dispositivo requiere macOS 26 o posterior."
+          }
+        }
+      }
+    },
+    "One-Shot Mode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-Shot Mode"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo único"
+          }
+        }
+      }
+    },
+    "One-Shot Mode Shortcut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-Shot Mode Shortcut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atajo de modo único"
           }
         }
       }
@@ -6612,6 +6676,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quita credenciales, parámetros de consulta y fragmentos de la URL."
+          }
+        }
+      }
+    },
+    "Remove the One-Shot Mode Shortcut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the One-Shot Mode Shortcut"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar el atajo de modo único"
           }
         }
       }
