@@ -15,6 +15,7 @@ const job = (source, name) => {
 const unit = job(workflow('ci.yml'), 'unit');
 const cache = job(workflow('build-cache.yml'), 'swift-build');
 const contractFlags = BUILD_CONTRACT.flags.join(' ');
+const PINNED_SETUP_NODE = /^[ \t]*(?:-[ \t]+)?uses:[ \t]+actions\/setup-node@[0-9a-f]{40}(?=[ \t\r]|#|$)/m;
 
 function runnerImage(source) {
   const line = /^\s*runs-on:\s*(.+)$/m.exec(source)?.[1]?.trim();
@@ -37,7 +38,7 @@ function validate(unitJob, cacheJob) {
   const freshnessCheck = 'if ! python3 scripts/ci_swift_source_stamps.py restore || ! swift package --only-use-versions-from-resolved-file resolve; then';
 
   for (const [name, source] of [['unit', unitJob], ['swift-build', cacheJob]]) {
-    const nodeSetup = source.indexOf('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+    const nodeSetup = source.search(PINNED_SETUP_NODE);
     const keyPos = source.indexOf(keyStep);
     assert.ok(nodeSetup >= 0 && keyPos > nodeSetup, `${name}: setup-node must precede cache key`);
     assert.ok(source.includes('key: ${{ steps.swift_cache_key.outputs.key }}-\n'), `${name}: exact commit key`);
@@ -75,6 +76,7 @@ test('cache keys, source stamps, toolchains and compiler flags agree between uni
 for (const [name, changeUnit, changeCache] of [
   ['different runner', value => value, value => value.replace(/runs-on: [^\n]+/, 'runs-on: incompatible-runner')],
   ['different Xcode', value => value, value => value.replace(/Xcode_[\d.]+\.app/, 'Xcode_0.0.app')],
+  ['unpinned setup-node', value => value.replace(/actions\/setup-node@[0-9a-f]{40}/, 'actions/setup-node@v7'), value => value],
   ['missing test products', value => value, value => value.replace(' --build-tests', '')],
   ['weakened compiler diagnostics', value => value, value => value.replace(' -warnings-as-errors', '')],
   ['a cache saved by a PR', value => value + '\n      - uses: actions/cache/save@abc', value => value],

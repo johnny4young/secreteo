@@ -245,4 +245,74 @@ struct DictationPolishFidelityTests {
         #expect(DictationPolishFidelity.violation(
             original: "send it to support", candidate: "Send it to support.", protectedTerms: ["PortaVoz"]) == nil)
     }
+
+    @Test
+    func spokenListCuesAllowDashBulletsWithoutWeakeningFactChecks() {
+        // Short spoken lists pass .length when cue words become bullets.
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, ir, segundo, volver",
+            candidate: "- Ir\n- Volver") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "punto uno, revisar, punto dos, probar",
+            candidate: "- Revisar\n- Probar") == nil)
+        #expect(DictationPolishFidelity.violation(
+            original: "first, check the logs, second, run the tests",
+            candidate: "- Check the logs\n- Run the tests") == nil)
+
+        // Unsolicited numbered list markers remain blocked with or without spoken ordinal cues.
+        #expect(DictationPolishFidelity.violation(
+            original: "check the logs and run the tests",
+            candidate: "1. Check the logs\n2. Run the tests") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "first, check the logs, second, run the tests",
+            candidate: "1. Check the logs\n2. Run the tests") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa los logs, segundo, abre el PR",
+            candidate: "1. Revisa los logs\n2. Abre el PR") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa los logs, segundo, abre el PR",
+            candidate: "1) Revisa los logs\n2) Abre el PR") == .numbers)
+
+        // Repeated unseparated lists must not inflate length bounds and mask elaboration.
+        let unseparated = String(repeating: "primero, a, segundo, b, ", count: 20)
+        let elaborated = unseparated + String(repeating: "y revisar el detalle adicional ", count: 40)
+        #expect(DictationPolishFidelity.violation(original: unseparated, candidate: elaborated) == .length)
+
+        // Spoken-list standard Polish still blocks dropped numbers, dropped negations, reordering, and elaboration.
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa 100 logs, segundo, corrige 200 errores",
+            candidate: "- Revisa 100 logs") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, revisa 100 logs, segundo, corrige 200 errores",
+            candidate: "- Revisa 200 errores\n- Corrige 100 logs") == .numbers)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, no borres los logs, segundo, revisa el PR",
+            candidate: "- Borra los logs\n- Revisa el PR") == .negation)
+        #expect(DictationPolishFidelity.violation(
+            original: "primero, ir, segundo, volver",
+            candidate: "- Ir a la oficina principal ahora mismo\n- Volver después con el equipo") == .length)
+    }
+
+    @Test
+    func bulletsAreNeverAddedOrDropped() {
+        func violation(
+            _ original: String, _ candidate: String, mayStartList: Bool = true
+        ) -> DictationPolishFidelity.Violation? {
+            DictationPolishFidelity.violation(original: original, candidate: candidate, mayStartList: mayStartList)
+        }
+        let spoken = "first, call Ana, second, call Luis, third, call Marta"
+        let written = "- Call Ana\n- Call Luis\n- Call Marta"
+        #expect(violation(spoken, written) == nil)
+        #expect(violation(spoken, "- Call Ana\n- Call Luis") == .length)
+        #expect(violation(spoken, "- Call Ana\n- Call Luis\n- Call Marta", mayStartList: false) != nil)
+        #expect(violation(written, "- Call Ana.\n- Call Luis.\n- Call Marta.", mayStartList: false) == nil)
+        #expect(violation(written, "- Call Ana\n- Call Luis", mayStartList: false) == .list)
+        #expect(violation("number 1, check 5 logs, number 2, run tests", "- Check 5 logs\n- Run tests") == nil)
+        let command = "first, npm install, second, run it"
+        #expect(DictationPolishFidelity.violation(
+            original: command, candidate: "- Npm install\n- Run it", protectedTerms: ["npm"]) == .protectedTerm)
+        #expect(DictationPolishFidelity.violation(
+            original: command, candidate: "- npm install\n- Run it", protectedTerms: ["npm"]) == nil)
+        #expect(violation("check the logs and run the tests", "- Check the logs\n- Run the tests") == .list)
+    }
 }

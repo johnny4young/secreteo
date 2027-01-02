@@ -114,6 +114,77 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
         return data
     }
 
+    /// Decodes either Secreteo's backup format or a `portavoz-settings` v1 export.
+    public static func decodeImport(_ data: Data) throws -> Self {
+        guard data.count <= maximumBytes else { throw Failure.tooLarge }
+        let envelope: FormatEnvelope
+        do {
+            envelope = try JSONDecoder().decode(FormatEnvelope.self, from: data)
+        } catch {
+            throw Failure.invalidFormat
+        }
+        if envelope.format == "portavoz-settings" {
+            return try decodePortavozSettings(data)
+        }
+        return try decode(data)
+    }
+
+    /// Validates a single replacement rule against backup length and character rules.
+    public static func validatedReplacement(_ rule: DictationReplacement) -> DictationReplacement? {
+        canonicalReplacements([rule]).first
+    }
+
+    private static func decodePortavozSettings(_ data: Data) throws -> Self {
+        let envelope: PortavozVersionEnvelope
+        do {
+            envelope = try JSONDecoder().decode(PortavozVersionEnvelope.self, from: data)
+        } catch {
+            throw Failure.invalidFormat
+        }
+        if envelope.version > currentVersion { throw Failure.unsupportedVersion(envelope.version) }
+        if envelope.version < currentVersion { throw Failure.invalidFormat }
+        let payload: PortavozSettingsPayload
+        do {
+            payload = try JSONDecoder().decode(PortavozSettingsPayload.self, from: data)
+        } catch {
+            throw Failure.invalidFormat
+        }
+        let rawVocab = try decodePortavozVocabulary(payload.settings)
+        let rawRules = try decodePortavozReplacements(payload.settings)
+        let backup = Self(version: currentVersion, rawVocabulary: rawVocab, rawReplacements: rawRules)
+        guard !backup.isEmpty
+            || DictationDictionaryMerge.tooLongCount(vocabulary: rawVocab, replacements: rawRules) > 0
+        else { throw Failure.empty }
+        return backup
+    }
+
+    private static func decodePortavozVocabulary(_ settings: [String: JSONValue]) throws -> [String] {
+        var terms: [String] = []
+        if let value = settings["vocabulary"] {
+            guard case .string(let text) = value else { throw Failure.invalidFormat }
+            terms.append(contentsOf: DictationVocabularyNormalizer.parse(text))
+        }
+        if let value = settings["glossary"] {
+            guard case .string(let json) = value else { throw Failure.invalidFormat }
+            if !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let entries = try? JSONDecoder().decode([PortavozGlossaryEntry].self, from: Data(json.utf8))
+                else { throw Failure.invalidFormat }
+                terms.append(contentsOf: entries.map(\.canonical))
+            }
+        }
+        return terms
+    }
+
+    private static func decodePortavozReplacements(_ settings: [String: JSONValue]) throws -> [DictationReplacement] {
+        guard let value = settings["replacements"] else { return [] }
+        guard case .string(let json) = value else { throw Failure.invalidFormat }
+        guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        guard let decoded = DictationTextRules.decodeStored(replacements: json) else {
+            throw Failure.invalidFormat
+        }
+        return decoded
+    }
+
     public static func decode(_ data: Data) throws -> Self {
         guard data.count <= maximumBytes else { throw Failure.tooLarge }
         let raw: RawPayload
@@ -148,6 +219,24 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
             replacements: rawReplacements ?? replacements,
             intoVocabulary: storedVocabulary,
             replacements: storedReplacements)
+    }
+
+    private struct FormatEnvelope: Decodable {
+        let format: String?
+    }
+
+    private struct PortavozVersionEnvelope: Decodable {
+        let version: Int
+    }
+
+    private struct PortavozSettingsPayload: Decodable {
+        let format: String
+        let version: Int
+        let settings: [String: JSONValue]
+    }
+
+    private struct PortavozGlossaryEntry: Decodable {
+        let canonical: String
     }
 
     private struct RawPayload: Decodable {
@@ -203,12 +292,12 @@ public struct DictationDictionaryBackup: Codable, Equatable, Sendable {
 /// enforcing the backup limits and Unicode canonical case-insensitive deduplication.
 public enum DictationDictionaryMerge {
     /// The vocabulary editor's own key, so "Masse" and "Maße" stay two words.
-    private static func vocabularyKey(_ value: String) -> String {
+    public static func vocabularyKey(_ value: String) -> String {
         value.precomposedStringWithCanonicalMapping.lowercased()
     }
 
     /// The same fold `DictationTextRules.canonical` uses for triggers.
-    private static func triggerKey(_ value: String) -> String {
+    public static func triggerKey(_ value: String) -> String {
         value.precomposedStringWithCanonicalMapping
             .folding(options: [.caseInsensitive], locale: nil)
     }
@@ -232,11 +321,14 @@ public enum DictationDictionaryMerge {
     }
 
     /// Leaves the stored replacements alone when they are `nil`, which means unreadable.
+    /// Incoming entries never take the reserved slots.
     public static func merge(
         vocabulary incomingVocabulary: [String],
         replacements incomingReplacements: [DictationReplacement],
         intoVocabulary storedVocabulary: String,
-        replacements storedReplacements: [DictationReplacement]?
+        replacements storedReplacements: [DictationReplacement]?,
+        reservingVocabulary reservedTerms: Int = 0,
+        reservingReplacements reservedRules: Int = 0
     ) -> DictationDictionaryBackup.MergeResult {
         var vocabList: [String] = []
         var seenVocab = Set<String>()
@@ -249,7 +341,7 @@ public enum DictationDictionaryMerge {
         var importedVocab = 0
         var vocabularyAtLimit = 0
         for term in newVocabulary {
-            if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms {
+            if vocabList.count < DictationDictionaryBackup.maximumVocabularyTerms - reservedTerms {
                 vocabList.append(term)
                 importedVocab += 1
             } else {
@@ -266,7 +358,7 @@ public enum DictationDictionaryMerge {
         var importedRules = 0
         var replacementsAtLimit = 0
         for rule in newReplacements {
-            if mergedRules.count < DictationDictionaryBackup.maximumReplacements {
+            if mergedRules.count < DictationDictionaryBackup.maximumReplacements - reservedRules {
                 mergedRules.append(rule)
                 importedRules += 1
             } else {

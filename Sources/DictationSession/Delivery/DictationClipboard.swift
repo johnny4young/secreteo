@@ -31,7 +31,7 @@ final class DictationClipboard {
     /// and the contents each one goes back to.
     private var copying: [NSPasteboard.Name: PasteboardSnapshot] = [:]
     var isMutating = false
-    /// Boards held across a run loop turn: it suspends, and nobody may take them meanwhile.
+    /// Boards held while a delivery suspends: nobody may take them meanwhile.
     private var turning: Set<NSPasteboard.Name> = []
     var pendingLoanCount: Int { states.count }
 
@@ -154,9 +154,14 @@ final class DictationClipboard {
 
     /// `TextInserter.letRunLoopTurn` with the board held through it.
     func letRunLoopTurn(holding pasteboard: NSPasteboard) async -> Bool {
+        await holding(pasteboard) { await TextInserter.letRunLoopTurn() }
+    }
+
+    /// Holds do not nest: a held board can be neither borrowed nor copied to.
+    func holding<T>(_ pasteboard: NSPasteboard, _ operation: @MainActor () async -> T) async -> T {
         turning.insert(pasteboard.name)
         defer { turning.remove(pasteboard.name) }
-        return await TextInserter.letRunLoopTurn()
+        return await operation()
     }
 
     /// The count the copy produced, kept so a later owner can still be told apart from it.

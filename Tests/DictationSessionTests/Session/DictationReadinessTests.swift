@@ -10,6 +10,9 @@ import XCTest
 
 @MainActor
 final class DictationReadinessTests: XCTestCase {
+    // Harness preferences live in the argument domain every suite reads first; this restores it.
+    override func setUp() async throws { _ = scratchSuite("dictation-readiness-domain") }
+
     func testDelayedFirstBufferDoesNotCountPreparationTowardMinimumCapture() async {
         for text in ["No borres estas notas", "Don’t delete these notes"] {
             for elapsed in [0.0, 0.74, 0.75] {
@@ -235,6 +238,19 @@ final class DictationReadinessTests: XCTestCase {
         harness.controller.cancel()
     }
 
+    func testRejectedDeviceAsksToCheckTheMicrophone() async {
+        let harness = ReadinessHarness(text: "macOS refused the selected microphone")
+        await harness.microphone.failOpening(with: .coreAudioError(operation: "select input device", status: -50))
+        harness.controller.toggle(using: harness.dependencies)
+        let rejected = await eventually {
+            if case .failed = harness.controller.phase { return true }
+            return false
+        }
+        XCTAssertTrue(rejected)
+        XCTAssertEqual(harness.controller.phase, .failed(
+            L10n.text("No microphone audio arrived. Check the microphone in Dictation settings and try again.")))
+        harness.controller.cancel()
+    }
 
     func testLatePermissionAfterCancellationNeverConstructsMicrophone() async {
         let harness = ReadinessHarness(text: "No delayed side effects")
@@ -592,9 +608,9 @@ private actor ReadinessMicrophone: AudioCaptureSource {
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
     private(set) var stopCalls = 0
     private var startGate: ReadinessSignal?
-    private var openingFails = false
+    private var openingError: AudioCaptureError?
 
-    func failOpening() { openingFails = true }
+    func failOpening(with error: AudioCaptureError = .noInputDevice) { openingError = error }
 
     nonisolated func setMuted(_ value: Bool) {}
 
@@ -602,7 +618,7 @@ private actor ReadinessMicrophone: AudioCaptureSource {
 
     func start() async throws -> AsyncThrowingStream<AudioChunk, Error> {
         if let startGate { await startGate.wait() }
-        if openingFails { throw AudioCaptureError.noInputDevice }
+        if let openingError { throw openingError }
         return AsyncThrowingStream(unfolding: { try await self.next() })
     }
 

@@ -84,7 +84,7 @@ extension DictationFeature {
             let backup = try await Task.detached(priority: .userInitiated) { () throws -> DictationDictionaryBackup? in
                 let data = try Self.readBoundedRegularFile(
                     at: url, maximumBytes: DictationDictionaryBackup.maximumBytes)
-                return data.isEmpty ? nil : try DictationDictionaryBackup.decode(data)
+                return data.isEmpty ? nil : try DictationDictionaryBackup.decodeImport(data)
             }.value
             guard let backup else { return L10n.text("That dictionary file is empty.") }
             let merged = backup.merging(

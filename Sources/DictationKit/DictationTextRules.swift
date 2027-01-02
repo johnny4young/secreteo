@@ -4,7 +4,7 @@ import Foundation
 /// trigger as a standalone word, type the replacement instead. The
 /// replacement is the user's spelling authority — applied verbatim,
 /// including its casing.
-public struct DictationReplacement: Codable, Equatable, Sendable {
+public struct DictationReplacement: Codable, Equatable, Hashable, Sendable {
     public let trigger: String
     public let replacement: String
 
@@ -52,6 +52,7 @@ public enum DictationTextRules {
         vocabulary: [String] = [],
         preservesCodeTokens: Bool = false,
         writesAmounts: Bool = true,
+        formatsLists: Bool = true,
         lexicon: DictationLexicon = .system
     ) -> String {
         let ordered = canonical(replacements)
@@ -83,6 +84,11 @@ public enum DictationTextRules {
                 lexicon: lexicon)
             if writesAmounts {
                 result = DictationSpokenQuantities.applying(to: result) { replacementRanges(for: ordered, in: $0) }
+            }
+            if formatsLists, !preservesCodeTokens {
+                let listExcluded = replacementRanges(for: ordered, in: result)
+                result = DictationCleanLists.applying(
+                    to: result, claimed: claimed, excludedRanges: listExcluded)
             }
             let questionExcluded = replacementRanges(for: ordered, in: result)
             result = DictationCleanCommands.applyingImplicitQuestions(

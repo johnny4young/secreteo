@@ -578,7 +578,7 @@ final class DictationControllerHarness {
     }
 
     var dependencies: DictationSessionDependencies {
-        DictationSessionDependencies(
+        var dependencies = DictationSessionDependencies(
             authorizeMicrophone: { true },
             makeMicrophone: { [microphone] in .init(source: ControlledMicrophoneSession(microphone), warmUp: {}) },
             acquireRuntime: { [weak self] in
@@ -608,6 +608,8 @@ final class DictationControllerHarness {
             admission: DictationAdmission.open,
             beginCapture: { {} },
             measurementSink: { [weak self] in self?.measurements.append($0) })
+        dependencies.mayPolishLive = { true }
+        return dependencies
     }
 }
 

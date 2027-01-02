@@ -37,6 +37,7 @@ extension DictationFeature {
     }
 
     public func settingsWindowClosed() {
+        settingsWindowCloses.send()
         practiceWindowClosed(settingsWindowHolder)
     }
 

@@ -20,24 +20,28 @@ public struct DataEgressDestination: Equatable, Sendable {
     /// Unknown and private-network hosts remain remote. The host is compared
     /// as text, so a name is never resolved before the loopback check.
     public static func scope(forHost rawHost: String) -> DataEgressDestinationScope {
-        var host = rawHost.lowercased()
-        if host.hasPrefix("[") && host.hasSuffix("]") {
-            host.removeFirst()
-            host.removeLast()
-        }
-        while host.hasSuffix(".") { host.removeLast() }
-        if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" {
-            return .localDevice
-        }
+        let lower = rawHost.lowercased()
+        if lower == "::1" || lower == "[::1]" { return .localDevice }
+        if isLoopbackDomain(lower) || isLoopbackIPv4(lower) { return .localDevice }
+        return .remote
+    }
+
+    private static func isLoopbackDomain(_ host: String) -> Bool {
+        var labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if labels.last?.isEmpty == true { labels.removeLast() }
+        return labels.last == "localhost" && labels.allSatisfy(isDomainLabel)
+    }
+
+    private static func isDomainLabel(_ label: Substring) -> Bool {
+        (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+            && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+
+    /// Canonical decimal octets only: resolvers read `010` as octal and other spellings as names.
+    private static func isLoopbackIPv4(_ host: String) -> Bool {
         let octets = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard octets.count == 4,
-              octets.allSatisfy({ octet in
-                  guard let value = Int(octet) else { return false }
-                  return value >= 0 && value <= 255
-              }),
-              octets.first == "127"
-        else { return .remote }
-        return .localDevice
+        return octets.count == 4 && octets.first == "127"
+            && octets.allSatisfy { octet in UInt8(octet).map { String($0) == octet } == true }
     }
 }
 

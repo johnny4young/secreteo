@@ -248,4 +248,78 @@ struct DictationDictionaryBackupTests {
         #expect(merged.importedVocabularyCount == 1)
         #expect(merged.newReplacements == [DictationReplacement(trigger: "new", replacement: "New")])
     }
+
+    @Test
+    func decodeImportAcceptsPortavozSettingsV1AndIgnoresUnrelatedSettings() throws {
+        let payload: [String: Any] = [
+            "format": "portavoz-settings",
+            "version": 1,
+            "settings": [
+                "menuBarVisible": true,
+                "interfaceLanguage": "es",
+                "titleTemplate": "Meeting",
+                "vocabulary": "FastAPI, Kubernetes",
+                "glossary": #"""
+                [
+                    {"canonical":"OpenTelemetry","kind":"product","aliases":["OTel"],"roleOrNote":"Tracing"},
+                    {"canonical":"Johnny","kind":"future_kind","extra":42}
+                ]
+                """#,
+                "replacements": #"[{"trigger":"fase api","replacement":"FastAPI"}]"#
+            ]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let imported = try DictationDictionaryBackup.decodeImport(data)
+        #expect(imported.vocabulary == ["FastAPI", "Kubernetes", "OpenTelemetry", "Johnny"])
+        #expect(imported.replacements == [DictationReplacement(trigger: "fase api", replacement: "FastAPI")])
+        #expect(throws: DictationDictionaryBackup.Failure.invalidFormat) {
+            _ = try DictationDictionaryBackup.decode(data)
+        }
+    }
+
+    @Test
+    func decodeImportAcceptsEmptyGlossaryStringAndRejectsInvalidPortavozPayloads() throws {
+        let emptyGlossary: [String: Any] = [
+            "format": "portavoz-settings",
+            "version": 1,
+            "settings": [
+                "menuBarVisible": false,
+                "vocabulary": "Secreteo",
+                "glossary": "",
+                "replacements": "   "
+            ]
+        ]
+        let decoded = try DictationDictionaryBackup.decodeImport(JSONSerialization.data(withJSONObject: emptyGlossary))
+        #expect(decoded.vocabulary == ["Secreteo"])
+        #expect(decoded.replacements.isEmpty)
+
+        let v2Data = try JSONSerialization.data(withJSONObject: [
+            "format": "portavoz-settings", "version": 2, "settings": ["vocabulary": "Secreteo"]
+        ] as [String: Any])
+        #expect(throws: DictationDictionaryBackup.Failure.unsupportedVersion(2)) {
+            _ = try DictationDictionaryBackup.decodeImport(v2Data)
+        }
+
+        let v2Restructured = try JSONSerialization.data(withJSONObject: [
+            "format": "portavoz-settings", "version": 2, "settings": ["array-layout"]
+        ] as [String: Any])
+        #expect(throws: DictationDictionaryBackup.Failure.unsupportedVersion(2)) {
+            _ = try DictationDictionaryBackup.decodeImport(v2Restructured)
+        }
+
+        for badSettings in [
+            ["vocabulary": 123],
+            ["glossary": "{not json"],
+            ["glossary": #"{"canonical":"not array"}"#],
+            ["replacements": #"[{"trigger":"broken""#],
+            ["replacements": true]
+        ] as [[String: Any]] {
+            let badData = try JSONSerialization.data(withJSONObject: [
+                "format": "portavoz-settings", "version": 1, "settings": badSettings
+            ] as [String: Any])
+            #expect(throws: DictationDictionaryBackup.Failure.invalidFormat) {
+                _ = try DictationDictionaryBackup.decodeImport(badData)
+            }
+        }
+    }
 }
