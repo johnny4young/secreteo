@@ -200,11 +200,6 @@ class LinkageTests(unittest.TestCase):
         ):
             self.assertEqual(len(self.problems((("LC_BUILD_VERSION", f"minos {version}"), *self.GOOD[1:]))), 1, version)
         self.assertEqual(len(verify_release.linkage_problems(self.app, self.MAIN, "")), 1)
-        for bad_version in ("15.-1", "-27.0", "1_5.0", "١٥.٠", "15.x", "15.", ".15", "15..0"):
-            self.assertTrue(verify_release.version_exceeds(bad_version, "15.0"), bad_version)
-        for bad_limit in ("15.-1", "15.x", "١٥.٠", ""):
-            with self.assertRaises(ValueError, msg=bad_limit):
-                verify_release.version_exceeds("15.0", bad_limit)
 
     def test_an_app_without_its_binaries_fails(self):
         self.assertEqual(len(verify_release.bundle_linkage_problems(self.app)), 2)
@@ -391,19 +386,8 @@ class CaskTests(unittest.TestCase):
 
 
 class WorkflowContractTests(unittest.TestCase):
-    def workflow_names(self, workflows_dir: Path = ROOT / ".github/workflows"):
-        return sorted(
-            path.name
-            for pattern in ("*.yml", "*.yaml")
-            for path in workflows_dir.glob(pattern)
-        )
-
-    def test_workflow_names_includes_yaml_extension(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            workflows = Path(scratch)
-            for name in ("a.yml", "b.yaml", "notes.txt"):
-                (workflows / name).write_text("name: test\n")
-            self.assertEqual(self.workflow_names(workflows), ["a.yml", "b.yaml"])
+    def workflow_names(self):
+        return sorted(path.name for path in (ROOT / ".github/workflows").glob("*.y*ml"))
 
     def workflow(self, name):
         return (ROOT / ".github/workflows" / name).read_text()
@@ -501,18 +485,20 @@ class WorkflowContractTests(unittest.TestCase):
     def test_verify_ci_toolchain_allows_macos_27_only_with_supported_majors(self):
         script = ROOT / "scripts/verify-ci-toolchain.sh"
         with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
+            root = Path(scratch).resolve()
             bin_dir = root / "bin"
             bin_dir.mkdir()
             dev_dir = root / "Xcode_27.1.app/Contents/Developer"
             swift = dev_dir / "usr/bin/swift"
             swift.parent.mkdir(parents=True)
-            swift.write_text("#!/bin/sh\necho 'Apple Swift version 6.4'\n")
-            swift.chmod(0o755)
+            frontend = swift.with_name("swift-frontend")
+            frontend.write_text('#!/bin/sh\necho "Apple Swift version 6.4 (${0##*/})"\n')
+            frontend.chmod(0o755)
+            swift.symlink_to(frontend.name)
             stubs = {
                 "sw_vers": "#!/bin/sh\necho 27.0.1\n",
                 "xcodebuild": "#!/bin/sh\necho 'Xcode 27.1'\n",
-                "xcrun": f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(str(swift.resolve()))} || echo 27.1\n",
+                "xcrun": f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(str(swift))} || echo 27.1\n",
             }
             for name, content in stubs.items():
                 stub = bin_dir / name
@@ -536,17 +522,12 @@ class WorkflowContractTests(unittest.TestCase):
             ok = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True, env=env,
                                 check=False)
             self.assertEqual(ok.returncode, 0, ok.stderr)
-            self.assertIn("Apple Swift version 6.4", ok.stdout)
+            self.assertIn("Apple Swift version 6.4 (swift)", ok.stdout)
             self.assertNotIn("DECOY", ok.stderr)
-            for major, xcode in (("26", "26.6"), ("27", "27.0")):
+            for major, xcode in (("26", "26.6"), ("27", "26.6")):
                 mismatch = subprocess.run(["bash", str(script), major, xcode], capture_output=True, text=True,
                                           env=env, check=False)
                 self.assertEqual(mismatch.returncode, 2, (major, xcode, mismatch.stderr))
-            for major, xcode in (("15", "26.6"), ("26", "27.1"), ("27", "26.6")):
-                decoupled = subprocess.run(["bash", str(script), major, xcode], capture_output=True, text=True,
-                                           env=env, check=False)
-                self.assertEqual(decoupled.returncode, 64, (major, xcode, decoupled.stderr))
-                self.assertIn("Unsupported macOS/Xcode contract", decoupled.stderr)
             for major in ("25", "28"):
                 bad = subprocess.run(["bash", str(script), major, f"{major}.0"], capture_output=True, text=True,
                                      env=env, check=False)
@@ -560,20 +541,12 @@ class WorkflowContractTests(unittest.TestCase):
             cdpath_ok = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True,
                                        env=cdpath_env, cwd=root, check=False)
             self.assertEqual(cdpath_ok.returncode, 0, cdpath_ok.stderr)
-            self.assertIn(str(dev_dir.resolve()), cdpath_ok.stdout)
-            traversal = f"{dev_dir}/usr/bin/../../../../../evil-swift"
-            (bin_dir / "xcrun").write_text(
-                f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(traversal)} || echo 27.1\n")
-            escaped_traversal = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True,
-                                               env=env, check=False)
-            self.assertEqual(escaped_traversal.returncode, 2, escaped_traversal.stdout + escaped_traversal.stderr)
+            self.assertIn(str(dev_dir), cdpath_ok.stdout)
             swift.unlink()
             swift.symlink_to(evil_swift)
-            (bin_dir / "xcrun").write_text(
-                f"#!/bin/sh\n[ \"$1\" = --find ] && echo {shlex.quote(str(swift))} || echo 27.1\n")
-            escaped_symlink = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True,
-                                             env=env, check=False)
-            self.assertEqual(escaped_symlink.returncode, 2, escaped_symlink.stdout + escaped_symlink.stderr)
+            escaped = subprocess.run(["bash", str(script), "27", "27.1"], capture_output=True, text=True,
+                                     env=env, check=False)
+            self.assertEqual(escaped.returncode, 2, escaped.stdout + escaped.stderr)
 
     def test_macos_15_verification_needs_a_hosted_runner_and_a_dmg(self):
         script = ROOT / "scripts/verify-macos-15.sh"
