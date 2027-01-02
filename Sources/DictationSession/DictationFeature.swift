@@ -56,7 +56,8 @@ public final class DictationFeature: AppServices {
     @ObservationIgnored private var pasteLastRegistration: (any GlobalHotkeyRegistration)?
     @ObservationIgnored private(set) var isRecordingShortcut = false
     @ObservationIgnored var rewriteSelectionRegistration: (any GlobalHotkeyRegistration)?
-    @ObservationIgnored var secondaryShortcutRegistration: (any GlobalHotkeyRegistration)?
+    @ObservationIgnored var secondaryShortcutRegistration:
+        (setting: HotkeySetting, hotkey: any GlobalHotkeyRegistration)?
     @ObservationIgnored let selectionRewrite = SelectionRewriteController()
     /// Bumped on every write, because `UserDefaults` is not observable.
     var preferenceRevision = 0
@@ -419,8 +420,7 @@ public final class DictationFeature: AppServices {
 
     private func syncDictationTriggers(promptIfNeeded: Bool = false) {
         // First, or Carbon refuses these keys to the shortcut that takes precedence over it.
-        secondaryShortcutRegistration?.unregister()
-        secondaryShortcutRegistration = nil
+        releaseStaleSecondaryShortcut()
         if !isRecordingShortcut { controller.syncHotkey(services: self) }
         syncPasteLastShortcut()
         syncRewriteSelectionShortcut()

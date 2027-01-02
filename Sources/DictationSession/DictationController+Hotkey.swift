@@ -17,6 +17,17 @@ extension DictationController {
         pressedSessionID = nil
     }
 
+    /// The one-shot shortcut is going away. A held key loses its release, so its session ends;
+    /// a hands-free one passes to the primary shortcut.
+    func retireOneShotTrigger() {
+        guard oneShot.ownsSession else { return }
+        let isHeld = pressedSessionID != nil && pressedSessionID == activeSessionID
+        oneShot.ownsSession = false
+        pressedAtUptime = nil
+        pressedSessionID = nil
+        if isHeld, phase == .preparing || microphoneIsOpen { retireTriggerOwnedSession() }
+    }
+
     /// Re-register the configured hotkey after either Settings value changes.
     func syncHotkey(services: AppServices) {
         if !services.defaults.bool(forKey: Self.defaultsKey), isActive, phase != .delivering {

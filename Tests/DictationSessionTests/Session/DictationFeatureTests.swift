@@ -277,6 +277,9 @@ final class DictationFeatureTests: XCTestCase {
         return (feature, registrations)
     }
 
+    private let oneShotShortcut = HotkeySetting(
+        keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
+
     private nonisolated static func forgetPasteLastChoice() {
         forgetChoices([
             PasteLastShortcut.defaultsKey,
@@ -428,10 +431,8 @@ final class DictationFeatureTests: XCTestCase {
         XCTAssertEqual(registrations.active, 0)
         XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
 
-        let custom = HotkeySetting(
-            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
-        feature.recordSecondaryShortcut(custom)
-        XCTAssertEqual(registrations.settings, [custom])
+        feature.recordSecondaryShortcut(oneShotShortcut)
+        XCTAssertEqual(registrations.settings, [oneShotShortcut])
         XCTAssertEqual(registrations.active, 1)
         XCTAssertFalse(feature.secondaryShortcutIsUnavailable)
 
@@ -480,7 +481,7 @@ final class DictationFeatureTests: XCTestCase {
 
         // Taken by another app marks unavailable until cleared.
         registrations.isTaken = true
-        feature.recordSecondaryShortcut(custom)
+        feature.recordSecondaryShortcut(oneShotShortcut)
         XCTAssertTrue(feature.secondaryShortcutIsUnavailable)
         feature.clearSecondaryShortcut()
         XCTAssertNil(feature.secondaryShortcut)
@@ -491,9 +492,7 @@ final class DictationFeatureTests: XCTestCase {
         let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
         feature.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
         feature.start()
-        let custom = HotkeySetting(
-            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
-        feature.recordSecondaryShortcut(custom)
+        feature.recordSecondaryShortcut(oneShotShortcut)
         feature.secondaryShortcutModeBinding.wrappedValue = .literal
 
         registrations.press()
@@ -505,13 +504,86 @@ final class DictationFeatureTests: XCTestCase {
         XCTAssertNil(feature.controller.oneShot.mode)
     }
 
+    func testArmingAShortcutRecorderStopsTheOneAlreadyListening() throws {
+        let (feature, _) = try pasteLastFeature()
+        let primary = ShortcutCapture()
+        let oneShot = ShortcutCapture()
+        primary.start(onChange: { feature.shortcutRecording($0) }, monitors: { [] })
+        oneShot.start(onChange: { feature.shortcutRecording($0) }, monitors: { [] })
+        XCTAssertFalse(primary.isRecording)
+        XCTAssertTrue(oneShot.isRecording)
+        XCTAssertTrue(feature.isRecordingShortcut)
+
+        primary.stop()
+        XCTAssertTrue(feature.isRecordingShortcut, "Only the armed recorder gives the shortcuts back")
+        oneShot.stop()
+        XCTAssertFalse(feature.isRecordingShortcut)
+    }
+
+    func testSecondaryShortcutIsIgnoredWhileARewriteWaitsForItsInstruction() async throws {
+        let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
+        feature.start()
+        feature.recordSecondaryShortcut(oneShotShortcut)
+        feature.selectionRewrite.start(using: SelectionRewriteController.Dependencies(
+            admission: .open,
+            capture: {
+                .success(CapturedSelection(
+                    text: "Selected line.", applicationName: "Notes", revalidate: { nil },
+                    destination: CapturedDictationDestination(name: "Notes", canRetry: false) { _ in .verified }))
+            },
+            polish: { _, _, _ in .kept(.failed) },
+            recipes: { [] },
+            protectedTerms: { [] },
+            copyText: { _ in true }))
+        defer { feature.selectionRewrite.cancel() }
+        await waitUntil { feature.selectionRewrite.phase == .choosing }
+
+        registrations.press()
+
+        XCTAssertFalse(feature.controller.isActive, "It would paste over the selection")
+        XCTAssertEqual(feature.selectionRewrite.phase, .choosing)
+    }
+
+    func testAHeldSecondaryShortcutKeepsItsReleaseUntilItIsRemoved() async throws {
+        let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
+        feature.start()
+        let controller = feature.controller
+        defer { controller.cancel() }
+        feature.recordSecondaryShortcut(oneShotShortcut)
+
+        // A sync that changes nothing keeps the registration, and with it the key-up.
+        registrations.press()
+        await waitUntil { controller.phase == .listening }
+        let registered = registrations.settings.count
+        feature.triggersChanged()
+        XCTAssertEqual(registrations.settings.count, registered)
+        XCTAssertNotNil(controller.pressedSessionID)
+
+        // Held: its release can no longer arrive.
+        feature.clearSecondaryShortcut()
+        XCTAssertFalse(controller.isActive)
+    }
+
+    func testRebindingTheSecondaryShortcutPassesAHandsFreeSessionToThePrimary() async throws {
+        let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
+        feature.start()
+        let controller = feature.controller
+        defer { controller.cancel() }
+        feature.recordSecondaryShortcut(oneShotShortcut)
+        registrations.press()
+        await waitUntil { controller.phase == .listening }
+        controller.handleSecondaryHotkeyRelease(atUptime: 0)
+        feature.recordSecondaryShortcut(HotkeySetting.default)
+        XCTAssertEqual(controller.phase, .listening)
+        controller.handleHotkeyPress(using: feature.makeDictationSessionDependencies(), at: Date())
+        XCTAssertFalse(controller.microphoneIsOpen)
+    }
+
     func testSecondaryShortcutReadsGlobalModeDynamicallyAndModeChangeKeepsRegistration() async throws {
         let (feature, registrations) = try pasteLastFeature(arguments: ["-seed-dictation"])
         feature.defaults.set(DictationTextMode.clean.rawValue, forKey: DictationTextPreferences.modeKey)
         feature.start()
-        let custom = HotkeySetting(
-            keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(controlKey | optionKey | cmdKey), label: "⌃⌥⌘P")
-        feature.recordSecondaryShortcut(custom)
+        feature.recordSecondaryShortcut(oneShotShortcut)
         let registrationsBeforeModeChange = registrations.settings.count
 
         // Changing explicit secondary mode must not unregister a live hotkey (which could strand key-up).
@@ -524,7 +596,7 @@ final class DictationFeatureTests: XCTestCase {
         var domain = feature.defaults.volatileDomain(forName: UserDefaults.argumentDomain)
         domain.removeValue(forKey: SecondaryDictationShortcut.modeKey)
         feature.defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
-        feature.recordSecondaryShortcut(custom)
+        feature.recordSecondaryShortcut(oneShotShortcut)
         let tracked = withObservationTracking {
             feature.secondaryShortcutMode
         } onChange: {}

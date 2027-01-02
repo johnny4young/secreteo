@@ -16,8 +16,7 @@ struct HotkeyRecorder: View {
             identifier: "settings-dictation-hotkey-recorder")
     }
 
-    @State private var recording = false
-    @State private var monitor: Any?
+    @State private var capture = ShortcutCapture()
     let setting: HotkeySetting?
     let onRecord: (HotkeySetting) -> Void
     let onRecordingChange: (Bool) -> Void
@@ -30,10 +29,10 @@ struct HotkeyRecorder: View {
                 .accessibilityHidden(true)
             Spacer()
             Button {
-                recording ? stopRecording() : startRecording()
+                capture.isRecording ? capture.stop() : startRecording()
             } label: {
                 Group {
-                    if recording {
+                    if capture.isRecording {
                         Text("Press keys…")
                             .foregroundStyle(SecreteoDesign.accent)
                     } else if let setting {
@@ -49,10 +48,10 @@ struct HotkeyRecorder: View {
             .buttonStyle(.secreteoPress(radius: 6, outset: 4))
             .settingsFocusRing(radius: 6, inset: -4)
             .accessibilityLabel(labels.title)
-            .accessibilityValue(recording ? L10n.text("Press keys…") : (setting?.label ?? L10n.text("Off")))
+            .accessibilityValue(capture.isRecording ? L10n.text("Press keys…") : (setting?.label ?? L10n.text("Off")))
             .accessibilityHint(L10n.text("Press Space or Return to record a new shortcut, or Escape to cancel."))
             .accessibilityIdentifier(labels.identifier)
-            if let onClear, setting != nil, !recording,
+            if let onClear, setting != nil, !capture.isRecording,
                let clearIdentifier = labels.clearIdentifier, let clearLabel = labels.clearLabel {
                 Button(action: onClear) {
                     Image(systemName: "xmark.circle.fill")
@@ -67,34 +66,25 @@ struct HotkeyRecorder: View {
                 .help(clearLabel)
             }
         }
-        .onDisappear(perform: stopRecording)
+        .onDisappear(perform: capture.stop)
         // Leaving the window does not take the view down, and an armed recorder would keep listening.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            stopRecording()
+            capture.stop()
         }
     }
 
     private func startRecording() {
-        recording = true
-        onRecordingChange(true)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            defer { stopRecording() }
-            guard event.keyCode != UInt16(kVK_Escape) else { return nil }
-            guard let setting = HotkeySetting.from(event: event) else {
-                NSSound.beep()  // combo without ⌘/⌥ would hijack typing
+        capture.start(onChange: onRecordingChange) {
+            [NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                defer { capture.stop() }
+                guard event.keyCode != UInt16(kVK_Escape) else { return nil }
+                guard let setting = HotkeySetting.from(event: event) else {
+                    NSSound.beep()  // combo without ⌘/⌥ would hijack typing
+                    return nil
+                }
+                onRecord(setting)
                 return nil
-            }
-            onRecord(setting)
-            return nil
-        }
-    }
-
-    private func stopRecording() {
-        if recording { onRecordingChange(false) }
-        recording = false
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
+            }]
         }
     }
 }

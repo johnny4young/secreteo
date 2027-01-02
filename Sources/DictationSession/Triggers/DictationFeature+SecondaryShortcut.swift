@@ -44,10 +44,24 @@ extension DictationFeature {
         return taken.contains { $0.keyCode == setting.keyCode && $0.modifiers == setting.modifiers }
     }
 
+    private var wantedSecondaryShortcut: HotkeySetting? {
+        guard !isRecordingShortcut, dictationTriggersMayArm, defaults.bool(forKey: DictationController.defaultsKey)
+        else { return nil }
+        return SecondaryDictationShortcut.restore(from: defaults)
+    }
+
+    /// A shortcut that stays the same is left alone, so a held key keeps its release.
+    func releaseStaleSecondaryShortcut() {
+        guard let current = secondaryShortcutRegistration else { return }
+        if let wanted = wantedSecondaryShortcut, wanted == current.setting,
+           !secondaryShortcutConflicts(with: wanted) { return }
+        current.hotkey.unregister()
+        secondaryShortcutRegistration = nil
+        controller.retireOneShotTrigger()
+    }
+
     func syncSecondaryShortcut() {
-        let wanted = !isRecordingShortcut && dictationTriggersMayArm
-            && defaults.bool(forKey: DictationController.defaultsKey)
-        guard wanted, let setting = SecondaryDictationShortcut.restore(from: defaults) else {
+        guard let setting = wantedSecondaryShortcut else {
             secondaryShortcutIsUnavailable = false
             return
         }
@@ -56,22 +70,26 @@ extension DictationFeature {
             secondaryShortcutIsUnavailable = true
             return
         }
-        guard let fixedShortcutRegistrar else {
+        guard secondaryShortcutRegistration == nil, let fixedShortcutRegistrar else {
             secondaryShortcutIsUnavailable = false
             return
         }
         secondaryShortcutRegistration = fixedShortcutRegistrar(
             setting,
-            { [weak self] in
-                guard let self else { return }
-                self.controller.handleSecondaryHotkeyPress(
-                    using: self.makeDictationSessionDependencies(capturesInstruction: false),
-                    mode: SecondaryDictationShortcut.mode(in: self.defaults),
-                    atUptime: ProcessInfo.processInfo.systemUptime)
-            },
+            { [weak self] in self?.secondaryShortcutPressed() },
             { [weak self] in
                 self?.controller.handleSecondaryHotkeyRelease(atUptime: ProcessInfo.processInfo.systemUptime)
-            })
+            }
+        ).map { (setting, $0) }
         secondaryShortcutIsUnavailable = secondaryShortcutRegistration == nil
+    }
+
+    private func secondaryShortcutPressed() {
+        // A rewrite waiting for "Say how" takes dictation as its instruction, which has no mode to force.
+        guard controller.isActive || !selectionRewrite.capturesInstruction else { return }
+        controller.handleSecondaryHotkeyPress(
+            using: makeDictationSessionDependencies(),
+            mode: SecondaryDictationShortcut.mode(in: defaults),
+            atUptime: ProcessInfo.processInfo.systemUptime)
     }
 }
